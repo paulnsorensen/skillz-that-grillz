@@ -36,7 +36,7 @@ def _record(out: Path) -> dict[str, Any]:  # pyright: ignore[reportExplicitAny]
 
 def _measured(tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver, *, families: int = 6,
               per_family: int = 2, statistics: dict[str, float] | None = None,
-              saturate: bool = False) -> tuple[Path, Path, Search]:
+              saturate: bool = False, repeats: int | None = None) -> tuple[Path, Path, Search]:
     """Measure a baseline with the fake provider. Return the target, the run directory, and the provider state."""
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out, families=families, per_family=per_family)
@@ -45,7 +45,7 @@ def _measured(tmp_path: Path, make_target: Maker, write_draft: Drafter, approval
     if saturate:
         _saturate_train(state)
     baseline = run(target, out, MODEL, live=True, approve_cases=case_hash, approve_budget=calls, factory=state.factory,
-                   statistics=statistics)
+                   statistics=statistics, repeats=repeats)
     assert baseline["search"] == "not-run" and _record(out)["plan_mode"] == "baseline"
     return target, out, state
 
@@ -172,7 +172,9 @@ def test_a_plan_under_six_candidates_stops_before_the_budget_question_and_names_
 @pytest.mark.ac("gh-757:AC-6")
 def test_a_plan_that_no_approval_up_to_the_raised_cap_limit_lifts_to_six_candidates_says_so(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
-    target, out, _state = _measured(tmp_path, make_target, write_draft, approvals, families=60, per_family=3)
+    # 65 repeats make the holdout gate cost enough that no cap up to `JOURNEY_CALLS` also buys the search floor,
+    # with 36 cases instead of the 180 that the default repeats need.
+    target, out, _state = _measured(tmp_path, make_target, write_draft, approvals, families=12, per_family=3, repeats=65)
     for approval in (None, JOURNEY_CALLS):
         stopped = _stop(target, out, approve_budget=approval)
         assert stopped.code == "search-underpowered" and stopped.data["smallest_approval"] is None

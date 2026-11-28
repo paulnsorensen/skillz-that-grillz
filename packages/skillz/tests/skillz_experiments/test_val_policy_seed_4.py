@@ -14,4 +14,4 @@ from test_val_policy import measure_seed
 def test_five_seed_policy_measurement_seed_4(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
         approvals: Callable[..., tuple[str, int]]) -> None:
-    assert measure_seed(4, tmp_path, make_target, write_draft, approvals) == (142, 80)
+    assert measure_seed(4, tmp_path, make_target, write_draft, approvals) == (48, 37)

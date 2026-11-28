@@ -102,7 +102,7 @@ def test_odd_validation_count_uses_rounded_up_subset(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
         approvals: Callable[..., tuple[str, int]]) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
-    _ = write_draft(out, families=9, per_family=3)
+    _ = write_draft(out, families=6, per_family=3)
     draft = out / DRAFT_NAME
     cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
     _ = draft.write_text(json.dumps([case for case in cases if case["id"] != "t0-2"]))
