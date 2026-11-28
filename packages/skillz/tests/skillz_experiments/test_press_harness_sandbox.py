@@ -246,7 +246,7 @@ def test_nonoRecord_afterACompletedRun_returnsTheSummary(
     target = make_target(tmp_path / 'source')
     out = _prepared_run(tmp_path, target, write_draft)
     record = read(out / 'run.json')
-    record.update(isolation='nono', phase='complete', plan_mode='search')
+    record.update(isolation='nono', phase='complete', plan_mode='search', objective='quality')
     write(out / 'run.json', record)
     provider = _Provider()
     result = run(target, out, 'm', live=True, factory=_factory(provider))
