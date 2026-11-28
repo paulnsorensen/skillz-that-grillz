@@ -76,17 +76,17 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     chars = editable_chars(candidate_files(field(record, "seed")), cast(list[str], field(record, "editable")))
     edit = cast(Edit, text_field(record, "edit"))
     notes = ReflectionNotes.for_edit(chars, edit, offer_prose=record.get("offer_prose") is True)
+    prose = {"objective_warning": PROSE_TOKENS_WARNING} if objective == "tokens" and edit == "prose" else {}
     sizer = Sizer(contract, cases, options, raised_cap(approval, cases), given, sum(case.split == "holdout" for case in cases),
-                  notes, {"statistics": record["statistics"], "objective": objective}, preflight_calls(record.get("harness")))
+                  notes, {"statistics": record["statistics"], "objective": objective, **prose}, preflight_calls(record.get("harness")))
     plan = sizer.plan(chosen)
     sizer.refuse_underpowered(plan, chosen)
     shown = sizer.estimate(plan, chosen)
     try:
         budget = approve(plan.sized, approval, reserve=plan.reserve, reserve_time=plan.reserve_seconds)
     except BudgetUnapproved as error:
-        prose = {"objective_warning": PROSE_TOKENS_WARNING} if objective == "tokens" and edit == "prose" else {}
         raise sizer.stop(str(error), {"estimate": shown, "approve": "call run --search with --approve-budget CALLS",
-                                      **notes.warnings, **prose}, chosen) from None
+                                      **notes.warnings}, chosen) from None
     if chosen != int_field(record, "repeats"):
         _ = record.pop("compatibility", None)
     record.update({"plan_mode": "search", "objective": objective, "estimate": shown, "repeats": chosen,

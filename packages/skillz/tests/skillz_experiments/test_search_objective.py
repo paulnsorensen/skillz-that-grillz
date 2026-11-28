@@ -22,7 +22,7 @@ from fake_provider import search_approval
 from test_headroom import _saturate_train  # pyright: ignore[reportPrivateUsage]
 from test_run_search import MODEL, Search
 
-pytestmark = pytest.mark.usefixtures("host_login")
+pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
 
 Maker = Callable[..., Path]
 Drafter = Callable[..., list[str]]

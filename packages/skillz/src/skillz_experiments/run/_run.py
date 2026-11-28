@@ -42,7 +42,7 @@ from skillz_experiments.harness import (
 )
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
 from skillz_experiments.run._baseline_pass import measure_baseline
-from skillz_experiments.run._continuation import approve_search, close_provider, search_objective
+from skillz_experiments.run._continuation import Objective, approve_search, close_provider, search_objective
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
 from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
@@ -79,7 +79,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
              options: ClaudeOptions, configuration: Configuration | None = None,
              statistics_given: Mapping[str, float] | None = None, judge_model: str | None,
              repeats_given: bool = True, history: bool = True, requested_kinds: Sequence[str] = (),
-             val_policy: str = "full") -> Statistics:
+             val_policy: str = "full", objective: str | None = None, search: bool = False) -> tuple[Statistics, Objective]:
     """Run the two approvals and write the prepared record. No model call happens here.
 
     Case approval covers statistics. A fresh built-in harness checks the host before case approval.
@@ -108,6 +108,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     split_seed = DEFAULT_SEED if seed is None else seed
     contract = intake_contract(target)
     resolved = resolve_statistics(contract, statistics_given or {})
+    picked = search_objective({}, objective, search, resolved)
     kinds = scored_kinds(contract, requested_kinds)
     captures = configuration.judge_captures() if configuration is not None else has_claude_sandbox(adapter)
     for kind in kinds:
@@ -182,7 +183,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "validation_policy": validation_policy(), "val_policy": val_policy,
         "budget": budget_data(budget), "repeats_given": repeats_given, "offer_prose": edit is not None, "exposed": [],
         "outcomes": [], "started": time.time(), "started_monotonic": time.monotonic()})
-    return resolved
+    return resolved, picked
 
 
 def _check_arguments(adapter: HarnessName, configuration: Configuration | None, factory: Factory | None,
@@ -351,12 +352,11 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
             if finished:
                 approve_search(record, out, approve_budget, configuration, repeats, objective)
         else:
-            frozen = _prepare(target, out, model, adapter, edit, repeats or DEFAULT_REPEATS, seed,
+            frozen, objective = _prepare(target, out, model, adapter, edit, repeats or DEFAULT_REPEATS, seed,
                               approve_cases, approve_budget, resolve_harness=factory is None and configuration is None,
                               options=requested, configuration=configuration, history=True if history is None else history,
                               statistics_given=statistics_given, judge_model=judge_model, repeats_given=repeats is not None,
-                              requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy)
-            objective = search_objective({}, objective, search, frozen)
+                              requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy, objective=objective, search=search)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call run again with --live"})
         session = Session(out, model, adapter, factory, configuration, statistics=frozen)

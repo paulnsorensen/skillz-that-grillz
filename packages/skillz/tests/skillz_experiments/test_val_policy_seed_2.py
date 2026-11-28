@@ -9,6 +9,7 @@ import pytest
 from test_val_policy import measure_seed
 
 
+@pytest.mark.usefixtures("cheap_record_writes")
 @pytest.mark.ac("gh-245:AC-4")
 def test_five_seed_policy_measurement_seed_2(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
