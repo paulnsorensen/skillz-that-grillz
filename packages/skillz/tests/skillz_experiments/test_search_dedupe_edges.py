@@ -4,14 +4,30 @@ from __future__ import annotations
 import importlib
 import threading
 from collections.abc import Callable
+from concurrent.futures import Future
 from typing import cast
 
 import pytest
-
+from typing_extensions import override
 from skillz_experiments.search import search
 
 Score = tuple[float, dict[str, object]]
 Evaluator = Callable[[dict[str, str], object], Score]
+
+
+def waiting_duplicate(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Return an event that a duplicate request sets when it starts to wait on the in-flight evaluation."""
+    waiting = threading.Event()
+    engine = importlib.import_module("skillz_experiments.search._engine")
+
+    class Watched(Future[Score]):
+        @override
+        def result(self, timeout: float | None = None) -> Score:
+            waiting.set()
+            return super().result(timeout)
+
+    monkeypatch.setattr(engine, "Future", Watched)
+    return waiting
 
 
 def _drive(monkeypatch: pytest.MonkeyPatch, drive: Callable[[Evaluator, dict[str, str]], None],
@@ -30,14 +46,15 @@ def _drive(monkeypatch: pytest.MonkeyPatch, drive: Callable[[Evaluator, dict[str
 def test_a_failing_pair_raises_in_both_concurrent_requests_and_a_later_request_runs_again(
         monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[object] = []
-    started = threading.Event()
+    started, release = threading.Event(), threading.Event()
+    waiting = waiting_duplicate(monkeypatch)
     outcomes: list[str] = []
 
     def evaluate(_candidate: dict[str, str], example: object) -> Score:
         calls.append(example)
         if len(calls) == 1:
             started.set()
-            _ = threading.Event().wait(0.2)
+            assert release.wait(5)
             raise RuntimeError("provider down")
         return 0.5, {}
 
@@ -49,10 +66,14 @@ def test_a_failing_pair_raises_in_both_concurrent_requests_and_a_later_request_r
 
     def drive(evaluator: Evaluator, seed: dict[str, str]) -> None:
         first = threading.Thread(target=attempt, args=(evaluator, seed))
+        second = threading.Thread(target=attempt, args=(evaluator, seed))
         first.start()
         assert started.wait(5)
-        attempt(evaluator, seed)
+        second.start()
+        assert waiting.wait(5)
+        release.set()
         first.join()
+        second.join()
         assert calls == ["t1"] and outcomes == ["provider down"] * 2
         # The failed pair leaves no pending entry: the next request runs the evaluator again.
         assert evaluator(seed, "t1") == (0.5, {})

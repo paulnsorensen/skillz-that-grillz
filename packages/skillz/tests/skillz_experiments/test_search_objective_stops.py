@@ -6,10 +6,13 @@ from typing import cast
 
 import pytest
 
+from skillz_experiments._cases import CodedError
+from skillz_experiments._records import read, write
 from skillz_experiments.run import run
 from skillz_experiments.run._continuation import PROSE_TOKENS_WARNING
 
 from _budget_cap_runs import start
+from fake_provider import search_approval
 from test_run_search import MODEL, Search
 from test_search_objective import (
     TOKENS, Approver, Drafter, Maker, _measured, _record, _stop)  # pyright: ignore[reportPrivateUsage]
@@ -60,3 +63,19 @@ def test_a_prose_token_search_warns_in_the_raised_cap_budget_stop(
     assert stopped.code == "budget-unapproved" and cast(int, stopped.data["smallest_approval"]) > calls
     assert stopped.data["objective_warning"] == PROSE_TOKENS_WARNING
     assert "objective_warning" not in _stop(target, out, repeats=3).data
+
+
+@pytest.mark.ac("gh-757:AC-4")
+def test_a_search_record_with_a_missing_or_unknown_objective_is_refused_before_any_call(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
+    target, out, state = _measured(tmp_path, make_target, write_draft, approvals)
+    asked = _stop(target, out, approve_budget=search_approval(target, out, MODEL))
+    assert asked.code == "live-required" and _record(out)["objective"] == "quality"
+    sound, before = read(out / "run.json"), (state.invokes, state.search_calls)
+    for broken in ({"objective": None}, {"objective": "speed"}):
+        write(out / "run.json", {key: value for key, value in (sound | broken).items() if value is not None})
+        for flags in ({}, {"objective": "quality"}):
+            with pytest.raises(CodedError) as refused:
+                _ = run(target, out, MODEL, live=True, factory=state.factory, **flags)  # pyright: ignore[reportArgumentType]
+            assert refused.value.code == "run-record-tampered" and "create a new run" in str(refused.value)
+    assert (state.invokes, state.search_calls) == before

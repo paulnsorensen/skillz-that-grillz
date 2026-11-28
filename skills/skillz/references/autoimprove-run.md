@@ -88,5 +88,7 @@ python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$O
 ```
 
 Do not pass `--edit prose` to the token pass. A prose search can edit only the Markdown, and the task input tokens dwarf that text.
+When the first pass writes no patch, for example it stops with `cases-too-easy`, start the token pass from the unchanged target in a new run directory.
+The token objective skips `cases-too-easy`. Keep the `claims.apply` and user-approval checks for any patch that exists.
 With no `--edit`, the run plans `prose+cli` and can move deterministic steps into a helper CLI.
 No code checks the order of the two passes. Follow it in the procedure.

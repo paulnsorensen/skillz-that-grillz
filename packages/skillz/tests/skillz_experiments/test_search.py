@@ -16,6 +16,8 @@ from skillz_experiments.run._plan import _plan  # pyright: ignore[reportPrivateU
 from skillz_experiments.search import REFLECTION_MINIBATCH, Edit, search
 from skillz_experiments.search._engine import CheaperTie, overshoot, skip_limit
 
+from test_search_dedupe_edges import waiting_duplicate
+
 
 @pytest.mark.ac("skillz-pragmatic-autoimprove:AC-7")
 def test_search_runs_several_pareto_iterations_and_validates_only_gated_candidates() -> None:
@@ -185,12 +187,13 @@ def test_a_pair_that_gepa_asks_for_twice_at_once_runs_once(monkeypatch: pytest.M
     api = importlib.import_module("gepa.optimize_anything")
     calls: list[object] = []
     results: list[tuple[float, dict[str, object]]] = []
-    started = threading.Event()
+    started, release = threading.Event(), threading.Event()
+    waiting = waiting_duplicate(monkeypatch)
 
     def evaluate(_candidate: dict[str, str], example: object) -> tuple[float, dict[str, object]]:
         calls.append(example)
         started.set()
-        _ = threading.Event().wait(0.2)
+        assert release.wait(5)
         return 0.5, {"task_correct": 0.5}
 
     def twice(seed: dict[str, str], **kwargs: object) -> None:
@@ -198,8 +201,12 @@ def test_a_pair_that_gepa_asks_for_twice_at_once_runs_once(monkeypatch: pytest.M
         first = threading.Thread(target=lambda: results.append(evaluator(seed, "t1")))
         first.start()
         assert started.wait(5)
-        results.append(evaluator(seed, "t1"))
+        second = threading.Thread(target=lambda: results.append(evaluator(seed, "t1")))
+        second.start()
+        assert waiting.wait(5)
+        release.set()
         first.join()
+        second.join()
 
     monkeypatch.setattr(api, "optimize_anything", twice)
     _ = search({"SKILL.md": "v0"}, "prose", ["t1"], ["val1"], evaluate,

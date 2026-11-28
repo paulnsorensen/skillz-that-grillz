@@ -51,6 +51,8 @@ Do not treat this as a published `/skillz` mode.
    When the contract sets `min_token_saving`, the second pass is a token search in a new run directory.
    Run it on the result of the first pass, with `--search --objective tokens` and `--edit prose+cli`.
    Give `--objective tokens` on each `--search` call of that pass until its search budget approval.
+   When the first pass writes no patch, for example it stops with `cases-too-easy`, start the token pass from the unchanged target in a new run directory.
+   The token objective skips `cases-too-easy`. Keep the `claims.apply` and user-approval checks for any patch that exists.
 7. This repository has no deploy step. Do not install or sync the result to any installed copy.
 8. Run `just build` and fix any failure.
 

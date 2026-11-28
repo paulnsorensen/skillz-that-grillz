@@ -40,7 +40,11 @@ def search_objective(record: dict[str, object], given: str | None, search: bool,
     if given is not None and given not in get_args(Objective):
         raise ValueError("--objective must be quality or tokens")
     if record.get("plan_mode") == "search":
-        recorded = cast(Objective, record.get("objective"))
+        recorded = record.get("objective")
+        if recorded not in get_args(Objective):
+            raise CodedError("run-record-tampered", f"the run record holds the objective {recorded!r}, not quality or "
+                             + "tokens; create a new run")
+        recorded = cast(Objective, recorded)
         if given is not None and given != recorded:
             raise CodedError("run-config-differs", f"--objective {given} differs from the recorded objective {recorded}; "
                              + "resume with the recorded value or create a new run")
