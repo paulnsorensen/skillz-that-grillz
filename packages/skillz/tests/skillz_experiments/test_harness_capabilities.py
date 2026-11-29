@@ -51,6 +51,7 @@ def test_each_adapter_declares_one_capability_value_that_matches_its_class() -> 
         declared = capabilities(name)
         assert isinstance(declared, Capabilities), name
         assert declared.conversation == hasattr(adapter_class(name), "converse"), name
+        assert declared.capture == hasattr(adapter_class(name), "view"), name
         assert Configuration.supports_conversation(name) is declared.conversation
     assert journey_steps(capabilities("claude").steps) is claude_steps
     assert journey_steps(capabilities("codex").steps) is codex_steps
@@ -80,7 +81,7 @@ def test_the_offline_journey_stop_names_every_adapter_that_holds_a_conversation(
     with pytest.raises(CodedError) as caught:
         _ = Configuration.sizing_options_from_file(_role_file(tmp_path, COMMAND_ROLE), require_conversation=True)
     assert caught.value.code == "journey-unsupported"
-    assert str(caught.value).endswith(run_with(supporting("conversation")))
+    assert str(caught.value).endswith("run with --harness claude or codex")
     assert all(f" {name}" in str(caught.value) for name in supporting("conversation"))
 
 
@@ -112,7 +113,7 @@ def test_the_capture_stop_names_the_adapters_that_declare_capture(tmp_path: Path
     with pytest.raises(CodedError) as caught:
         _ = Configuration.sizing_options_from_file(_role_file(tmp_path, COMMAND_ROLE), require_capture=True)
     assert caught.value.code == "contract-capture-unsupported"
-    assert str(caught.value).endswith(run_with(supporting("capture")))
+    assert str(caught.value).endswith("run with --harness claude")
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
@@ -134,7 +135,7 @@ def test_the_surface_stop_names_each_adapter_that_runs_every_part(tmp_path: Path
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-4")
 def test_no_source_string_hard_codes_a_harness_fix() -> None:
-    pattern = re.compile(r"run with `?--harness claude")
+    pattern = re.compile(r"run with `?--harness claude|use the claude harness")
     found = [str(path.relative_to(SOURCE)) for path in sorted(SOURCE.rglob("*.py")) if pattern.search(path.read_text())]
     assert found == []
 

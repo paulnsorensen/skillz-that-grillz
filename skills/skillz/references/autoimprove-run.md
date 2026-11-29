@@ -20,7 +20,7 @@ A role file sets them per role instead. The adapter capability table in the harn
 SKILLZ=/absolute/path/to/installed/skillz
 TARGET=/absolute/path/to/target-skill
 MODEL=your-selected-model
-HARNESS=(--harness "$SELECTED_HARNESS")
+HARNESS=(--harness claude)  # Replace with the flags of the selected harness.
 OUT=$(mktemp -d)
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live
 ```

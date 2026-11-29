@@ -56,7 +56,7 @@ Make it a private directory with `mktemp -d`. The run refuses a directory that o
 ```bash
 SKILLZ=/absolute/path/to/installed/skillz
 OUT=$(mktemp -d)
-HARNESS=(--harness "$SELECTED_HARNESS")  # Or --harness-config FILE, or --harness command --command ARGV...
+HARNESS=(--harness claude)  # Or --harness codex, --harness-config FILE, or --harness command --command ARGV...
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target /path/to/skill --out "$OUT" --model MODEL "${HARNESS[@]}" --live
 ```
 
