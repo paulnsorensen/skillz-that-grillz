@@ -646,18 +646,23 @@ def test_a_costlier_tie_on_a_saturated_seed_keeps_the_seed(
 
 @pytest.mark.ac("gh-770:AC-1")
 @pytest.mark.ac("gh-770:AC-2")
-@pytest.mark.parametrize(("improved", "validated"), [(70, True), (71, False)])
+@pytest.mark.parametrize(("improved", "validated_child"), [(70, True), (71, False)])
 def test_a_cheaper_tie_needs_the_min_token_saving_margin_before_its_validation_pass(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
-        approvals: Callable[..., tuple[str, int]], improved: int, validated: bool) -> None:
+        approvals: Callable[..., tuple[str, int]], improved: int, validated_child: bool) -> None:
     """The seed uses 100 task tokens. A child at 70 saves exactly `min_token_saving`; a child at 71 saves less."""
     provider = _priced(BASE_SCORE=1.0, IMPROVED=improved)
     result = _finish(tmp_path, make_target, write_draft, approvals, provider,
                      {"min_token_saving": 0.3, "max_quality_loss": 0.05}, objective="tokens")
     assert provider.prompts
+    outcomes = cast(list[dict[str, object]], read(tmp_path / "run" / "run.json")["outcomes"])
+    validated = {item["search_candidate"] for item in outcomes
+                 if item.get("arm") == "search" and item.get("split") == "validation" and "search_candidate" in item}
+    assert len(validated) == (2 if validated_child else 1)  # the seed, plus the child only when the tie accepts
     comparisons = cast(list[dict[str, object]], cast(dict[str, object], result["search"]).get("comparisons", []))
-    assert bool(comparisons) is validated
-    expected: tuple[str, list[str]] = ("promote-cheaper", []) if validated else ("inconclusive", ["winner-equals-baseline"])
+    assert bool(comparisons) is validated_child
+    expected: tuple[str, list[str]] = (("promote-cheaper", []) if validated_child
+                                       else ("inconclusive", ["winner-equals-baseline"]))
     assert (_gate(result)["verdict"], _gate(result)["reasons"]) == expected
 
 def test_a_resume_flag_must_match_the_frozen_token_fields(
