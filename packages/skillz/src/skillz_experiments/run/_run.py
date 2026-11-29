@@ -31,15 +31,8 @@ from skillz_experiments._records import SCHEMA_VERSION, open_record, read, write
 from skillz_experiments._seed import SEED_NAME, check_draft, seed_cases, seed_document, seed_inferred, seed_projection, seed_summary
 from skillz_experiments.run._wedge_targets import seal, settle
 from skillz_experiments.gate import Statistics
-from skillz_experiments.harness import (
-    ClaudeOptions,
-    Configuration,
-    EnvironmentDiffers,
-    check_selection,
-    has_claude_sandbox,
-    host_report,
-    refuses_claude_options,
-)
+from skillz_experiments.harness import (ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report,
+                                        run_with, supporting)
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
 from skillz_experiments.run._baseline_pass import measure_baseline
 from skillz_experiments.run._continuation import Objective, approve_search, close_provider, search_objective
@@ -110,11 +103,11 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     resolved = resolve_statistics(contract, statistics_given or {})
     picked = search_objective({}, objective, search, resolved)
     kinds = scored_kinds(contract, requested_kinds)
-    captures = configuration.judge_captures() if configuration is not None else has_claude_sandbox(adapter)
+    captures = configuration.judge_captures() if configuration is not None else adapter in supporting("capture")
     for kind in kinds:
         if contract.kinds[kind].capture and not captures:
-            raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and only "
-                             + "the claude harness can show capture files to the judge; run with --harness claude")
+            raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and the judge role cannot "
+                             + f"show capture files to the judge; {run_with(supporting('capture'))}")
     journeys = set(contract.journey_kinds())
     extra = [] if requested_kinds else [kind for kind in journeys if kind not in kinds]
     plain = [kind for kind in kinds if kind not in journeys]
@@ -124,7 +117,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     if not Configuration.supports_conversation(task_adapter) and any(case.journey is not None and case.kind in evaluated for case in drafted):
         retry = "; or pass --kind task" if "task" in contract.kinds and "task" not in journeys else ""
         raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
-                         + f"run with --harness claude or codex{retry}")
+                         + f"{run_with(supporting('conversation'))}{retry}")
     check_draft(contract, target, drafted)
     cases = split_cases(drafted, split_seed, plain[0] if plain else None, [kind for kind in kinds if kind in journeys], extra)
     check_criteria(contract, cases)
@@ -196,8 +189,8 @@ def _check_arguments(adapter: HarnessName, configuration: Configuration | None, 
     if repeats is not None and repeats < 1:
         raise ValueError("repeats must be at least 1")
     given = {field: value for field, value in values.items() if value is not None}
-    if given and configuration is None and refuses_claude_options(adapter):
-        raise ValueError("--effort, --sandbox-read, and --sandbox-seconds apply only to --harness claude")
+    if given and configuration is None and adapter not in supporting("run_options"):
+        raise ValueError(f"--effort, --sandbox-read, and --sandbox-seconds apply only to --harness {' or '.join(supporting('run_options'))}")
     if given and (configuration is not None or factory is not None):
         raise ValueError("--effort, --sandbox-read, and --sandbox-seconds apply only to the built-in harness; "
                          + "set them in the supplied configuration")

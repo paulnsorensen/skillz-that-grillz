@@ -15,7 +15,8 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments._contract import load_contract, parse
-from skillz_experiments.harness import Configuration, has_claude_sandbox
+from skillz_experiments.harness import Configuration
+from skillz_experiments.harness._roles import has_claude_sandbox
 from skillz_experiments.harness._command import Command
 from skillz_experiments.harness._roles import adapter_class
 from skillz_experiments.run import run

@@ -8,6 +8,7 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case
 from skillz_experiments._budget import Budget
 from skillz_experiments.evaluation import CheckResult
+from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._check import Check
 
 if TYPE_CHECKING:
@@ -21,13 +22,8 @@ class Transport(Protocol):
     adapter name before any instance exists, so the caller never compares the name.
     """
 
-    # The adapter runs the Claude Code sandbox: as judge, it can show capture files to the judge.
-    claude_sandbox: ClassVar[bool]
-    # The contract surface tools that the adapter runs, or None when it runs every surface part. An adapter with a set
-    # runs no MCP config, agent, or companion.
-    surface_tools: ClassVar[frozenset[str] | None]
-    # A run-level `--effort`, `--sandbox-read`, or `--sandbox-seconds` flag is an error for this adapter.
-    refuses_claude_options: ClassVar[bool]
+    # The declared capabilities of the adapter. Every capability stop message derives from them.
+    capabilities: ClassVar[Capabilities]
 
     budget: Budget
     # The run role that this adapter serves. The harness sets it, and each claimed call and its seconds count under it.

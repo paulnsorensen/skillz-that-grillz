@@ -19,6 +19,7 @@ NEXT = ("Draft the journey cases in RUN/cases.draft.json: brief, max_turns, requ
         + ". Then ask the user to approve the contract and set its status to approved.")
 GATE = "evals/gates/journey.py"
 SCHEMA_PATH = "../references/schemas/autoimprove.schema.json"
+INVOCATION = "Use the {skill} skill at {path}."
 
 
 def scaffold(target: Path) -> dict[str, object]:
@@ -37,7 +38,8 @@ def scaffold(target: Path) -> dict[str, object]:
     source = files("skillz_experiments").joinpath("_journey_gate.py").read_text(encoding="utf-8")
     # Write `$schema` only when the target ships the schema file, so the path never dangles.
     schema = {SCHEMA_KEY: SCHEMA_PATH} if (target / "evals" / SCHEMA_PATH).resolve().is_file() else {}
-    contract = schema | {"schema_version": 1, "status": "draft", "skill": skill, "invocation": "/{skill}",
+    # A plain-language invocation works on every adapter: Claude Code reads `/name`, and Codex reads `$name`.
+    contract = schema | {"schema_version": 1, "status": "draft", "skill": skill, "invocation": INVOCATION,
                          "kinds": {"journey": {"grader": "journey", "gate": GATE, "rubric": RUBRIC.format(skill=skill)}}}
     gate.parent.mkdir(parents=True, exist_ok=True)
     with gate.open("x", encoding="utf-8") as handle:

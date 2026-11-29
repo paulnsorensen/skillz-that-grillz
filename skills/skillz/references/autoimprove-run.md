@@ -7,14 +7,22 @@ The user needs no contract or case manifest.
 
 Ask for the harness and model only when the user did not name them. Do not ask for keys or tokens.
 Use the installed archive. Put the run directory outside the target and keep it private.
-This example uses Claude. Use the options for the selected harness on every run call.
+Set `HARNESS` once to the flags of the selected harness. Pass `"${HARNESS[@]}"` on every run call.
 
-```sh
+- A built-in adapter: `HARNESS=(--harness claude)` or `HARNESS=(--harness codex)`.
+- A role file: `HARNESS=(--harness-config /absolute/path/to/harness.json)`.
+- Your own command: `HARNESS=(--harness command --command /absolute/path/to/wrapper)`.
+
+Only the `claude` adapter takes `--effort`, `--sandbox-read`, and `--sandbox-seconds`. Add them to `HARNESS`.
+A role file sets them per role instead. The adapter capability table in the harness reference lists what each adapter runs.
+
+```bash
 SKILLZ=/absolute/path/to/installed/skillz
 TARGET=/absolute/path/to/target-skill
 MODEL=your-selected-model
+HARNESS=(--harness "$SELECTED_HARNESS")
 OUT=$(mktemp -d)
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" --harness claude --live
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live
 ```
 
 On `cases-missing`, draft the cases at the path in the stop. Rerun the command.
@@ -22,8 +30,8 @@ On `cases-unapproved`, show the case question, full `case_hash`, and baseline es
 Ask one question to approve those cases and that budget together. Wait for the user's answer.
 Set `CASE_HASH` to the approved hash and `BASELINE_CALLS` to the approved call count.
 
-```sh
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" --harness claude --live \
+```bash
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live \
   --approve-cases "$CASE_HASH" --approve-budget "$BASELINE_CALLS"
 ```
 
@@ -45,8 +53,8 @@ Each `--search` call takes an objective. `--objective quality` is the default an
 Give the same `--objective` on each `--search` call until the search budget approval. Only that approval records it.
 After the approval, a resume keeps the recorded objective. A different `--objective` stops the resume.
 
-```sh
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" --harness claude --live --search
+```bash
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live --search
 ```
 
 Each `--search` call applies three checks in this order before it spends a search call.
@@ -62,8 +70,8 @@ Each `--search` call applies three checks in this order before it spends a searc
 
 Set `SEARCH_CALLS` to the approved search call count.
 
-```sh
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" --harness claude --live --search \
+```bash
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live --search \
   --approve-budget "$SEARCH_CALLS"
 ```
 
@@ -81,9 +89,9 @@ An improvement has two passes in this order. Each pass has its own baseline, app
 2. When the contract sets `min_token_saving`, run a token search on the result of the first pass.
    Apply the `candidate.patch` that `export` writes for the first pass. Then use a new run directory.
 
-```sh
+```bash
 OUT_TOKENS=$(mktemp -d)
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT_TOKENS" --model "$MODEL" --harness claude --live \
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT_TOKENS" --model "$MODEL" "${HARNESS[@]}" --live \
   --search --objective tokens
 ```
 

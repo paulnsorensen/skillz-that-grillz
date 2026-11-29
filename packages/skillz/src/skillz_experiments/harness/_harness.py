@@ -15,10 +15,15 @@ from skillz_experiments._budget import Budget
 from skillz_experiments.harness._claude import (NOTICE_CODES, TERMINAL_CODES, ClaudeLogin, ClaudeOptions,
                                               resolve_read_roots)
 from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
-from skillz_experiments.harness._roles import (BUILTIN_ADAPTERS, ROLES, Role, adapter_class, command_paths, has_claude_sandbox,
-                                               parse_role, parse_role_offline, unsupported_surface)
+from skillz_experiments.harness._capabilities import run_with
+from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES, Role, capabilities, command_paths,
+                                               has_claude_sandbox, parse_role, parse_role_offline, supporting,
+                                               surface_hint, unsupported_surface)
 from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._transport import Transport
+
+JOURNEY_UNSUPPORTED = "a journey case needs a task transport that can hold a conversation; "
+CAPTURE_UNSUPPORTED = "the selected kind declares capture, and the judge role cannot show capture files to the judge; "
 
 
 class EnvironmentDiffers(CodedError):
@@ -63,11 +68,9 @@ class Configuration:
         values, root = cls._role_values(path)
         roles = {name: parse_role_offline(value, root) for name, value in values.items()}
         if require_conversation and not cls.supports_conversation(roles["task"].adapter):
-            raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
-                             + "run with --harness claude or codex")
+            raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
         if require_capture and not has_claude_sandbox(roles["judge"].adapter):
-            raise CodedError("contract-capture-unsupported", "the selected kind declares capture, and only "
-                             + "the claude harness can show capture files to the judge; run with --harness claude")
+            raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))
         return roles["task"].options
 
     @classmethod
@@ -147,8 +150,8 @@ class Configuration:
 
     @staticmethod
     def supports_conversation(adapter: str) -> bool:
-        """Return whether an adapter can run a journey in one live conversation."""
-        return hasattr(adapter_class(adapter), "converse")
+        """Return whether an adapter declares that it runs a journey in one live conversation."""
+        return capabilities(adapter).conversation
 
     @staticmethod
     def claude_preflight_calls(identity: object) -> int:
@@ -185,7 +188,7 @@ class Harness:
         task = configuration.roles["task"].adapter
         if surface is not None and (parts := unsupported_surface(task, surface)):
             raise CodedError("contract-surface-unsupported", f"the {task} task role cannot run the contract surface "
-                             + f"part(s) {', '.join(parts)}; the claude harness runs every part, so run with --harness claude")
+                             + f"part(s) {', '.join(parts)}; {surface_hint(surface)}")
         self.configuration = configuration
         self.identity = configuration.identity()
         self.transports: dict[str, Transport] = {}
@@ -269,9 +272,13 @@ class Harness:
     def evaluate(self, candidate: Candidate, case: Case, *, holdout: bool = False,
                  checks: CheckMemo) -> dict[str, object]:
         self._unchanged()
+        task = self.configuration.roles["task"].adapter
+        declared = capabilities(task) if task in ADAPTERS else None  # A role outside ADAPTERS declares nothing.
+        if case.journey is not None and declared is not None and not declared.conversation:
+            raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
         return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,
                         simulator=self.transports.get("simulator"), checks=checks,
-                        steps=journey_steps(self.configuration.roles["task"].adapter))
+                        steps=journey_steps(declared.steps if declared is not None else None))
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
                *, holdout: bool = False, schema: dict[str, object] | None = None) -> dict[str, object]:

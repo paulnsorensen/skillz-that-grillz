@@ -38,4 +38,11 @@ An empty TMPDIR `.git` directory does not establish a Git repository. AC-1 requi
 - **Alternatives rejected:** A second entry point or `.pyz` (option 1). It adds a tracked 5 MB bundle, a wedge target, and a second command to ship. It also ends the one-bundle-is-its-own-wrapper recipe (`harness-recipes.md`). No change (option 3). It leaves the vendor name in the composition root.
 - **Consequences:** The command line is unchanged: `skillz-experiment harness-wrapper gemini`. The CLI still lists the group. A user who wants no wrapper command needs option 1 later; the `register` seam makes that move small.
 
-_Source: PR #690 review, approved guard fix, and model-free Linux regression · Updated: 2026-11-08_
+### ADR-005: Each adapter declares its capabilities as one data value  [status: accepted]
+
+- **Context:** The capabilities sat in three class variables, a `hasattr(cls, "converse")` probe, and a step-renderer map keyed by adapter name. The stop messages named a harness by hand, and they disagreed: the evaluator said `claude` for a journey case, and the run said `claude or codex`.
+- **Decision:** `harness/_capabilities.py` defines a frozen `Capabilities` value: surface tools, capture, conversation, step dialect, and run options. Each adapter class declares one as `capabilities`. `_roles.supporting(feature)` lists the adapters with a feature, and `run_with(names)` renders the fix. The barrel exports both. Each capability stop message renders its fix from them. The evaluator names no harness, and `Harness.evaluate` stops a journey case on a task role without conversation before the evaluator runs. A test renders the capability table in `skills/skillz/references/experiment-harness.md` from the code and fails on a difference.
+- **Alternatives rejected:** Keep the class variables and fix only the strings (the next adapter repeats the drift). An adapter registry (ADR-002 still holds: three static adapters need none). A generated docs table (a test pin is enough for three rows and keeps the docs hand-edited).
+- **Consequences:** A new adapter states its capabilities in one place. The command adapter protocol is unchanged. A change to harness code changes the engine hash, so a run that an earlier runner froze does not resume.
+
+_Source: PR #690 review, approved guard fix, and model-free Linux regression; harness-neutrality audit of 2026-11-29 · Updated: 2026-11-29_

@@ -2,8 +2,9 @@
 
 Read this reference when the user wants to run experiments through Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, or Pi.
 Each recipe uses the `command` adapter. The harness reference describes the protocol.
-Facts come from vendor documentation read on 2026-10-11. Flags change between releases.
-Check each flag with `--help` before you rely on it.
+Facts come from vendor documentation read on 2026-10-11 and checked again on 2026-11-29. Flags change between releases.
+Check each flag with `--help` before you rely on it. A fact that no vendor page states is marked unverified.
+Each skill in a recipe loads from the staged `<workspace>/.agents/skills/<skill>` copy. The capability table in the harness reference lists what each adapter runs.
 
 ## Gemini CLI (reference wrapper, not verified live)
 
@@ -40,7 +41,8 @@ A `node` binary must sit next to `gemini` or in a searched directory.
 - Headless flag: `gemini -p TEXT`. The wrapper sends the prompt on stdin and adds `-s`, `--approval-mode=yolo`, `-o stream-json`, and `-m MODEL`.
 - Sandbox: Gemini CLI native sandbox, selected with `GEMINI_SANDBOX`.
 - Skill directory: workspace `.agents/skills/`.
-- Login reuse: Gemini CLI reuses its cached Google login, the file `~/.gemini/oauth_creds.json`. The wrapper links this one file into a temporary home and copies no credential.
+- Login reuse: Gemini CLI reuses its cached Google login, the file `~/.gemini/oauth_creds.json`. The wrapper links this one file into a temporary home and copies no credential. The current authentication page names neither this file nor `GOOGLE_GENAI_USE_GCA`, so both stay unverified on 2026-11-29.
+- Folder trust: headless mode stops on an untrusted folder, and `--skip-trust` skips the check. The wrapper does not pass `--skip-trust`. Whether a runner workspace counts as trusted is unverified on a live host.
 
 ### Sandbox runtime dependency
 
@@ -113,31 +115,33 @@ The runner probe checks the `sandbox` operation only. It does not check the sand
 
 ### GitHub Copilot CLI
 
-- Headless flag: `copilot -p PROMPT` (long form `--prompt`), which exits after the prompt.
-- Sandbox: built-in sandbox with a proxy certificate authority (`copilot help sandbox`, `copilot sandbox ca`). The Linux platform list is unverified.
-- Skill directory: project `.agents/skills/`.
-- Login reuse: `copilot login` stores the token in the system credential store. Without one, it uses `~/.copilot/` (or `COPILOT_HOME`). A token in `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` also works. The runner passes no environment variables to the wrapper.
+- Headless flag: `copilot -p PROMPT` (long form `--prompt`), which exits after the prompt. `--output-format json` prints JSONL. The docs give an event schema only for `workflow run`.
+- Sandbox: built-in sandbox with a proxy certificate authority (`copilot help sandbox`, `copilot sandbox ca`). `copilot help sandbox` lists the Linux prerequisites.
+- Skill directory: project `.agents/skills/`. `/NAME` invokes a skill.
+- Login reuse: `copilot login` stores the token in the system credential store. Without one, it uses `~/.copilot/` (or `COPILOT_HOME`). A token in `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` also works, but a classic `ghp_` token does not. The runner passes no environment variables to the wrapper.
 
 ### Cursor CLI
 
-- Headless flag: `agent -p` (print mode). Add `--force` to apply file changes. Use `--output-format` to choose the output shape.
-- Sandbox: Landlock on Linux with a Bubblewrap fallback. It covers shell commands only. The agent can rerun a failed command outside the sandbox after review. Check the run mode before you trust it.
-- Skill directory: project `.agents/skills/` and `.cursor/skills/`.
+- Headless flag: `agent -p` (print mode). Add `--force` to apply file changes. `--output-format text|json|stream-json` needs `-p`.
+- Sandbox: Landlock and seccomp on Linux (kernel 6.2 or later). `--sandbox enabled|disabled` selects it, and `agent sandbox run` runs one command in it. It covers shell commands only. The agent can rerun a failed command outside the sandbox after review. Check the run mode before you trust it.
+- Skill directory: `.cursor/skills/`. Whether the CLI also loads `.agents/skills/` is unverified on 2026-11-29.
 - Login reuse: the docs show `CURSOR_API_KEY` for scripts. Headless reuse of a subscription login is unverified.
 
 ### OpenCode
 
-- Headless flag: `opencode run MESSAGE`, with `-m provider/model`.
+- Headless flag: `opencode run MESSAGE`, with `-m provider/model`. `--format json` prints JSONL events.
+  Without `--auto`, the run rejects every permission request. `--auto` approves each request that the configuration does not deny.
 - Sandbox: none found in the documentation. Run it inside an outer sandbox, such as a container with no network.
-- Skill directory: project `.agents/skills/<name>/SKILL.md`. OpenCode also walks up to the git worktree root and loads user skills from `~/.agents/skills/`.
-- Login reuse: `opencode auth login` stores credentials in `~/.local/share/opencode/auth.json`. Mount that file read-only into the outer sandbox only if you accept the exposure.
+- Skill directory: project `.agents/skills/<name>/SKILL.md`, `.opencode/skills/`, and `.claude/skills/`. OpenCode searches up to the filesystem root and loads user skills from `~/.agents/skills/`. The model loads a skill by its ID, or the user writes `@ID`.
+- Login reuse: OpenCode 2 stores credentials in a `credential` table in its database. It imports the legacy `~/.local/share/opencode/auth.json` once. Mount the credential store read-only into the outer sandbox only if you accept the exposure.
 
 ### Pi
 
 - Headless flag: `pi --print PROMPT` (short `-p`). Use `--mode json` for structured output.
 - Sandbox: none found in the documentation. Run it inside an outer sandbox. The Pi containerization guide warns that mounting `~/.pi/agent` exposes credentials.
-- Skill directory: project `.agents/skills/`, found from the working directory up to the repository root.
-- Login reuse: `/login` saves the credential in `auth.json` under `~/.pi/agent` (`PI_CODING_AGENT_DIR` moves it). The guide advises against a real credential inside the sandbox. Use a placeholder token where the sandbox tool supports one.
+- Skill directory: project `.agents/skills/`, found from the working directory up to the repository root. In print and JSON mode, Pi skips project skills unless you pass `--approve` or set `defaultProjectTrust: always`. `/skill:NAME` forces a skill.
+- Login reuse: `/login` saves the credential under `~/.pi/agent` (`PI_CODING_AGENT_DIR` moves it). The file name `auth.json` is unverified on 2026-11-29. The guide advises against a real credential inside the sandbox. Use a placeholder token where the sandbox tool supports one.
+- Source: the project moved from `badlogic/pi-mono` to `earendil-works/pi`.
 
 ## Limits
 
