@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+import pytest
 from typing_extensions import override
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -367,6 +369,76 @@ class ValidateBodyTest(unittest.TestCase):
     def test_clean_body_passes(self) -> None:
         body = "Ask via your harness's interactive-prompt mechanism; if none, ask in plain text.\n"
         self.assertEqual(self._body_errors(body), [])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-1")
+    def test_non_claude_token_outside_scope_fails(self) -> None:
+        # No host is the default: a token that only another host understands is
+        # as coupled as a Claude Code tool name.
+        cases = {
+            "Dispatch the reviewer with spawn_agent.": "spawn_agent",
+            "Record the steps with update_plan.": "update_plan",
+            "Fan out with task(reviewer) calls.": "task(...)",
+            "Run it with run_shell_command.": "run_shell_command",
+            "Confirm with ask_user first.": "ask_user",
+            "Load it with /skill:review.": "/skill:<name>",
+        }
+        for body, label in cases.items():
+            with self.subTest(token=label):
+                errors = self._body_errors(body)
+                self.assertEqual(len(errors), 1, f"{label!r} body should yield one error, got {errors}")
+                self.assertIn(label, errors[0])
+                self.assertIn("harness-neutral", errors[0])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-2")
+    def test_token_scoped_to_its_host_passes(self) -> None:
+        cases = (
+            "## Codex only\n\nDispatch the reviewer with spawn_agent.\n",
+            "### Zed\n\nDispatch the reviewer with spawn_agent.\n",
+            "On Codex, dispatch the reviewer with spawn_agent.\n",
+            "- Gemini CLI: run it with run_shell_command.\n",
+            "## OMP fallback\n\nFan out with task(reviewer) calls.\n",
+            "On Pi, load it with /skill:review.\n",
+            "## Codex: update_plan\n",
+        )
+        for body in cases:
+            with self.subTest(body=body):
+                self.assertEqual(self._body_errors(body), [])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-2")
+    def test_scope_of_another_host_does_not_exempt(self) -> None:
+        # A section scoped to one host exempts only the tokens that host owns.
+        cases = {
+            "## Claude Code only\n\nDispatch with spawn_agent.\n": "spawn_agent",
+            "## Codex only\n\nAsk via AskUserQuestion.\n": "AskUserQuestion",
+            "On Codex, run it with run_shell_command.\n": "run_shell_command",
+            "Use the Gemini model to run_shell_command.\n": "run_shell_command",
+            "Then run copilot plugin install x.\n": "copilot plugin",
+        }
+        for body, label in cases.items():
+            with self.subTest(token=label):
+                errors = self._body_errors(body)
+                self.assertEqual(len(errors), 1, f"{body!r} should yield one error, got {errors}")
+                self.assertIn(label, errors[0])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-3")
+    def test_every_host_in_the_table_can_scope_a_section_and_a_line(self) -> None:
+        owners = {host for _, _, hosts in validate_skills.HOST_TOKENS for host in hosts}
+        self.assertLessEqual(owners, set(validate_skills.HOST_LABELS))
+        for pattern, _, hosts in validate_skills.HOST_PATTERNS:
+            token = pattern.pattern
+            for host in hosts:
+                with self.subTest(token=token, host=host):
+                    line = f"uses {self._sample(pattern)}."
+                    self.assertEqual(len(self._body_errors(line)), 1)
+                    self.assertEqual(self._body_errors(f"## {host} only\n\nIt {line}\n"), [])
+                    self.assertEqual(self._body_errors(f"- On {host}, it {line}\n"), [])
+
+    @staticmethod
+    def _sample(pattern: re.Pattern[str]) -> str:
+        samples = ("AskUserQuestion", "TodoWrite", "TaskCreate", "ExitPlanMode", "claude mcp add", "/plugin",
+                   "spawn_agent", "update_plan", "request_user_input", "task(x)", "/skill:x", "ask_user",
+                   "read_bash", "copilot mcp", "write_todos", "run_shell_command", "gemini extensions install")
+        return next(sample for sample in samples if pattern.search(sample))
 
 
 if __name__ == "__main__":

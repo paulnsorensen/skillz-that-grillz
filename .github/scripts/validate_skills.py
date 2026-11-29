@@ -13,9 +13,8 @@ Per-file checks:
 - name is kebab-case, 1-64 chars, no leading/trailing/consecutive hyphens.
 - name matches the parent directory name.
 - description is at most 1024 characters (Codex enforces this limit).
-- Body carries no Claude-only tool names (AskUserQuestion, TodoWrite) or
-  harness-coupled CLI fragments (`claude mcp add`, `/plugin`) outside an
-  explicitly Claude-Code-scoped section — skill bodies are portable.
+- Body carries no host-specific tool name or CLI fragment (HOST_TOKENS) outside
+  a section or line scoped to a host that owns it — skill bodies are portable.
 
 Exit 0 on success, 1 on any failure.
 """
@@ -53,42 +52,69 @@ NAME_RE = re.compile(r"^(?!-)(?!.*--)[a-z0-9-]{1,64}(?<!-)$")
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\s*(\r?\n|\Z)", re.DOTALL)
 DESCRIPTION_MAX_LEN = 1024
 
-# Claude-only tool names and harness-coupled fragments that break portability
-# when baked into a skill BODY as instruction logic. They are allowed only
-# inside an explicitly per-harness ("Claude Code"-scoped) section, where the
-# coupling is deliberate and labelled. Each entry maps a compiled pattern to a
-# human label for the error message.
-#   - AskUserQuestion / TodoWrite: Claude-Code-only tools; other harnesses
-#     have no such tool, so body logic that names them silently no-ops.
-#   - `claude mcp add`: a Claude-Code CLI invocation.
-#   - `/plugin`: a Claude-Code slash command. The negative lookahead keeps
-#     documentation paths like `/reference/plugins/` and `/plugin-dev` from
-#     matching — only the bare command does.
-HARNESS_COUPLED_PATTERNS = [
-    (re.compile(r"\bAskUserQuestion\b"), "AskUserQuestion (Claude-only tool)"),
-    (re.compile(r"\bTodoWrite\b"), "TodoWrite (Claude-only tool)"),
-    (re.compile(r"claude\s+mcp\s+add"), "`claude mcp add` (Claude Code CLI)"),
-    (re.compile(r"/plugin(?![\w/-])"), "`/plugin` (Claude Code slash command)"),
+# Host scope labels. A markdown heading whose TEXT carries a host's label scopes
+# its section to that host — e.g. "## Claude Code only", "### Codex fallback".
+# A label must be unambiguous: a bare "Claude" or "Gemini" names a model, not a
+# host, so those labels need the product name ("Claude Code", "Gemini CLI") or
+# an "-only" suffix.
+HOST_LABELS = {
+    "Claude Code": r"claude[ -](?:code|only)",
+    "Codex": r"codex",
+    "Copilot CLI": r"copilot[ -](?:cli|only)|github[ -]copilot",
+    "Gemini CLI": r"gemini[ -](?:cli|only)",
+    "OMP": r"omp|oh-my-pi",
+    "Pi": r"pi",
+    "Zed": r"zed",
+}
+
+# Host-specific tool names and CLI fragments that break portability when baked
+# into a skill BODY as instruction logic: another host has no such tool, so the
+# instruction silently no-ops there. Each entry is (pattern, label, owning hosts).
+# A token is allowed only where the section or line scopes to one of its owners.
+# No host is the default. Only names unique to the listed hosts belong here; a
+# generic word (`task`, `bash`, `question`, `shell`) would flag plain prose.
+# Sources (checked 2026-11-29): code.claude.com/docs/en/tools-reference,
+# github.com/openai/codex codex-rs/core/src/tools/handlers, zed.dev/docs/ai/tools,
+# geminicli.com/docs/reference/tools, the GitHub Copilot CLI command reference,
+# and the oh-my-pi and pi-mono skill docs.
+#   - `/plugin`: the negative lookahead keeps documentation paths like
+#     `/reference/plugins/` and `/plugin-dev` from matching — only the bare
+#     command does.
+HOST_TOKENS = [
+    (r"\bAskUserQuestion\b", "AskUserQuestion (Claude Code tool)", ("Claude Code",)),
+    (r"\bTodoWrite\b", "TodoWrite (Claude Code tool)", ("Claude Code",)),
+    (r"\bTask(?:Create|Get|List|Update)\b", "TaskCreate/TaskUpdate (Claude Code tools)", ("Claude Code",)),
+    (r"\b(?:Enter|Exit)PlanMode\b", "EnterPlanMode/ExitPlanMode (Claude Code tools)", ("Claude Code",)),
+    (r"claude\s+mcp\s+add", "`claude mcp add` (Claude Code CLI)", ("Claude Code",)),
+    (r"/plugin(?![\w/-])", "`/plugin` (Claude Code slash command)", ("Claude Code",)),
+    (r"\bspawn_agent\b", "spawn_agent (Codex and Zed tool)", ("Codex", "Zed")),
+    (r"\bupdate_plan\b", "update_plan (Codex tool)", ("Codex",)),
+    (r"\brequest_user_input\b", "request_user_input (Codex tool)", ("Codex",)),
+    (r"\btask\(", "`task(...)` (OMP and Copilot CLI tool)", ("OMP", "Copilot CLI")),
+    (r"/skill:", "`/skill:<name>` (Pi and OMP command)", ("Pi", "OMP")),
+    (r"\bask_user\b", "ask_user (Copilot CLI and Gemini CLI tool)", ("Copilot CLI", "Gemini CLI")),
+    (r"\b(?:read|write|stop|list)_bash\b", "read_bash/write_bash (Copilot CLI tools)", ("Copilot CLI",)),
+    (r"\bcopilot\s+(?:mcp|plugin)\b", "`copilot mcp`/`copilot plugin` (Copilot CLI)", ("Copilot CLI",)),
+    (r"\bwrite_todos\b", "write_todos (Gemini CLI tool)", ("Gemini CLI",)),
+    (r"\brun_shell_command\b", "run_shell_command (Gemini CLI tool)", ("Gemini CLI",)),
+    (r"gemini\s+extensions\s+install", "`gemini extensions install` (Gemini CLI)", ("Gemini CLI",)),
 ]
 
-# A markdown heading is treated as explicitly per-harness when its TEXT carries
-# one of these labels — e.g. "## Claude Code only", "### Claude-only fallback".
-# A bare mention of "Claude" is deliberately NOT enough: the scope must be
-# unambiguous so the coupling reads as intentional. The heading match stays
-# loose because a heading naming Claude Code is, by construction, a scope label.
-CLAUDE_SCOPE_HEADING_RE = re.compile(r"claude[ -]code|claude[ -]only", re.IGNORECASE)
+HOST_SCOPE_HEADING = {host: re.compile(rf"\b(?:{label})\b", re.IGNORECASE) for host, label in HOST_LABELS.items()}
 
-# The per-LINE exemption (a coupled token allowed because the line itself scopes
-# to Claude Code) is anchored to a lead-in phrase: the scope label must OPEN the
-# line — "On Claude Code, ...", "Claude Code only: ...", "Claude-only fallback,".
-# An optional leading list marker / blockquote (`- `, `* `, `> `) is tolerated so
-# a bulleted per-harness clause still qualifies. The anchor matters: without it a
-# bare `claude-code` substring appearing for an UNRELATED reason — e.g. the Serena
+# The per-LINE exemption (a token allowed because the line itself scopes to a
+# host) is anchored to a lead-in phrase: the host label must OPEN the line —
+# "On Codex, ...", "Claude Code only: ...", "Gemini-only fallback,". An optional
+# leading list marker / blockquote (`- `, `* `, `> `) is tolerated so a bulleted
+# per-host clause still qualifies. The anchor matters: without it a bare
+# `claude-code` substring appearing for an UNRELATED reason — e.g. the Serena
 # context NAME `claude-code` in a config table — would silently exempt that line
 # from the body gate, the exact whitewash class this gate exists to stop.
-CLAUDE_SCOPE_LINE_RE = re.compile(
-    r"(?im)^\s{0,3}(?:[-*>]\s+)?(?:on\s+)?claude[ -](?:code|only)\b[ ,:-]"
-)
+HOST_SCOPE_LINE = {
+    host: re.compile(rf"(?i)^\s{{0,3}}(?:[-*>]\s+)?(?:on\s+)?(?:{label})\b[ ,:-]")
+    for host, label in HOST_LABELS.items()
+}
+HOST_PATTERNS = [(re.compile(pattern), label, hosts) for pattern, label, hosts in HOST_TOKENS]
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*)$")
 
 
@@ -174,38 +200,38 @@ def validate_frontmatter(path: Path) -> list[str]:
     return errors
 
 
-def validate_body(path: Path) -> list[str]:
-    """Reject Claude-only tools and harness-coupled CLI fragments in the body.
+def _scoped_hosts(patterns: dict[str, re.Pattern[str]], text: str) -> set[str]:
+    return {host for host, pattern in patterns.items() if pattern.search(text)}
 
-    A skill body is portable instruction text consumed by every harness
-    (Claude Code, Codex, opencode). Naming a Claude-only tool or CLI there
-    silently breaks on the others. Such tokens are allowed only inside a
-    section whose heading explicitly scopes to Claude Code, or on a line whose
-    leading text scopes to Claude Code (a "On Claude Code, ..." / "Claude Code
-    only: ..." lead-in — not a bare `claude-code` substring elsewhere on the
-    line, which may be an unrelated context/config name).
+
+def validate_body(path: Path) -> list[str]:
+    """Reject host-specific tools and CLI fragments in the body.
+
+    A skill body is portable instruction text consumed by every harness.
+    Naming one host's tool or CLI there silently breaks on the others. Such a
+    token is allowed only inside a section whose heading scopes to a host that
+    owns it, or on a line whose leading text scopes to such a host (an "On
+    Codex, ..." / "Claude Code only: ..." lead-in — not a bare `claude-code`
+    substring elsewhere on the line, which may be an unrelated config name).
     """
     text = path.read_text(encoding="utf-8")
     match = FRONTMATTER_RE.match(text)
     body = text[match.end():] if match else text
 
     errors: list[str] = []
-    section_is_scoped = False
+    section: set[str] = set()
     for line in body.splitlines():
         heading = HEADING_RE.match(line)
         if heading:
-            section_is_scoped = bool(CLAUDE_SCOPE_HEADING_RE.search(heading.group(2)))
-            if section_is_scoped:
-                continue
-            # An unscoped heading is still body text: a coupled token planted in
-            # the heading itself (e.g. "## Use AskUserQuestion") must be flagged,
-            # not skipped. Fall through to the token scan below.
-        if section_is_scoped or CLAUDE_SCOPE_LINE_RE.search(line):
-            continue
-        for pattern, label in HARNESS_COUPLED_PATTERNS:
-            if pattern.search(line):
+            # A heading is body text too: its own scope covers it, and a token in
+            # an unscoped heading (e.g. "## Use AskUserQuestion") is flagged.
+            section = _scoped_hosts(HOST_SCOPE_HEADING, heading.group(2))
+        scoped = section | _scoped_hosts(HOST_SCOPE_LINE, line)
+        for pattern, label, hosts in HOST_PATTERNS:
+            if pattern.search(line) and not scoped.intersection(hosts):
                 errors.append(
-                    f"{path}: body uses {label} outside a Claude-Code-scoped section — skill bodies must be harness-neutral"
+                    f"{path}: body uses {label} outside a section or line scoped to {' or '.join(hosts)}"
+                    + " — skill bodies must be harness-neutral"
                 )
     return errors
 

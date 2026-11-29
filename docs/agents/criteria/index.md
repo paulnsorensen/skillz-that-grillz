@@ -182,6 +182,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [skillz-search-free-repeats](./skillz-search-free-repeats.md) — skillz-search-free-repeats: free repeats and skipped minibatches do not end the search
 - [skillz-search-token-tie](./skillz-search-token-tie.md) — skillz-search-token-tie: a token-rule search can find a cheaper candidate on saturated cases
 - [skillz-wedge-first-class](./skillz-wedge-first-class.md) — skillz-wedge-first-class: wedge first-class in autoimprove
+- [validation-harness-neutral](./validation-harness-neutral.md) — validation-harness-neutral: skill validation names no default host
 - [wedge-site-layer-cache](./wedge-site-layer-cache.md) — wedge-site-layer-cache: reuse a verified site layer instead of a fresh install on every build
 - [wedge-skill-packaging](./wedge-skill-packaging.md) — wedge-skill-packaging: wedge skill packaging
 <!-- HALLOUMINATE:INDEX-END -->
