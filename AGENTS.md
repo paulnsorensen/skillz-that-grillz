@@ -57,6 +57,8 @@ of truth for repo-local skills (tooling for work on this repository only).
   Retargeting does not repair unrelated history or remove built archives from a branch cut from `dist`.
 - The `close linked issues` workflow runs on pushes to `main` and closes referenced same-repo issues.
   GitHub auto-closes linked issues only on merges to the default branch (`dist`).
+  The pushed squash commit message is the closing authority. It never reads a pull request body.
+  It also closes the sidebar links of the merged pull request whose `merge_commit_sha` is that commit.
 - Audit branch targets when adding bots, schedules, manual jobs, or release jobs.
   Do not replace event merge refs or release tags with `main` in validation or release checkouts.
 

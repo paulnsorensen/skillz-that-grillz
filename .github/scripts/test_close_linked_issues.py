@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import TypedDict, cast
@@ -66,6 +67,69 @@ def graphql_call(pr_number: int, nodes: list[dict[str, object]]) -> GhCall:
         ],
         stdout=json.dumps(payload),
     )
+
+
+def pulls_call(sha: str, *pages: list[dict[str, object]]) -> GhCall:
+    """Return the paginated `commits/{sha}/pulls` call; each page is one JSON array."""
+    return gh_call(
+        ["api", "--paginate", "--slurp", f"repos/{REPO}/commits/{sha}/pulls?per_page=100"],
+        stdout=json.dumps(list(pages)),
+    )
+
+
+def close_calls(number: int, comment: str) -> list[GhCall]:
+    """Return the fetch, comment, and close calls for an open issue."""
+    return [
+        gh_call(["api", f"repos/{REPO}/issues/{number}"], stdout=json.dumps({"number": number, "state": "open"})),
+        gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/{number}/comments", "-f", f"body={comment}"]),
+        gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/{number}",
+                 "-f", "state=closed", "-f", "state_reason=completed"]),
+    ]
+
+
+def merged_pr(number: int, sha: str, body: str = "") -> dict[str, object]:
+    return {"number": number, "state": "closed", "merged_at": "2026-11-28T10:09:59Z", "merge_commit_sha": sha,
+            "base": {"ref": "main"}, "body": body}
+
+
+# Shapes of real squash commits on `main`: GitHub squash #773 (8bcc3f343) and Mergify
+# queue merge #758 (49a9c543e). Both hold the PR body, bot blocks, and a trailer.
+GITHUB_SQUASH = """feat(skillz): warn about a weak search before the search budget question (#773)
+
+## What changed
+
+The run warns before it asks the search budget question. Fixes #771.
+
+## Checklist
+
+- [x] Base branch is `main`, not `dist`
+- [x] Conventional Commits PR title (`feat:`, `fix:`, `chore:`, `docs:`, ...)
+
+<!-- devin-review-badge-begin -->
+<a href="https://app.devin.ai/review"><picture><img alt="Devin Review"></picture></a>
+<!-- devin-review-badge-end -->
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+"""
+MERGIFY_SQUASH = """feat(skillz)!: report baseline before optional search (#758)
+
+## Why
+
+The user can decide whether to search for a patch. Fixes #756.
+
+<!-- This is an auto-generated comment: release notes by coderabbit.ai -->
+## Summary by CodeRabbit
+* Fixes #888 in the summary text
+<!-- end of auto-generated comment: release notes by coderabbit.ai -->
+
+- [x] No secrets or credentials added
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+"""
 
 
 class CloseLinkedIssuesParserTest(unittest.TestCase):
@@ -148,6 +212,34 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
     def test_comment_markers_inside_inline_code_do_not_hide_text(self) -> None:
         self.assertEqual(self._extract("Use the `<!--` marker. Fixes #5. End with `-->`."), [5])
 
+    def test_spaced_divider_parses_in_linear_time(self) -> None:
+        # The old fence regex took about 0.7 s at 22 dashes and grew 16x per 4 more.
+        divider = "  ".join("-" * 40)
+        started = time.perf_counter()
+        self.assertEqual(self._extract(f"{divider}\n" * 50 + "Fixes #7"), [7])
+        self.assertLess(time.perf_counter() - started, 1.0)
+
+    def test_code_span_continues_across_quoted_lines(self) -> None:
+        self.assertEqual(self._extract("> Use `the literal text\n> Fixes #123` here."), [])
+        self.assertEqual(self._extract("> Use `x\n> Fixes #123` here.\n\nFixes #4"), [4])
+
+    def test_deeper_quote_starts_a_new_block_for_code_spans(self) -> None:
+        self.assertEqual(self._extract("Rename ` key\n> Run `Fixes #3` now"), [])
+
+    def test_backtick_inside_html_comment_cannot_open_a_code_span(self) -> None:
+        text = "<!-- The ` character is significant -->\nUse `Fixes #123` as an example."
+        self.assertEqual(self._extract(text), [])
+        self.assertEqual(self._extract("<!-- a ` b -->\nFixes #6"), [6])
+
+    def test_unclosed_inline_comment_is_literal_text(self) -> None:
+        self.assertEqual(self._extract("Fixes #8 <!-- open <!-- again"), [8])
+
+    def test_unclosed_fence_ends_with_its_quote_or_list_item(self) -> None:
+        self.assertEqual(self._extract("> ~~~sh\n> echo hello\n\nFixes #123"), [123])
+        self.assertEqual(self._extract("> ~~~sh\n> Fixes #1\nFixes #2"), [2])
+        self.assertEqual(self._extract("- ```\n  echo\n\nFixes #123"), [123])
+        self.assertEqual(self._extract("- ```\n  Fixes #1\n\n  Fixes #2\nFixes #3"), [3])
+
     def test_graphql_node_filter_keeps_only_open_same_repo_int_numbers(self) -> None:
         nodes: list[dict[str, object]] = [
             {"number": 1, "state": "OPEN", "repository": {"nameWithOwner": REPO.upper()}},
@@ -206,44 +298,83 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             remaining = cast(list[GhCall], json.loads(state.read_text(encoding="utf-8")))
             return result, remaining
 
-    def test_mergify_squash_merge_closes_keyword_and_sidebar_issues(self) -> None:
+    def test_github_squash_message_closes_its_issue(self) -> None:
+        sha = "8bcc3f3430000000000000000000000000000000"
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": GITHUB_SQUASH}]}
+        result, remaining = self._run_script(event, [
+            pulls_call(sha, [merged_pr(773, sha)]),
+            graphql_call(773, []),
+            *close_calls(771, "Closed by #773 (`8bcc3f34`) merged into `main`."),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_mergify_squash_message_closes_its_issue_and_sidebar_links(self) -> None:
         sha = "49a9c54300000000000000000000000000000000"
-        event: dict[str, object] = {
-            "ref": "refs/heads/main",
-            "commits": [{"id": sha, "message": "feat(skillz)!: baseline first (#758)\n\nTrimmed squash body."}],
-        }
-        prs = [
-            # Mergify temporary queue draft PR must be ignored even if returned.
-            {
-                "number": 999,
-                "base": {"ref": "main"},
-                "merged_at": "2026-11-28T10:09:00Z",
-                "user": {"login": "mergify[bot]"},
-                "head": {"ref": "mergify/merge-queue/abc"},
-                "body": "Fixes #888",
-            },
-            # Real merged PR targeting main.
-            {
-                "number": 758,
-                "base": {"ref": "main"},
-                "merged_at": "2026-11-28T10:09:59Z",
-                "user": {"login": "paulnsorensen"},
-                "head": {"ref": "t3/skillz-baseline-first-756"},
-                "body": "Fixes #756. Also fixes #758 (self).",
-            },
-        ]
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": MERGIFY_SQUASH}]}
         sidebar: list[dict[str, object]] = [{"number": 760, "state": "OPEN", "repository": {"nameWithOwner": REPO}}]
         result, remaining = self._run_script(event, [
-            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout=json.dumps(prs)),
+            pulls_call(sha, [merged_pr(758, sha)]),
             graphql_call(758, sidebar),
-            gh_call(["api", f"repos/{REPO}/issues/756"], stdout=json.dumps({"number": 756, "state": "open"})),
-            gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/756/comments",
-                     "-f", "body=Closed by #758 (`49a9c543`) merged into `main`."]),
-            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/756", "-f", "state=closed", "-f", "state_reason=completed"]),
-            gh_call(["api", f"repos/{REPO}/issues/760"], stdout=json.dumps({"number": 760, "state": "open"})),
-            gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/760/comments",
-                     "-f", "body=Closed by #758 (`49a9c543`) merged into `main`."]),
-            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/760", "-f", "state=closed", "-f", "state_reason=completed"]),
+            *close_calls(756, "Closed by #758 (`49a9c543`) merged into `main`."),
+            *close_calls(760, "Closed by #758 (`49a9c543`) merged into `main`."),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_pr_body_edited_after_merge_does_not_change_targets(self) -> None:
+        sha = "49a9c54300000000000000000000000000000000"
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": MERGIFY_SQUASH}]}
+        edited = merged_pr(758, sha, body="Fixes #900. Closes #901.")
+        result, remaining = self._run_script(event, [
+            pulls_call(sha, [edited]),
+            graphql_call(758, []),
+            *close_calls(756, "Closed by #758 (`49a9c543`) merged into `main`."),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_open_and_speculative_prs_on_the_same_commit_are_ignored(self) -> None:
+        sha = "49a9c54300000000000000000000000000000000"
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": MERGIFY_SQUASH}]}
+        speculative: dict[str, object] = {
+            "number": 779, "state": "open", "merged_at": None, "merge_commit_sha": sha, "draft": True,
+            "title": "merge queue: checking #764 on main", "body": "Fixes #888",
+        }
+        open_pr: dict[str, object] = {"number": 764, "state": "open", "merged_at": None,
+                                      "merge_commit_sha": "f" * 40, "body": "Fixes #889"}
+        other_merge = merged_pr(700, "e" * 40, body="Fixes #890")
+        result, remaining = self._run_script(event, [
+            # Two pages: the merged PR is on the second page, after open PRs.
+            pulls_call(sha, [speculative, open_pr], [other_merge, merged_pr(758, sha)]),
+            graphql_call(758, []),
+            *close_calls(756, "Closed by #758 (`49a9c543`) merged into `main`."),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_push_with_several_commits_handles_each_commit(self) -> None:
+        sha1 = "aaaaaaaa00000000000000000000000000000000"
+        sha2 = "bbbbbbbb00000000000000000000000000000000"
+        sha3 = "cccccccc00000000000000000000000000000000"
+        event: dict[str, object] = {
+            "ref": "refs/heads/main",
+            "commits": [
+                {"id": sha1, "message": "fix: one (#801)\n\nFixes #800."},
+                {"id": sha2, "message": "fix: direct push\n\nCloses #802."},
+                {"id": sha3, "message": "feat: three (#804)\n\nResolves #803."},
+            ],
+            "head_commit": {"id": sha3, "message": "feat: three (#804)\n\nResolves #803."},
+        }
+        result, remaining = self._run_script(event, [
+            pulls_call(sha1, [merged_pr(801, sha1)]),
+            graphql_call(801, []),
+            pulls_call(sha2, []),
+            pulls_call(sha3, [merged_pr(804, sha3)]),
+            graphql_call(804, []),
+            *close_calls(800, "Closed by #801 (`aaaaaaaa`) merged into `main`."),
+            *close_calls(802, "Closed by commit `bbbbbbbb` pushed to `main`."),
+            *close_calls(803, "Closed by #804 (`cccccccc`) merged into `main`."),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(remaining, [])
@@ -259,8 +390,8 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             ],
         }
         result, remaining = self._run_script(event, [
-            gh_call(["api", f"repos/{REPO}/commits/{sha1}/pulls"], stdout="[]"),
-            gh_call(["api", f"repos/{REPO}/commits/{sha2}/pulls"], stdout="[]"),
+            pulls_call(sha1, []),
+            pulls_call(sha2, []),
             # #10 is already closed.
             gh_call(["api", f"repos/{REPO}/issues/10"], stdout=json.dumps({"number": 10, "state": "closed"})),
             # #11 is a pull request, not an issue.
@@ -293,7 +424,7 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             "commits": [{"id": sha, "message": "fix: two issues\n\nFixes #20 and fixes #21."}],
         }
         result, remaining = self._run_script(event, [
-            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout="[]"),
+            pulls_call(sha, []),
             gh_call(["api", f"repos/{REPO}/issues/20"], stdout=json.dumps({"number": 20, "state": "open"})),
             gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/20/comments",
                      "-f", "body=Closed by commit `33333333` pushed to `main`."],
@@ -314,7 +445,7 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             "commits": [{"id": sha, "message": "fix: one issue\n\nFixes #30."}],
         }
         result, remaining = self._run_script(event, [
-            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout="[]"),
+            pulls_call(sha, []),
             gh_call(["api", f"repos/{REPO}/issues/30"], stdout=json.dumps({"number": 30, "state": "open"})),
             gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/30/comments",
                      "-f", "body=Closed by commit `44444444` pushed to `main`."]),
@@ -344,7 +475,7 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             "commits": [{"id": sha, "message": "fix: deleted\n\nFixes #40."}],
         }
         result, remaining = self._run_script(event, [
-            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout="[]"),
+            pulls_call(sha, []),
             gh_call(["api", f"repos/{REPO}/issues/40"], stderr="gh: Gone (HTTP 410)\n", exit_code=1),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -358,21 +489,20 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             "commits": [{"id": sha, "message": "revert: undo x (#99)\n\nFixes #14."}],
         }
         result, remaining = self._run_script(event, [
-            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout="[]"),
+            pulls_call(sha, []),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(remaining, [])
 
-    def test_revert_commit_ignores_pr_body_keywords_but_keeps_sidebar_links(self) -> None:
+    def test_revert_commit_ignores_message_keywords_but_keeps_sidebar_links(self) -> None:
         sha = "7777777700000000000000000000000000000000"
         event: dict[str, object] = {
             "ref": "refs/heads/main",
-            "commits": [{"id": sha, "message": "Revert(core)!: undo y (#77)"}],
+            "commits": [{"id": sha, "message": "Revert(core)!: undo y (#77)\n\nfixes #756"}],
         }
-        prs = [{"number": 77, "base": {"ref": "main"}, "merged_at": "2026-11-28T10:09:59Z", "body": "fixes #756"}]
         sidebar: list[dict[str, object]] = [{"number": 761, "state": "OPEN", "repository": {"nameWithOwner": REPO}}]
         result, remaining = self._run_script(event, [
-            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout=json.dumps(prs)),
+            pulls_call(sha, [merged_pr(77, sha, body="fixes #756")]),
             graphql_call(77, sidebar),
             gh_call(["api", f"repos/{REPO}/issues/761"], stdout=json.dumps({"number": 761, "state": "closed"})),
         ])

@@ -1,8 +1,10 @@
 name: close linked issues
 
 # GitHub auto-closes linked issues only on pushes to the default branch (`dist`).
-# `main` is the source branch, so pushes to `main` (including Mergify squash
-# merges) close same-repo issues referenced by closing keywords or sidebar links.
+# `main` is the source branch, so each push to `main` (GitHub or Mergify squash
+# merges) closes same-repo issues named by closing keywords in the pushed commit
+# messages. The merged PR whose merge commit is the pushed commit adds its
+# Development sidebar links. PR bodies are never read.
 on:
   push:
     branches: [main]

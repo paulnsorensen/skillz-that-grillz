@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Close same-repo issues linked to commits or merged PRs pushed to `main`.
+"""Close same-repo issues that commits pushed to `main` reference.
 
 GitHub auto-closes issues only on merges into the default branch (`dist`).
-This script runs on pushes to `main` (including Mergify squash merges) and
-closes open same-repo issues referenced by GitHub closing keywords or
-manually linked in the pull request Development sidebar.
+This script runs on pushes to `main`, including GitHub and Mergify squash
+merges. The pushed commit message is the closing authority: its GitHub
+closing keywords name the issues to close. The merged pull request whose
+`merge_commit_sha` is the pushed commit adds its Development sidebar links.
+The script never reads a pull request body, so a body edit after the merge
+cannot change what closes.
 """
 from __future__ import annotations
 
@@ -22,7 +25,6 @@ CODERABBIT_BLOCK = re.compile(
     + r"<!--\s*end of auto-generated comment:\s*release notes by coderabbit\.ai\s*-->",
     re.DOTALL | re.IGNORECASE,
 )
-HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 CONVENTIONAL_REVERT = re.compile(r"revert(\([^)]*\))?!?:", re.IGNORECASE)
 CLOSING_KEYWORD = re.compile(
     r"(?<![A-Za-z0-9_-])"
@@ -58,9 +60,13 @@ class GhError(RuntimeError):
 
 
 _QUOTE_MARK = re.compile(r"[ \t]{0,3}>[ ]?")
-_FENCE = re.compile(r"^(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*[ \t]*(`{3,}|~{3,})")
-_BLOCK_START = re.compile(r"\n[ \t]*(?:\n|$|[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}[ \t]|>|<!--)")
+# One list marker and its trailing space. `_fence_opener` loops over it, so
+# no nested quantifier can backtrack (a spaced `- - -` divider stays linear).
+_LIST_MARK = re.compile(r"[ \t]*([-*+]|\d{1,9}[.)])[ \t]+")
+_FENCE_RUN = re.compile(r"[ \t]*(`{3,}|~{3,})")
+_BLOCK_START = re.compile(r"\n[ \t]*(?:\n|$|[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}[ \t]|<!--)")
 _TICKS = re.compile(r"`+")
+_INLINE_START = re.compile(r"`|<!--")
 BOUNDARY = "\x00"
 
 
@@ -69,6 +75,7 @@ class _Fence(NamedTuple):
     length: int
     max_indent: int
     depth: int
+    item_indent: int  # 0 outside a list item
 
 
 def _unquote(line: str, limit: int | None = None) -> tuple[str, int]:
@@ -84,36 +91,65 @@ def _unquote(line: str, limit: int | None = None) -> tuple[str, int]:
     return line[pos:], depth
 
 
-def _is_fence_close(line: str, fence: _Fence) -> bool:
-    content, depth = _unquote(line, fence.depth)
-    if depth != fence.depth:
-        return False
+def _fence_opener(content: str, depth: int) -> _Fence | None:
+    """Return the fence that `content` opens, or None. Runs in linear time."""
+    text = content.expandtabs(4)
+    pos = 0
+    item_indent = 0
+    while (mark := _LIST_MARK.match(text, pos)) is not None:
+        pos = mark.end()
+        # The smallest content column CommonMark allows; a smaller column strips more.
+        item_indent = mark.end(1) + 1
+    run = _FENCE_RUN.match(text, pos)
+    if run is None:
+        return None
+    fence = run.group(1)
+    return _Fence(fence[0], len(fence), run.start(1) + 3, depth, item_indent)
+
+
+def _indent(text: str) -> int:
+    return len(text) - len(text.lstrip(" "))
+
+
+def _is_fence_close(content: str, fence: _Fence) -> bool:
     text = content.expandtabs(4).rstrip("\r\n \t")
     body = text.lstrip(" ")
-    indent = len(text) - len(body)
-    return indent <= fence.max_indent and len(body) >= fence.length and set(body) == {fence.char}
+    return _indent(text) <= fence.max_indent and len(body) >= fence.length and set(body) == {fence.char}
 
 
 def _strip_fenced_code(text: str) -> str:
-    """Drop fenced and indented code lines, including those in quotes and lists."""
+    """Drop fenced and indented code lines, including those in quotes and lists.
+
+    Kept lines lose their `>` markers so a code span can continue across
+    quoted lines. A deeper quote starts a new block, marked by a blank line.
+    """
     kept: list[str] = []
     fence: _Fence | None = None
     after_break = True  # previous line was blank or code
+    prev_depth = 0
     for line in text.splitlines(keepends=True):
         if fence is not None:
-            if _is_fence_close(line, fence):
-                fence = None
-            continue
+            content, depth = _unquote(line, fence.depth)
+            left_item = fence.item_indent and content.strip() and _indent(content.expandtabs(4)) < fence.item_indent
+            if depth == fence.depth and not left_item:
+                if _is_fence_close(content, fence):
+                    fence = None
+                continue
+            # The quote or list item that holds the fence ended, so the fence ends too.
+            fence = None
         content, depth = _unquote(line)
-        opener = _FENCE.match(content.expandtabs(4))
-        if opener:
-            fence = _Fence(opener.group(1)[0], len(opener.group(1)), opener.start(1) + 3, depth)
+        if depth > prev_depth:
+            kept.append("\n")
+            after_break = True
+        prev_depth = depth
+        fence = _fence_opener(content, depth)
+        if fence is not None:
             after_break = True
             continue
         if after_break and content.expandtabs(4).startswith("    ") and content.strip():
             continue
         after_break = not content.strip()
-        kept.append(line)
+        kept.append(content)
     return "".join(kept)
 
 
@@ -137,21 +173,38 @@ def _find_closing_run(text: str, start: int, length: int) -> int:
     return -1
 
 
-def _strip_inline_code(text: str) -> str:
+def _strip_inline(text: str) -> str:
+    """Strip code spans, CodeRabbit blocks, and HTML comments from left to right.
+
+    The construct that starts first wins, as in Markdown: a backtick inside a
+    comment cannot open a code span, and `<!--` inside a code span is code.
+    """
     out: list[str] = []
     index = 0
-    length = len(text)
-    while index < length:
-        if text[index] != "`":
-            out.append(text[index])
-            index += 1
+    comment_close_missing = False
+    while (start := _INLINE_START.search(text, index)) is not None:
+        out.append(text[index:start.start()])
+        index = start.start()
+        if start.group() == "<!--":
+            block = CODERABBIT_BLOCK.match(text, index)
+            close = -1 if comment_close_missing else text.find("-->", index + 4)
+            if block is not None:
+                out.append(BOUNDARY)
+                index = block.end()
+            elif close == -1:
+                comment_close_missing = True  # no later `<!--` can close either
+                out.append("<!--")
+                index += 4
+            else:
+                out.append(BOUNDARY)
+                index = close + 3
             continue
         if _is_escaped(text, index):
             out.append("`")
             index += 1
             continue
-        run_end = index
-        while run_end < length and text[run_end] == "`":
+        run_end = start.end()
+        while run_end < len(text) and text[run_end] == "`":
             run_end += 1
         close_end = _find_closing_run(text, run_end, run_end - index)
         if close_end == -1:
@@ -160,22 +213,19 @@ def _strip_inline_code(text: str) -> str:
         else:
             out.append(BOUNDARY)
             index = close_end
+    out.append(text[index:])
     return "".join(out)
 
 
 def strip_ignored_markdown(text: str) -> str:
     """Remove fenced code, inline code, CodeRabbit auto-blocks, and HTML comments.
 
-    Code goes first so a comment marker inside code cannot open a comment.
-
     When unsure whether text is code, strip it. Over-stripping only misses a
     closure; under-stripping closes the wrong issue. Stripped spans become a
     NUL boundary so a keyword and its number cannot join across a span.
     """
     cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned = _strip_inline_code(_strip_fenced_code(cleaned))
-    cleaned = CODERABBIT_BLOCK.sub(BOUNDARY, cleaned)
-    return HTML_COMMENT.sub(BOUNDARY, cleaned)
+    return _strip_inline(_strip_fenced_code(cleaned))
 
 
 def extract_closing_issues(text: str, repo: str) -> list[int]:
@@ -207,15 +257,6 @@ def is_revert_commit(message: str) -> bool:
     return first_line.startswith('Revert "') or CONVENTIONAL_REVERT.match(first_line) is not None
 
 
-def is_mergify_queue_pr(pr: dict[str, object]) -> bool:
-    """Return True for Mergify's temporary merge-queue draft pull requests."""
-    user = pr.get("user")
-    head = pr.get("head")
-    login = cast(dict[str, object], user).get("login") if isinstance(user, dict) else None
-    ref = cast(dict[str, object], head).get("ref") if isinstance(head, dict) else None
-    return login == "mergify[bot]" and isinstance(ref, str) and ref.startswith("mergify/merge-queue/")
-
-
 def _as_dict(value: object) -> dict[str, object]:
     return cast(dict[str, object], value) if isinstance(value, dict) else {}
 
@@ -243,17 +284,21 @@ class GhClient:
             raise GhError(f"gh api {' '.join(args)} failed: {detail}")
         return cast(object, json.loads(result.stdout))
 
-    def associated_prs(self, sha: str) -> list[dict[str, object]]:
-        """Return merged pull requests targeting `main` for `sha`."""
-        data = self._json(f"repos/{self.repo}/commits/{sha}/pulls")
-        merged: list[dict[str, object]] = []
-        for item in _as_list(data):
-            pr = _as_dict(item)
-            base = _as_dict(pr.get("base"))
-            if base.get("ref") != "main" or not pr.get("merged_at") or is_mergify_queue_pr(pr):
-                continue
-            merged.append(pr)
-        return merged
+    def merged_pr(self, sha: str) -> int | None:
+        """Return the number of the merged pull request whose merge commit is `sha`.
+
+        The endpoint also lists open and speculative merge-queue pull requests
+        that contain `sha`. Only a merged pull request with `merge_commit_sha`
+        equal to `sha` counts.
+        """
+        pages = self._json("--paginate", "--slurp", f"repos/{self.repo}/commits/{sha}/pulls?per_page=100")
+        for page in _as_list(pages):
+            for item in _as_list(page):
+                pr = _as_dict(item)
+                number = pr.get("number")
+                if pr.get("merged_at") and pr.get("merge_commit_sha") == sha and type(number) is int:
+                    return number
+        return None
 
     def manually_linked_issues(self, pr_number: int) -> list[int]:
         """Return open same-repo issues linked in the PR Development sidebar."""
@@ -343,40 +388,21 @@ def collect_targets(
         return {}, []
     targets: dict[int, tuple[int | None, str]] = {}
     errors: list[str] = []
-    seen_prs: set[int] = set()
     for sha, message in _push_commits(event):
-        short_sha = sha[:8]
-        prs: list[dict[str, object]] = []
+        pr_number: int | None = None
         try:
-            prs = client.associated_prs(sha)
+            pr_number = client.merged_pr(sha)
         except GhError as error:
             errors.append(str(error))
-        revert = is_revert_commit(message)
-        pr_numbers: list[int] = []
-        for pr in prs:
-            number = pr.get("number")
-            if type(number) is not int:
-                continue
-            pr_numbers.append(number)
-            if number in seen_prs:
-                continue
-            seen_prs.add(number)
-            body = pr.get("body")
-            if isinstance(body, str) and not revert:
-                for issue_num in extract_closing_issues(body, repo):
-                    if issue_num != number:
-                        _ = targets.setdefault(issue_num, (number, short_sha))
+        issues = [] if is_revert_commit(message) else extract_closing_issues(message, repo)
+        if pr_number is not None:
             try:
-                for issue_num in client.manually_linked_issues(number):
-                    if issue_num != number:
-                        _ = targets.setdefault(issue_num, (number, short_sha))
+                issues.extend(client.manually_linked_issues(pr_number))
             except GhError as error:
                 errors.append(str(error))
-        if not revert:
-            attributed_pr = pr_numbers[0] if len(pr_numbers) == 1 else None
-            for issue_num in extract_closing_issues(message, repo):
-                if issue_num != attributed_pr:
-                    _ = targets.setdefault(issue_num, (attributed_pr, short_sha))
+        for issue_num in issues:
+            if issue_num != pr_number:
+                _ = targets.setdefault(issue_num, (pr_number, sha[:8]))
     return targets, errors
 
 
