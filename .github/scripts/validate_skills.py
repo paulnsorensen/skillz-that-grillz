@@ -80,6 +80,8 @@ HOST_LABELS = {
 #   - `/plugin`: the negative lookahead keeps documentation paths like
 #     `/reference/plugins/` and `/plugin-dev` from matching — only the bare
 #     command does.
+#   - `task(`: the negative lookbehind keeps a Python `def task(` declaration
+#     from matching — only a call does.
 HOST_TOKENS = [
     (r"\bAskUserQuestion\b", "AskUserQuestion (Claude Code tool)", ("Claude Code",)),
     (r"\bTodoWrite\b", "TodoWrite (Claude Code tool)", ("Claude Code",)),
@@ -90,7 +92,7 @@ HOST_TOKENS = [
     (r"\bspawn_agent\b", "spawn_agent (Codex and Zed tool)", ("Codex", "Zed")),
     (r"\bupdate_plan\b", "update_plan (Codex tool)", ("Codex",)),
     (r"\brequest_user_input\b", "request_user_input (Codex tool)", ("Codex",)),
-    (r"\btask\(", "`task(...)` (OMP and Copilot CLI tool)", ("OMP", "Copilot CLI")),
+    (r"(?<!\bdef\s)\btask\(", "`task(...)` (OMP and Copilot CLI tool)", ("OMP", "Copilot CLI")),
     (r"/skill:", "`/skill:<name>` (Pi and OMP command)", ("Pi", "OMP")),
     (r"\bask_user\b", "ask_user (Copilot CLI and Gemini CLI tool)", ("Copilot CLI", "Gemini CLI")),
     (r"\b(?:read|write|stop|list)_bash\b", "read_bash/write_bash (Copilot CLI tools)", ("Copilot CLI",)),
@@ -116,6 +118,7 @@ HOST_SCOPE_LINE = {
 }
 HOST_PATTERNS = [(re.compile(pattern), label, hosts) for pattern, label, hosts in HOST_TOKENS]
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*)$")
+FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 
 
 def validate_path_shape(path: Path) -> str | None:
@@ -204,6 +207,26 @@ def _scoped_hosts(patterns: dict[str, re.Pattern[str]], text: str) -> set[str]:
     return {host for host, pattern in patterns.items() if pattern.search(text)}
 
 
+def _closes_fence(line: str, fence: str) -> bool:
+    match = FENCE_RE.match(line)
+    if not match:
+        return False
+    marker, rest = match.group(1), match.group(2)
+    return marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip()
+
+
+def _enter_heading(sections: list[tuple[int, set[str]]], level: int, text: str) -> None:
+    """Update the heading stack for one heading.
+
+    A heading ends every open section at its level or deeper. A heading that
+    names no host inherits the scope of its parent section.
+    """
+    while sections and sections[-1][0] >= level:
+        _ = sections.pop()
+    own = _scoped_hosts(HOST_SCOPE_HEADING, text)
+    sections.append((level, own or (sections[-1][1] if sections else set())))
+
+
 def validate_body(path: Path) -> list[str]:
     """Reject host-specific tools and CLI fragments in the body.
 
@@ -213,20 +236,28 @@ def validate_body(path: Path) -> list[str]:
     owns it, or on a line whose leading text scopes to such a host (an "On
     Codex, ..." / "Claude Code only: ..." lead-in — not a bare `claude-code`
     substring elsewhere on the line, which may be an unrelated config name).
+    A line lead-in replaces the section scope for that line. A heading-like
+    line inside a fenced code block does not change the section scope.
     """
     text = path.read_text(encoding="utf-8")
     match = FRONTMATTER_RE.match(text)
     body = text[match.end():] if match else text
 
     errors: list[str] = []
-    section: set[str] = set()
+    sections: list[tuple[int, set[str]]] = []
+    fence: str | None = None
     for line in body.splitlines():
-        heading = HEADING_RE.match(line)
-        if heading:
+        if fence is not None:
+            if _closes_fence(line, fence):
+                fence = None
+        elif opener := FENCE_RE.match(line):
+            fence = opener.group(1)
+        elif heading := HEADING_RE.match(line):
             # A heading is body text too: its own scope covers it, and a token in
             # an unscoped heading (e.g. "## Use AskUserQuestion") is flagged.
-            section = _scoped_hosts(HOST_SCOPE_HEADING, heading.group(2))
-        scoped = section | _scoped_hosts(HOST_SCOPE_LINE, line)
+            _enter_heading(sections, len(heading.group(1)), heading.group(2))
+        section: set[str] = sections[-1][1] if sections else set()
+        scoped = _scoped_hosts(HOST_SCOPE_LINE, line) or section
         for pattern, label, hosts in HOST_PATTERNS:
             if pattern.search(line) and not scoped.intersection(hosts):
                 errors.append(

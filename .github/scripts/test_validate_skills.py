@@ -420,6 +420,49 @@ class ValidateBodyTest(unittest.TestCase):
                 self.assertEqual(len(errors), 1, f"{body!r} should yield one error, got {errors}")
                 self.assertIn(label, errors[0])
 
+    @pytest.mark.ac("validation-harness-neutral:AC-5")
+    def test_line_scope_replaces_section_scope(self) -> None:
+        # A line that addresses another host is not covered by the section.
+        errors = self._body_errors("## Codex only\n\nOn Gemini CLI, dispatch with spawn_agent.\n")
+        self.assertEqual(len(errors), 1, f"line scope must replace section scope, got {errors}")
+        self.assertIn("spawn_agent", errors[0])
+        self.assertEqual(self._body_errors("## Codex only\n\nOn Zed, dispatch with spawn_agent.\n"), [])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-6")
+    def test_fenced_comment_does_not_scope_a_section(self) -> None:
+        body = "## General instructions\n\n```sh\n# Codex example\necho example\n```\n\nUse update_plan.\n"
+        errors = self._body_errors(body)
+        self.assertEqual(len(errors), 1, f"a fenced comment must not grant scope, got {errors}")
+        self.assertIn("update_plan", errors[0])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-6")
+    def test_fenced_lines_keep_the_enclosing_scope(self) -> None:
+        fenced = "```sh\n# General\nspawn_agent reviewer\n```\n"
+        self.assertEqual(self._body_errors(f"## Codex only\n\n{fenced}\nThen spawn_agent again.\n"), [])
+        errors = self._body_errors(f"## General\n\n{fenced}")
+        self.assertEqual(len(errors), 1, f"an unscoped fenced token must fail, got {errors}")
+        self.assertIn("spawn_agent", errors[0])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-7")
+    def test_subheading_inherits_parent_scope(self) -> None:
+        self.assertEqual(self._body_errors("## Codex only\n\n### Planning\n\nRecord steps with update_plan.\n"), [])
+        cases = {
+            "## Codex only\n\n### Planning\n\n## General usage\n\nUse update_plan.\n": "update_plan",
+            "## Codex only\n\n### Claude Code\n\nUse update_plan.\n": "update_plan",
+            "### Codex\n\n# Overview\n\nUse update_plan.\n": "update_plan",
+        }
+        for body, label in cases.items():
+            with self.subTest(body=body):
+                errors = self._body_errors(body)
+                self.assertEqual(len(errors), 1, f"{body!r} should yield one error, got {errors}")
+                self.assertIn(label, errors[0])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-8")
+    def test_python_task_declaration_is_not_a_host_tool(self) -> None:
+        body = "```python\ndef task():\n    return 1\n\nasync def task(x):\n    pass\n```\n"
+        self.assertEqual(self._body_errors(body), [])
+        errors = self._body_errors("```python\nresult = task(reviewer)\n```\n")
+        self.assertEqual(len(errors), 1, f"a task(...) call must still fail, got {errors}")
     @pytest.mark.ac("validation-harness-neutral:AC-3")
     def test_every_host_in_the_table_can_scope_a_section_and_a_line(self) -> None:
         owners = {host for _, _, hosts in validate_skills.HOST_TOKENS for host in hosts}
