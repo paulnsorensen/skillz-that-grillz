@@ -10,3 +10,4 @@ Source: reconstructed from the harness-neutrality audit of 2026-11-29
 | AC-4 | test | WHEN the reflection prompt describes `@new-cli` THE SYSTEM SHALL state that the `SKILL.md` call site is relative to the skill directory |  |
 | AC-5 | process | WHEN a `§ Layout` fact has no primary source THE SYSTEM SHALL mark it unverified with the reason | PR review: research report `agent-skill-discovery-paths-2026`, checked 2026-11-29 |
 | AC-6 | process | WHEN the wedge, offload, fromargs, and wedge-brief references and `skills/skillz/assets/` describe CLI creation THE SYSTEM SHALL hold no other host-coupled statement | PR review: the PR body lists each file checked |
+| AC-7 | test | WHEN a host reads an administrator-owned skill tree THE SYSTEM SHALL list it in the `§ Layout` system-tree column, and mark each other host `none in the source` |  |

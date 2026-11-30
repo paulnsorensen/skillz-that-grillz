@@ -42,7 +42,7 @@ def test_add_checks_a_name_collision_in_every_layout_tree_by_reference() -> None
 def test_layout_gives_each_host_a_user_tree_a_project_tree_and_a_primary_source() -> None:
     rows = _layout_rows()
     assert set(rows) == HOSTS
-    for host, (_, user, project, _base, source) in rows.items():
+    for host, (_, user, project, _system, _base, source) in rows.items():
         assert "`" in user and "`" in project, host
         assert "https://" in source, host
     assert re.search(r"checked \d{4}-\d{2}-\d{2}", _section(LAYOUT, "Layout"))
@@ -54,6 +54,15 @@ def test_repo_local_skills_names_each_layout_host_without_agents_project_discove
     repo_local = _section(LAYOUT, "Repo-local skills")
     assert lacking == {"Claude Code"}
     assert all(host in repo_local for host in lacking)
+
+
+@pytest.mark.ac("creation-harness-neutral:AC-7")
+def test_layout_names_the_system_tree_of_each_host_that_has_one() -> None:
+    system = {host: cells[3] for host, cells in _layout_rows().items()}
+    assert "`/etc/claude-code/.claude/skills`" in system["Claude Code"]
+    assert "`/etc/codex/skills`" in system["Codex"]
+    assert "/etc/codex" not in _layout_rows()["Codex"][1]
+    assert {host for host, cell in system.items() if cell == "none in the source"} == HOSTS - {"Claude Code", "Codex"}
 
 
 @pytest.mark.ac("creation-harness-neutral:AC-4")
