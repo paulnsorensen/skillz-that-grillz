@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import TypedDict, cast
+from unittest import mock
 
 import yaml
 
@@ -101,6 +102,69 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
         ])
         self.assertEqual(close_linked_issues.extract_closing_issues(text, REPO), [104])
 
+    def _extract(self, text: str) -> list[int]:
+        return close_linked_issues.extract_closing_issues(text, REPO)
+
+    def test_stripped_inline_code_and_comments_are_boundaries_not_whitespace(self) -> None:
+        self.assertEqual(self._extract("Fix `--help` #123"), [])
+        self.assertEqual(self._extract("Fixes <!-- x --> #123"), [])
+        self.assertEqual(self._extract("Fixes `x`#123 and Fixes #4"), [4])
+
+    def test_fences_inside_blockquotes_and_lists_and_indented_code_are_stripped(self) -> None:
+        self.assertEqual(self._extract("Example:\n\n    Fixes #123\n"), [])
+        self.assertEqual(self._extract("Example:\n\n\tFixes #123\n    Closes #124\n"), [])
+        self.assertEqual(self._extract("> ~~~\n> Fixes #123\n> ~~~\n"), [])
+        self.assertEqual(self._extract("- ```\n  Fixes #123\n  ```\nFixes #5"), [5])
+        self.assertEqual(self._extract("Para\n    Fixes #7\n"), [7])
+
+    def test_closing_fence_indented_four_or_more_does_not_close(self) -> None:
+        self.assertEqual(self._extract("~~~text\n    ~~~\nFixes #123\n~~~"), [])
+        self.assertEqual(self._extract("~~~\nx\n   ~~~\nFixes #8"), [8])
+
+    def test_inline_closer_must_match_opener_run_length(self) -> None:
+        self.assertEqual(self._extract("``a ```b` Fixes #123``"), [])
+        self.assertEqual(self._extract("`unclosed Fixes #9"), [9])
+
+    def test_escaped_backtick_is_literal_and_spans_stop_at_blank_lines(self) -> None:
+        self.assertEqual(self._extract("Use \\` here.\n\nFixes #123\n\nRun `ls`.\n"), [123])
+        self.assertEqual(self._extract("`open\n\nFixes #124\n\nclose`"), [124])
+        self.assertEqual(self._extract("\\` x `Fixes #1`"), [])
+
+    def test_crlf_line_endings_behave_like_lf(self) -> None:
+        self.assertEqual(self._extract("Rename the ` key.\r\n\r\nRun `Fixes #3` locally."), [])
+        self.assertEqual(self._extract("Rename the ` key.\n\nRun `Fixes #3` locally."), [])
+
+    def test_inline_span_cannot_cross_a_new_block_start(self) -> None:
+        self.assertEqual(self._extract("- rename ` key\n- run `Fixes #3` now"), [])
+        self.assertEqual(self._extract("Rename the ` key\n<!-- Use `Fixes #12` to link -->\n"), [])
+
+    def test_fence_closer_needs_the_openers_blockquote_depth(self) -> None:
+        self.assertEqual(self._extract("```\n> ```\n> Fixes #5\n> ```\n```\n"), [])
+        self.assertEqual(self._extract("> ~~~\n> Fixes #1\n> ~~~\nFixes #2"), [2])
+
+    def test_indented_code_with_space_then_tab_is_stripped(self) -> None:
+        self.assertEqual(self._extract("Ex:\n\n \tFixes #14"), [])
+
+    def test_comment_markers_inside_inline_code_do_not_hide_text(self) -> None:
+        self.assertEqual(self._extract("Use the `<!--` marker. Fixes #5. End with `-->`."), [5])
+
+    def test_graphql_node_filter_keeps_only_open_same_repo_int_numbers(self) -> None:
+        nodes: list[dict[str, object]] = [
+            {"number": 1, "state": "OPEN", "repository": {"nameWithOwner": REPO.upper()}},
+            {"number": 2, "state": "CLOSED", "repository": {"nameWithOwner": REPO}},
+            {"number": 3, "state": "OPEN", "repository": {"nameWithOwner": "other/repo"}},
+            {"number": "4", "state": "OPEN", "repository": {"nameWithOwner": REPO}},
+            {"number": True, "state": "OPEN", "repository": {"nameWithOwner": REPO}},
+        ]
+        data = {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": nodes}}}}}
+        client = close_linked_issues.GhClient(REPO)
+        with mock.patch.object(client, "_json", return_value=data):
+            self.assertEqual(client.manually_linked_issues(9), [1])
+
+    def test_head_commit_is_used_when_commits_is_empty(self) -> None:
+        event: dict[str, object] = {"commits": [], "head_commit": {"id": "abc", "message": "fix: x"}}
+        self.assertEqual(close_linked_issues._push_commits(event), [("abc", "fix: x")])  # pyright: ignore[reportPrivateUsage]
+
 
 class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
     def test_workflow_targets_main_with_minimal_permissions_and_pinned_checkout(self) -> None:
@@ -120,7 +184,7 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
         self.assertEqual(steps[1]["run"], "python3 .github/scripts/close_linked_issues.py")
 
     def _run_script(
-        self, event: dict[str, object], calls: list[GhCall],
+        self, event: object, calls: list[GhCall],
     ) -> tuple[subprocess.CompletedProcess[str], list[GhCall]]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -173,13 +237,13 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout=json.dumps(prs)),
             graphql_call(758, sidebar),
             gh_call(["api", f"repos/{REPO}/issues/756"], stdout=json.dumps({"number": 756, "state": "open"})),
-            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/756", "-f", "state=closed", "-f", "state_reason=completed"]),
             gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/756/comments",
                      "-f", "body=Closed by #758 (`49a9c543`) merged into `main`."]),
+            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/756", "-f", "state=closed", "-f", "state_reason=completed"]),
             gh_call(["api", f"repos/{REPO}/issues/760"], stdout=json.dumps({"number": 760, "state": "open"})),
-            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/760", "-f", "state=closed", "-f", "state_reason=completed"]),
             gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/760/comments",
                      "-f", "body=Closed by #758 (`49a9c543`) merged into `main`."]),
+            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/760", "-f", "state=closed", "-f", "state_reason=completed"]),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(remaining, [])
@@ -205,9 +269,9 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             gh_call(["api", f"repos/{REPO}/issues/12"], stderr="gh: Not Found (HTTP 404)\n", exit_code=1),
             # #13 is open and gets closed with commit attribution.
             gh_call(["api", f"repos/{REPO}/issues/13"], stdout=json.dumps({"number": 13, "state": "open"})),
-            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/13", "-f", "state=closed", "-f", "state_reason=completed"]),
             gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/13/comments",
                      "-f", "body=Closed by commit `11111111` pushed to `main`."]),
+            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/13", "-f", "state=closed", "-f", "state_reason=completed"]),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("issue #12: not found, skipping", result.stderr)
@@ -231,16 +295,105 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
         result, remaining = self._run_script(event, [
             gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout="[]"),
             gh_call(["api", f"repos/{REPO}/issues/20"], stdout=json.dumps({"number": 20, "state": "open"})),
-            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/20", "-f", "state=closed", "-f", "state_reason=completed"],
+            gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/20/comments",
+                     "-f", "body=Closed by commit `33333333` pushed to `main`."],
                     stderr="HTTP 500\n", exit_code=1),
             gh_call(["api", f"repos/{REPO}/issues/21"], stdout=json.dumps({"number": 21, "state": "open"})),
-            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/21", "-f", "state=closed", "-f", "state_reason=completed"]),
             gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/21/comments",
                      "-f", "body=Closed by commit `33333333` pushed to `main`."]),
+            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/21", "-f", "state=closed", "-f", "state_reason=completed"]),
         ])
         self.assertEqual(result.returncode, 1)
-        self.assertIn("issue #20: close failed", result.stderr)
+        self.assertIn("issue #20: comment failed", result.stderr)
         self.assertEqual(remaining, [])
+
+    def test_failed_close_after_comment_exits_nonzero_and_reports_issue(self) -> None:
+        sha = "4444444400000000000000000000000000000000"
+        event: dict[str, object] = {
+            "ref": "refs/heads/main",
+            "commits": [{"id": sha, "message": "fix: one issue\n\nFixes #30."}],
+        }
+        result, remaining = self._run_script(event, [
+            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout="[]"),
+            gh_call(["api", f"repos/{REPO}/issues/30"], stdout=json.dumps({"number": 30, "state": "open"})),
+            gh_call(["api", "--method", "POST", f"repos/{REPO}/issues/30/comments",
+                     "-f", "body=Closed by commit `44444444` pushed to `main`."]),
+            gh_call(["api", "--method", "PATCH", f"repos/{REPO}/issues/30", "-f", "state=closed", "-f", "state_reason=completed"],
+                    stderr="HTTP 500\n", exit_code=1),
+        ])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("issue #30: close failed", result.stderr)
+        self.assertEqual(remaining, [])
+
+    def _assert_rejected_event(self, event: object) -> None:
+        result, remaining = self._run_script(event, [])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("close_linked_issues: GITHUB_EVENT_PATH must hold a push event object", result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_rejects_non_object_event(self) -> None:
+        self._assert_rejected_event([])
+
+    def test_rejects_event_with_non_string_ref(self) -> None:
+        self._assert_rejected_event({"ref": 5})
+
+    def test_gone_issue_is_skipped_like_not_found(self) -> None:
+        sha = "5555555500000000000000000000000000000000"
+        event: dict[str, object] = {
+            "ref": "refs/heads/main",
+            "commits": [{"id": sha, "message": "fix: deleted\n\nFixes #40."}],
+        }
+        result, remaining = self._run_script(event, [
+            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout="[]"),
+            gh_call(["api", f"repos/{REPO}/issues/40"], stderr="gh: Gone (HTTP 410)\n", exit_code=1),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("issue #40: not found, skipping", result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_conventional_revert_commit_closes_nothing(self) -> None:
+        sha = "6666666600000000000000000000000000000000"
+        event: dict[str, object] = {
+            "ref": "refs/heads/main",
+            "commits": [{"id": sha, "message": "revert: undo x (#99)\n\nFixes #14."}],
+        }
+        result, remaining = self._run_script(event, [
+            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout="[]"),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_revert_commit_ignores_pr_body_keywords_but_keeps_sidebar_links(self) -> None:
+        sha = "7777777700000000000000000000000000000000"
+        event: dict[str, object] = {
+            "ref": "refs/heads/main",
+            "commits": [{"id": sha, "message": "Revert(core)!: undo y (#77)"}],
+        }
+        prs = [{"number": 77, "base": {"ref": "main"}, "merged_at": "2026-11-28T10:09:59Z", "body": "fixes #756"}]
+        sidebar: list[dict[str, object]] = [{"number": 761, "state": "OPEN", "repository": {"nameWithOwner": REPO}}]
+        result, remaining = self._run_script(event, [
+            gh_call(["api", f"repos/{REPO}/commits/{sha}/pulls"], stdout=json.dumps(prs)),
+            graphql_call(77, sidebar),
+            gh_call(["api", f"repos/{REPO}/issues/761"], stdout=json.dumps({"number": 761, "state": "closed"})),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(remaining, [])
+
+    def _run_without_env(self, *names: str) -> subprocess.CompletedProcess[str]:
+        env = {key: value for key, value in os.environ.items() if key not in names}
+        return subprocess.run([sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True, check=False)
+
+    def test_main_rejects_missing_repo(self) -> None:
+        result = self._run_without_env("GH_REPO", "GITHUB_REPOSITORY")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("GH_REPO or GITHUB_REPOSITORY must be owner/repo", result.stderr)
+
+    def test_main_rejects_missing_event_path(self) -> None:
+        env = os.environ | {"GH_REPO": REPO}
+        _ = env.pop("GITHUB_EVENT_PATH", None)
+        result = subprocess.run([sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("GITHUB_EVENT_PATH is required", result.stderr)
 
 
 if __name__ == "__main__":

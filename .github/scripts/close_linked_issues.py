@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import cast
+from typing import NamedTuple, cast
 
 CODERABBIT_BLOCK = re.compile(
     r"<!--\s*This is an auto-generated comment:\s*release notes by coderabbit\.ai\s*-->"
@@ -23,7 +23,7 @@ CODERABBIT_BLOCK = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-FENCE_OPEN = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+CONVENTIONAL_REVERT = re.compile(r"revert(\([^)]*\))?!?:", re.IGNORECASE)
 CLOSING_KEYWORD = re.compile(
     r"(?<![A-Za-z0-9_-])"
     + r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
@@ -57,26 +57,84 @@ class GhError(RuntimeError):
     """Raised when a `gh api` request fails."""
 
 
+_QUOTE_MARK = re.compile(r"[ \t]{0,3}>[ ]?")
+_FENCE = re.compile(r"^(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*[ \t]*(`{3,}|~{3,})")
+_BLOCK_START = re.compile(r"\n[ \t]*(?:\n|$|[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}[ \t]|>|<!--)")
+_TICKS = re.compile(r"`+")
+BOUNDARY = "\x00"
+
+
+class _Fence(NamedTuple):
+    char: str
+    length: int
+    max_indent: int
+    depth: int
+
+
+def _unquote(line: str, limit: int | None = None) -> tuple[str, int]:
+    """Remove leading `>` markers (at most `limit`); return the rest and the count removed."""
+    pos = 0
+    depth = 0
+    while limit is None or depth < limit:
+        match = _QUOTE_MARK.match(line, pos)
+        if match is None:
+            break
+        pos = match.end()
+        depth += 1
+    return line[pos:], depth
+
+
+def _is_fence_close(line: str, fence: _Fence) -> bool:
+    content, depth = _unquote(line, fence.depth)
+    if depth != fence.depth:
+        return False
+    text = content.expandtabs(4).rstrip("\r\n \t")
+    body = text.lstrip(" ")
+    indent = len(text) - len(body)
+    return indent <= fence.max_indent and len(body) >= fence.length and set(body) == {fence.char}
+
+
 def _strip_fenced_code(text: str) -> str:
+    """Drop fenced and indented code lines, including those in quotes and lists."""
     kept: list[str] = []
-    fence_char = ""
-    fence_len = 0
+    fence: _Fence | None = None
+    after_break = True  # previous line was blank or code
     for line in text.splitlines(keepends=True):
-        if fence_char:
-            stripped = line.lstrip(" \t")
-            closing = stripped.rstrip("\r\n \t")
-            if len(closing) >= fence_len and set(closing) == {fence_char}:
-                fence_char = ""
-                fence_len = 0
+        if fence is not None:
+            if _is_fence_close(line, fence):
+                fence = None
             continue
-        match = FENCE_OPEN.match(line)
-        if match:
-            fence = match.group(1)
-            fence_char = fence[0]
-            fence_len = len(fence)
+        content, depth = _unquote(line)
+        opener = _FENCE.match(content.expandtabs(4))
+        if opener:
+            fence = _Fence(opener.group(1)[0], len(opener.group(1)), opener.start(1) + 3, depth)
+            after_break = True
             continue
+        if after_break and content.expandtabs(4).startswith("    ") and content.strip():
+            continue
+        after_break = not content.strip()
         kept.append(line)
     return "".join(kept)
+
+
+def _is_escaped(text: str, index: int) -> bool:
+    count = 0
+    while index - count > 0 and text[index - count - 1] == "\\":
+        count += 1
+    return count % 2 == 1
+
+
+def _find_closing_run(text: str, start: int, length: int) -> int:
+    """Return the end of the next backtick run of exactly `length`, or -1.
+
+    A span cannot cross a line that starts a new block.
+    """
+    block = _BLOCK_START.search(text, start)
+    limit = block.start() if block else len(text)
+    for run in _TICKS.finditer(text, start, limit):
+        if run.end() - run.start() == length:
+            return run.end()
+    return -1
 
 
 def _strip_inline_code(text: str) -> str:
@@ -88,26 +146,36 @@ def _strip_inline_code(text: str) -> str:
             out.append(text[index])
             index += 1
             continue
+        if _is_escaped(text, index):
+            out.append("`")
+            index += 1
+            continue
         run_end = index
         while run_end < length and text[run_end] == "`":
             run_end += 1
-        ticks = text[index:run_end]
-        close = text.find(ticks, run_end)
-        if close == -1:
-            out.append(ticks)
+        close_end = _find_closing_run(text, run_end, run_end - index)
+        if close_end == -1:
+            out.append(text[index:run_end])
             index = run_end
         else:
-            out.append(" ")
-            index = close + len(ticks)
+            out.append(BOUNDARY)
+            index = close_end
     return "".join(out)
 
 
 def strip_ignored_markdown(text: str) -> str:
-    """Remove CodeRabbit auto-blocks, HTML comments, fenced code, and inline code."""
-    cleaned = CODERABBIT_BLOCK.sub(" ", text)
-    cleaned = HTML_COMMENT.sub(" ", cleaned)
-    cleaned = _strip_fenced_code(cleaned)
-    return _strip_inline_code(cleaned)
+    """Remove fenced code, inline code, CodeRabbit auto-blocks, and HTML comments.
+
+    Code goes first so a comment marker inside code cannot open a comment.
+
+    When unsure whether text is code, strip it. Over-stripping only misses a
+    closure; under-stripping closes the wrong issue. Stripped spans become a
+    NUL boundary so a keyword and its number cannot join across a span.
+    """
+    cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = _strip_inline_code(_strip_fenced_code(cleaned))
+    cleaned = CODERABBIT_BLOCK.sub(BOUNDARY, cleaned)
+    return HTML_COMMENT.sub(BOUNDARY, cleaned)
 
 
 def extract_closing_issues(text: str, repo: str) -> list[int]:
@@ -134,9 +202,9 @@ def extract_closing_issues(text: str, repo: str) -> list[int]:
 
 
 def is_revert_commit(message: str) -> bool:
-    """Return True when the commit subject indicates a revert commit."""
+    """Return True for a git revert subject or a Conventional Commit `revert:` subject."""
     first_line = message.splitlines()[0] if message else ""
-    return first_line.startswith('Revert "')
+    return first_line.startswith('Revert "') or CONVENTIONAL_REVERT.match(first_line) is not None
 
 
 def is_mergify_queue_pr(pr: dict[str, object]) -> bool:
@@ -214,17 +282,29 @@ class GhClient:
         return issues
 
     def fetch_issue(self, number: int) -> dict[str, object] | None:
-        """Fetch an issue by number, or return None on HTTP 404."""
+        """Fetch an issue by number, or return None on HTTP 404 or 410 (deleted)."""
         result = self._run(f"repos/{self.repo}/issues/{number}")
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
-            if "HTTP 404" in detail or "Not Found" in detail:
+            if any(marker in detail for marker in ("HTTP 404", "Not Found", "HTTP 410", "Gone")):
                 return None
             raise GhError(f"issue #{number}: lookup failed: {detail}")
         return _as_dict(cast(object, json.loads(result.stdout)))
 
     def close_issue(self, number: int, comment: str) -> None:
-        """Close an issue as completed and add a linking comment."""
+        """Add a linking comment, then close the issue as completed.
+
+        A failed close leaves the issue open, so a rerun finishes the job.
+        The rerun can post the comment a second time.
+        """
+        comment_res = self._run(
+            "--method", "POST",
+            f"repos/{self.repo}/issues/{number}/comments",
+            "-f", f"body={comment}",
+        )
+        if comment_res.returncode != 0:
+            detail = (comment_res.stderr or comment_res.stdout).strip()
+            raise GhError(f"issue #{number}: comment failed: {detail}")
         close_res = self._run(
             "--method", "PATCH",
             f"repos/{self.repo}/issues/{number}",
@@ -234,14 +314,6 @@ class GhClient:
         if close_res.returncode != 0:
             detail = (close_res.stderr or close_res.stdout).strip()
             raise GhError(f"issue #{number}: close failed: {detail}")
-        comment_res = self._run(
-            "--method", "POST",
-            f"repos/{self.repo}/issues/{number}/comments",
-            "-f", f"body={comment}",
-        )
-        if comment_res.returncode != 0:
-            detail = (comment_res.stderr or comment_res.stdout).strip()
-            raise GhError(f"issue #{number}: comment failed: {detail}")
 
 
 def _push_commits(event: dict[str, object]) -> list[tuple[str, str]]:
@@ -279,6 +351,7 @@ def collect_targets(
             prs = client.associated_prs(sha)
         except GhError as error:
             errors.append(str(error))
+        revert = is_revert_commit(message)
         pr_numbers: list[int] = []
         for pr in prs:
             number = pr.get("number")
@@ -289,7 +362,7 @@ def collect_targets(
                 continue
             seen_prs.add(number)
             body = pr.get("body")
-            if isinstance(body, str):
+            if isinstance(body, str) and not revert:
                 for issue_num in extract_closing_issues(body, repo):
                     if issue_num != number:
                         _ = targets.setdefault(issue_num, (number, short_sha))
@@ -299,7 +372,7 @@ def collect_targets(
                         _ = targets.setdefault(issue_num, (number, short_sha))
             except GhError as error:
                 errors.append(str(error))
-        if not is_revert_commit(message):
+        if not revert:
             attributed_pr = pr_numbers[0] if len(pr_numbers) == 1 else None
             for issue_num in extract_closing_issues(message, repo):
                 if issue_num != attributed_pr:
@@ -341,6 +414,18 @@ def process_push(event: dict[str, object], repo: str, client: GhClient) -> int:
     return failed
 
 
+def _load_event(event_path: str) -> dict[str, object] | None:
+    """Return the push event object, or None when the file is not one."""
+    try:
+        data = cast(object, json.loads(Path(event_path).read_text(encoding="utf-8")))
+    except (ValueError, OSError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    event = cast(dict[str, object], data)
+    return event if isinstance(event.get("ref"), str) else None
+
+
 def main() -> int:
     repo = os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY", "")
     event_path = os.environ.get("GITHUB_EVENT_PATH", "")
@@ -350,7 +435,10 @@ def main() -> int:
     if not event_path:
         print("close_linked_issues: GITHUB_EVENT_PATH is required", file=sys.stderr)
         return 1
-    event = _as_dict(cast(object, json.loads(Path(event_path).read_text(encoding="utf-8"))))
+    event = _load_event(event_path)
+    if event is None:
+        print("close_linked_issues: GITHUB_EVENT_PATH must hold a push event object", file=sys.stderr)
+        return 1
     return process_push(event, repo, GhClient(repo))
 
 
