@@ -32,6 +32,8 @@ Host scope grammar (case-insensitive; <Host> is a HOST_LABELS label):
 - A section ends at the next heading of the same or a shallower level,
   setext and empty headings included. A deeper heading that names no host keeps
   the parent scope.
+- A heading inside a blockquote or a list item scopes only that container.
+  The outer scope returns when the container ends.
 - Block structure comes from a CommonMark parser (markdown-it-py). Fenced and
   indented code changes no scope, and a code line uses only the section scope.
   Every line, code included, is checked for host tokens.
@@ -108,9 +110,12 @@ HOST_LABELS = {
 #   - `/plugin`: the negative lookahead keeps documentation paths like
 #     `/reference/plugins/` and `/plugin-dev` from matching — only the bare
 #     command does.
-#   - `task(`: only a bare call matches. A member or decorator call
-#     (`self.task()`, `@app.task()`), a declaration (`def task(`, `fn task(`,
-#     `func task(`, `fun task(`, `function task(`), and the prose `task(s)` do not.
+#   - `task(`: only a bare call matches, indented calls included. A member or
+#     decorator call (`self.task()`, `@app.task()`), a declaration (`def task(`,
+#     `fn task(`, `func task(`, `fun task(`, `function task(`, with any spaces or
+#     tabs after the keyword), and the prose `task(s)` do not. A lookbehind has a
+#     fixed width, so the pattern consumes the whole whitespace run before `task`
+#     and checks the keyword in front of that run.
 HOST_TOKENS = [
     (r"\bAskUserQuestion\b", "AskUserQuestion (Claude Code tool)", ("Claude Code",)),
     (r"\bTodoWrite\b", "TodoWrite (Claude Code tool)", ("Claude Code",)),
@@ -123,7 +128,7 @@ HOST_TOKENS = [
     (r"\bwait_agent\b", "wait_agent (Codex tool)", ("Codex",)),
     (r"\bupdate_plan\b", "update_plan (Codex tool)", ("Codex",)),
     (r"\brequest_user_input(?:_async)?\b", "request_user_input (Codex tool)", ("Codex",)),
-    (r"(?<![\w.@$])(?<!\bdef\s)(?<!\bfn\s)(?<!\bfun\s)(?<!\bfunc\s)(?<!\bfunction\s)(?<!\s\s)task\((?!s\))",
+    (r"(?:^|[^\w.@$\s]|(?<!\bdef)(?<!\bfn)(?<!\bfun)(?<!\bfunc)(?<!\bfunction)(?<!\s)\s+)task\((?!s\))",
      "`task(...)` (OMP and Copilot CLI tool)", ("OMP", "Copilot CLI")),
     (r"/skill:", "`/skill:<name>` (Pi and OMP command)", ("Pi", "OMP")),
     (r"\bask_user\b", "ask_user (Copilot CLI and Gemini CLI tool)", ("Copilot CLI", "Gemini CLI")),
@@ -171,6 +176,12 @@ HOST_SCOPE_LINE = {
 HOST_PATTERNS = [(re.compile(pattern), label, hosts) for pattern, label, hosts in HOST_TOKENS]
 MARKDOWN = MarkdownIt("commonmark")
 NEWLINE_RE = re.compile(r"\r\n?|\n")
+CONTAINER_OPEN = ("blockquote_open", "list_item_open")
+CONTAINER_CLOSE = ("blockquote_close", "list_item_close")
+
+# A container is the (first line, end line) span of a blockquote or a list item.
+Container = tuple[int, int]
+Sections = list[tuple[int, set[str]]]
 
 
 def validate_path_shape(path: Path) -> str | None:
@@ -265,28 +276,35 @@ def line_scope(line: str) -> set[str]:
     return {host for host, pattern in HOST_SCOPE_LINE.items() if pattern.match(line)}
 
 
-def _block_structure(body: str) -> tuple[dict[int, tuple[int, str]], set[int]]:
-    """Map each heading's first line to (level, text), and collect code lines.
+def _block_structure(body: str) -> tuple[dict[int, tuple[int, str, Container | None]], set[int]]:
+    """Map each heading's first line to (level, text, container), and collect code lines.
 
     The CommonMark parser owns block structure: fences (also inside list items
-    and blockquotes), indented code, and ATX, empty, and setext headings. Line
-    numbers are 0-based and count lines as NEWLINE_RE splits the body.
+    and blockquotes), indented code, and ATX, empty, and setext headings. The
+    container of a heading is its innermost blockquote or list item, or None.
+    Line numbers are 0-based and count lines as NEWLINE_RE splits the body.
     """
-    headings: dict[int, tuple[int, str]] = {}
+    headings: dict[int, tuple[int, str, Container | None]] = {}
     code: set[int] = set()
+    containers: list[Container] = []
     tokens = MARKDOWN.parse(body)
     for index, token in enumerate(tokens):
+        if token.type in CONTAINER_CLOSE:
+            _ = containers.pop()
         if token.map is None:
             continue
         start, end = token.map
-        if token.type in ("fence", "code_block"):
+        if token.type in CONTAINER_OPEN:
+            containers.append((start, end))
+        elif token.type in ("fence", "code_block"):
             code.update(range(start, end))
         elif token.type == "heading_open":
-            headings[start] = (int(token.tag[1]), tokens[index + 1].content)
+            container = containers[-1] if containers else None
+            headings[start] = (int(token.tag[1]), tokens[index + 1].content, container)
     return headings, code
 
 
-def _enter_heading(sections: list[tuple[int, set[str]]], level: int, text: str) -> None:
+def _enter_heading(sections: Sections, level: int, text: str) -> None:
     """Update the heading stack for one heading.
 
     A heading ends every open section at its level or deeper. A heading that
@@ -297,7 +315,6 @@ def _enter_heading(sections: list[tuple[int, set[str]]], level: int, text: str) 
     own = heading_scope(text)
     sections.append((level, own or (sections[-1][1] if sections else set())))
 
-
 def validate_body(path: Path) -> list[str]:
     """Reject host-specific tools and CLI fragments in the body.
 
@@ -306,7 +323,8 @@ def validate_body(path: Path) -> list[str]:
     token is allowed only inside a section whose heading scopes to a host that
     owns it, or on a prose line whose lead-in scopes to such a host. The module
     docstring states the scope grammar. A line lead-in replaces the section
-    scope for that line. A code line uses only the section scope.
+    scope for that line. A code line uses only the section scope. A heading
+    inside a container changes the section stack only until the container ends.
     """
     text = path.read_text(encoding="utf-8")
     match = FRONTMATTER_RE.match(text)
@@ -314,12 +332,19 @@ def validate_body(path: Path) -> list[str]:
     headings, code = _block_structure(body)
 
     errors: list[str] = []
-    sections: list[tuple[int, set[str]]] = []
+    sections: Sections = []
+    # Each frame keeps the section stack from before a container's first heading.
+    frames: list[tuple[Container, Sections]] = []
     for number, line in enumerate(NEWLINE_RE.split(body)):
+        while frames and frames[-1][0][1] <= number:
+            sections = frames.pop()[1]
         if number in headings:
+            level, heading, container = headings[number]
+            if container is not None and not (frames and frames[-1][0] == container):
+                frames.append((container, list(sections)))
             # A heading is body text too: its own scope covers it, and a token in
             # an unscoped heading (e.g. "## Use AskUserQuestion") is flagged.
-            _enter_heading(sections, *headings[number])
+            _enter_heading(sections, level, heading)
         section: set[str] = sections[-1][1] if sections else set()
         scoped = section if number in code or number in headings else line_scope(line) or section
         for pattern, label, hosts in HOST_PATTERNS:

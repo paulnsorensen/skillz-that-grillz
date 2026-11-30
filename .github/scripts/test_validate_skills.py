@@ -516,6 +516,52 @@ class ValidateBodyTest(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(self._body_errors(body), [])
 
+    @pytest.mark.ac("validation-harness-neutral:AC-14")
+    def test_indented_task_call_fails_and_spaced_declaration_passes(self) -> None:
+        failing = (
+            "```python\nif pending:\n    task(reviewer)\n```\n",
+            "```python\nif pending:\n\ttask(reviewer)\n```\n",
+            "Run  task(reviewer) now.\n",
+            "```python\nresult =  task(reviewer)\n```\n",
+        )
+        for body in failing:
+            with self.subTest(body=body):
+                errors = self._body_errors(body)
+                self.assertEqual(len(errors), 1, f"{body!r} should yield one error, got {errors}")
+                self.assertIn("task(...)", errors[0])
+        passing = (
+            "```python\ndef  task():\n    pass\ndef\ttask():\n    pass\n```\n",
+            "```rust\nfn  task() {}\n```\n",
+            "```go\nfunc \t task() {}\n```\n",
+            "```kotlin\nfun   task() {}\n```\n",
+            "```js\nfunction\ttask() {}\n```\n",
+        )
+        for body in passing:
+            with self.subTest(body=body):
+                self.assertEqual(self._body_errors(body), [])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-15")
+    def test_heading_in_a_container_scopes_only_that_container(self) -> None:
+        # Each failing body has exactly one token outside its scope.
+        failing = (
+            "## General\n\n> ## Codex only\n> Use update_plan.\n\nUse update_plan.\n",
+            "## General\n\n- ## Codex only\n  Use update_plan.\n\nUse update_plan.\n",
+            "## Codex only\n\n> ## General\n> Use update_plan.\n\nUse update_plan.\n",
+            "## General\n\n> - ## Codex only\n>   Use update_plan.\n>\n> Use update_plan.\n",
+        )
+        for body in failing:
+            with self.subTest(body=body):
+                errors = self._body_errors(body)
+                self.assertEqual(len(errors), 1, f"{body!r} should yield one error, got {errors}")
+                self.assertIn("update_plan", errors[0])
+        passing = (
+            "## Codex only\n\n> ## General\n> A note.\n\nUse update_plan.\n",
+            "## Codex only\n\n- ## General\n  A note.\n\nUse update_plan.\n",
+            "## General\n\n> ## Codex only\n> Use update_plan.\n>\n> ### Details\n> Use update_plan.\n",
+        )
+        for body in passing:
+            with self.subTest(body=body):
+                self.assertEqual(self._body_errors(body), [])
     @pytest.mark.ac("validation-harness-neutral:AC-9")
     def test_block_structure_follows_commonmark(self) -> None:
         # Each body is one CommonMark rule that a line pattern got wrong.
