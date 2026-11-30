@@ -107,7 +107,8 @@ On no change, the run logs `no change` and opens no PR.
 On a change, the run force-pushes `chore/refresh-test-durations` and opens or updates one PR against main.
 The workflow uses `GITHUB_TOKEN`, so the checks do not start on that PR until a human closes and reopens it.
 The scheduled runs of 2026-11-09, 2026-11-16, and 2026-11-23 failed with `REFRESH-NO-PR` (`docs/agents/decisions/quality-ratchets.md` ADR-004): they pushed the branch, but `GITHUB_TOKEN` cannot open the PR.
-The committed durations stay stale until a human opens a PR from the pushed branch and merges it.[^17]
+The fix is the repository setting that lets GitHub Actions create pull requests; the next refresh with a change then opens the PR itself.
+Until then, a human can open a PR from the pushed branch and merge it; otherwise the committed durations stay stale.[^17]
 One unsharded `skillz tests` job took 478 to 509 seconds on four runs.
 The 4-vCPU runner was CPU-bound: a tmpfs on `/tmp` saved about 3 percent.
 With four shards, the shards took 87 to 157 seconds and the full wait was 164 seconds.

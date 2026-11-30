@@ -1,7 +1,7 @@
 # agents.ts
 
 agents.ts is the per-agent path table in the source of the `skills` CLI from `vercel-labs/skills` on GitHub, last verified on 2026-11-30.
-It supports the fact that the `skills` CLI installs to `.agents/skills` in a project for every host except Claude Code.
+It supports the fact that the `skills` CLI installs to `.agents/skills` in a project for every checked host in the table below except Claude Code. Other agents in the file use their own paths, such as `.aider-desk/skills` for AiderDesk.
 Canonical source: [agents.ts](https://github.com/vercel-labs/skills/blob/main/src/agents.ts)
 
 ## Install paths in agents.ts

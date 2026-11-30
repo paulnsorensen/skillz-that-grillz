@@ -30,7 +30,7 @@ Since PR #778, the maintained table is `skills/skillz/references/harness-layout.
 - OMP: an older OMP had a `.github/skills` provider. At commit `fbac17d`, the discovery code has none.
 - Gemini CLI: `.agents` wins over `.gemini` in the same tier. The skills page says: "Unpaid tier and Google One users: Gemini CLI was replaced by Antigravity CLI on June 18th, 2026."
 - Antigravity: its docs do not list `~/.agents/skills`. Only a code comment in `agents.ts` says that Antigravity skips that tree.
-- The `skills` CLI installs to `.agents/skills` in a project for every host except Claude Code, and it has no OMP entry; see [agents.ts](../sources/vercel-labs-skills-agents-ts.md).
+- The `skills` CLI installs to `.agents/skills` in a project for every checked host except Claude Code, and it has no OMP entry; see [agents.ts](../sources/vercel-labs-skills-agents-ts.md).
 
 Consequence for skillz: Claude Code is the only host that needs a project link to a repo-local skill in `.agents/skills`.
 
