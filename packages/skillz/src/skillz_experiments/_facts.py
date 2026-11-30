@@ -105,17 +105,14 @@ def _policy(context: _Context, fields: dict[str, Field], package: Path, user_onl
                 NOT_APPLICABLE if not (user_only and exists) else PASS if off else FAIL,
                 "needs a user-only skill with a sidecar" if not (user_only and exists)
                 else "policy.allow_implicit_invocation is false" if off else "policy.allow_implicit_invocation: false not found")
-    extras = sorted(key for key in ("model", "effort") if key in fields)
+    extras = [key for key in ("model", "effort") if key in fields]
+    detail = ("sets " + " and ".join(extras) + "; hosts without these keys ignore them" if extras
+              else "sets neither model nor effort; the host session model applies")
     context.add("model-policy.user-only", "portability.10", "SKILL.md",
                 min((fields[key].line for key in extras), default=fields[user_only[0]].line if user_only else None),
-                NOT_APPLICABLE if not user_only else FAIL if extras else PASS,
-                "skill is model-invoked" if not user_only
-                else "user-only skill sets " + ", ".join(extras) if extras else "user-only skill sets neither")
+                PASS if user_only else NOT_APPLICABLE, detail if user_only else "skill is model-invoked")
     context.add("model-policy.model-invoked", "portability.10", "SKILL.md", None,
-                NOT_APPLICABLE if user_only else PASS,
-                "skill is user-only" if user_only
-                else "sets " + " and ".join(extras) + "; hosts without these keys ignore them" if extras
-                else "sets neither model nor effort; the host session model applies")
+                NOT_APPLICABLE if user_only else PASS, "skill is user-only" if user_only else detail)
 
 
 def _code_free(lines: list[str]) -> list[str]:

@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_facts import SIDECAR, find, make, run, skill
+from test_facts import SIDECAR, USER_ONLY, find, make, run, skill
 
 from skillz_experiments._frontmatter import read_fields
 
@@ -85,6 +85,27 @@ def test_the_implicit_invocation_flag_counts_only_as_a_child_of_policy(
     checks = run(make(tmp_path, skill("disable-model-invocation: true\n"), {"agents/openai.yaml": sidecar}), capsys)
     hit = find(checks, "sidecar.implicit-invocation-off")
     assert (hit["status"], hit["line"]) == (status, line)
+
+
+MODEL_FIELDS = [
+    ("neither", "", "sets neither model nor effort; the host session model applies"),
+    ("model only", "model: sonnet\n", "sets model; hosts without these keys ignore them"),
+    ("effort only", "effort: low\n", "sets effort; hosts without these keys ignore them"),
+    ("both", "model: sonnet\neffort: low\n", "sets model and effort; hosts without these keys ignore them"),
+]
+
+
+@pytest.mark.ac("frontmatter-harness-neutral:AC-4")
+@pytest.mark.parametrize("policy", ["model-invoked", "user-only"])
+@pytest.mark.parametrize(("front", "detail"), [case[1:] for case in MODEL_FIELDS], ids=[case[0] for case in MODEL_FIELDS])
+def test_model_and_effort_never_fail_the_model_policy(policy: str, front: str, detail: str, tmp_path: Path,
+                                                      capsys: pytest.CaptureFixture[str]) -> None:
+    user_only = policy == "user-only"
+    files: dict[str, str | None] = {"agents/openai.yaml": SIDECAR} if user_only else {}
+    checks = run(make(tmp_path, skill((USER_ONLY if user_only else "") + front), files), capsys)
+    assert [c["id"] for c in checks if c["status"] == "fail"] == []
+    hit = find(checks, f"model-policy.{policy}")
+    assert (hit["status"], hit["detail"]) == ("pass", detail)
 
 
 @pytest.mark.ac("frontmatter-harness-neutral:AC-11")

@@ -87,10 +87,6 @@ CASES: list[tuple[str, str, str, int | None, dict[str, object]]] = [
     ("no sidecar", "sidecar.exists", "agents/openai.yaml", None, {"text": USER_ONLY_SKILL}),
     ("sidecar allows implicit", "sidecar.implicit-invocation-off", "agents/openai.yaml", None,
      {"text": USER_ONLY_SKILL, "files": {"agents/openai.yaml": "policy:\n  allow_implicit_invocation: true\n"}}),
-    ("user-only model", "model-policy.user-only", "SKILL.md", 5,
-     {"text": skill(USER_ONLY + "model: sonnet\n"), "files": {"agents/openai.yaml": SIDECAR}}),
-    ("user-only effort", "model-policy.user-only", "SKILL.md", 5,
-     {"text": skill(USER_ONLY + "effort: low\n"), "files": {"agents/openai.yaml": SIDECAR}}),
     ("large body", "body.token-estimate", "SKILL.md", None, {"text": skill(body=BODY + "x" * 20004 + "\n")}),
     ("nested reference", "references.nested", "references/guide.md", 3,
      {"files": {"references/guide.md": NESTED, "references/other.md": "# Other\n"},
@@ -282,23 +278,6 @@ def test_description_length_counts_every_scalar_style(value: str, status: str, t
     checks = run(make(tmp_path, skill(description=value)), capsys)
     hit = find(checks, "description.length")
     assert (hit["status"], hit["line"]) == (status, 3)
-
-
-MODEL_FIELDS = [
-    ("neither", "", "sets neither model nor effort; the host session model applies"),
-    ("model only", "model: sonnet\n", "sets model; hosts without these keys ignore them"),
-    ("effort only", "effort: low\n", "sets effort; hosts without these keys ignore them"),
-]
-
-
-@pytest.mark.ac("frontmatter-harness-neutral:AC-4")
-@pytest.mark.parametrize(("front", "detail"), [case[1:] for case in MODEL_FIELDS], ids=[case[0] for case in MODEL_FIELDS])
-def test_model_invoked_skill_without_model_or_effort_passes(front: str, detail: str, tmp_path: Path,
-                                                            capsys: pytest.CaptureFixture[str]) -> None:
-    checks = run(make(tmp_path, skill(front)), capsys)
-    assert [c["id"] for c in checks if c["status"] == "fail"] == []
-    hit = find(checks, "model-policy.model-invoked")
-    assert (hit["status"], hit["detail"]) == ("pass", detail)
 
 
 def test_inline_comment_does_not_hide_the_user_only_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

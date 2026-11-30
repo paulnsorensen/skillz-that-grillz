@@ -43,7 +43,7 @@ Each host column cites the source in `## Sources`. "ignored" means the host's pa
 | `disable-model-invocation` | — | plugin skills: yes | yes | ignored → `agents/openai.yaml` | yes | yes | ignored | yes; normalized to `disableModelInvocation`, which has the effect of `hide` | yes; `opencode/autoinvoke` in `metadata` wins when both are set, so `opencode/autoinvoke: true` overrides the user-only flag | yes | yes |
 | `disallowed-tools` | — | unverified | removes tools while the skill is active | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
 | `user-invocable`, `argument-hint`, `arguments`, `when_to_use` | — | unverified | yes | ignored | `user-invocable` and `argument-hint` yes; others unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
-| `model`, `effort` | — | unverified | inline invocation: apply for the rest of the current turn; with `context: fork`: set the model and effort of the forked sub-agent; `effort` is `low`…`max` | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
+| `model`, `effort` | — | unverified | `model`: the turn model on a `/name` run; when Claude runs the skill, the session keeps its model; `effort`: the rest of the turn on every run; with `context: fork`: the forked sub-agent's model and effort; `effort` is `low`…`max` | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
 | `context: fork`, `agent`, `background`, `hooks`, `shell` | — | unverified | yes | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
 | `paths` | — | unverified | globs that activate the skill | ignored | unverified | globs that scope the skill to matching files; replaces `globs` | ignored | kept as metadata | unverified | unverified | unverified |
 | `hide`, `enabled`, `globs`, `alwaysApply` | — | unverified | ignored | ignored | unverified | `globs`: legacy fallback for `paths`; others unverified | ignored | `hide` removes the skill from the catalog; `enabled: false` skips the skill in conventional scanners; `globs` and `alwaysApply` are metadata only | unverified | unverified | unverified |
@@ -69,7 +69,7 @@ Strict packagers accept the six spec fields only: OMP Agent Plugins packages, cl
 7. Name a sub-agent dispatch by contract first (fresh context, read-only, tier, synchronous), then show the host syntax as an example (`Agent(...)`, Codex `spawn_agent`, OMP `task(...)`).
 8. State a GitHub action first, then the transport: host primitive, then `gh`.
 9. Keep the body ≤5k tokens (o200k). Keep references one level deep, each with a read trigger.
-10. Model policy: `model` and `effort` are optional Claude Code extensions. No other host in the matrix documents them for skills, so no skill needs them. A user-only skill omits both and inherits the session model.
+10. Model policy: `model` and `effort` are optional Claude Code extensions. No other host in the matrix documents them for skills, so no skill needs them. In Claude Code, `model` takes effect only on a `/name` run or with `context: fork`. `effort` takes effect on every invocation.
 11. Put the trigger in the first sentence of `description`, in third person, with a "Do NOT use for" clause.
 
 ## Sidecar
@@ -96,7 +96,8 @@ description: >
 # user-only skills:
 # disable-model-invocation: true
 # argument-hint: "<args>"
-# optional Claude Code extensions for a model-invoked skill; other hosts ignore them:
+# optional Claude Code extensions; other hosts ignore them.
+# model applies on a /name run or with context: fork; effort applies on every run:
 # model: sonnet
 # effort: medium
 license: MIT
@@ -185,6 +186,7 @@ A cell marked "unverified" in the matrix means the current primary source does n
 
 - `${CLAUDE_SKILL_DIR}` as a portable helper path — Codex passes the literal string (easy-cheese `harness-portability.md`).
 - Top-level `version` as a frontmatter key — the spec lists six fields and puts `version` under `metadata` in its example. No host documents a top-level `version`.
-- "A model-invoked skill sets `model` + `effort`" — Claude Code applies them for the current turn, or to the forked sub-agent with `context: fork`. Codex and Gemini CLI read neither key, and no other host documents them for skills.
+- "A model-invoked skill sets `model` + `effort`" — Claude Code applies `model` only on a `/name` run or with `context: fork`, and `effort` for the current turn. Codex and Gemini CLI read neither key, and no other host documents them for skills.
+- "A user-only skill omits `model` and `effort`" — a `/name` run is the one inline invocation where Claude Code applies `model`.
 - "Codex honors `disable-model-invocation`" — the Codex parser reads `name`, `description`, and `metadata` only. A user-only skill still needs the sidecar.
 - "`disable-model-invocation` is a spec field" (the Pi page lists it with the spec fields) — the spec field table does not list it. It stays a host extension.

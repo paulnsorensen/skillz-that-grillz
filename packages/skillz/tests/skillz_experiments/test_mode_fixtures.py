@@ -530,7 +530,8 @@ WEDGE_CANDIDATES = (
     "Classification, recommendations, and user decisions stay in prose.")
 STEPS: list[tuple[str, Path, str | None, str]] = [
     ("add", SKILL, "Mode: add", ADD_NAME),
-    ("add", SKILL, "Mode: add", "Add `agents/openai.yaml` when the skill is user-only."),
+    ("add", SKILL, "Mode: add",
+     "User-only (`§ Rules` 3): set `disable-model-invocation: true` and sidecar `allow_implicit_invocation: false`."),
     ("add", SKILL, "Mode: add", "Register the skill in its repo's index"),
     ("add", SKILL, "Mode: add", "4. Write `evals/evals.json` from `references/harness-layout.md § Evals`."),
     ("add", SKILL, "Mode: add", ADD_EVALS),
