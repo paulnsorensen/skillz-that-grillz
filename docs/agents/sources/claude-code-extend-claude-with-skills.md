@@ -16,7 +16,7 @@ Claude Code runs a command from a skill in the working directory of the session,
 Claude Code ignores an unknown frontmatter key and reports no error.
 The `model` field sets the model for the turn when the user runs the skill with `/name`. When Claude runs the skill, the session keeps its model.
 Plan mode, auto mode, and model restrictions can also keep the session model.
-The `effort` field takes `low`, `medium`, `high`, `xhigh`, or `max`. It sets the effort for the rest of the current turn.
+The `effort` field takes `low`, `medium`, `high`, `xhigh`, or `max`. It sets the effort for the rest of the current turn, but it does not override the `CLAUDE_CODE_EFFORT_LEVEL` environment variable.
 With `context: fork`, `model` and `effort` set the model and effort of the forked sub-agent.
 Uploads to claude.ai, the Skills API, and `package_skill.py` reject keys outside the Agent Skills specification.
 

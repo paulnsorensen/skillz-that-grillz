@@ -1,6 +1,6 @@
 # Agent skill host facts
 
-Agent skill host facts records how ten coding-agent hosts treat a `SKILL.md` package, from primary sources checked on 2026-11-29.
+Agent skill host facts records how ten coding-agent hosts treat a `SKILL.md` package, from primary sources checked on 2026-11-29 and 2026-11-30.
 Claude Code is the only checked host that does not read project `.agents/skills`.
 Only Claude Code documents a skill-level `model` or `effort`.
 The maintained tables are in `skills/skillz/references/harness-layout.md` and `skills/skillz/references/harness-recipes.md`.
@@ -13,7 +13,7 @@ Since PR #778, the maintained table is `skills/skillz/references/harness-layout.
 
 | Host | Project trees | User and system trees |
 | --- | --- | --- |
-| Claude Code | `.claude/skills`, up to the repository root; a nested `<subdir>/.claude/skills` on demand; in a worktree, the main checkout's skills from v2.1.277 | `~/.claude/skills`; managed `/etc/claude-code/.claude/skills` |
+| Claude Code | `.claude/skills`, up to the repository root; a nested `<subdir>/.claude/skills` on demand; in a linked worktree with no `.claude/skills`, the main checkout's skills from v2.1.277 | `~/.claude/skills`; managed `/etc/claude-code/.claude/skills` |
 | Codex | `.agents/skills`, up to the repository root; `.codex/skills` | `~/.agents/skills`; `$CODEX_HOME/skills` (deprecated); `/etc/codex/skills` |
 | OMP | `.omp/skills`, `.agent/skills`, `.agents/skills`, `.claude/skills`, up to the repository root; `.codex/skills` and `.opencode/skills` in the working directory only | `~/.omp/agent/skills`; `~/.agent/skills`; `~/.agents/skills` |
 | Pi | `.agents/skills`, up to the repository root, and `.pi/skills`; both in a trusted project only | `~/.agents/skills`; `~/.pi/agent/skills` |
@@ -38,21 +38,23 @@ Consequence for skillz: Claude Code is the only host that needs a project link t
 
 Frontmatter support starts from the six fields of the Agent Skills specification, and each host adds or ignores fields.
 The page [Specification](../sources/agent-skills-specification.md) defines `name`, `description`, `license`, `compatibility`, `metadata`, and `allowed-tools`. Top-level `version` is not an Agent Skills spec field.
+Since PR #777, the maintained matrix is `skills/skillz/references/harness-layout.md` `§ Frontmatter matrix`. This summary gives the main fields of each host.
 
 | Host | Fields that the host reads or documents | Unknown key |
 | --- | --- | --- |
 | Claude Code | 20 documented fields, with `model`, `effort`, and `disable-model-invocation` among them | ignored, no error |
-| Codex | `name`, `description`, `metadata` | ignored |
+| Codex | `name`, `description`, and `metadata.short-description` | ignored |
 | Gemini CLI | `name`, `description` | ignored |
-| Copilot CLI | `name`, `description`, `license`, `allowed-tools` | unverified |
-| Cursor | `name`, `description`, `paths`, `disable-model-invocation`, `icon`, `color`, `metadata` | unverified |
-| OpenCode | `disable-model-invocation`; `metadata.opencode.autoinvoke` takes precedence; other fields not checked | unverified |
+| Copilot CLI | `name`, `description`, `license`, `allowed-tools`, `disable-model-invocation`, `user-invocable`, `argument-hint` | unverified |
+| Cursor | `name`, `description`, `paths` (legacy `globs`), `disable-model-invocation`, `icon`, `color`, `metadata` | unverified |
+| OpenCode | `name` (display only), `description`, `disable-model-invocation`; in V2, the flat `metadata` key `opencode/autoinvoke` wins over `disable-model-invocation` | V1: ignored; V2: unverified |
 | OMP | `hide`, `enabled`, `globs`, `alwaysApply`, `disable-model-invocation` | kept as metadata; Agent Plugins packages accept a closed set |
+| Pi | the spec fields, with `allowed-tools` as an experimental pre-approval, and `disable-model-invocation` | warns on most invalid fields |
 | Zed | `name`, `description`, `disable-model-invocation` | unverified |
-| Antigravity | `name`, `description`; plugin skills also `disable-model-invocation` | unverified |
+| Antigravity | `name`, `description`; plugin skills also `disable-model-invocation`, `license`, `compatibility` | unverified |
 
 - Claude Code applies a skill's `model` only when the user runs `/name`. When Claude runs the skill, the session keeps its model. Plan mode, auto mode, and model restrictions can also keep the session model.
-- Claude Code applies a skill's `effort` for the rest of the current turn, for every invocation.
+- Claude Code applies a skill's `effort` for the rest of the current turn, for every invocation, unless `CLAUDE_CODE_EFFORT_LEVEL` is set.
 - With `context: fork`, Claude Code gives `model` and `effort` to the forked sub-agent instead. The page HTML was checked byte-exact on 2026-11-30; see [Extend Claude with skills](../sources/claude-code-extend-claude-with-skills.md).
 - Codex ignores `disable-model-invocation`. A user-only skill needs `agents/openai.yaml` with `policy.allow_implicit_invocation: false`.
 - Codex has no skill-level `model` or `effort`. A rule that requires both keys is a Claude Code rule.
@@ -64,7 +66,7 @@ Invocation syntax and path resolution are the two places where a skill body can 
 
 - Invocation: Claude Code and Copilot CLI use `/name`. Codex invokes a skill with a `$name` mention. Pi and OMP use `/skill:<name>`. OpenCode uses `@skill-id`. Gemini CLI has no user syntax; the model calls `activate_skill`.
 - A prompt that must work on every host names the skill and its path in plain words.
-- Path base: Pi, OMP, OpenCode, and Cursor resolve a relative script path in a skill against the skill directory. The Codex skill prompt also resolves it against the `SKILL.md` directory first, but the Codex shell runs in the turn working directory. Claude Code runs commands in the working directory of the session, and Gemini CLI runs them in the workspace target directory. Zed, Copilot CLI, and Antigravity do not state a base.
+- Path base: Pi, OMP, OpenCode, and Cursor resolve a relative script path in a skill against the skill directory. The Codex skill prompt also resolves it against the `SKILL.md` directory first, but the Codex shell runs in the turn working directory. Claude Code runs commands in the working directory of the session, and Gemini CLI runs them in the workspace target directory. Copilot CLI shows the skill's base directory in an example only. Zed and Antigravity do not state a base.
 - A call site such as `python3 scripts/<name>.pyz` must therefore name its base: the loaded skill directory.
 - Text after the skill name: only Claude Code, Pi, and OMP document what the host does with it.
 
@@ -106,11 +108,11 @@ The decision to support these hosts through recipes is ADR-004 in [skillz harnes
 
 Open questions are host facts that no primary source stated on 2026-11-29.
 
-- Unknown-key behavior of Copilot CLI, Cursor, OpenCode, and Zed.
+- Unknown-key behavior of Antigravity, Copilot CLI, Cursor, OpenCode V2, and Zed.
 - MCP servers and sub-agents in `codex exec`.
 - Whether the Cursor CLI discovers `.agents/skills`, and whether `copilot -p` accepts `/skill-name`.
 - Whether Gemini `activate_skill` blocks on its confirmation prompt in a headless run.
-- The base directory of a relative path on Zed, Copilot CLI, and Antigravity.
+- The base directory of a relative path on Zed and Antigravity, and a rule for it on Copilot CLI.
 
 ## Sources for the host facts
 
@@ -119,13 +121,13 @@ Other primary sources, by URL:
 
 - Codex parser: `codex-rs/skills/src/parser.rs` in <https://github.com/openai/codex>
 - Gemini CLI: <https://geminicli.com/docs/cli/skills/> and `packages/core/src/skills/skillLoader.ts` in <https://github.com/google-gemini/gemini-cli>
-- Copilot CLI: <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills>
+- Copilot CLI: <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills>, <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-skills>, and § Skill frontmatter fields of <https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference>
 - Cursor: <https://cursor.com/docs/context/skills>
 - OpenCode: <https://opencode.ai/docs/skills/>
 - OMP: <https://github.com/can1357/oh-my-pi/blob/main/docs/skills.md>
 - Pi: <https://pi.dev/docs/latest/skills>
 - Zed: <https://zed.dev/docs/ai/skills>
-- Antigravity: <https://antigravity.google/docs/skills.md> and <https://antigravity.google/docs/customization-discovery.md>
+- Antigravity: <https://antigravity.google/docs/skills.md>, <https://antigravity.google/docs/customization-discovery.md>, and <https://antigravity.google/docs/build-plugins.md> (plugin-skill fields)
 - OpenCode V1 and V2: <https://opencode.ai/v1/docs/skills/> and <https://opencode.ai/docs/migrate-v1>
 - Tool names: <https://code.claude.com/docs/en/tools-reference>, <https://zed.dev/docs/ai/tools>, <https://geminicli.com/docs/reference/tools/>, <https://opencode.ai/docs/tools/>
 

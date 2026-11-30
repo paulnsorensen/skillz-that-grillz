@@ -94,8 +94,8 @@ Local `-n0` time underestimates CI time: in PR #758, one e2e test took 2.16 s lo
 A packaged-CLI test took 5.1 s locally and 21.7 s on CI (about 4x).
 Keep a new skillz test file at about 2.5 s of local `-n0` time to stay below the 20 s default ceiling.
 Split a slow parametrized test into one file for each row, because the ceiling applies to each file.
-The ratchet can fail on CI for a reason that a local run cannot show.
-On 2026-11-29, it failed on main: CI runs Python 3.12, where coverage uses its C tracer, and local runs use Python 3.15, where `sys.monitoring` is the default.
+On 2026-11-29, the ratchet failed on main for a reason that a local run could not show.
+Before PR #780, CI ran Python 3.12, where coverage used its C tracer, while local runs used Python 3.15, where `sys.monitoring` is the default.
 PR #780 sets `core = "sysmon"` and records the reason in `docs/agents/decisions/quality-ratchets.md` ADR-002.[^16]
 The `refresh test durations` workflow refreshes the committed file each Monday and on `workflow_dispatch`.
 It reads the `test-durations` artifacts of the last three green `validate` push runs on main.
@@ -106,8 +106,8 @@ With fewer than three runs, it does not lower a ceiling.
 On no change, the run logs `no change` and opens no PR.
 On a change, the run force-pushes `chore/refresh-test-durations` and opens or updates one PR against main.
 The workflow uses `GITHUB_TOKEN`, so the checks do not start on that PR until a human closes and reopens it.
-The scheduled runs of 2026-11-09, 2026-11-16, and 2026-11-23 failed with `REFRESH-NO-PR`: they pushed the branch, but `GITHUB_TOKEN` cannot open the PR.
-Until a human opens that PR from the pushed branch, the committed durations stay stale.[^17]
+The scheduled runs of 2026-11-09, 2026-11-16, and 2026-11-23 failed with `REFRESH-NO-PR` (`docs/agents/decisions/quality-ratchets.md` ADR-004): they pushed the branch, but `GITHUB_TOKEN` cannot open the PR.
+The committed durations stay stale until a human opens a PR from the pushed branch and merges it.[^17]
 One unsharded `skillz tests` job took 478 to 509 seconds on four runs.
 The 4-vCPU runner was CPU-bound: a tmpfs on `/tmp` saved about 3 percent.
 With four shards, the shards took 87 to 157 seconds and the full wait was 164 seconds.
@@ -208,7 +208,7 @@ A still-live descendant fails after the observation deadline.[^9]
 [^14]: Local gate investigation, 2026-11-11, PRs #691 and #725. Five controlled sandbox calls accompany six observed marker cycles. All six present states fail the real `check_ancestors`; all six absent states pass. packages/skillz/src/skillz_experiments/harness/_claude/_login.py:250-265.
 
 [^15]: Local `just build` runs for PRs #775 to #778 on 2026-11-29 and 2026-11-30, while other agent gates ran on the same Linux host.
-[^16]: [PR #780](https://github.com/paulnsorensen/skillz-that-grillz/pull/780); `test_budget_cap_run.py` took 43.90 s with the C tracer and 4.73 s with `sysmon` on CI.
+[^16]: [PR #780](https://github.com/paulnsorensen/skillz-that-grillz/pull/780). `test_budget_cap_run.py` took 43.90 s on main run 46322847672 (C tracer) and 6.19 s on PR #780 run 46345864928 (`sysmon`).
 [^17]: Workflow `refresh test durations`, runs 42633586060, 43881036994, and 45216877253.
 
 _Source: Approved parallel-build contract, workspace rebase, local verification, Linux CI finding, approved queue-title exception, Linux sandbox-marker reproduction, 2026-11-13 gate-temp fixture regression, and the 2026-11-30 gate and refresh-workflow observations · Updated: 2026-11-30 · Supersedes: immediate descendant-state observation_

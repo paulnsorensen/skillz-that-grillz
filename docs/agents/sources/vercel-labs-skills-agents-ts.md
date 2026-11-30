@@ -1,6 +1,6 @@
 # agents.ts
 
-agents.ts is the per-agent path table in the source of the `skills` CLI from `vercel-labs/skills` on GitHub, last verified on 2026-11-29.
+agents.ts is the per-agent path table in the source of the `skills` CLI from `vercel-labs/skills` on GitHub, last verified on 2026-11-30.
 It supports the fact that the `skills` CLI installs to `.agents/skills` in a project for every host except Claude Code.
 Canonical source: [agents.ts](https://github.com/vercel-labs/skills/blob/main/src/agents.ts)
 
@@ -16,6 +16,10 @@ The file agents.ts maps each agent to a project path and a global path.
 | github-copilot | `.agents/skills` | `~/.copilot/skills` |
 | gemini-cli | `.agents/skills` | `~/.gemini/skills` |
 | opencode | `.agents/skills` | `~/.config/opencode/skills` |
+| antigravity, antigravity-cli | `.agents/skills` | `~/.gemini/config/skills` |
+
+The Antigravity entries set `globalReadsCanonical: false`. Their code comment says that agy, the IDE, and Antigravity 2.0 do not read `~/.agents/skills` outside a workspace. The Antigravity docs do not state this.
+The Antigravity rows were read at commit `2816232` on 2026-11-30.
 
 ## Limits of agents.ts
 

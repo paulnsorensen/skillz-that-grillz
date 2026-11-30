@@ -2,6 +2,7 @@
 
 These records explain how the published `/skillz` skill stays neutral across coding-agent hosts in validation, frontmatter, and creation.
 They come from the audit of 2026-11-29 and PRs #776 to #778; see [skillz harness neutrality audit](../research/harness-neutrality-audit.md).
+Each record names the PR that implements it. Check `main` for what merged.
 The autoimprove design, capabilities as data, is ADR-005 in [Harness module interface decisions](./harness-module-interface.md).
 Host evidence is in [Agent skill host facts](../research/agent-skill-host-facts.md).
 
@@ -10,7 +11,7 @@ Host evidence is in [Agent skill host facts](../research/agent-skill-host-facts.
 ### ADR-001: The Layout table is the one source of skill-tree facts  [status: accepted]
 
 - **Context:** `add` step 1 checked a name collision in `skills/`, `~/.claude/skills`, and `~/.agents/skills`. The ten checked hosts read more trees, with different scan bounds, trust gates, and system trees. One review round on PR #778 found 17 defects, and most were wrong or missing table facts.
-- **Decision:** `skills/skillz/references/harness-layout.md` `§ Layout` gives each host its user, project, and system trees, the base of a relative path, and a primary source. A fact from source code cites a pinned commit. `add` step 1 refers to the table and names no tree. A test checks the table header and delimiter, one complete row for each host, and the absence of tree roots in step 1 (PR #778).
+- **Decision:** `skills/skillz/references/harness-layout.md` `§ Layout` gives each host its user, project, and system trees, the base of a relative path, and a primary source. A fact from source code cites a pinned commit. `add` step 1 keeps the check of the repository `skills/` and names no host tree; it refers to the table for the host trees. A test checks the table header and delimiter, one complete row for each host, and the absence of tree roots in step 1 (PR #778).
 - **Consequences:** A host change updates one row, and `/skillz-self-update` rechecks the rows. A row changes only after a source check, because a review claimed one tree (OMP `.github/skills`) that the pinned source no longer has.
 
 ### ADR-002: A skill call site is relative to the skill directory  [status: accepted]

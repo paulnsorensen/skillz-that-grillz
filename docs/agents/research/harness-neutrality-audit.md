@@ -1,8 +1,8 @@
 # skillz harness neutrality audit
 
 The skillz harness neutrality audit of 2026-11-29 found that the published `/skillz` skill is neutral by rule in validation, frontmatter, and creation, and Claude-first in autoimprove.
-Four pull requests, #775 to #778, remove the asymmetries. They were open on 2026-11-30, so this page records findings and proposed changes, not merged behavior.
-PR #780 fixes the CI time-ratchet failure that kept their `coverage` check red.
+Four pull requests, #775 to #778, carry the changes. They were open on 2026-11-30, when this page was written; check `main` for what merged.
+PR #780 fixes a CI time-ratchet failure on `main`.
 Host evidence is in [Agent skill host facts](./agent-skill-host-facts.md).
 
 ## Scope and method of the audit
@@ -43,7 +43,7 @@ Creation in prose (`/skillz add`) used a hard-coded list of three skill trees, a
 - The `@new-cli` prompt rule in `packages/skillz/src/skillz_experiments/_new_cli.py` did not state the base of that path. PR #778 states it: the skill directory. The generated skill resolves the path against its own `SKILL.md` directory.
 - The audit said that the offload and wedge references had no host-coupled wording. An Antigravity review found that `offload.md` `§ 5. Wire` wrote bare `scripts/` calls, and PR #778 fixes it.
 
-## Autoimprove: two adapters, and Claude was the only full one
+## Autoimprove: three adapters, and Claude was the only full one
 
 Autoimprove was the least neutral area, because adapter capabilities sat in class attributes and in fixed text.
 
@@ -58,20 +58,23 @@ Autoimprove was the least neutral area, because adapter capabilities sat in clas
 - PR #775 gives each adapter one capability declaration. Each stop message computes the adapters that support the feature, and a test pins the reference table to the code. ADR-005 in [Harness module interface decisions](../decisions/harness-module-interface.md) records the design in that pull request.
 - The defaults stay: an omitted `--harness` means `claude`, and a role without `adapter` means `codex`. A new role default changes the frozen identity of existing role files.
 - The scaffold wrote the invocation `/{skill}`. PR #775 writes `Use the {skill} skill at {path}.`
-- The Codex review found that `intake_contract` in `packages/skillz/src/skillz_experiments/_intake.py` built the invocation `$<name>` for a run with no contract. PR #775 now builds every invocation from one template, `_contract.INVOCATION`.
+- The Codex review found that `intake_contract` in `packages/skillz/src/skillz_experiments/_intake.py` built the invocation `$<name>` for a run with no contract. PR #775 now builds the shared default invocation from one template, `_contract.INVOCATION`.
 - Open gaps: the `command` adapter cannot hold a conversation, show captures, or run surface parts without a protocol change. The `codex` adapter runs no MCP server, agent, or companion.
 
 ## Pull request states on 2026-11-30
 
-Models from Codex and Antigravity reviewed each pull request, and fix passes followed. No pull request was merged.
+Models from Codex and Antigravity reviewed each pull request, and fix passes followed. None was merged on that date.
+The table gives the reviewed heads. A squash merge gives new commits.
 
-| PR | Head | State |
+| PR | Reviewed head | State on 2026-11-30 |
 | --- | --- | --- |
-| #780 | `d5db7b12` | All checks pass. Merge it first. |
-| #775 | `de8f5f1d` | Review fixes done. `coverage` waits on #780. |
-| #776 | `9f1d8311` | All checks pass. One Devin thread is open: an indented JavaScript `task() {}` false positive. |
-| #777 | `0854014b` | The `model` fix is in. One Devin thread waits on the user: the audit reads `allow_implicit_invocation: false# comment` as `false`. |
-| #778 | `88688bd9` | No open thread. `coverage` waits on #780. |
+| #780 | `d5db7b12` | All checks passed. The plan was to merge it first. |
+| #775 | `de8f5f1d` | Review fixes done. `coverage` failed the time ratchet; a fresh run after #780 decides it. |
+| #776 | `9f1d8311` | All checks passed, and no thread was open. The Devin thread on an indented JavaScript `task() {}` false positive was resolved; that state does not prove a fix. |
+| #777 | `0854014b` | All required checks passed. One Devin thread waited on the user: the audit reads `allow_implicit_invocation: false# comment` as `false`. |
+| #778 | `88688bd9` | No open thread. `coverage` failed the time ratchet in three test files that the PR does not change. |
+
+Test merges of these heads found conflicts. #775 conflicts with #776 and with #777 in `pyproject.toml`. #776 conflicts with #777 in `_facts.py` and `pyproject.toml`.
 
 ## What the research corrected in the audit
 
