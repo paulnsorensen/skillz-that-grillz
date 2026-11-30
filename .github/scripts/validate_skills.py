@@ -92,6 +92,11 @@ HOST_LABELS = {
     "Zed": r"zed",
 }
 
+# One TypeScript return type: a name with optional `.` qualification, generics,
+# and `[]`, or a `|` union of such names. The `task(` token uses it to tell a
+# typed method head (`task(): Promise<void> {`) from a call that a `:` follows.
+TYPE_NAME = r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:<[^{}\n]*>)?(?:\[\])*"
+RETURN_TYPE = rf"{TYPE_NAME}(?:\s*\|\s*{TYPE_NAME})*"
 # Host-specific tool names and CLI fragments that break portability when baked
 # into a skill BODY as instruction logic: another host has no such tool, so the
 # instruction silently no-ops there. Each entry is (pattern, label, owning hosts).
@@ -117,11 +122,13 @@ HOST_LABELS = {
 #     a method declaration (`task() {`, `async task(item) {`, `task(): void {`),
 #     and the prose `task(s)` do not. The method declaration rule also passes
 #     any call whose `)` and a `{` block follow on the same line (`if task(x) {`,
-#     a trailing lambda); a host tool call takes no block. A `.`, `->`, or `@`
-#     before a whitespace run does not exempt a call: `1. task(`, a sentence
-#     end, and the prose arrow `-> task(` are bare calls. A lookbehind has a
-#     fixed width, so the pattern consumes the whole whitespace run before `task`
-#     and checks the keyword in front of that run.
+#     a trailing lambda); a host tool call takes no block. A `:` after the `)`
+#     passes only as one RETURN_TYPE before a `{` that ends the line or closes at
+#     once (`{}`), so a ternary `task(x) : {` and the prose `task(x): pass {` are
+#     calls. A `.`, `->`, or `@` before a whitespace run does not exempt a call:
+#     `1. task(`, a sentence end, and the prose arrow `-> task(` are bare calls.
+#     A lookbehind has a fixed width, so the pattern consumes the whole
+#     whitespace run before `task` and checks the keyword in front of that run.
 HOST_TOKENS = [
     (r"\bAskUserQuestion\b", "AskUserQuestion (Claude Code tool)", ("Claude Code",)),
     (r"\bTodoWrite\b", "TodoWrite (Claude Code tool)", ("Claude Code",)),
@@ -135,7 +142,7 @@ HOST_TOKENS = [
     (r"\bupdate_plan\b", "update_plan (Codex tool)", ("Codex",)),
     (r"\brequest_user_input(?:_async)?\b", "request_user_input (Codex tool)", ("Codex",)),
     (r"(?:^|[^\w.@$\s](?<!->)(?<!::)|(?<!\bdef)(?<!\bfn)(?<!\bfun)(?<!\bfunc)(?<!\bfunction)(?<!\s)\s+)"
-     + r"task\((?!s\))(?![^()\n]*\)\s*(?::[^{};\n]*)?\{)",
+     + r"task\((?!s\))(?![^()\n]*\)\s*(?:\{|:\s*" + RETURN_TYPE + r"\s*\{\s*(?:\}\s*[;,]?\s*)?$))",
      "`task(...)` (OMP and Copilot CLI tool)", ("OMP", "Copilot CLI")),
     (r"/skill:", "`/skill:<name>` (Pi and OMP command)", ("Pi", "OMP")),
     (r"\bask_user\b", "ask_user (Copilot CLI and Gemini CLI tool)", ("Copilot CLI", "Gemini CLI")),

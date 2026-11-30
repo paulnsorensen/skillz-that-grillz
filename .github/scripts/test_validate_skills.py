@@ -514,6 +514,7 @@ class ValidateBodyTest(unittest.TestCase):
             "```js\nconst queue = {\n  task() {},\n};\n```\n",
             "```js\nclass Queue {\n  async task(item) {\n    return item;\n  }\n}\n```\n",
             "```ts\nclass Queue {\n  task(): void {}\n}\n```\n",
+            "```ts\nclass Queue {\n  async task(item: Item): Promise<Map<string, Item[]>> {\n    return item;\n  }\n  task(): ns.Result | null {},\n}\n```\n",
             "```php\n$queue->task($item);\n```\n",
             "```rust\nQueue::task();\n```\n",
         )
@@ -531,6 +532,8 @@ class ValidateBodyTest(unittest.TestCase):
             "```js\n  task({ agent: \"reviewer\" });\n```\n",
             "1. task(reviewer)\n",
             "Plan the work -> task(reviewer) -> merge.\n",
+            "Run task(reviewer): pass {\"agent\": \"reviewer\"} as input.\n",
+            "```js\nconst result = pending ? task(reviewer) : { status: \"skipped\" };\n```\n",
         )
         for body in failing:
             with self.subTest(body=body):
