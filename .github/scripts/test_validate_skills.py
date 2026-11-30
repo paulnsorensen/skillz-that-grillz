@@ -397,7 +397,7 @@ class ValidateBodyTest(unittest.TestCase):
             "On Codex, dispatch the reviewer with spawn_agent.\n",
             "- Gemini CLI: run it with run_shell_command.\n",
             "## OMP fallback\n\nFan out with task(reviewer) calls.\n",
-            "On Pi, load it with /skill:review.\n",
+            "On Pi coding agent, load it with /skill:review.\n",
             "## Codex: update_plan\n",
         )
         for body in cases:
@@ -463,25 +463,184 @@ class ValidateBodyTest(unittest.TestCase):
         self.assertEqual(self._body_errors(body), [])
         errors = self._body_errors("```python\nresult = task(reviewer)\n```\n")
         self.assertEqual(len(errors), 1, f"a task(...) call must still fail, got {errors}")
+
     @pytest.mark.ac("validation-harness-neutral:AC-3")
     def test_every_host_in_the_table_can_scope_a_section_and_a_line(self) -> None:
+        # The test keeps its own host names and samples, so a host or a token
+        # that the table adds without a test fails here.
+        self.assertEqual(set(validate_skills.HOST_LABELS), set(HOST_NAMES))
         owners = {host for _, _, hosts in validate_skills.HOST_TOKENS for host in hosts}
-        self.assertLessEqual(owners, set(validate_skills.HOST_LABELS))
+        self.assertLessEqual(owners, set(HOST_NAMES))
         for pattern, _, hosts in validate_skills.HOST_PATTERNS:
-            token = pattern.pattern
             for host in hosts:
-                with self.subTest(token=token, host=host):
+                name = HOST_NAMES[host]
+                with self.subTest(token=pattern.pattern, host=host):
                     line = f"uses {self._sample(pattern)}."
                     self.assertEqual(len(self._body_errors(line)), 1)
-                    self.assertEqual(self._body_errors(f"## {host} only\n\nIt {line}\n"), [])
-                    self.assertEqual(self._body_errors(f"- On {host}, it {line}\n"), [])
+                    self.assertEqual(self._body_errors(f"## {name} only\n\nIt {line}\n"), [])
+                    self.assertEqual(self._body_errors(f"- On {name}, it {line}\n"), [])
 
     @staticmethod
     def _sample(pattern: re.Pattern[str]) -> str:
-        samples = ("AskUserQuestion", "TodoWrite", "TaskCreate", "ExitPlanMode", "claude mcp add", "/plugin",
-                   "spawn_agent", "update_plan", "request_user_input", "task(x)", "/skill:x", "ask_user",
-                   "read_bash", "copilot mcp", "write_todos", "run_shell_command", "gemini extensions install")
-        return next(sample for sample in samples if pattern.search(sample))
+        return next(sample for sample in TOKEN_SAMPLES if pattern.search(sample))
+
+    @pytest.mark.ac("validation-harness-neutral:AC-13")
+    def test_a_shared_token_passes_under_each_owner(self) -> None:
+        # The expected owners are written here, not read from the table, so a
+        # dropped owner fails this test.
+        for sample, owner, other in SHARED_TOKENS:
+            with self.subTest(sample=sample, owner=owner):
+                self.assertEqual(self._body_errors(f"## {owner} only\n\nRun {sample} now.\n"), [])
+                self.assertEqual(self._body_errors(f"On {owner}, run {sample} now.\n"), [])
+                errors = self._body_errors(f"## {other} only\n\nRun {sample} now.\n")
+                self.assertEqual(len(errors), 1, f"{sample!r} under {other} should fail, got {errors}")
+
+    @pytest.mark.ac("validation-harness-neutral:AC-12")
+    def test_new_host_tokens_need_their_host_scope(self) -> None:
+        for sample, owner in NEW_TOKENS:
+            with self.subTest(sample=sample):
+                errors = self._body_errors(f"Run {sample} now.\n")
+                self.assertEqual(len(errors), 1, f"{sample!r} outside a scope should fail, got {errors}")
+                self.assertIn("harness-neutral", errors[0])
+                self.assertEqual(self._body_errors(f"## {owner} only\n\nRun {sample} now.\n"), [])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-8")
+    def test_task_word_that_is_not_a_host_call_passes(self) -> None:
+        bodies = (
+            "Split the work into task(s) first.\n",
+            "```python\nself.task()\n@app.task()\ndef  task():\n    pass\n```\n",
+            "```rust\nfn task() {}\n```\n",
+            "```js\nfunction task() {}\n```\n",
+        )
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertEqual(self._body_errors(body), [])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-9")
+    def test_block_structure_follows_commonmark(self) -> None:
+        # Each body is one CommonMark rule that a line pattern got wrong.
+        passing = (
+            # A line that opens with a complete code span is a paragraph, not a fence.
+            "```npm test``` runs the suite.\n\n## Codex only\n\nRecord steps with update_plan.\n",
+            # A setext heading is a heading.
+            "Codex only\n==========\n\nRecord steps with update_plan.\n",
+        )
+        for body in passing:
+            with self.subTest(body=body):
+                self.assertEqual(self._body_errors(body), [])
+        failing = (
+            # A backtick fence info string has no backtick, so this line opens no fence.
+            "## Codex only\n\n```x``` here\n\n## General\n\nUse update_plan.\n",
+            # A fence that opens on a list marker closes on its indented closer.
+            "## General\n\n- ```sh\n  # Codex example\n  ```\n\nUse update_plan.\n",
+            # A setext heading and an empty ATX heading end the section.
+            "## Codex only\n\nGeneral usage\n-------------\n\nUse update_plan.\n",
+            "## Codex only\n\n##\n\nUse update_plan.\n",
+            # A tab-indented line is indented code, not a heading or a fence.
+            "## General\n\n\t# Codex\n\nUse update_plan.\n",
+            "## Codex only\n\n\t```\n\n## General\n\nUse update_plan.\n",
+        )
+        for body in failing:
+            with self.subTest(body=body):
+                errors = self._body_errors(body)
+                self.assertEqual(len(errors), 1, f"{body!r} should yield one error, got {errors}")
+                self.assertIn("update_plan", errors[0])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-10")
+    def test_code_uses_only_the_section_scope(self) -> None:
+        errors = self._body_errors('## General\n\n```sh\ncodex exec "call spawn_agent"\n```\n')
+        self.assertEqual(len(errors), 1, f"a fenced line must not scope itself, got {errors}")
+        self.assertIn("spawn_agent", errors[0])
+        self.assertEqual(self._body_errors("## Codex only\n\n```python\npi = update_plan()\n```\n"), [])
+        self.assertEqual(self._body_errors("## Codex only\n\n    Pi: update_plan()\n"), [])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-11")
+    def test_only_an_explicit_scope_form_scopes(self) -> None:
+        failing = (
+            "## Fallback when Codex is unavailable\n\nCall update_plan.\n",
+            "## Codex is not required\n\nCall update_plan.\n",
+            "Codex is not required. Call update_plan.\n",
+            "## Raspberry Pi setup\n\nLoad it with /skill:x.\n",
+            "Pi values are logged; load it with /skill:x.\n",
+            "## Pi\n\nLoad it with /skill:x.\n",
+        )
+        for body in failing:
+            with self.subTest(body=body):
+                errors = self._body_errors(body)
+                self.assertEqual(len(errors), 1, f"{body!r} should yield one error, got {errors}")
+        passing = (
+            "## Pi coding agent only\n\nLoad it with /skill:x.\n",
+            "Pi-only: load it with /skill:x.\n",
+            "1. On Codex, call update_plan.\n",
+            "2) Codex: call update_plan.\n",
+            "- **Codex**: call update_plan.\n",
+            "**On Codex**, call update_plan.\n",
+            "> - Codex only: call update_plan.\n",
+            "## For Codex\n\nCall update_plan.\n",
+            "## Codex (CLI)\n\nCall update_plan.\n",
+        )
+        for body in passing:
+            with self.subTest(body=body):
+                self.assertEqual(self._body_errors(body), [])
+
+    @pytest.mark.ac("validation-harness-neutral:AC-11")
+    def test_oh_my_pi_scopes_omp_not_pi(self) -> None:
+        self.assertEqual(validate_skills.heading_scope("oh-my-pi"), {"OMP"})
+        self.assertEqual(validate_skills.line_scope("oh-my-pi: load it"), {"OMP"})
+
+
+# The display name that each host's tests write. Pi needs its product name:
+# a bare "Pi" also names a number and a Raspberry Pi.
+HOST_NAMES = {
+    "Antigravity": "Antigravity",
+    "Claude Code": "Claude Code",
+    "Codex": "Codex",
+    "Copilot CLI": "Copilot CLI",
+    "Gemini CLI": "Gemini CLI",
+    "OMP": "OMP",
+    "Pi": "Pi coding agent",
+    "Zed": "Zed",
+}
+
+TOKEN_SAMPLES = (
+    "AskUserQuestion", "TodoWrite", "TaskCreate", "ExitPlanMode", "claude mcp add", "/plugin",
+    "spawn_agent", "wait_agent", "update_plan", "request_user_input", "task(x)", "/skill:x", "ask_user",
+    "read_bash", "copilot mcp", "write_todos", "run_shell_command", "gemini extensions install",
+    "activate_skill", "enter_plan_mode", "invoke_agent", "tracker_create_task", "gemini skills list",
+    "invoke_subagent", "ask_question", "agy plugin list",
+)
+
+# (sample, owner, a host that does not own it) for each token with two owners.
+SHARED_TOKENS = (
+    ("/plugin", "Claude Code", "Codex"),
+    ("/plugin", "Antigravity", "Codex"),
+    ("spawn_agent", "Codex", "OMP"),
+    ("spawn_agent", "Zed", "OMP"),
+    ("task(reviewer)", "OMP", "Codex"),
+    ("task(reviewer)", "Copilot CLI", "Codex"),
+    ("/skill:review", "Pi coding agent", "Codex"),
+    ("/skill:review", "OMP", "Codex"),
+    ("ask_user", "Copilot CLI", "Codex"),
+    ("ask_user", "Gemini CLI", "Codex"),
+)
+
+# Tokens that the review found missing, with one owner each.
+NEW_TOKENS = (
+    ("wait_agent", "Codex"),
+    ("request_user_input_async", "Codex"),
+    ("activate_skill", "Gemini CLI"),
+    ("enter_plan_mode", "Gemini CLI"),
+    ("exit_plan_mode", "Gemini CLI"),
+    ("invoke_agent", "Gemini CLI"),
+    ("tracker_create_task", "Gemini CLI"),
+    ("tracker_update_task", "Gemini CLI"),
+    ("tracker_get_task", "Gemini CLI"),
+    ("tracker_list_tasks", "Gemini CLI"),
+    ("gemini skills install x", "Gemini CLI"),
+    ("invoke_subagent", "Antigravity"),
+    ("ask_question", "Antigravity"),
+    ("agy plugin install x", "Antigravity"),
+)
 
 
 if __name__ == "__main__":

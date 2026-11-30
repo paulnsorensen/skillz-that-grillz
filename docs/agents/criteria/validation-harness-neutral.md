@@ -11,4 +11,9 @@ Source: reconstructed from the harness-neutrality audit of 2026-11-29
 | AC-5 | test | WHEN a line lead-in scopes a line to a host THE SYSTEM SHALL use only the line scope for that line, not the scope of the enclosing section |  |
 | AC-6 | test | WHEN a heading-like line is inside a fenced code block THE SYSTEM SHALL keep the section scope unchanged and SHALL still check the fenced lines for host tokens |  |
 | AC-7 | test | WHEN a heading is deeper than a scoped heading THE SYSTEM SHALL keep the parent scope unless the heading names a host, and WHEN a heading is at the same or a shallower level THE SYSTEM SHALL end that scope |  |
-| AC-8 | test | WHEN a body declares a Python function named `task` THE SYSTEM SHALL not report the `task(...)` host token |  |
+| AC-8 | test | WHEN a body declares a function named `task` in Python, Rust, Go, Kotlin, or JavaScript, calls a member or decorator named `task`, or writes the prose `task(s)` THE SYSTEM SHALL not report the `task(...)` host token |  |
+| AC-9 | test | WHEN a body has a code span at a line start, a fence inside a list item, a setext or empty ATX heading, or a tab-indented line THE SYSTEM SHALL read its block structure as CommonMark does |  |
+| AC-10 | test | WHEN a line is inside fenced or indented code THE SYSTEM SHALL use only the section scope for that line |  |
+| AC-11 | test | WHEN a heading or a line mentions a host outside a scope phrase of the documented grammar THE SYSTEM SHALL not scope it, and WHEN a scope phrase follows a list marker, an ordered-list marker, a blockquote marker, or bold markers THE SYSTEM SHALL scope it |  |
+| AC-12 | test | WHEN a body names a Codex, Gemini CLI, or Antigravity tool that the review found missing outside its host scope THE SYSTEM SHALL reject it, and accept it in its host scope |  |
+| AC-13 | test | WHEN a token has two owners THE SYSTEM SHALL accept it in the scope of each owner and reject it in the scope of another host |  |
