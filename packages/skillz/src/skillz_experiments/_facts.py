@@ -107,7 +107,7 @@ def _policy(context: _Context, fields: dict[str, Field], package: Path, user_onl
                 else "policy.allow_implicit_invocation is false" if off else "policy.allow_implicit_invocation: false not found")
     extras = [key for key in ("model", "effort") if key in fields]
     detail = ("sets " + " and ".join(extras) + "; hosts without these keys ignore them" if extras
-              else "sets neither model nor effort; the host session model applies")
+              else "sets neither model nor effort")
     context.add("model-policy.user-only", "portability.10", "SKILL.md",
                 min((fields[key].line for key in extras), default=fields[user_only[0]].line if user_only else None),
                 PASS if user_only else NOT_APPLICABLE, detail if user_only else "skill is model-invoked")

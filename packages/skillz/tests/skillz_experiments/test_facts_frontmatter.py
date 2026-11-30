@@ -88,7 +88,7 @@ def test_the_implicit_invocation_flag_counts_only_as_a_child_of_policy(
 
 
 MODEL_FIELDS = [
-    ("neither", "", "sets neither model nor effort; the host session model applies"),
+    ("neither", "", "sets neither model nor effort"),
     ("model only", "model: sonnet\n", "sets model; hosts without these keys ignore them"),
     ("effort only", "effort: low\n", "sets effort; hosts without these keys ignore them"),
     ("both", "model: sonnet\neffort: low\n", "sets model and effort; hosts without these keys ignore them"),
