@@ -28,7 +28,8 @@ A test fails when this table differs from the code.
 - Run options: the role takes `--effort`, `--sandbox-read`, and `--sandbox-seconds`.
 
 Every adapter gets the candidate at `<workspace>/.agents/skills/<skill>`. The `claude` adapter also copies it to `.claude/skills/<skill>`.
-Claude Code invokes a skill as `/NAME`, and Codex as `$NAME`. A plain-language contract `invocation`, such as `Use the {skill} skill at {path}.`, works on every adapter.
+Claude Code invokes a skill as `/NAME`, and Codex as `$NAME`. A plain-language contract `invocation`, such as `Use the {skill} skill at {path}.`, names no host syntax.
+A run without a contract and the `scaffold` draft both use this invocation. It is syntax-neutral, not runnable everywhere: the `scaffold` draft has only a `journey` kind, and the `command` adapter cannot run a journey.
 
 Two defaults differ on purpose. Without `--harness`, `run` and `doctor` use `claude`.
 A role in a role file without `adapter` uses `codex`. Each default is a published contract.
@@ -324,7 +325,8 @@ It raises `contract-surface-unsupported` when the session opens.
 The runner uses the host subscription login for Claude and for Codex. It needs no API key.
 `doctor` prints a `credential` row. Its detail is `subscription login`, `api key`, `unverified (macOS Keychain)`, or `missing`.
 A Codex login file with an `OPENAI_API_KEY` value gives `api key`. The harness bills that key per token.
-A macOS Keychain login has no file, so the runner cannot read it. The kind is `unverified (macOS Keychain)`.
+A macOS Keychain login of Claude Code has no file, so the runner cannot read it. The kind is `unverified (macOS Keychain)`.
+For Codex the runner reads only `auth.json` in `CODEX_HOME` (default `~/.codex`). A Codex login that lives only in the system keyring reports `missing`.
 A Codex role without a login stops with `login-missing`. Run `codex login`.
 The `run.json` preflight evidence records the same `credential` value for each built-in `claude` and `codex` role.
 A `missing` value fails the doctor. The row tells the user to log in with the harness CLI.

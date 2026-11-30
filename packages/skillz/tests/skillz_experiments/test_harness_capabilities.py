@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -11,13 +12,18 @@ import pytest
 
 from skillz_experiments._budget import Budget
 from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import CodedError, load_cases
-from skillz_experiments._contract import Surface, parse
+from skillz_experiments._cases import Case, CodedError, load_cases
+from skillz_experiments._contract import INVOCATION, Surface, parse
+from skillz_experiments._intake import intake_contract
 from skillz_experiments._scaffold import scaffold
 from skillz_experiments.evaluation import CheckMemo
+from skillz_experiments.evaluation._evaluator import _prompt  # pyright: ignore[reportPrivateUsage]
 from skillz_experiments.harness import Configuration, run_with, supporting
 from skillz_experiments.harness._capabilities import Capabilities
-from skillz_experiments.harness._roles import ADAPTERS, adapter_class, capabilities
+from skillz_experiments.harness._claude import ClaudeCode
+from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
+from skillz_experiments.harness._codex import Codex
+from skillz_experiments.harness._roles import ADAPTERS, adapter_class, capabilities, parse_role_offline
 from skillz_experiments.harness._steps import claude_steps, codex_steps, journey_steps
 from skillz_experiments.run._run import _check_arguments  # pyright: ignore[reportPrivateUsage]
 
@@ -108,34 +114,102 @@ def test_a_journey_case_on_a_command_task_role_stops_with_every_conversing_adapt
     assert str(caught.value).endswith("run with --harness claude or codex")
 
 
+def _declare(monkeypatch: pytest.MonkeyPatch, adapter: type[Codex] | type[ClaudeCode], **fields: object) -> None:
+    """Change the declared capabilities of one adapter class, so that a stop must follow the data, not a fixed name."""
+    monkeypatch.setattr(adapter, "capabilities", replace(adapter.capabilities, **fields))
+
+
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
-def test_the_capture_stop_names_the_adapters_that_declare_capture(tmp_path: Path) -> None:
+def test_the_capture_stop_names_the_adapters_that_declare_capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(CodedError) as caught:
         _ = Configuration.sizing_options_from_file(_role_file(tmp_path, COMMAND_ROLE), require_capture=True)
     assert caught.value.code == "contract-capture-unsupported"
     assert str(caught.value).endswith("run with --harness claude")
+    _declare(monkeypatch, Codex, capture=True)
+    with pytest.raises(CodedError) as widened:
+        _ = Configuration.sizing_options_from_file(_role_file(tmp_path, COMMAND_ROLE), require_capture=True)
+    assert str(widened.value).endswith("run with --harness claude or codex")
+
+
+def _capture_case(tmp_path: Path) -> tuple[Candidate, Case]:
+    rules = parse({"schema_version": 1, "status": "approved", "skill": "echo-skill", "invocation": "Use {skill}.",
+                   "kinds": {"shot": {"grader": "judge", "rubric": "r", "capture": ["python3", "-c", "print(1)"]}}},
+                  "skill")
+    item = {"id": "c1", "family": "c", "split": "train", "kind": "shot", "request": "Draw.",
+            "expected": {"criteria": [{"id": "looks", "text": "It looks right."}]}, "provenance": "test",
+            "provider_approved": True}
+    cases = tmp_path / "cases.json"
+    _ = cases.write_text(json.dumps({"schema_version": 1, "cases": [item]}))
+    return Candidate({"SKILL.md": "seed"}, ("SKILL.md",), contract=rules), load_cases(cases, rules.grader_types())[0]
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
-def test_the_run_option_stop_names_the_adapters_that_declare_run_options() -> None:
+def test_a_direct_evaluate_of_a_capture_kind_on_a_command_judge_names_the_capture_adapters(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _declare(monkeypatch, Codex, capture=True)
+    candidate, case = _capture_case(tmp_path)
+    session = Configuration.load(_role_file(tmp_path, COMMAND_ROLE), "m").create("m", Budget(10, 120, 0), lambda: None)
+    try:
+        with pytest.raises(CodedError) as caught:
+            _ = session.evaluate(candidate, case, checks=CheckMemo())
+    finally:
+        session.close()
+    assert caught.value.code == "contract-capture-unsupported"
+    assert str(caught.value).endswith("run with --harness claude or codex")
+
+
+@pytest.mark.ac("autoimprove-harness-neutral:AC-3")
+def test_the_run_option_stop_names_the_adapters_that_declare_run_options(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="apply only to") as caught:
         _ = _check_arguments("codex", None, None, None, None, {"effort": "high"})
     assert str(caught.value).endswith("apply only to --harness " + " or ".join(supporting("run_options")))
+    _declare(monkeypatch, Codex, run_options=True)
+    _declare(monkeypatch, ClaudeCode, run_options=False)
+    with pytest.raises(ValueError, match="apply only to") as swapped:
+        _ = _check_arguments("claude", None, None, None, None, {"effort": "high"})
+    assert str(swapped.value).endswith("apply only to --harness codex")
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
-def test_the_surface_stop_names_each_adapter_that_runs_every_part(tmp_path: Path) -> None:
+def test_the_role_option_stop_names_the_adapters_that_declare_run_options(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    role: dict[str, object] = COMMAND_ROLE | {"effort": "high"}
+    with pytest.raises(ValueError, match="apply only to") as caught:
+        _ = parse_role_offline(role, tmp_path)
+    assert str(caught.value).endswith("apply only to a claude role")
+    _declare(monkeypatch, Codex, run_options=True)
+    with pytest.raises(ValueError, match="apply only to") as widened:
+        _ = parse_role_offline(role, tmp_path)
+    assert str(widened.value).endswith("apply only to a claude or codex role")
+
+
+@pytest.mark.ac("autoimprove-harness-neutral:AC-3")
+def test_the_surface_stop_names_each_adapter_that_runs_every_part(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = _role_file(tmp_path, {"adapter": "codex"})
     with pytest.raises(CodedError) as caught:
         _ = Configuration.load(config, "m").create("m", Budget(10, 120, 0), lambda: None, None,
                                                    Surface(("WebFetch",)), {})
     full = [name for name in ADAPTERS if capabilities(name).surface_tools is None]
     assert str(caught.value).endswith("; " + run_with(full))
+    _declare(monkeypatch, Codex, surface_tools=None)
+    with pytest.raises(CodedError) as widened:
+        _ = Configuration.load(_role_file(tmp_path, COMMAND_ROLE), "m").create(
+            "m", Budget(10, 120, 0), lambda: None, None, Surface(("WebFetch",)), {})
+    assert str(widened.value).endswith("; run with --harness claude or codex")
+
+
+@pytest.mark.ac("autoimprove-harness-neutral:AC-10")
+def test_preflight_calls_follow_the_claude_adapter_not_the_capture_capability(monkeypatch: pytest.MonkeyPatch) -> None:
+    _declare(monkeypatch, Codex, capture=True)
+    identity = {"task": {"adapter": "codex"}, "judge": {"adapter": "claude"}, "reflection": {"adapter": "command"}}
+    assert Configuration.claude_preflight_calls(identity) == PREFLIGHT_CALLS
+    _declare(monkeypatch, ClaudeCode, capture=False)
+    assert Configuration.claude_preflight_calls(identity) == PREFLIGHT_CALLS
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-4")
 def test_no_source_string_hard_codes_a_harness_fix() -> None:
-    pattern = re.compile(r"run with `?--harness claude|use the claude harness")
+    pattern = re.compile(r"run with `?--harness claude|use the claude harness|apply only to (--harness|a) claude\b")
     found = [str(path.relative_to(SOURCE)) for path in sorted(SOURCE.rglob("*.py")) if pattern.search(path.read_text())]
     assert found == []
 
@@ -164,3 +238,16 @@ def test_the_scaffold_invocation_names_no_host_syntax(tmp_path: Path) -> None:
     invocation = str(contract["invocation"])
     assert invocation == "Use the {skill} skill at {path}."
     assert not invocation.startswith(("/", "$"))
+
+
+@pytest.mark.ac("autoimprove-harness-neutral:AC-7")
+def test_a_run_without_a_contract_sends_the_plain_language_invocation(tmp_path: Path) -> None:
+    skill = tmp_path / "demo"
+    skill.mkdir()
+    _ = (skill / "SKILL.md").write_text("---\nname: demo\ndescription: Demo.\n---\n# Demo\n")
+    rules = intake_contract(skill)
+    assert rules.source == "intake" and rules.invocation == INVOCATION
+    case = Case("c", "f", "train", "Do it.", {}, {"answer": "y"}, "test", True, kind="task")
+    prompt = _prompt(rules, "Return JSON.", case)
+    assert prompt.splitlines()[0] == "Use the demo skill at .agents/skills/demo."
+    assert "$demo" not in prompt

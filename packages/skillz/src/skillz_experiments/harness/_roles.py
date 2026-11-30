@@ -58,9 +58,9 @@ def supporting(feature: Feature) -> list[str]:
     return [name for name in ADAPTERS if getattr(capabilities(name), feature) is True]
 
 
-def has_claude_sandbox(adapter: str) -> bool:
-    """Return whether `adapter` declares capture, so that as judge it can show capture files to the judge."""
-    return capabilities(adapter).capture
+def runs_claude_preflight(adapter: str) -> bool:
+    """Return whether `ClaudeCode` serves `adapter`: its preflight makes the `PREFLIGHT_CALLS` live checks, whatever it declares."""
+    return adapter_class(adapter) is ClaudeCode
 
 
 def unsupported_surface(adapter: str, surface: Surface) -> list[str]:
@@ -192,7 +192,7 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
     if adapter != "command":
         raise ValueError("harness adapter must be codex, claude, or command")
     if set(value) & OPTION_FIELDS:
-        raise ValueError("effort, sandbox_read, and sandbox_seconds apply only to a claude role")
+        raise ValueError(f"effort, sandbox_read, and sandbox_seconds apply only to a {' or '.join(supporting('run_options'))} role")
     return OfflineRole("command", selected_model, _command(value.get("command"), root, offline=True),
                        string(value.get("identity"), "adapter identity"))
 

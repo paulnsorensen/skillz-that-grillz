@@ -7,7 +7,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from skillz_experiments._cases import JOURNEY_EXPECTED_FIELDS, CodedError
-from skillz_experiments._contract import LOCATION, SCHEMA_KEY
+from skillz_experiments._contract import INVOCATION, LOCATION, SCHEMA_KEY
 from skillz_experiments._intake import skill_frontmatter
 
 RUBRIC = ("Grade the conversation on each criterion. The agent runs the {skill} skill for a user. "
@@ -19,7 +19,6 @@ NEXT = ("Draft the journey cases in RUN/cases.draft.json: brief, max_turns, requ
         + ". Then ask the user to approve the contract and set its status to approved.")
 GATE = "evals/gates/journey.py"
 SCHEMA_PATH = "../references/schemas/autoimprove.schema.json"
-INVOCATION = "Use the {skill} skill at {path}."
 
 
 def scaffold(target: Path) -> dict[str, object]:
@@ -38,7 +37,8 @@ def scaffold(target: Path) -> dict[str, object]:
     source = files("skillz_experiments").joinpath("_journey_gate.py").read_text(encoding="utf-8")
     # Write `$schema` only when the target ships the schema file, so the path never dangles.
     schema = {SCHEMA_KEY: SCHEMA_PATH} if (target / "evals" / SCHEMA_PATH).resolve().is_file() else {}
-    # A plain-language invocation works on every adapter: Claude Code reads `/name`, and Codex reads `$name`.
+    # The invocation names no host syntax such as `/name` or `$name`. The `journey` kind still needs a task adapter that
+    # declares conversation, so the `command` adapter cannot run this draft.
     contract = schema | {"schema_version": 1, "status": "draft", "skill": skill, "invocation": INVOCATION,
                          "kinds": {"journey": {"grader": "journey", "gate": GATE, "rubric": RUBRIC.format(skill=skill)}}}
     gate.parent.mkdir(parents=True, exist_ok=True)

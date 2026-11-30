@@ -1059,7 +1059,7 @@ It has git headers and paths relative to the repository root. Apply it from the 
 Only a changed wedge source must lie inside the repository root.
 A changed source path outside the repository root stops export with `export-path-escapes`.
 A skill-only change exports outside a repository.
-`doctor --harness claude` runs the free host checks without a run.
+`doctor --harness NAME` (`claude` or `codex`) runs the free host checks without a run.
 `self-test --preflight-only --model MODEL` checks the harness without a run.
 Pass `--harness-config FILE` to check a custom command adapter. The harness reference that `SKILL.md` lists describes it.
 
