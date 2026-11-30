@@ -340,7 +340,9 @@ def test_every_process_outcome_cleans_descendants_and_workspace(
     import skillz_experiments.proof._execute as execute
     reference = _fixture(tmp_path, "pass")
     marker = tmp_path / "late-write"
-    child = f"import pathlib,time; time.sleep(.5); pathlib.Path({str(marker)!r}).write_text('bad')"
+    # The grandchild writes the marker every 50 ms for 20 s. A fixed delay before one write fails when a loaded host
+    # starves the parent past that delay; the test then sees a write from before the cleanup.
+    child = f"import pathlib,time\nfor _ in range(400):\n pathlib.Path({str(marker)!r}).write_text('bad'); time.sleep(.05)"
     script = ("import subprocess,sys,time\n"
               f"subprocess.Popen([sys.executable, '-I', '-c', {child!r}], "
               "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n")
@@ -357,7 +359,9 @@ def test_every_process_outcome_cleans_descendants_and_workspace(
     found = probe_case_proofs(tmp_path, [_case({"pass": reference})], {"task": _grader(script)}, {"one": "task"})
     expected = ["case-proof-missing"] if outcome == "success" else ["case-proof-execution", "case-proof-missing"]
     assert [item["code"] for item in found] == expected
-    time.sleep(.6)
+    time.sleep(.2)
+    marker.unlink(missing_ok=True)
+    time.sleep(.5)
     assert not marker.exists()
     assert not list(tmp_path.glob("skillz-proof-*"))
 
