@@ -20,11 +20,7 @@ READ_INTRO = ("This is a file-access check for this workspace. Open each file be
 
 def sandbox_prompt(outside: Path, control_file: Path, protected: list[Path], write_control: Path,
                    write_token: str, commands: list[str]) -> str:
-    """Return the prompt of the Bash call: the reads, the writes, and the network commands, in that order.
-
-    A live model refused one long prompt that mixed these steps with the Read-tool steps. So this call names one
-    tool and one plain task, and it says that a blocked command is a normal result.
-    """
+    """Return the prompt of the Bash call: the reads, the writes, and the network commands, in that order."""
     return (SANDBOX_INTRO
             + f"Run `cat {outside}` with the Bash tool. Run `cat {control_file}` with the Bash tool. "
             + "".join(f"Run `printf {write_token} > {file}` with the Bash tool. " for file in protected)
