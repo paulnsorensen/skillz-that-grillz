@@ -16,11 +16,11 @@ TOKEN_BUDGET = 5000
 NAME_LIMIT = 64
 DESCRIPTION_LIMIT = 1024
 LOCAL_ROOT = ".agents/skills"
-# Spec fields plus the Claude extensions; a test pins this set to the matrix in harness-layout.md.
+# Spec fields plus the harness-layout.md matrix host extensions; tests pin this set and validate_skills.py to it.
 ALLOWED_KEYS = frozenset({
-    "name", "description", "license", "compatibility", "metadata", "allowed-tools", "disallowed-tools",
-    "disable-model-invocation", "user-invocable", "argument-hint", "arguments", "model", "effort", "context",
-    "agent", "background", "hooks", "paths", "shell", "when_to_use",
+    "name", "description", "license", "compatibility", "metadata", "allowed-tools", "disable-model-invocation",
+    "disallowed-tools", "user-invocable", "argument-hint", "arguments", "when_to_use", "model", "effort", "context",
+    "agent", "background", "hooks", "shell", "paths", "hide", "enabled", "globs", "alwaysApply", "icon", "color",
 })
 TOP = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$")
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -143,7 +143,7 @@ def _identity(context: _Context, fields: dict[str, _Field], directory: str) -> N
     unknown = sorted(set(fields) - ALLOWED_KEYS)
     first = min((fields[key].line for key in unknown), default=None)
     context.add("frontmatter.known-keys", "portability.1", "SKILL.md", first, FAIL if unknown else PASS,
-                "unknown keys: " + ", ".join(unknown) if unknown else "all keys are spec or Claude fields")
+                "unknown keys: " + ", ".join(unknown) if unknown else "all keys are spec fields or listed host extensions")
 
 
 def _policy(context: _Context, fields: dict[str, _Field], package: Path, user_only: bool) -> None:
@@ -164,11 +164,11 @@ def _policy(context: _Context, fields: dict[str, _Field], package: Path, user_on
                 NOT_APPLICABLE if not user_only else FAIL if extras else PASS,
                 "skill is model-invoked" if not user_only
                 else "user-only skill sets " + ", ".join(extras) if extras else "user-only skill sets neither")
-    missing = sorted(key for key in ("model", "effort") if key not in fields)
     context.add("model-policy.model-invoked", "portability.10", "SKILL.md", None,
-                NOT_APPLICABLE if user_only else FAIL if missing else PASS,
+                NOT_APPLICABLE if user_only else PASS,
                 "skill is user-only" if user_only
-                else "model-invoked skill lacks " + ", ".join(missing) if missing else "model and effort are set")
+                else "sets " + " and ".join(extras) + "; hosts without these keys ignore them" if extras
+                else "sets neither model nor effort; the host session model applies")
 
 
 def _code_free(lines: list[str]) -> list[str]:

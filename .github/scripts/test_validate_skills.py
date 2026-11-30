@@ -4,19 +4,37 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import cast
 
+import pytest
+from skillz_experiments._facts import ALLOWED_KEYS as FACTS_KEYS
+from skillz_experiments._facts import audit_facts
 from typing_extensions import override
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import validate_skills  # noqa: E402
+
+LAYOUT = SCRIPT_DIR.parents[1] / "skills/skillz/references/harness-layout.md"
+
+
+def matrix_keys() -> set[str]:
+    """Return the frontmatter keys that the first column of the harness-layout matrix lists."""
+    matrix = re.search(r"^## Frontmatter matrix.*?(?=^## )", LAYOUT.read_text(encoding="utf-8"), re.M | re.S)
+    assert matrix is not None
+    keys: set[str] = set()
+    for row in [line for line in matrix[0].splitlines() if line.startswith("|")][2:]:
+        spans: list[str] = re.findall(r"`([^`]+)`", row.strip("|").split("|")[0])
+        keys |= {span.split(":")[0].split(" ")[0] for span in spans if not span.startswith("$")}
+    return keys
 
 VALID_BODY = """---
 name: {name}
@@ -222,6 +240,38 @@ class ValidateSkillsTest(unittest.TestCase):
         rc, out, err = self._run()
         self.assertEqual(rc, 0, err)
         self.assertIn("validated 1", out)
+
+
+class AllowedKeysTest(unittest.TestCase):
+    """Both frontmatter validators accept exactly the keys that the harness-layout matrix lists."""
+
+    def _verdicts(self, key: str) -> tuple[bool, bool]:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "skills/foo"
+            package.mkdir(parents=True)
+            _ = (package / "SKILL.md").write_text(f"---\nname: foo\ndescription: x\n{key}: x\n---\n", encoding="utf-8")
+            ci = not any("disallowed frontmatter keys" in error for error in validate_skills.validate_frontmatter(package / "SKILL.md"))
+            checks = cast(list[dict[str, object]], audit_facts(package)["checks"])
+            facts = next(c for c in checks if c["id"] == "frontmatter.known-keys")
+            return ci, facts["status"] == "pass"
+
+    @pytest.mark.ac("frontmatter-harness-neutral:AC-1")
+    def test_both_validators_equal_the_matrix(self) -> None:
+        self.assertEqual(set(validate_skills.ALLOWED_KEYS), matrix_keys())
+        self.assertEqual(set(FACTS_KEYS), matrix_keys())
+
+    @pytest.mark.ac("frontmatter-harness-neutral:AC-2")
+    def test_every_matrix_key_passes_both_validators(self) -> None:
+        for key in sorted(matrix_keys()):
+            with self.subTest(key=key):
+                self.assertEqual(self._verdicts(key), (True, True))
+
+    @pytest.mark.ac("frontmatter-harness-neutral:AC-3")
+    def test_a_key_outside_the_matrix_fails_both_validators(self) -> None:
+        for key in ("invented", "version"):
+            with self.subTest(key=key):
+                self.assertNotIn(key, matrix_keys())
+                self.assertEqual(self._verdicts(key), (False, False))
 
 
 BODY_SKILL = """---

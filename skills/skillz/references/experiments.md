@@ -1461,11 +1461,11 @@ The same input gives byte-identical output.
 | `name.matches-directory` | `layout.name` | `name:` differs from the directory name |
 | `name.format` | `layout.name` | `name:` is not kebab-case or exceeds 64 characters |
 | `description.length` | `invocation` | `description:` is missing or exceeds 1024 characters |
-| `frontmatter.known-keys` | `portability.1` | a key is outside the spec and Claude set |
+| `frontmatter.known-keys` | `portability.1` | a key is outside the spec fields and the host extensions that the matrix lists |
 | `sidecar.exists` | `portability.3` | a user-only skill has no `agents/openai.yaml` |
 | `sidecar.implicit-invocation-off` | `portability.3` | the sidecar lacks `allow_implicit_invocation: false` |
 | `model-policy.user-only` | `portability.10` | a user-only skill sets `model` or `effort` |
-| `model-policy.model-invoked` | `portability.10` | a model-invoked skill lacks `model` or `effort` |
+| `model-policy.model-invoked` | `portability.10` | never; `detail` names which of `model` and `effort` a model-invoked skill sets, and neither is required |
 | `body.token-estimate` | `information-hierarchy.9` | body bytes divided by 4 exceed 5000 |
 | `body.arguments-variable` | `portability.4` | the body contains `$ARGUMENTS` |
 | `body.skill-dir-variable` | `portability.5` | the body contains the `CLAUDE_SKILL_DIR` variable |

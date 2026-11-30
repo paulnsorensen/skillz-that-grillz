@@ -35,6 +35,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [autoimprove-useful-answer](./autoimprove-useful-answer.md) — autoimprove-useful-answer: a stopped baseline answers a diagnosis, and a missing fixture stops before a call
 - [fromargs-benefit-smoke](./fromargs-benefit-smoke.md) — fromargs-benefit-smoke: autoimprove writes its own eval and ships a fromargs CLI
 - [fromargs-cli-library](./fromargs-cli-library.md) — fromargs-cli-library: fromargs public contract
+- [frontmatter-harness-neutral](./frontmatter-harness-neutral.md) — frontmatter-harness-neutral: no host is the default in the frontmatter rules
 - [gh-108](./gh-108.md) — gh-108: hooks-catalog examples run in the gate, and the analytics analyst prefers an enforced agent
 - [gh-131](./gh-131.md) — gh-131: the network preflight probes and the macOS live path
 - [gh-176](./gh-176.md) — gh-176: the Read tool cannot read host files outside the workspace
