@@ -1462,6 +1462,7 @@ The same input gives byte-identical output.
 | `name.format` | `layout.name` | `name:` is not kebab-case or exceeds 64 characters |
 | `description.length` | `invocation` | `description:` is missing or exceeds 1024 characters |
 | `frontmatter.known-keys` | `portability.1` | a key is outside the spec fields and the host extensions that the matrix lists |
+| `user-only.canonical-flag` | `portability.3` | a skill sets OMP `hide: true` without `disable-model-invocation: true` |
 | `sidecar.exists` | `portability.3` | a user-only skill has no `agents/openai.yaml` |
 | `sidecar.implicit-invocation-off` | `portability.3` | the sidecar lacks `allow_implicit_invocation: false` |
 | `model-policy.user-only` | `portability.10` | a user-only skill sets `model` or `effort` |
@@ -1480,6 +1481,7 @@ The same input gives byte-identical output.
 | `wedge.own-targets` | `wedge-first-class` | `wedge.toml` is not valid, or a source of an own target is unreadable; otherwise `pass` lists each own target as editable or frozen |
 | `wedge.foreign-binary` | `wedge-first-class` | a `.pyz` file is below the skill and no own target builds it; `path` names the file |
 
+A skill is user-only when it sets `disable-model-invocation: true` or OMP `hide: true`. A quoted top-level key counts as its bare key.
 A check that does not apply reports `not-applicable`. Examples are a model-invoked skill for the sidecar checks and a skill without references.
 Registration and repo-local checks also report `not-applicable` outside a repository.
 Wedge checks report `not-applicable` when the project has no `pyproject.toml` or `uv.lock`, such as an installed copy of the skill.

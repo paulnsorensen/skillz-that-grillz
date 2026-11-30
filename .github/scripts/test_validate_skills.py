@@ -273,6 +273,12 @@ class AllowedKeysTest(unittest.TestCase):
                 self.assertNotIn(key, matrix_keys())
                 self.assertEqual(self._verdicts(key), (False, False))
 
+    @pytest.mark.ac("frontmatter-harness-neutral:AC-7")
+    def test_a_quoted_key_reads_as_its_bare_key_in_both_validators(self) -> None:
+        for key, known in (('"version"', False), ("'version'", False), ('"hide"', True)):
+            with self.subTest(key=key):
+                self.assertEqual(self._verdicts(key), (known, known))
+
 
 BODY_SKILL = """---
 name: {name}

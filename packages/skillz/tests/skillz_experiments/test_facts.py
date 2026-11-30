@@ -137,6 +137,7 @@ def test_user_only_package_with_sidecar_passes(tmp_path: Path, capsys: pytest.Ca
     assert [c for c in checks if c["status"] == "fail"] == []
     assert find(checks, "sidecar.implicit-invocation-off")["line"] == 2
     assert find(checks, "model-policy.model-invoked")["status"] == "not-applicable"
+    assert find(checks, "user-only.canonical-flag")["status"] == "pass"
 
 
 def test_empty_package_reports_the_missing_skill_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -304,6 +305,17 @@ def test_inline_comment_does_not_hide_the_user_only_flag(tmp_path: Path, capsys:
     checks = run(make(tmp_path, text, {"agents/openai.yaml": SIDECAR}), capsys)
     assert find(checks, "model-policy.model-invoked")["status"] == "not-applicable"
     assert find(checks, "sidecar.exists")["status"] == "pass"
+
+
+@pytest.mark.ac("frontmatter-harness-neutral:AC-6")
+@pytest.mark.parametrize("files", [{}, {"agents/openai.yaml": SIDECAR}], ids=["no sidecar", "sidecar"])
+def test_omp_hide_flag_alone_is_a_user_only_skill_without_the_canonical_flag(
+        files: dict[str, str | None], tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    checks = run(make(tmp_path, skill("hide: true\n"), files), capsys)
+    assert find(checks, "model-policy.model-invoked")["status"] == "not-applicable"
+    assert find(checks, "sidecar.exists")["status"] == ("pass" if files else "fail")
+    hit = find(checks, "user-only.canonical-flag")
+    assert (hit["status"], hit["line"]) == ("fail", 4)
 
 
 def test_backtick_mention_of_another_reference_is_nested(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

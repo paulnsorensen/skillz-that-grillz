@@ -22,7 +22,7 @@ ALLOWED_KEYS = frozenset({
     "disallowed-tools", "user-invocable", "argument-hint", "arguments", "when_to_use", "model", "effort", "context",
     "agent", "background", "hooks", "shell", "paths", "hide", "enabled", "globs", "alwaysApply", "icon", "color",
 })
-TOP = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$")
+TOP = re.compile(r"""^(?:"([^"\\]*)"|'([^']*)'|([A-Za-z_][A-Za-z0-9_-]*))[ \t]*:[ \t]*(.*)$""")
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 LINK = re.compile(r"\[[^\]]*\]\(([^\s)]+)\)")
 SEPARATOR = re.compile(r"—|–|--|\s-\s|:(?=\s)")
@@ -109,8 +109,8 @@ def _frontmatter(lines: list[str], end: int) -> dict[str, _Field]:
     for number, line in enumerate(lines[1:end], 2):
         match = TOP.match(line)
         if match:
-            current = _Field(number, match[2].strip())
-            fields[match[1]] = current
+            current = _Field(number, match[4].strip())
+            fields[match[1] or match[2] or match[3] or ""] = current
         elif current is not None and current.value in BLOCK_HEADERS and (not line.strip() or line[0] in " \t"):
             current.block.append((number, line.rstrip()))
         elif line.strip() and line[0] in " \t" and current is not None:
@@ -146,7 +146,11 @@ def _identity(context: _Context, fields: dict[str, _Field], directory: str) -> N
                 "unknown keys: " + ", ".join(unknown) if unknown else "all keys are spec fields or listed host extensions")
 
 
-def _policy(context: _Context, fields: dict[str, _Field], package: Path, user_only: bool) -> None:
+def _policy(context: _Context, fields: dict[str, _Field], package: Path, user_only: list[str]) -> None:
+    context.add("user-only.canonical-flag", "portability.3", "SKILL.md", fields[user_only[0]].line if user_only else None,
+                NOT_APPLICABLE if not user_only else FAIL if user_only == ["hide"] else PASS,
+                "skill is model-invoked" if not user_only else "hide: true needs disable-model-invocation: true"
+                if user_only == ["hide"] else "disable-model-invocation is true")
     flag = fields.get("disable-model-invocation")
     sidecar = package / "agents/openai.yaml"
     exists = sidecar.is_file()
@@ -368,8 +372,8 @@ def audit_facts(directory: Path) -> dict[str, object]:
         else:
             end = lines.index("---", 1)
             fields = _frontmatter(lines, end)
-            user_only = "disable-model-invocation" in fields and \
-                fields["disable-model-invocation"].text().lower() == "true"
+            user_only = [key for key in ("disable-model-invocation", "hide")
+                         if key in fields and fields[key].text().lower() == "true"]
             body = lines[end + 1:]
             _identity(context, fields, package.name)
             _policy(context, fields, package, user_only)
@@ -382,9 +386,5 @@ def audit_facts(directory: Path) -> dict[str, object]:
             _repository(context, package, fields, root)
     else:
         context.add("package.skill-file", "layout.skill-file", "SKILL.md", None, FAIL, "SKILL.md is missing")
-    context.checks.sort(key=lambda c: (str(c["path"]), str(c["id"]), _line_key(c["line"])))
+    context.checks.sort(key=lambda c: (str(c["path"]), str(c["id"]), c["line"] if isinstance(c["line"], int) else -1))
     return {"schema_version": SCHEMA_VERSION, "input": str(directory), "checks": context.checks}
-
-
-def _line_key(line: object) -> int:
-    return line if isinstance(line, int) else -1
