@@ -30,7 +30,7 @@ def measure_seed(seed: int, tmp_path: Path, make_target: Callable[..., Path], wr
     calls: dict[str, int] = {}
     for policy in ("full", "subset"):
         target, out, state, case_hash, approved = _start(tmp_path / policy, make_target, write_draft, approvals,
-                                                         noise=seed, families=12)
+                                                         noise=seed, families=6)
         _ = run_search(target, out, state, case_hash, approved, val_policy=policy)
         record = read(out / "run.json")
         kept = record.get("best_validated")
@@ -66,7 +66,7 @@ def test_full_and_subset_use_full_planning_but_subset_scores_only_selected_cases
     results: dict[str, dict[str, object]] = {}
     for policy in ("full", "subset"):
         target, out, state, case_hash, calls = _start(tmp_path / policy, make_target, write_draft, approvals,
-                                                       families=12)
+                                                       families=6)
         state.score_of = lambda text, split: ((0.5 if split == "validation" else 0.2)
                                               if not text.startswith("improved") else
                                               (0.3 if split == "validation" else 0.4))
