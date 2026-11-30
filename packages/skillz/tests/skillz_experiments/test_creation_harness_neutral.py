@@ -25,10 +25,14 @@ def _section(path: Path, heading: str) -> str:
 
 
 def _table_rows() -> list[list[str]]:
-    """Return the cells of each body row of the Layout table, in file order."""
-    lines = [line for line in _section(LAYOUT, "Layout").splitlines() if line.startswith("| ")]
-    assert lines[0].startswith("| Host |")
-    return [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines[1:]]
+    """Return the cells of each body row of the Layout table, in file order, after a check of its header and delimiter."""
+    lines = _section(LAYOUT, "Layout").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("|"))
+    end = next((i for i in range(start, len(lines)) if not lines[i].startswith("|")), len(lines))
+    header, delimiter, *body = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines[start:end]]
+    assert header[0] == "Host" and len(header) == 6, header
+    assert len(delimiter) == len(header) and all(re.fullmatch(r":?-{3,}:?", cell) for cell in delimiter), delimiter
+    return body
 
 
 def _layout_rows() -> dict[str, list[str]]:
@@ -57,8 +61,7 @@ def test_add_checks_a_name_collision_in_every_layout_tree_by_reference() -> None
     step = section[section.index("\n1. "):section.index("\n2. ")]
     roots = _tree_roots()
     assert KNOWN_ROOTS <= roots
-    assert "`skills/`" in step
-    assert "`references/harness-layout.md § Layout`" in step
+    assert "no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`" in step
     assert [root for root in sorted(roots) if root in step] == []
 
 
