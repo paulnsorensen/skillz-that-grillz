@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from test_facts import SIDECAR, find, make, run, skill
 
+from skillz_experiments._frontmatter import read_fields
+
 UNREADABLE = [
     ("escaped double-quoted key", '"ver\\"sion": 1\n'),
     ("escaped single-quoted key", "'foo''bar': 1\n"),
@@ -100,3 +102,63 @@ def test_omp_hide_with_the_canonical_flag_passes(tmp_path: Path, capsys: pytest.
     hit = find(checks, "user-only.canonical-flag")
     assert (hit["status"], hit["line"]) == ("pass", 5)
     assert [c["id"] for c in checks if c["status"] == "fail"] == []
+
+
+CONTINUED_FLAGS = [
+    ("comment below the canonical flag", "disable-model-invocation: true\n  # User invocation only\nmodel: sonnet\n", "pass"),
+    ("comment below hide", "hide: true\n  # catalog only\n", "fail"),
+    ("plain true on the next line", "disable-model-invocation:\n  true\n", "pass"),
+    ("comment after the key", "disable-model-invocation: # user only\n  true\n", "pass"),
+    ("quoted true above a comment", 'disable-model-invocation: "true"\n  # quoted\n', "not-applicable"),
+    ("quoted true on the next line", 'disable-model-invocation:\n  "true"\n', "not-applicable"),
+    ("literal block scalar", "disable-model-invocation: |-\n  true\n", "not-applicable"),
+    ("folded block scalar", "hide: >\n  true\n", "not-applicable"),
+    ("plain scalar that continues", "disable-model-invocation: true\n  maybe\n", "not-applicable"),
+]
+
+
+@pytest.mark.ac("frontmatter-harness-neutral:AC-12")
+@pytest.mark.parametrize(("front", "status"), [case[1:] for case in CONTINUED_FLAGS], ids=[case[0] for case in CONTINUED_FLAGS])
+def test_a_comment_line_does_not_change_a_plain_flag(front: str, status: str, tmp_path: Path,
+                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    checks = run(make(tmp_path, skill(front), {"agents/openai.yaml": SIDECAR}), capsys)
+    hit = find(checks, "user-only.canonical-flag")
+    assert (hit["status"], hit["line"]) == (status, None if status == "not-applicable" else 4)
+    assert find(checks, "model-policy.model-invoked")["status"] == ("pass" if status == "not-applicable" else "not-applicable")
+    assert find(checks, "frontmatter.syntax")["status"] == "pass"
+
+
+PARENTS = [
+    ("comment after the parent", "policy: # invocation settings\n  allow_implicit_invocation: false\n", "pass", 2),
+    ("double-quoted parent", '"policy":\n  allow_implicit_invocation: false\n', "pass", 2),
+    ("single-quoted parent", "'policy' : # settings\n  allow_implicit_invocation: false\n", "pass", 2),
+    ("another parent with a comment", "interface: # ui\n  allow_implicit_invocation: false\n", "fail", None),
+    ("parent with a value", "policy: x\n  allow_implicit_invocation: false\n", "fail", None),
+]
+
+
+@pytest.mark.ac("frontmatter-harness-neutral:AC-13")
+@pytest.mark.parametrize(("sidecar", "status", "line"), [case[1:] for case in PARENTS], ids=[case[0] for case in PARENTS])
+def test_the_policy_parent_may_hold_a_comment_or_quotes(
+        sidecar: str, status: str, line: int | None, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    checks = run(make(tmp_path, skill("disable-model-invocation: true\n"), {"agents/openai.yaml": sidecar}), capsys)
+    hit = find(checks, "sidecar.implicit-invocation-off")
+    assert (hit["status"], hit["line"]) == (status, line)
+
+
+@pytest.mark.ac("frontmatter-harness-neutral:AC-14")
+def test_a_list_below_a_key_with_a_comment_belongs_to_the_key(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    front = 'paths: # scoped\n- "**/*.py"\n'
+    fields, unreadable = read_fields(["---", *front.splitlines()], 3)
+    assert (fields["paths"].block, unreadable) == ([(3, '- "**/*.py"')], [])
+    checks = run(make(tmp_path, skill(front)), capsys)
+    assert [c["id"] for c in checks if c["status"] == "fail"] == []
+
+
+@pytest.mark.ac("frontmatter-harness-neutral:AC-14")
+def test_a_list_below_a_key_with_a_value_fails_the_syntax_check(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    checks = run(make(tmp_path, skill('paths: scoped\n- "**/*.py"\n')), capsys)
+    hit = find(checks, "frontmatter.syntax")
+    assert (hit["status"], hit["line"]) == ("fail", 5)

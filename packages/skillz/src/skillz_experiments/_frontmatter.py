@@ -41,8 +41,11 @@ class Field:
         return " ".join(part for part in (COMMENT.sub("", part).strip() for part in parts) if part)
 
     def is_true(self) -> bool:
-        """Return whether the value is the plain boolean `true`. A quoted value is a string, so it is not."""
-        return self.value[:1] not in ("'", '"') and not self.block and self.text() in TRUE
+        """Return whether the value is the plain boolean `true`. A quoted value or a block scalar is a string, so it is not.
+
+        A plain value reads with its continuation lines, and a continuation line that holds only a comment adds nothing.
+        """
+        return self.value[:1] not in ("'", '"', ">", "|") and self.text() in TRUE
 
     def _block_scalar(self) -> str:
         rows = [text for _, text in self.block]
@@ -68,7 +71,7 @@ def read_fields(lines: list[str], end: int) -> tuple[dict[str, Field], list[int]
     """Read the top-level fields of `lines[1:end]`, and fail closed on each line that no supported form reads.
 
     A supported field line is `key: value` or `key:`, with a plain identifier key or a quoted key without escapes.
-    Indented lines, and `- ` items below an empty value, continue the field above them. Blank lines and `#` comments
+    Indented lines, and `- ` items below a value that holds only a comment or nothing, continue the field above them. Blank lines and `#` comments
     are skipped. Return the fields and the 1-based numbers of the other lines. Such a line ends the field above it,
     and its indented children join no field.
     """
@@ -82,7 +85,7 @@ def read_fields(lines: list[str], end: int) -> tuple[dict[str, Field], list[int]
             fields[next(key for key in match.groups()[:3] if key is not None)] = current
         elif current is not None and current.value in BLOCK_HEADERS and (not line.strip() or line[0] in " \t"):
             current.block.append((number, line.rstrip()))
-        elif current is not None and line.strip() and (line[0] in " \t" or not current.value and line.startswith("- ")):
+        elif current is not None and line.strip() and (line[0] in " \t" or _empty(current.value) and line.startswith("- ")):
             current.block.append((number, line.strip()))
         elif line.strip() and not line.startswith("#") and not (unreadable and current is None and line[0] in " \t"):
             unreadable.append(number)
@@ -90,8 +93,16 @@ def read_fields(lines: list[str], end: int) -> tuple[dict[str, Field], list[int]
     return fields, unreadable
 
 
+def _empty(value: str) -> bool:
+    """Return whether a field value holds nothing but an optional comment."""
+    return not COMMENT.sub("", value).strip()
+
+
 def child_line(lines: list[str], parent: str, pattern: re.Pattern[str]) -> int | None:
-    """Return the 1-based line of the first direct child of the top-level `parent:` key that matches `pattern`."""
+    """Return the 1-based line of the first direct child of the top-level `parent:` key that matches `pattern`.
+
+    The parent key may be quoted and may hold a trailing comment, but no value.
+    """
     inside = False
     indent: int | None = None
     for number, line in enumerate(lines, 1):
@@ -99,7 +110,8 @@ def child_line(lines: list[str], parent: str, pattern: re.Pattern[str]) -> int |
             continue
         depth = len(line) - len(line.lstrip())
         if depth == 0:
-            inside, indent = line.rstrip() == f"{parent}:", None
+            match = TOP_KEY.match(line.rstrip())
+            inside, indent = match is not None and parent in match.groups()[:3] and _empty(match[4] or ""), None
         elif inside and (indent is None or depth == indent):
             indent = depth
             if pattern.match(line.strip()):

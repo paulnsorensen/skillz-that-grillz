@@ -62,7 +62,7 @@ Strict packagers accept the six spec fields only: OMP Agent Plugins packages, cl
 
 1. Use spec fields plus the host extensions in the matrix. Each extension is labelled by its host column. Do not invent keys. A host that does not read an extension ignores it.
 2. Claude skills use `disallowed-tools` to remove tools for the current turn. Their `allowed-tools` grants permission without prompts. Claude agent files use `disallowedTools` for denials. For every other limit, state whether the host enforces it or only receives prose.
-3. A user-only skill sets `disable-model-invocation: true` **and** ships `agents/openai.yaml` with `allow_implicit_invocation: false` under `policy:`.
+3. A user-only skill sets `disable-model-invocation: true` **and** ships `agents/openai.yaml` with `allow_implicit_invocation: false` under `policy:`. It does not set `opencode/autoinvoke: true` in `metadata`: on OpenCode that key wins over `disable-model-invocation` (OpenCode row in `## Sources`). Host limit: Gemini CLI reads only `name` and `description` and no sidecar, and its model calls `activate_skill` when a task matches the description (Gemini CLI row in `## Sources`). No frontmatter key keeps a skill user-only there.
 4. State arguments with `argument-hint`. Parse them in prose as "the text after the skill name". Never depend on `$ARGUMENTS`.
 5. Reference helpers by repo-relative path (`skills/<name>/scripts/...`) or by the loaded `SKILL.md` directory. Never use `${CLAUDE_SKILL_DIR}`.
 6. Cross-reference skills by `/name`. Never `@file`.

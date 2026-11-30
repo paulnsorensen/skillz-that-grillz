@@ -15,3 +15,6 @@ Source: reconstructed from the harness-neutrality audit of 2026-11-29
 | AC-9 | test | WHEN a user-only flag holds a quoted string such as `"true"` THE SYSTEM SHALL not treat the skill as user-only |  |
 | AC-10 | test | WHEN `agents/openai.yaml` sets `allow_implicit_invocation: false` outside the top-level `policy:` key THE SYSTEM SHALL fail `sidecar.implicit-invocation-off` |  |
 | AC-11 | test | WHEN `model-policy.user-only` reports a line for a skill without `model` or `effort` THE SYSTEM SHALL report the line of the flag that makes the skill user-only |  |
+| AC-12 | test | WHEN a plain user-only flag continues on indented lines that hold only `#` comments, or holds a plain `true` on the next indented line THE SYSTEM SHALL read the plain value and treat the skill as user-only; a quoted value and a block scalar stay strings |  |
+| AC-13 | test | WHEN the top-level `policy` key of `agents/openai.yaml` holds a trailing comment or is quoted THE SYSTEM SHALL count its direct child `allow_implicit_invocation: false` |  |
+| AC-14 | test | WHEN a top-level key holds only a comment and an unindented `- ` list follows it THE SYSTEM SHALL read the list as the value of that key and SHALL pass `frontmatter.syntax` |  |
