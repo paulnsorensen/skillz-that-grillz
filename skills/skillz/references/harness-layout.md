@@ -7,10 +7,25 @@ Read when the Portability lens fires or in `add`. Repository maintenance also us
 
 - One level deep: `skills/<name>/SKILL.md`. The directory name is the command name on every host; keep `name:` equal to it.
 - Sidecars: `references/` (read on a trigger), `scripts/` (dependency-free), `assets/`, and `agents/openai.yaml` (Codex policy).
-- Deploy targets: Claude `~/.claude/skills`, OMP `~/.omp/agent/skills`, and `~/.agents/skills` for Codex, Pi, and Zed. OMP also reads `.agents` through its `agents` provider. `npx skills add -g` installs to `~/.codex/skills`, `~/.cursor/skills`, and `~/.copilot/skills` for Codex, Cursor, and Copilot. The Codex docs list `~/.agents/skills`, not `~/.codex/skills`; whether Codex reads the latter is unverified. A dotfiles sync may drive all trees from one selection list, which is then the single source of truth.
+- Deploy trees: the table lists the user and project trees that each host reads, checked 2026-11-29 against the named primary source. `add` step 1 checks a name collision in every tree in it. A dotfiles sync may drive all trees from one selection list, which is then the single source of truth.
+
+| Host | User trees | Project trees | Base of a relative path | Source |
+|---|---|---|---|---|
+| Claude Code | `~/.claude/skills` | `.claude/skills`, from the start directory up to the repository root | unverified; commands run in the session working directory | <https://code.claude.com/docs/en/skills> |
+| Codex | `~/.agents/skills`; `$CODEX_HOME/skills` (default `~/.codex/skills`, deprecated); `/etc/codex/skills` | `.agents/skills`, from the working directory up to the repository root; `.codex/skills` | unverified; the skill list gives each skill's file path | <https://learn.chatgpt.com/docs/build-skills>; `$CODEX_HOME` and `.codex`: loader source only, <https://github.com/openai/codex/blob/4999d8167b3c3c3204e3fd2c32779740952c5e9c/codex-rs/ext/skills/src/host_roots.rs> |
+| OMP | `~/.omp/agent/skills`; `~/.agents/skills` (`agents` provider) | `.omp/skills` and `.agents/skills`, up the ancestors; `.claude/skills`, `.codex/skills`, `.opencode/skills` at the project root | the skill directory, which `/skill:<name>` names | <https://github.com/can1357/oh-my-pi/blob/main/docs/skills.md> |
+| Pi | `~/.agents/skills`; `~/.pi/agent/skills` | `.agents/skills`, up to the repository root; `.pi/skills` in a trusted project | the skill directory, which Pi names to the model | <https://pi.dev/docs/latest/skills>; `.pi` trees: source only, <https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/src/core/package-manager.ts> |
+| Zed Agent | `~/.agents/skills` | `<worktree>/.agents/skills`, trusted worktrees only, flat | unverified | <https://zed.dev/docs/ai/skills> |
+| Cursor | `~/.agents/skills`, `~/.cursor/skills`, `~/.claude/skills`, `~/.codex/skills` | `.agents/skills`, `.cursor/skills`, `.claude/skills`, `.codex/skills` | the skill root | <https://cursor.com/docs/context/skills> |
+| Copilot CLI | `~/.copilot/skills`, `~/.agents/skills` | `.github/skills`, `.claude/skills`, `.agents/skills` | the skill's base directory, in an example only | <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills> |
+| Gemini CLI | `~/.gemini/skills`, `~/.agents/skills` | `.gemini/skills`, `.agents/skills`; `.agents` wins in a tier | unverified; the skill directory joins the allowed file paths | <https://geminicli.com/docs/cli/skills/> |
+| OpenCode | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` | the directory that holds `SKILL.md` | <https://opencode.ai/docs/skills/> |
+
+- `npx skills add` installs into `.claude/skills` and `~/.claude/skills` for Claude Code. For each other host above except OMP, its project tree is `.agents/skills`. Its global trees are `~/.agents/skills` for Codex, Pi, and Zed, and `~/.cursor/skills`, `~/.copilot/skills`, `~/.gemini/skills`, and `~/.config/opencode/skills`. It has no OMP entry (<https://github.com/vercel-labs/skills/blob/main/src/agents.ts>, checked 2026-11-29).
+- OMP, Pi, Cursor, and OpenCode resolve a relative path against the skill directory. Claude Code runs commands in the session working directory. Write a helper call site relative to the skill directory. Resolve it against the loaded skill directory before you run it.
 - OMP scans providers non-recursively. The higher-precedence skill keeps the bare name (native `.omp` > Claude > Codex/`.agents`). A differing lower-precedence skill stays reachable as `<namespace>/<name>`. An identical copy collapses.
-- Zed's own agent reads `~/.agents/skills` and `<worktree>/.agents/skills` (flat layout, trusted worktrees only). External agents inside Zed use their native skill trees; Zed Skills do not apply to them. Nothing extra is needed for Zed.
-- Pi reads `~/.agents/skills` and `.agents/skills`, and discovers `SKILL.md` recursively; commands render as `/skill:<name>`. The Pi path `~/.pi/agent/skills` is unverified: the current Pi page does not name it.
+- Zed Skills apply only to the Zed Agent. External agents inside Zed use their native skill trees. Nothing extra is needed for Zed.
+- Pi discovers `SKILL.md` recursively; commands render as `/skill:<name>`.
 - A dotfiles sync that vendors skills from source repos copies them after its local selection, so a vendored skill with a local name overwrites it. Remove the name from one side, or give that source an explicit skill list.
 
 ## Registration
@@ -26,8 +41,8 @@ The README is an index, not a discovery gate. `npx skills` discovers both `.agen
 
 Keep a skill for one repository only out of every global selection list.
 
-- Source: `.agents/skills/<name>/`. Set `metadata.internal: true` in a distributed skills repository to exclude it from default installation. Codex, Pi, Zed, and other `.agents` hosts read it directly.
-- For each host without `.agents` project discovery, add a relative symlink in its project skill directory. Claude Code reads `.claude/skills/<name>`.
+- Source: `.agents/skills/<name>/`. Set `metadata.internal: true` in a distributed skills repository to exclude it from default installation. Every host in `## Layout` except Claude Code reads it directly.
+- For each host without `.agents` project discovery, add a relative symlink in its project skill directory. In `## Layout`, that host is Claude Code, which reads `.claude/skills/<name>`.
 - When `.gitignore` ignores these trees, re-include only the named paths: `dir/*`, then `!dir/skills/`, `dir/skills/*`, `!dir/skills/<name>`.
 
 ## Frontmatter matrix

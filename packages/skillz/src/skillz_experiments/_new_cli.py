@@ -90,7 +90,7 @@ def prompt_rule() -> str:
             + "The module imports only the standard library, its own package, fromargs, and the site layer. "
             + "The module defines a top-level main, and the entry is <package>:main. "
             + "The host builds the target to scripts/<name>.pyz. "
-            + "SKILL.md calls it with python3 scripts/<name>.pyz. "
+            + "SKILL.md calls it with python3 scripts/<name>.pyz, a path relative to the skill directory. "
             + "The host rejects a second target. ")
 
 
