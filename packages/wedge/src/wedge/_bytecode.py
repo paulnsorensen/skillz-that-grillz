@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import importlib.machinery
 import importlib.util
 from importlib.resources import files
@@ -153,10 +154,29 @@ def _copy_selected(site_dir: Path, tree: Path, selected: set[Path], first_party:
                 _ = shutil.copy2(source, target)
 
 
+def _compile_tree(site_dir: Path, tree: Path, selected: set[Path], first_party: frozenset[str], python: str) -> None:
+    _copy_selected(site_dir, tree, selected, first_party)
+    for directory in tree.rglob("*"):
+        if directory.is_dir():
+            directory.chmod(directory.stat().st_mode | 0o200)
+    _ = subprocess.run(
+        [python, "-I", "-m", "compileall", "-q", "-b", "--invalidation-mode", "unchecked-hash",
+         "-s", str(tree), "-p", "site-packages", str(tree)],
+        check=True, capture_output=True, text=True,
+    )
+    for source in sorted(tree.rglob("*.py")):
+        if source.relative_to(tree).parts[0] not in first_party:
+            source.unlink()
+
+
 def build_bytecode_trees(
     site_dir: Path, scratch: Path, entry: str, config: WedgeConfig, first_party: frozenset[str]
 ) -> dict[str, Path]:
-    """Compile isolated trees; never write through links into the cached layer."""
+    """Compile isolated trees; never write through links into the cached layer.
+
+    Each tree has its own directory and interpreter, so the trees compile at the same time. `unchecked-hash`
+    bytecode does not depend on the build order.
+    """
     if not config.bytecode:
         return {}
     from wedge._config import BYTECODE_PYTHONS
@@ -172,6 +192,7 @@ def build_bytecode_trees(
         raise ValueError(f"managed CPython selector {analyzer} failed: {result.stderr.strip()}")
     selected = {Path(name) for name in cast(list[str], json.loads(result.stdout))}
     trees: dict[str, Path] = {}
+    pythons: list[str] = []
     for minor in config.bytecode:
         python = analyzer if pins[minor] == analyzer_pin else _python_for_pin(pins[minor])
         tag = subprocess.run(
@@ -180,19 +201,13 @@ def build_bytecode_trees(
         ).stdout.strip()
         tree = scratch / tag
         tree.mkdir()
-        _copy_selected(site_dir, tree, selected, first_party)
-        for directory in tree.rglob("*"):
-            if directory.is_dir():
-                directory.chmod(directory.stat().st_mode | 0o200)
-        _ = subprocess.run(
-            [python, "-I", "-m", "compileall", "-q", "-b", "--invalidation-mode", "unchecked-hash",
-             "-s", str(tree), "-p", "site-packages", str(tree)],
-            check=True, capture_output=True, text=True,
-        )
-        for source in sorted(tree.rglob("*.py")):
-            if source.relative_to(tree).parts[0] not in first_party:
-                source.unlink()
         trees[tag] = tree
+        pythons.append(python)
+    with ThreadPoolExecutor(max_workers=min(len(pythons), os.cpu_count() or 1)) as pool:
+        jobs = [pool.submit(_compile_tree, site_dir, tree, selected, first_party, python)
+                for tree, python in zip(trees.values(), pythons)]
+        for job in jobs:
+            _ = job.result()
     return trees
 
 
