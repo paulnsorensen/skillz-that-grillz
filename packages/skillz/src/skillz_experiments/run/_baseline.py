@@ -22,18 +22,22 @@ NOT_RUN = {"search": "not-run", "holdout_gate": "not-run", "replay": "not-run", 
 REPORT_NAME = "report.json"
 
 
+def saturated_families(headroom: Mapping[str, object]) -> str:
+    """Return each family of a recorded headroom block at or above its ceiling as `name (split) mean 0.97`."""
+    ceiling = cast(float, headroom["ceiling"])
+    families = [(name, mapping(item)) for name, item in mapping(headroom["families"]).items()]
+    return "; ".join(f"{name} ({item['split']}) mean {cast(float, item['mean']):.2f}" for name, item in families
+                     if cast(float, item["mean"]) >= ceiling or close(cast(float, item["mean"]), ceiling))
+
+
 def too_easy_message(headroom: Mapping[str, object]) -> str:
     """Return the `cases-too-easy` stop text from a recorded headroom block.
 
     The text comes from the block alone, so a resume gets the same stop when the run died before it recorded `failure`.
     """
-    ceiling = cast(float, headroom["ceiling"])
-    families = [(name, mapping(item)) for name, item in mapping(headroom["families"]).items()]
-    named = "; ".join(f"{name} ({item['split']}) mean {cast(float, item['mean']):.2f}" for name, item in families
-                      if cast(float, item["mean"]) >= ceiling or close(cast(float, item["mean"]), ceiling))
-    return (f"the seed already scores at least {ceiling} on {named}; a search cannot show a gain on cases this easy; "
-            + "read `baseline` for the failing criteria; to optimize, draft harder cases in a new run directory, "
-            + "then call run again")
+    return (f"the seed already scores at least {headroom['ceiling']} on {saturated_families(headroom)}; a search cannot "
+            + "show a gain on cases this easy; read `baseline` for the failing criteria; to optimize, draft harder cases "
+            + "in a new run directory, then call run again")
 
 
 def _cut(text: str) -> str:
