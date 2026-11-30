@@ -183,3 +183,25 @@
 - 2026-11-23 · 6b90116607472ee2 · merged · research/gepa-session-optimization.md · Compare the observed budget, DSPy presets, intentional token tie policy, and proposed noise checks.
 - 2026-11-23 · 6b90116607472ee2 · skipped-near-duplicate · research/gepa-session-optimization.md · Keep the existing 70-evaluation field result and official gskill comparison.
 - 2026-11-29 · wiki-harvest · updated · criteria/index.md · Add the three criteria files that the index list lacked (gh-740, gh-745, gh-746), so the list matches the directory.
+
+
+- 2026-11-30 · b769bbc58af53a2b · new-page · research/agent-skill-host-facts.md · Discovery paths and the relative-path base for nine hosts, from the PR #778 research. Exact probe rank 1; three natural probes rank 1.
+- 2026-11-30 · 1bbf2466f2486df3 · merged · research/agent-skill-host-facts.md · Frontmatter fields per host and the Claude-only model rule, from the PR #777 research. Central-claim probes rank 2, behind their source pages.
+- 2026-11-30 · 4fe3d09c8686ca7a · merged · research/agent-skill-host-facts.md · Host tool names and the tokens that two hosts share, from the PR #776 research.
+- 2026-11-30 · 65f42a50c6075db5 · merged · research/agent-skill-host-facts.md · Claude Code and Codex headless facts, from the PR #775 research.
+- 2026-11-30 · d855b70b7be035c2 · merged · research/agent-skill-host-facts.md · Headless and trust facts for Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, and Pi, from the PR #775 research. Medium confidence: summarizing fetches.
+- 2026-11-30 · harness-neutrality-audit-2026-11-29 · new-page · research/harness-neutrality-audit.md · Audit findings and proposed changes for PRs #775 to #778, which were open on this date. Exact probe rank 1; natural probes ranks 1, 2, and 2.
+- 2026-11-30 · 1bbf2466f2486df3 · new-page · sources/agent-skills-specification.md · Agent Skills "Specification" source page: six fields, no top-level `version`. Exact title probe rank 1.
+- 2026-11-30 · 1bbf2466f2486df3 · new-page · sources/claude-code-extend-claude-with-skills.md · Claude Code "Extend Claude with skills" source page. Exact title probe rank 1.
+- 2026-11-30 · b769bbc58af53a2b · new-page · sources/codex-build-skills.md · Codex "Build skills" source page: `$name` mention and `.agents/skills` roots. Exact title probe rank 1.
+- 2026-11-30 · 4fe3d09c8686ca7a · new-page · sources/agentskills-skills-ref.md · "skills-ref" source page: the reference validator never reads the body. Exact title probe rank 1.
+- 2026-11-30 · b769bbc58af53a2b · new-page · sources/vercel-labs-skills-agents-ts.md · "agents.ts" source page: install paths of the `skills` CLI. Exact title probe rank 1.
+- 2026-11-30 · b769bbc58af53a2b · merged · sources/codex-skill-discovery-isolation.md · Note for commit 4999d81: `$CODEX_HOME/skills` is a deprecated user root, and the project layer adds `.codex/skills`. Exact probe rank 1; natural probe rank 1.
+
+
+- 2026-11-30 · harness-neutrality-audit-2026-11-29 · merged · sources/claude-code-extend-claude-with-skills.md · The `model` and `effort` rows were checked byte-exact in the page HTML: `model` applies on `/name`, `effort` for the rest of the turn, and `context: fork` gives both to the forked sub-agent. Natural probe rank 1 (host facts page first).
+- 2026-11-30 · harness-neutrality-audit-2026-11-29 · merged · research/agent-skill-host-facts.md · Ten hosts: Antigravity trees and fields, scan bounds, trust gates, nested and system trees, Codex and Gemini CLI path bases, the Gemini CLI account change of 2026-06-18. Natural probes for Antigravity trees and the OpenCode scan bound rank 1.
+- 2026-11-30 · harness-neutrality-audit-2026-11-29 · merged · research/harness-neutrality-audit.md · Pull request states on 2026-11-30, the reversed and corrected `model` fact in PR #777, the `offload.md` correction, and the `$<name>` fix in PR #775.
+- 2026-11-30 · harness-neutrality-audit-2026-11-29 · new-page · decisions/harness-neutrality.md · ADR-001 to ADR-005: the Layout table, skill-relative call sites, one frontmatter key set, the optional model policy, and the host-keyed body gate. Exact title probe rank 1; natural model-policy probe rank 1.
+- 2026-11-30 · harness-neutrality-audit-2026-11-29 · merged · parallel-quality-gate.md · Shared-host 120 s pytest timeouts and `GATE_HOST_SLOTS=1`, the CI-only C tracer gap that PR #780 fixes, and the `REFRESH-NO-PR` failures that leave the committed durations stale. Natural probes rank 1.
+
