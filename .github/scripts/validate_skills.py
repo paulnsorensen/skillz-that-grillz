@@ -110,10 +110,16 @@ HOST_LABELS = {
 #   - `/plugin`: the negative lookahead keeps documentation paths like
 #     `/reference/plugins/` and `/plugin-dev` from matching — only the bare
 #     command does.
-#   - `task(`: only a bare call matches, indented calls included. A member or
-#     decorator call (`self.task()`, `@app.task()`), a declaration (`def task(`,
-#     `fn task(`, `func task(`, `fun task(`, `function task(`, with any spaces or
-#     tabs after the keyword), and the prose `task(s)` do not. A lookbehind has a
+#   - `task(`: only a bare call matches, indented calls included. A member,
+#     path, or decorator call (`self.task()`, `$q->task()`, `Q::task()`,
+#     `@app.task()`), a declaration (`def task(`, `fn task(`, `func task(`,
+#     `fun task(`, `function task(`, with any spaces or tabs after the keyword),
+#     a method declaration (`task() {`, `async task(item) {`, `task(): void {`),
+#     and the prose `task(s)` do not. The method declaration rule also passes
+#     any call whose `)` and a `{` block follow on the same line (`if task(x) {`,
+#     a trailing lambda); a host tool call takes no block. A `.`, `->`, or `@`
+#     before a whitespace run does not exempt a call: `1. task(`, a sentence
+#     end, and the prose arrow `-> task(` are bare calls. A lookbehind has a
 #     fixed width, so the pattern consumes the whole whitespace run before `task`
 #     and checks the keyword in front of that run.
 HOST_TOKENS = [
@@ -128,7 +134,8 @@ HOST_TOKENS = [
     (r"\bwait_agent\b", "wait_agent (Codex tool)", ("Codex",)),
     (r"\bupdate_plan\b", "update_plan (Codex tool)", ("Codex",)),
     (r"\brequest_user_input(?:_async)?\b", "request_user_input (Codex tool)", ("Codex",)),
-    (r"(?:^|[^\w.@$\s]|(?<!\bdef)(?<!\bfn)(?<!\bfun)(?<!\bfunc)(?<!\bfunction)(?<!\s)\s+)task\((?!s\))",
+    (r"(?:^|[^\w.@$\s](?<!->)(?<!::)|(?<!\bdef)(?<!\bfn)(?<!\bfun)(?<!\bfunc)(?<!\bfunction)(?<!\s)\s+)"
+     + r"task\((?!s\))(?![^()\n]*\)\s*(?::[^{};\n]*)?\{)",
      "`task(...)` (OMP and Copilot CLI tool)", ("OMP", "Copilot CLI")),
     (r"/skill:", "`/skill:<name>` (Pi and OMP command)", ("Pi", "OMP")),
     (r"\bask_user\b", "ask_user (Copilot CLI and Gemini CLI tool)", ("Copilot CLI", "Gemini CLI")),
@@ -314,6 +321,7 @@ def _enter_heading(sections: Sections, level: int, text: str) -> None:
         _ = sections.pop()
     own = heading_scope(text)
     sections.append((level, own or (sections[-1][1] if sections else set())))
+
 
 def validate_body(path: Path) -> list[str]:
     """Reject host-specific tools and CLI fragments in the body.

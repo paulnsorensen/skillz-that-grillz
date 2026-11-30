@@ -511,6 +511,11 @@ class ValidateBodyTest(unittest.TestCase):
             "```python\nself.task()\n@app.task()\ndef  task():\n    pass\n```\n",
             "```rust\nfn task() {}\n```\n",
             "```js\nfunction task() {}\n```\n",
+            "```js\nconst queue = {\n  task() {},\n};\n```\n",
+            "```js\nclass Queue {\n  async task(item) {\n    return item;\n  }\n}\n```\n",
+            "```ts\nclass Queue {\n  task(): void {}\n}\n```\n",
+            "```php\n$queue->task($item);\n```\n",
+            "```rust\nQueue::task();\n```\n",
         )
         for body in bodies:
             with self.subTest(body=body):
@@ -523,6 +528,9 @@ class ValidateBodyTest(unittest.TestCase):
             "```python\nif pending:\n\ttask(reviewer)\n```\n",
             "Run  task(reviewer) now.\n",
             "```python\nresult =  task(reviewer)\n```\n",
+            "```js\n  task({ agent: \"reviewer\" });\n```\n",
+            "1. task(reviewer)\n",
+            "Plan the work -> task(reviewer) -> merge.\n",
         )
         for body in failing:
             with self.subTest(body=body):
@@ -562,6 +570,7 @@ class ValidateBodyTest(unittest.TestCase):
         for body in passing:
             with self.subTest(body=body):
                 self.assertEqual(self._body_errors(body), [])
+
     @pytest.mark.ac("validation-harness-neutral:AC-9")
     def test_block_structure_follows_commonmark(self) -> None:
         # Each body is one CommonMark rule that a line pattern got wrong.
