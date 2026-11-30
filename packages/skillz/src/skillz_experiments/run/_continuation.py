@@ -15,6 +15,7 @@ from skillz_experiments.run._edit_plan import ReflectionNotes, editable_chars
 from skillz_experiments.run._open import freeze_compatibility, frozen_inputs, verify_budget
 from skillz_experiments.run._record_fields import field, int_field, text_field
 from skillz_experiments.run._resume import frozen_statistics, refuse_too_easy
+from skillz_experiments.run._search_warnings import search_warnings
 from skillz_experiments.run._signals import warn
 from skillz_experiments.run._plan import preflight_calls
 from skillz_experiments.run._sizing import Sizer, budget_data, raised_cap
@@ -81,8 +82,11 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     edit = cast(Edit, text_field(record, "edit"))
     notes = ReflectionNotes.for_edit(chars, edit, offer_prose=record.get("offer_prose") is True)
     prose = {"objective_warning": PROSE_TOKENS_WARNING} if objective == "tokens" and edit == "prose" else {}
+    weak = search_warnings(record, cases, chars, tokens=objective == "tokens")
+    warn(weak)
     sizer = Sizer(contract, cases, options, raised_cap(approval, cases), given, sum(case.split == "holdout" for case in cases),
-                  notes, {"statistics": record["statistics"], "objective": objective, **prose}, preflight_calls(record.get("harness")))
+                  notes, {"statistics": record["statistics"], "objective": objective, **prose,
+                          **({"search_warnings": weak} if weak else {})}, preflight_calls(record.get("harness")))
     plan = sizer.plan(chosen)
     sizer.refuse_underpowered(plan, chosen)
     shown = sizer.estimate(plan, chosen)
