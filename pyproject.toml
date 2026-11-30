@@ -93,7 +93,9 @@ patch = ["subprocess"]
 # sys.monitoring, and the test-time ratchet failed (quality-ratchets ADR-002). Python 3.11 falls back to the C tracer.
 core = "sysmon"
 # Most measured processes run no package code; a warning on their stderr breaks the tests that parse it.
-# `no-sysmon` is the fallback warning of Python 3.11.
+# `no-sysmon` is the warning for every fallback to the C tracer: Python 3.11, and also branch measurement on
+# Python 3.12 or 3.13, a dynamic context, and greenlet concurrency. If a change enables one of them, the slow
+# tracer returns with no warning.
 disable_warnings = ["no-data-collected", "module-not-imported", "module-not-measured", "no-sysmon"]
 
 [tool.coverage.report]
