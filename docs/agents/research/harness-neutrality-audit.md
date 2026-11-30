@@ -18,7 +18,7 @@ Validation was mostly neutral, but its body gate knew only Claude Code.
 
 - `.github/scripts/validate_skills.py` rejected four Claude tokens and exempted only Claude-scoped sections. A Codex or Gemini token passed.
 - The check `repo-local.claude-symlink` in `packages/skillz/src/skillz_experiments/_facts.py` is correct as the only link check. Claude Code is the only host without project `.agents/skills` discovery.
-- The checks for `$ARGUMENTS`, `${CLAUDE_SKILL_DIR}`, and `@file` need no sibling. No other host has a substitution syntax in a skill body.
+- The checks for `$ARGUMENTS`, `${CLAUDE_SKILL_DIR}`, and `@file` need no sibling. No other checked host documents a substitution syntax in a skill body.
 - PR #776 keys the coupled tokens by host. A token names each host that owns it, and a scope admits only the tokens of its host.
 - Review of PR #776 found four defects in the new gate, and the pull request fixes them. A comment in a code fence acted as a heading. A nested heading dropped the scope. A line for another host passed inside a scoped section. `def task():` was a false positive.
 - At `9f1d8311`, the gate takes Markdown block structure from markdown-it-py with the CommonMark preset, and the module docstring states the scope grammar. markdown-it-py is in the root environment only as a transitive dependency.
@@ -63,7 +63,7 @@ Autoimprove was the least neutral area, because adapter capabilities sat in clas
 
 ## Pull request states on 2026-11-30
 
-Models from Codex and Antigravity reviewed each pull request, and fix passes followed. None was merged on that date.
+Models from Codex and Antigravity reviewed each pull request, and fix passes followed. None was merged when this page was written.
 The table gives the reviewed heads. A squash merge gives new commits.
 
 | PR | Reviewed head | State on 2026-11-30 |

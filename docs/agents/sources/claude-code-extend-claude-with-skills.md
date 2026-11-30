@@ -1,7 +1,7 @@
 # Extend Claude with skills
 
 Extend Claude with skills is Anthropic's Claude Code documentation page for skills, last verified on 2026-11-30.
-It supports three skillz facts: Claude Code reads only `.claude` skill trees, ignores an unknown frontmatter key, and applies `model` only on a user invocation.
+It supports three skillz facts: Claude Code reads only `.claude` skill trees, ignores an unknown frontmatter key, and applies `model` only on a `/name` run or with `context: fork`.
 Canonical source: [Extend Claude with skills](https://code.claude.com/docs/en/skills)
 
 ## Skill discovery and command directory in Claude Code
