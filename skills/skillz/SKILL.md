@@ -122,7 +122,7 @@ The helper rejects a file that has no frontmatter, so it cannot check a referenc
    Keep the body ≤2k tok at birth.
    Create a reference only for a block that some runs skip.
    Add `agents/openai.yaml` when the skill is user-only.
-   Set `model` + `effort` as a pair only for a model-invoked skill on a host that reads them.
+   Set `model` or `effort` only on a model-invoked skill.
 4. Write `evals/evals.json` from `references/harness-layout.md § Evals`.
    Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger.
    Draft at least three task cases from the purpose and the Flow.

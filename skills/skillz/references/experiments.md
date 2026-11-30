@@ -1461,10 +1461,11 @@ The same input gives byte-identical output.
 | `name.matches-directory` | `layout.name` | `name:` differs from the directory name |
 | `name.format` | `layout.name` | `name:` is not kebab-case or exceeds 64 characters |
 | `description.length` | `invocation` | `description:` is missing or exceeds 1024 characters |
+| `frontmatter.syntax` | `layout.skill-file` | a top-level frontmatter line is not a supported `key: value` form; `line` names the first one |
 | `frontmatter.known-keys` | `portability.1` | a key is outside the spec fields and the host extensions that the matrix lists |
 | `user-only.canonical-flag` | `portability.3` | a skill sets OMP `hide: true` without `disable-model-invocation: true` |
 | `sidecar.exists` | `portability.3` | a user-only skill has no `agents/openai.yaml` |
-| `sidecar.implicit-invocation-off` | `portability.3` | the sidecar lacks `allow_implicit_invocation: false` |
+| `sidecar.implicit-invocation-off` | `portability.3` | the sidecar lacks `allow_implicit_invocation: false` as a direct child of the top-level `policy:` key |
 | `model-policy.user-only` | `portability.10` | a user-only skill sets `model` or `effort` |
 | `model-policy.model-invoked` | `portability.10` | never; `detail` names which of `model` and `effort` a model-invoked skill sets, and neither is required |
 | `body.token-estimate` | `information-hierarchy.9` | body bytes divided by 4 exceed 5000 |
@@ -1481,7 +1482,10 @@ The same input gives byte-identical output.
 | `wedge.own-targets` | `wedge-first-class` | `wedge.toml` is not valid, or a source of an own target is unreadable; otherwise `pass` lists each own target as editable or frozen |
 | `wedge.foreign-binary` | `wedge-first-class` | a `.pyz` file is below the skill and no own target builds it; `path` names the file |
 
-A skill is user-only when it sets `disable-model-invocation: true` or OMP `hide: true`. A quoted top-level key counts as its bare key.
+A skill is user-only when it sets `disable-model-invocation: true` or OMP `hide: true`. Only a plain `true`, `True`, or `TRUE` counts; a quoted `"true"` is a string.
+The frontmatter reader supports a plain key of letters, digits, `_`, and `-`, or a quoted key without escapes, then `:` and a space or the line end.
+Indented lines, and `- ` items below an empty value, continue the field above them. Blank lines and `#` comments are skipped.
+A quoted top-level key counts as its bare key. Any other top-level line fails `frontmatter.syntax`, and its indented lines join no field.
 A check that does not apply reports `not-applicable`. Examples are a model-invoked skill for the sidecar checks and a skill without references.
 Registration and repo-local checks also report `not-applicable` outside a repository.
 Wedge checks report `not-applicable` when the project has no `pyproject.toml` or `uv.lock`, such as an installed copy of the skill.

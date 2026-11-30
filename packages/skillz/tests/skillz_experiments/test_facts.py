@@ -10,7 +10,8 @@ from typing import cast
 import pytest
 
 from skillz_experiments._cli import main
-from skillz_experiments._facts import ALLOWED_KEYS, SCHEMA_VERSION, _frontmatter  # pyright: ignore[reportPrivateUsage]
+from skillz_experiments._facts import ALLOWED_KEYS, SCHEMA_VERSION
+from skillz_experiments._frontmatter import read_fields
 
 LAYOUT = Path(__file__).resolve().parents[4] / "skills/skillz/references/harness-layout.md"
 DESCRIPTION = "Does a demo thing. Use when asked. Do NOT use for other things."
@@ -241,7 +242,7 @@ def test_block_scalar_description_is_read_in_full(
         tmp_path: Path, capsys: pytest.CaptureFixture[str], header: str, expected: str) -> None:
     text = skill(description=header + BLOCK_TEXT)
     lines = text.splitlines()
-    assert _frontmatter(lines, lines.index("---", 1))["description"].text() == expected
+    assert read_fields(lines, lines.index("---", 1))[0]["description"].text() == expected
     checks = run(make(tmp_path, text), capsys)
     assert find(checks, "description.length")["detail"] == f"{len(expected)} of at most 1024 characters"
     assert find(checks, "description.length")["line"] == 3

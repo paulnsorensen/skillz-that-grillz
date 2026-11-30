@@ -245,15 +245,21 @@ class ValidateSkillsTest(unittest.TestCase):
 class AllowedKeysTest(unittest.TestCase):
     """Both frontmatter validators accept exactly the keys that the harness-layout matrix lists."""
 
-    def _verdicts(self, key: str) -> tuple[bool, bool]:
+    def _verdicts(self, key: str, value: str | None = "x") -> tuple[list[str], dict[str, str]]:
+        """Return the CI errors and the status of each audit-facts check for one extra frontmatter line.
+
+        The line is `key: value`, or the bare `key` text when `value` is None. A required key keeps its valid value.
+        """
+        fields = {"name": "foo", "description": "x"}
+        extra = key if value is None else f"{key}: {fields.get(key, value)}"
+        lines = [f"{name}: {fields[name]}" for name in fields if name != key] + [extra]
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp) / "skills/foo"
             package.mkdir(parents=True)
-            _ = (package / "SKILL.md").write_text(f"---\nname: foo\ndescription: x\n{key}: x\n---\n", encoding="utf-8")
-            ci = not any("disallowed frontmatter keys" in error for error in validate_skills.validate_frontmatter(package / "SKILL.md"))
+            _ = (package / "SKILL.md").write_text("---\n" + "\n".join(lines) + "\n---\n", encoding="utf-8")
+            errors = validate_skills.validate_frontmatter(package / "SKILL.md")
             checks = cast(list[dict[str, object]], audit_facts(package)["checks"])
-            facts = next(c for c in checks if c["id"] == "frontmatter.known-keys")
-            return ci, facts["status"] == "pass"
+            return errors, {str(c["id"]): str(c["status"]) for c in checks}
 
     @pytest.mark.ac("frontmatter-harness-neutral:AC-1")
     def test_both_validators_equal_the_matrix(self) -> None:
@@ -264,20 +270,44 @@ class AllowedKeysTest(unittest.TestCase):
     def test_every_matrix_key_passes_both_validators(self) -> None:
         for key in sorted(matrix_keys()):
             with self.subTest(key=key):
-                self.assertEqual(self._verdicts(key), (True, True))
+                errors, facts = self._verdicts(key)
+                self.assertEqual(errors, [])
+                self.assertEqual((facts["frontmatter.known-keys"], facts["frontmatter.syntax"]), ("pass", "pass"))
 
     @pytest.mark.ac("frontmatter-harness-neutral:AC-3")
     def test_a_key_outside_the_matrix_fails_both_validators(self) -> None:
         for key in ("invented", "version"):
             with self.subTest(key=key):
                 self.assertNotIn(key, matrix_keys())
-                self.assertEqual(self._verdicts(key), (False, False))
+                errors, facts = self._verdicts(key)
+                self.assertEqual(len(errors), 1)
+                self.assertTrue(errors[0].endswith(f"disallowed frontmatter keys: ['{key}']"), errors)
+                self.assertEqual(facts["frontmatter.known-keys"], "fail")
 
     @pytest.mark.ac("frontmatter-harness-neutral:AC-7")
     def test_a_quoted_key_reads_as_its_bare_key_in_both_validators(self) -> None:
-        for key, known in (('"version"', False), ("'version'", False), ('"hide"', True)):
+        for key in ('"version"', "'version'"):
             with self.subTest(key=key):
-                self.assertEqual(self._verdicts(key), (known, known))
+                errors, facts = self._verdicts(key)
+                self.assertEqual(len(errors), 1)
+                self.assertIn("disallowed frontmatter keys: ['version']", errors[0])
+                self.assertEqual(facts["frontmatter.known-keys"], "fail")
+        for key in ('"hide"', "'hide'"):
+            with self.subTest(key=key):
+                # `true` makes the read key observable: a dropped key leaves the skill model-invoked.
+                errors, facts = self._verdicts(key, "true")
+                self.assertEqual(errors, [])
+                self.assertEqual(facts["frontmatter.known-keys"], "pass")
+                self.assertEqual(facts["user-only.canonical-flag"], "fail")
+
+    @pytest.mark.ac("frontmatter-harness-neutral:AC-8")
+    def test_a_line_that_is_not_a_supported_key_fails_both_validators(self) -> None:
+        for key, value in (("foo.bar", "x"), ("123", "x"), ('"ver\\"sion"', "x"), ("'foo''bar'", "x"),
+                           ("license:MIT", None), ("? version", None)):
+            with self.subTest(key=key):
+                errors, facts = self._verdicts(key, value)
+                self.assertEqual(len(errors), 1)
+                self.assertEqual(facts["frontmatter.syntax"], "fail")
 
 
 BODY_SKILL = """---

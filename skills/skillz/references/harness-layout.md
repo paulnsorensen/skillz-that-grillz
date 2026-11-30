@@ -34,31 +34,35 @@ Keep a skill for one repository only out of every global selection list.
 
 Each host column cites the source in `## Sources`. "ignored" means the host's parser or docs say it does not read the key.
 
-| Field | Spec | Claude | Codex | Copilot CLI | Cursor | Gemini CLI | OMP | OpenCode | Pi | Zed |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `name` (≤64, kebab) | required; must match the directory | optional; defaults to the directory | required; ≤64 | required | must match the folder | required; `:\/<>*?"\|` become `-` | yes | display only; the path sets the ID | ≤64; a mismatch with the directory is allowed | a bad name fails the load |
-| `description` (≤1024) | required | recommended; listing truncates `description`+`when_to_use` at 1536 | required; shortened to fit the skill-list budget | required | missing → warning | required; missing → skill skipped | yes | missing → not advertised | ≤1024; missing → not loaded | >1024 loads with a warning; catalog capped at 50KB |
-| `license`, `compatibility` (≤500), `metadata` (string map) | optional | accepted; Claude Code does not act on them | ignored, except `metadata.short-description` | `license` optional; others unverified | `metadata` read; others unverified | ignored | kept as metadata | accepted, not interpreted; reads `metadata.opencode` | yes | unverified |
-| `allowed-tools` | optional; experimental | permission grant for the turn; not a deny list | ignored | tools used without asking; no prompt guarantee | unverified | ignored | kept as metadata; enforcement unverified | unverified | experimental pre-approval | unverified |
-| `disable-model-invocation` | — | yes | ignored → `agents/openai.yaml` | unverified | yes | ignored | yes (alias of `hide`) | yes; `metadata.opencode.autoinvoke` wins | yes | yes |
-| `disallowed-tools` | — | removes tools while the skill is active | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
-| `user-invocable`, `argument-hint`, `arguments`, `when_to_use` | — | yes | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
-| `model`, `effort` | — | `model` applies only when the user runs `/name`; `effort` (`low`…`max`) applies for the turn | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
-| `context: fork`, `agent`, `background`, `hooks`, `shell` | — | yes | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
-| `paths` | — | globs that activate the skill | ignored | unverified | globs; legacy fallback | ignored | kept as metadata | unverified | unverified | unverified |
-| `hide`, `enabled`, `globs`, `alwaysApply` | — | ignored | ignored | unverified | unverified | ignored | `hide` removes the skill from the catalog; `globs` and `alwaysApply` are metadata only | unverified | unverified | unverified |
-| `icon`, `color` | — | ignored | ignored | unverified | yes | ignored | kept as metadata | unverified | unverified | unverified |
-| `$ARGUMENTS`, `$0`, `$N` substitution | — | yes | unverified; free text follows the mention | unverified | unverified | unverified | no; the prose around `/skill:<name>` is passed as arguments | unverified | no; text after `/skill:<name>` is appended as a user request | unverified |
+| Field | Spec | Antigravity | Claude | Codex | Copilot CLI | Cursor | Gemini CLI | OMP | OpenCode | Pi | Zed |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `name` (≤64, kebab) | required; must match the directory | optional; defaults to the folder; plugin skills: required, must match the directory, ≤64 | optional; defaults to the directory | optional; ≤64; the loader falls back to the directory name | required | must match the folder | required; `:\/<>*?"\|` become `-` | yes | display only; the path sets the ID | ≤64; a mismatch with the directory is allowed | a bad name fails the load |
+| `description` (≤1024) | required | required; plugin skills: ≤1024 | recommended; listing truncates `description`+`when_to_use` at 1536 | required; shortened to fit the skill-list budget | required; ≤1024 | required | required; missing → skill skipped | yes | missing → not advertised | ≤1024; missing → not loaded | >1024 loads with a warning; catalog capped at 50KB |
+| `license`, `compatibility` (≤500), `metadata` (string map) | optional | plugin skills: `license` and `compatibility` optional; `metadata` unverified | accepted; Claude Code does not act on them | ignored, except `metadata.short-description` | `license` optional; others unverified | `metadata` read; others unverified | ignored | kept as metadata | accepted, not interpreted; reads the flat key `opencode/autoinvoke` in `metadata` | yes | unverified |
+| `allowed-tools` | optional; experimental | unverified | permission grant for the turn; not a deny list | ignored | tools used without asking; no prompt guarantee | unverified | ignored | kept as metadata; enforcement unverified | unverified | experimental pre-approval | unverified |
+| `disable-model-invocation` | — | plugin skills: yes | yes | ignored → `agents/openai.yaml` | yes | yes | ignored | yes; normalized to `disableModelInvocation`, which has the effect of `hide` | yes; `opencode/autoinvoke` in `metadata` wins when both are set, so `opencode/autoinvoke: true` overrides the user-only flag | yes | yes |
+| `disallowed-tools` | — | unverified | removes tools while the skill is active | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
+| `user-invocable`, `argument-hint`, `arguments`, `when_to_use` | — | unverified | yes | ignored | `user-invocable` and `argument-hint` yes; others unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
+| `model`, `effort` | — | unverified | inline invocation: apply for the rest of the current turn; with `context: fork`: set the model and effort of the forked sub-agent; `effort` is `low`…`max` | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
+| `context: fork`, `agent`, `background`, `hooks`, `shell` | — | unverified | yes | ignored | unverified | unverified | ignored | kept as metadata | unverified | unverified | unverified |
+| `paths` | — | unverified | globs that activate the skill | ignored | unverified | globs that scope the skill to matching files; replaces `globs` | ignored | kept as metadata | unverified | unverified | unverified |
+| `hide`, `enabled`, `globs`, `alwaysApply` | — | unverified | ignored | ignored | unverified | `globs`: legacy fallback for `paths`; others unverified | ignored | `hide` removes the skill from the catalog; `enabled: false` skips the skill in conventional scanners; `globs` and `alwaysApply` are metadata only | unverified | unverified | unverified |
+| `icon`, `color` | — | unverified | ignored | ignored | unverified | yes | ignored | kept as metadata | unverified | unverified | unverified |
+| `$ARGUMENTS`, `$0`, `$N` substitution | — | unverified | yes | unverified; free text follows the mention | unverified | unverified | unverified | no; the prose around `/skill:<name>` is passed as arguments | unverified | no; text after `/skill:<name>` is appended as a user request | unverified |
 
-Unknown keys: Claude Code ignores them without an error, Codex and Gemini CLI do not parse them, and OMP conventional scanners keep them as metadata.
-Pi warns on most invalid fields. Copilot CLI, Cursor, OpenCode, and Zed are unverified.
+Unknown keys: Claude Code ignores them without an error. OMP conventional scanners keep them as metadata.
+Codex and Gemini CLI parse the whole block as YAML and ignore the keys that they do not read.
+Codex rejects a block that is not valid YAML, after it tries to quote plain values that hold `: `.
+When the YAML parse fails, Gemini CLI reads `name` and `description` line by line.
+Pi warns on most invalid fields. Antigravity, Copilot CLI, Cursor, OpenCode, and Zed are unverified.
+OMP also reads the camel-case spelling `disableModelInvocation`. Write `disable-model-invocation` in repository skills; the key sets do not list the alias.
 Strict packagers accept the six spec fields only: OMP Agent Plugins packages, claude.ai uploads, the Skills API, and `package_skill.py`. That surface is out of scope for repo skills.
 
 ## Rules (the Portability lens)
 
 1. Use spec fields plus the host extensions in the matrix. Each extension is labelled by its host column. Do not invent keys. A host that does not read an extension ignores it.
 2. Claude skills use `disallowed-tools` to remove tools for the current turn. Their `allowed-tools` grants permission without prompts. Claude agent files use `disallowedTools` for denials. For every other limit, state whether the host enforces it or only receives prose.
-3. A user-only skill sets `disable-model-invocation: true` **and** ships `agents/openai.yaml` with `allow_implicit_invocation: false`.
+3. A user-only skill sets `disable-model-invocation: true` **and** ships `agents/openai.yaml` with `allow_implicit_invocation: false` under `policy:`.
 4. State arguments with `argument-hint`. Parse them in prose as "the text after the skill name". Never depend on `$ARGUMENTS`.
 5. Reference helpers by repo-relative path (`skills/<name>/scripts/...`) or by the loaded `SKILL.md` directory. Never use `${CLAUDE_SKILL_DIR}`.
 6. Cross-reference skills by `/name`. Never `@file`.
@@ -161,15 +165,16 @@ The top-level `Checked:` date equals the oldest date in this table.
 
 | Host | Source | Re-check | Checked |
 |---|---|---|---|
-| Claude Code | <https://code.claude.com/docs/en/skills> | frontmatter reference, unknown keys, `model` and `effort` scope, listing truncation | 2026-11-29 |
+| Claude Code | <https://code.claude.com/docs/en/skills> | frontmatter reference, unknown keys, `model` and `effort` scope, listing truncation | 2026-11-30 |
 | Agent Skills spec | <https://agentskills.io/specification> | field set and limits | 2026-11-29 |
 | Anthropic skills repo | <https://github.com/anthropics/skills> | reference layouts, skill-creator, frontmatter keys in use | 2026-11-29 |
-| Codex | <https://developers.openai.com/codex/skills> and `codex-rs/skills/src/{parser,metadata}.rs` in <https://github.com/openai/codex> | scan paths, parsed fields, `agents/openai.yaml` | 2026-11-29 |
-| Copilot CLI | <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-skills> | fields, scan paths | 2026-11-29 |
-| Cursor | <https://cursor.com/docs/context/skills> | fields, scan paths | 2026-11-29 |
-| Gemini CLI | `docs/cli/skills.md`, `docs/cli/creating-skills.md`, and `packages/core/src/skills/skillLoader.ts` in <https://github.com/google-gemini/gemini-cli> | parsed fields, scan paths | 2026-11-29 |
-| OMP | <https://github.com/can1357/oh-my-pi/blob/main/docs/skills.md> | provider priority, honored fields, `/skill:` | 2026-11-29 |
-| OpenCode | <https://opencode.ai/docs/skills> | fields, `autoinvoke`, scan paths | 2026-11-29 |
+| Antigravity | <https://antigravity.google/docs/skills.md> and <https://antigravity.google/docs/build-plugins.md> | fields, plugin skill fields | 2026-11-30 |
+| Codex | <https://developers.openai.com/codex/skills>, `codex-rs/skills/src/{parser,metadata}.rs`, and `codex-rs/ext/skills/src/loader/host.rs` in <https://github.com/openai/codex> | scan paths, parsed fields, `name` fallback, `agents/openai.yaml` | 2026-11-30 |
+| Copilot CLI | <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-skills> and § Skill frontmatter fields of <https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference> | fields, scan paths | 2026-11-30 |
+| Cursor | <https://cursor.com/docs/context/skills> | fields, scan paths | 2026-11-30 |
+| Gemini CLI | `docs/cli/skills.md`, `docs/cli/creating-skills.md`, and `packages/core/src/skills/skillLoader.ts` in <https://github.com/google-gemini/gemini-cli> | parsed fields, scan paths | 2026-11-30 |
+| OMP | <https://github.com/can1357/oh-my-pi/blob/main/docs/skills.md> and `packages/coding-agent/src/extensibility/skills.ts` | provider priority, honored fields, `/skill:` | 2026-11-30 |
+| OpenCode | <https://opencode.ai/docs/skills> | fields, `opencode/autoinvoke`, scan paths | 2026-11-30 |
 | Pi | <https://pi.dev/docs/latest/skills> | paths, validation, `/skill:` | 2026-11-29 |
 | Zed | <https://zed.dev/docs/ai/skills> and <https://zed.dev/docs/ai/external-agents> | native vs ACP scope | 2026-11-29 |
 | skills CLI | <https://github.com/vercel-labs/skills> (`docs/agents.md`, `docs/creating-skills.md`) | per-agent path table, compatibility matrix | 2026-11-29 |
@@ -180,6 +185,6 @@ A cell marked "unverified" in the matrix means the current primary source does n
 
 - `${CLAUDE_SKILL_DIR}` as a portable helper path — Codex passes the literal string (easy-cheese `harness-portability.md`).
 - Top-level `version` as a frontmatter key — the spec lists six fields and puts `version` under `metadata` in its example. No host documents a top-level `version`.
-- "A model-invoked skill sets `model` + `effort`" — Claude Code applies `model` only when the user runs `/name`. Codex and Gemini CLI parse neither key, and no other host documents them for skills.
+- "A model-invoked skill sets `model` + `effort`" — Claude Code applies them for the current turn, or to the forked sub-agent with `context: fork`. Codex and Gemini CLI read neither key, and no other host documents them for skills.
 - "Codex honors `disable-model-invocation`" — the Codex parser reads `name`, `description`, and `metadata` only. A user-only skill still needs the sidecar.
 - "`disable-model-invocation` is a spec field" (the Pi page lists it with the spec fields) — the spec field table does not list it. It stays a host extension.

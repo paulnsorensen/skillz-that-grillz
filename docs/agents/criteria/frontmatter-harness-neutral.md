@@ -8,6 +8,10 @@ Source: reconstructed from the harness-neutrality audit of 2026-11-29
 | AC-2 | test | WHEN a skill uses a key that the matrix lists THE SYSTEM SHALL pass it in both validators |  |
 | AC-3 | test | WHEN a skill uses a key that the matrix does not list, such as `version` THE SYSTEM SHALL fail it in both validators |  |
 | AC-4 | test | WHEN a model-invoked skill sets neither `model` nor `effort` THE SYSTEM SHALL pass `model-policy.model-invoked`, because hosts without these keys use the session model |  |
-| AC-5 | process | WHEN the matrix names a host field THE SYSTEM SHALL label it with its host column and a primary source checked on 2026-11-29, or keep the cell `unverified` | PR review of `skills/skillz/references/harness-layout.md` § Sources |
+| AC-5 | process | WHEN the matrix names a host field THE SYSTEM SHALL label it with its host column and a primary source with its check date in `## Sources`, or keep the cell `unverified` | PR review of `skills/skillz/references/harness-layout.md` § Sources |
 | AC-6 | test | WHEN a skill sets OMP `hide: true` THE SYSTEM SHALL treat it as user-only in `audit-facts` and SHALL fail `user-only.canonical-flag` unless it also sets `disable-model-invocation: true` |  |
 | AC-7 | test | WHEN a top-level frontmatter key is quoted THE SYSTEM SHALL read it as the bare key in both validators |  |
+| AC-8 | test | WHEN a top-level frontmatter line is not a supported `key: value` form THE SYSTEM SHALL fail `frontmatter.syntax` in `audit-facts`, and SHALL add the indented lines below it to no field |  |
+| AC-9 | test | WHEN a user-only flag holds a quoted string such as `"true"` THE SYSTEM SHALL not treat the skill as user-only |  |
+| AC-10 | test | WHEN `agents/openai.yaml` sets `allow_implicit_invocation: false` outside the top-level `policy:` key THE SYSTEM SHALL fail `sidecar.implicit-invocation-off` |  |
+| AC-11 | test | WHEN `model-policy.user-only` reports a line for a skill without `model` or `effort` THE SYSTEM SHALL report the line of the flag that makes the skill user-only |  |
