@@ -9,6 +9,7 @@ from typing import cast
 
 from skillz_experiments._cases import Case
 from skillz_experiments.evaluation import task_tokens
+from skillz_experiments.gate import close
 from skillz_experiments.run._baseline import saturated_families
 from skillz_experiments.run._outcomes import mean_tokens
 from skillz_experiments.run._resume import frozen_statistics
@@ -46,11 +47,11 @@ def _editable_share(record: Mapping[str, object], chars: int) -> str | None:
     saving, task = frozen_statistics(dict(record)).min_token_saving, _seed_tokens(record)
     if saving is None or not task:
         return None
-    editable = chars // CHARS_PER_TOKEN
+    editable = chars / CHARS_PER_TOKEN
     ceiling = editable / task
-    if ceiling >= saving:
+    if ceiling >= saving or close(ceiling, saving):
         return None
-    return (f"the editable text holds about {editable} tokens and a seed task uses a mean of {task:.0f} task tokens; "
+    return (f"the editable text holds about {editable:.0f} tokens and a seed task uses a mean of {task:.0f} task tokens; "
             + f"a candidate that deletes all editable text saves at most {ceiling:.2%}, below min_token_saving {saving}; "
             + "the saving must come from fewer task steps, not from shorter text")
 

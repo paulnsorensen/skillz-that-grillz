@@ -8,7 +8,9 @@ import pytest
 
 from skillz_experiments._candidate import candidate_files
 from skillz_experiments._records import read, write
+from skillz_experiments.gate import Statistics
 from skillz_experiments.run._edit_plan import editable_chars
+from skillz_experiments.run._search_warnings import search_warnings
 
 from test_search_objective import (
     TOKENS, Approver, Drafter, Maker, _measured, _record, _stop)  # pyright: ignore[reportPrivateUsage]
@@ -41,13 +43,13 @@ def test_a_token_search_warns_when_the_editable_text_cannot_reach_min_token_savi
     target, out, state = _measured(tmp_path, make_target, write_draft, approvals, statistics=TOKENS)
     _with_task_tokens(out, 250_000)
     record = _record(out)
-    editable = editable_chars(candidate_files(cast(object, record["seed"])), cast(list[str], record["editable"])) // 4
+    editable = editable_chars(candidate_files(cast(object, record["seed"])), cast(list[str], record["editable"])) / 4
     before = state.invokes
     asked = _stop(target, out, objective="tokens")
     assert asked.code == "budget-unapproved"
     share = [text for text in _warnings(asked.data) if "editable text" in text]
     assert len(share) == 1, asked.data
-    assert f"about {editable} tokens" in share[0] and "250000 task tokens" in share[0]
+    assert f"about {editable:.0f} tokens" in share[0] and "250000 task tokens" in share[0]
     assert f"at most {editable / 250_000:.2%}" in share[0] and "min_token_saving 0.3" in share[0]
     assert "fewer task steps" in share[0]
     assert state.invokes == before
@@ -67,6 +69,19 @@ def test_no_editable_share_warning_at_or_above_the_saving_or_without_a_task_toke
     reached = _stop(target, out, objective="tokens")
     assert reached.code == "budget-unapproved"
     assert not [text for text in _warnings(reached.data) if "editable text" in text]
+
+
+@pytest.mark.ac("gh-771:AC-2")
+def test_the_editable_share_ceiling_divides_the_characters_exactly_so_the_threshold_gives_no_warning() -> None:
+    """Six characters hold 1.5 tokens: over 5 task tokens that is a ceiling of exactly 0.3, not 1 / 5."""
+    def record(tokens: int) -> dict[str, object]:
+        usage = {"input_tokens": tokens, "cached_input_tokens": 0, "output_tokens": 0}
+        return {"statistics": Statistics(min_token_saving=0.3).data(),
+                "outcomes": [{"split": split, "usage": usage} for split in ("train", "validation")]}
+
+    assert not [text for text in search_warnings(record(5), [], 6, tokens=True) if "editable text" in text]
+    below = [text for text in search_warnings(record(6), [], 6, tokens=True) if "editable text" in text]
+    assert len(below) == 1 and "at most 25.00%" in below[0]
 
 
 @pytest.mark.ac("gh-771:AC-3")
