@@ -335,15 +335,20 @@ def test_proof_count_and_aggregate_budget_include_trace_not_case_files(tmp_path:
 @pytest.mark.parametrize("outcome", ["success", "nonzero", "invalid-json", "stdout-overflow", "timeout"])
 def test_every_process_outcome_cleans_descendants_and_workspace(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str) -> None:
+    import fcntl
     import tempfile
-    import time
     import skillz_experiments.proof._execute as execute
     reference = _fixture(tmp_path, "pass")
-    marker = tmp_path / "late-write"
-    child = f"import pathlib,time; time.sleep(.5); pathlib.Path({str(marker)!r}).write_text('bad')"
+    release = tmp_path / "release"
+    witness = tmp_path / "descendant-output"
+    os.mkfifo(witness)
+    # The descendant can write only after the test releases the lock. The pipe retains that write until EOF.
+    child = (f"import fcntl\nwith open({str(release)!r}) as gate:\n"
+             " fcntl.flock(gate, fcntl.LOCK_SH)\n print('late write', flush=True)")
     script = ("import subprocess,sys,time\n"
-              f"subprocess.Popen([sys.executable, '-I', '-c', {child!r}], "
-              "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n")
+              f"with open({str(witness)!r}, 'wb', buffering=0) as output:\n"
+              f" subprocess.Popen([sys.executable, '-I', '-c', {child!r}], stdin=subprocess.DEVNULL, "
+              "stdout=output, stderr=subprocess.DEVNULL)\n output.write(b'spawned\\n')\n")
     script += {
         "success": "print('{\\\"score\\\":1}')\n",
         "nonzero": "raise SystemExit(3)\n",
@@ -352,13 +357,16 @@ def test_every_process_outcome_cleans_descendants_and_workspace(
         "timeout": "time.sleep(2)\n",
     }[outcome]
     if outcome == "timeout":
-        monkeypatch.setattr(execute, "TIME_LIMIT", 0.05)
+        monkeypatch.setattr(execute, "TIME_LIMIT", 1)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    found = probe_case_proofs(tmp_path, [_case({"pass": reference})], {"task": _grader(script)}, {"one": "task"})
+    with os.fdopen(os.open(witness, os.O_RDONLY | os.O_NONBLOCK), "rb") as output:
+        os.set_blocking(output.fileno(), True)
+        with release.open("w") as gate:
+            fcntl.flock(gate, fcntl.LOCK_EX)
+            found = probe_case_proofs(tmp_path, [_case({"pass": reference})], {"task": _grader(script)}, {"one": "task"})
+        assert output.read() == b"spawned\n"
     expected = ["case-proof-missing"] if outcome == "success" else ["case-proof-execution", "case-proof-missing"]
     assert [item["code"] for item in found] == expected
-    time.sleep(.6)
-    assert not marker.exists()
     assert not list(tmp_path.glob("skillz-proof-*"))
 
 

@@ -78,7 +78,9 @@ def test_ac11_flags_sort_by_criterion_and_outcomes_without_criteria_add_nothing(
 
 def _exported(tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
               rows: list[dict[str, object]]) -> dict[str, object]:
-    out, _, launch = _launch(tmp_path, make_target, write_draft, approvals)
+    # Export reads the baseline outcomes. Skip candidate evaluation and use the smallest draft.
+    out, state, launch = _launch(tmp_path, make_target, write_draft, approvals, families=6)
+    state.refuse = True
     assert launch()["phase"] == "complete"
     record = read(out / "run.json")
     outcomes = cast(list[dict[str, object]], record["outcomes"])
