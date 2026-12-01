@@ -178,6 +178,7 @@ The top-level `Checked:` date equals the oldest date in this table.
 | Pi | <https://pi.dev/docs/latest/skills> | paths, validation, `/skill:` | 2026-10-05 |
 | Zed | <https://zed.dev/docs/ai/skills> and <https://zed.dev/docs/ai/external-agents> | native vs ACP scope | 2026-10-05 |
 | skills CLI | <https://github.com/vercel-labs/skills> | per-agent path table, compatibility matrix | 2026-10-05 |
+| Host discovery (all Layout hosts) | [Layout](#layout) names each host's primary sources, including Gemini CLI, OpenCode, and Antigravity | query every linked discovery source for user, project, and system trees, precedence, and path base | 2026-11-29; 2026-11-30 for system trees and additions |
 
 A cell marked "unverified" in the matrix means the current primary source does not state the fact.
 
