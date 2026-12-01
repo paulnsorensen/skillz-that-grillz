@@ -228,9 +228,9 @@ def test_claude_options_are_refused_for_another_adapter(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="only to a claude role"):
         _ = Configuration.load(config, "m")
     _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "codex", "effort": "high"}))
-    with pytest.raises(ValueError, match="Codex role accepts only adapter and model"):
+    with pytest.raises(ValueError, match="only to a claude role"):
         _ = Configuration.load(config, "m")
-    with pytest.raises(ValueError, match="Codex role accepts only adapter and model"):
+    with pytest.raises(ValueError, match="only to a claude role"):
         _ = Configuration.single("codex", "m", options=ClaudeOptions(effort="high"))
 
 

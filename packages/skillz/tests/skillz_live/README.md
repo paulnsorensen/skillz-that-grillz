@@ -24,7 +24,7 @@ A dry run fails when it stops before the budget question with a code that the sc
 | `command-grader` | Contract with a `command` grader, and one `source: session` case | 70 |
 | `hybrid-mixed` | `--harness-config` with a Codex task role and a command judge role, a `hybrid` grader, contract `statistics`, and `--min-gain` | 126 |
 | `prose-cli` | `--edit prose+cli` with a helper script and an `exact-json` grader | 70 |
-| `journey` | Journey cases. Only `claude` holds a conversation, so `codex` must stop with `journey-unsupported` | 609 |
+| `journey` | Journey cases. `claude` and `codex` hold a conversation, so another harness must stop with `journey-unsupported` | 609 |
 | `resume` | `basic`, stopped with SIGINT after 3 outcomes, then the same command again | 126 |
 | `fromargs-benefit` | `/skillz autoimprove` drafts the cases in `claude -p`, then a `--edit prose+cli` run of the `semver-next` fixture, which applies nine version rules by hand. See below | 170 |
 | `changelog-proof` | The `/skillz autoimprove` journey in `claude -p` or `codex exec`, then a `--edit prose+cli` run of the `changelog-entry` fixture, which has one wrong format rule and a release of 30 to 40 changes in each case. See below | 122 |

@@ -218,8 +218,6 @@ def test_parse_role_accepts_a_valid_command_role(root: Path) -> None:
 
 FOREIGN_FIELDS = [("codex", field) for field in ("command", "identity", *sorted(OPTION_FIELDS))] + [
     ("command", field) for field in sorted(OPTION_FIELDS)]
-REFUSALS = {"codex": "^Codex role accepts only adapter and model$",
-            "command": "^effort, sandbox_read, and sandbox_seconds apply only to a claude role$"}
 
 
 @given(st.sampled_from(FOREIGN_FIELDS), OPTION_VALUES)
@@ -229,7 +227,9 @@ def test_parse_role_refuses_a_field_that_the_adapter_does_not_take(case: tuple[s
     if adapter == "command":
         value.update(command=[PYTHON], identity="tool")
 
-    with pytest.raises(ValueError, match=REFUSALS[adapter]):
+    message = ("^effort, sandbox_read, and sandbox_seconds apply only to a claude role$" if field in OPTION_FIELDS
+               else "^Codex role accepts only adapter and model$")
+    with pytest.raises(ValueError, match=message):
         _ = parse_role(value | {field: given_value}, "m", Path("/nonexistent-root"))
 
 
