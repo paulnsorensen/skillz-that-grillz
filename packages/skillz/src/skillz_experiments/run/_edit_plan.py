@@ -165,11 +165,14 @@ class FreeEdit:
 
 
 def plan_edit(target: Path, contract: Contract, edit: Edit | None, warnings: list[str] | None = None,
-              stage: list[str] | None = None) -> FreeEdit:
-    """Plan the edit mode and seed. `stage` receives the input of each step, so a caller can locate a failure."""
+              stage: list[str] | None = None, skeleton: Candidate | None = None) -> FreeEdit:
+    """Plan the edit mode and seed. `stage` receives the input of each step, so a caller can locate a failure.
+
+    `skeleton` is the capture of `target` when the caller already holds it.
+    """
     steps = [] if stage is None else stage
     steps.append("target")
-    skeleton = Candidate.capture(target, [], contract)
+    skeleton = Candidate.capture(target, [], contract) if skeleton is None else skeleton
     mode: Edit = edit or "prose+cli"
     steps.append("wedge")
     wedge = plan_targets(target, skeleton.files, contract, mode)

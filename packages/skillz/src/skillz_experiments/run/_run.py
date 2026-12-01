@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import cast, get_args
 
 from skillz_experiments._budget import BudgetUnapproved, approve
-from skillz_experiments._candidate import store_frozen
+from skillz_experiments._candidate import Candidate, store_frozen
 from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._intake import (
     DRAFT_NAME,
@@ -144,13 +144,13 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     cap = raised_cap(approve_budget if approve_cases == expected else None, scored)
     plan = baseline_plan(contract, scored, sizing, cap, preflight_calls(configuration.identity() if configuration else None))
     shown = plan_estimate(plan, 2, sum(case.split == "holdout" for case in scored))
-    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(),
-                                  **({} if configuration is not None else {"claude_options": options.data()})}
+    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **({} if configuration is not None else {"claude_options": options.data()})}
+    skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
                    details | {"question": approval_question(cases, split_seed, contract, resolved.data()),
                               "case_hash": expected, "seed": split_seed})
-    free = plan_edit(target, contract, edit)
+    free = plan_edit(target, contract, edit, skeleton=skeleton)
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
     except BudgetUnapproved as error:
