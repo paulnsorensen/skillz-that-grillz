@@ -64,6 +64,7 @@ _QUOTE_MARK = re.compile(r"[ \t]{0,3}>[ ]?")
 # no nested quantifier can backtrack (a spaced `- - -` divider stays linear).
 _LIST_MARK = re.compile(r"[ \t]*([-*+]|\d{1,9}[.)])[ \t]+")
 _FENCE_RUN = re.compile(r"[ \t]*(`{3,}|~{3,})")
+_ATX_HEADING = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
 _BLOCK_START = re.compile(r"\n[ \t]*(?:\n|$|[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}[ \t]|<!--)")
 _TICKS = re.compile(r"`+")
 _INLINE_START = re.compile(r"`|<!--")
@@ -120,8 +121,8 @@ def _is_fence_close(content: str, fence: _Fence) -> bool:
 def _strip_fenced_code(text: str) -> str:
     """Drop fenced and indented code lines, including those in quotes and lists.
 
-    Kept lines lose their `>` markers so a code span can continue across
-    quoted lines. A deeper quote starts a new block, marked by a blank line.
+    Remove quote markers so code spans can cross lines in a quoted paragraph.
+    Use blank lines to keep code spans from crossing block boundaries.
     """
     kept: list[str] = []
     fence: _Fence | None = None
@@ -144,12 +145,16 @@ def _strip_fenced_code(text: str) -> str:
         prev_depth = depth
         fence = _fence_opener(content, depth)
         if fence is not None:
+            kept.append("\n")
             after_break = True
             continue
         if after_break and content.expandtabs(4).startswith("    ") and content.strip():
             continue
-        after_break = not content.strip()
         kept.append(content)
+        heading = _ATX_HEADING.match(content) is not None
+        if heading:
+            kept.append("\n")
+        after_break = heading or not content.strip()
     return "".join(kept)
 
 

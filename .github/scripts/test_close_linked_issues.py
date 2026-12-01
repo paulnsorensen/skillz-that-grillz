@@ -202,6 +202,10 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
         self.assertEqual(self._extract("- rename ` key\n- run `Fixes #3` now"), [])
         self.assertEqual(self._extract("Rename the ` key\n<!-- Use `Fixes #12` to link -->\n"), [])
 
+    def test_removed_fence_keeps_adjacent_paragraphs_separate(self) -> None:
+        text = "Rename the ` key.\n~~~sh\nexample\n~~~\nRun `Fixes #123` locally."
+        self.assertEqual(self._extract(text), [])
+
     def test_fence_closer_needs_the_openers_blockquote_depth(self) -> None:
         self.assertEqual(self._extract("```\n> ```\n> Fixes #5\n> ```\n```\n"), [])
         self.assertEqual(self._extract("> ~~~\n> Fixes #1\n> ~~~\nFixes #2"), [2])
@@ -305,6 +309,23 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             pulls_call(sha, [merged_pr(773, sha)]),
             graphql_call(773, []),
             *close_calls(771, "Closed by #773 (`8bcc3f34`) merged into `main`."),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_quoted_heading_keeps_code_and_real_directives_separate(self) -> None:
+        sha = "9999999900000000000000000000000000000000"
+        message = (
+            "fix: update examples\n\n"
+            "> ### Rename the ` key\n"
+            "> Example: `Fixes #123`\n\n"
+            "> ### Rename the ` flag\n"
+            "> Fixes #124. Run `ls` locally."
+        )
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": message}]}
+        result, remaining = self._run_script(event, [
+            pulls_call(sha, []),
+            *close_calls(124, "Closed by commit `99999999` pushed to `main`."),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(remaining, [])
