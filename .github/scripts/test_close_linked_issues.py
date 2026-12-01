@@ -238,6 +238,13 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
         self.assertEqual(self._extract(heading + "> Example only: `Fixes #123`"), [])
         self.assertEqual(self._extract(heading + "> Fixes #123. Use `ls`"), [123])
 
+    def test_link_label_is_not_a_reference_but_an_autolink_is(self) -> None:
+        foreign = "https://github.com/other/project/issues/42"
+        self.assertEqual(self._extract(f"Fixes [#42]({foreign})"), [])
+        self.assertEqual(self._extract(f"[Fixes #42]({foreign})"), [])
+        self.assertEqual(self._extract(f"Fixes [#42][ref]\n\n[ref]: {foreign}"), [])
+        self.assertEqual(self._extract(f"Fixes <{foreign}> and fixes #4"), [4])
+        self.assertEqual(self._extract(f"Fixes <https://github.com/{REPO}/issues/9>"), [9])
     def test_coderabbit_markers_inside_code_do_not_expose_code(self) -> None:
         start = "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->"
         end = "<!-- end of auto-generated comment: release notes by coderabbit.ai -->"
@@ -388,6 +395,17 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
         result, remaining = self._run_script(event, [
             pulls_call(sha, []),
             *close_calls(124, "Closed by commit `99999999` pushed to `main`."),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(remaining, [])
+
+    def test_foreign_issue_link_does_not_close_the_local_issue_of_the_same_number(self) -> None:
+        sha = "4242424200000000000000000000000000000000"
+        message = "fix: follow upstream\n\nFixes [#42](https://github.com/other/project/issues/42). Fixes #43."
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": message}]}
+        result, remaining = self._run_script(event, [
+            pulls_call(sha, []),
+            *close_calls(43, "Closed by commit `42424242` pushed to `main`."),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(remaining, [])

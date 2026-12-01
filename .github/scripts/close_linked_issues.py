@@ -130,9 +130,11 @@ def strip_ignored_markdown(text: str) -> str:
 
     Only the text of inline content stays. Fenced code, indented code, and
     HTML blocks hold no inline content, so they drop out. Code spans, inline
-    HTML, and images become a NUL boundary so a keyword and its number cannot
-    join across them. Each block ends with a newline. Text between CodeRabbit
-    release-notes markers drops out; a start marker without an end hides the rest.
+    HTML, images, and link labels become a NUL boundary so a keyword and its
+    number cannot join across them. A label does not name the target of its
+    link; an autolink shows its own URL, so its text stays. Each block ends
+    with a newline. Text between CodeRabbit release-notes markers drops out;
+    a start marker without an end hides the rest.
     """
     parts: list[str] = []
     in_coderabbit = False
@@ -141,10 +143,13 @@ def strip_ignored_markdown(text: str) -> str:
             in_coderabbit = _in_coderabbit_block(block.content, in_coderabbit)
         if block.type != "inline":
             continue
+        in_link = False
         for child in block.children or []:
             if child.type == "html_inline":
                 in_coderabbit = _in_coderabbit_block(child.content, in_coderabbit)
-            if in_coderabbit or child.type in ("code_inline", "html_inline", "image"):
+            elif child.type in ("link_open", "link_close"):
+                in_link = child.type == "link_open" and child.markup != "autolink"
+            if in_coderabbit or in_link or child.type in ("code_inline", "html_inline", "image"):
                 parts.append(BOUNDARY)
             elif child.type == "text":
                 parts.append(child.content)
