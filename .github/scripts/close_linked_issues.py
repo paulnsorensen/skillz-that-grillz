@@ -17,13 +17,24 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import cast
 
-CODERABBIT_BLOCK = re.compile(
-    r"<!--\s*This is an auto-generated comment:\s*release notes by coderabbit\.ai\s*-->"
-    + r".*?"
-    + r"<!--\s*end of auto-generated comment:\s*release notes by coderabbit\.ai\s*-->",
-    re.DOTALL | re.IGNORECASE,
+from markdown_it import MarkdownIt
+from markdown_it.common.html_re import HTML_OPEN_CLOSE_TAG_STR
+from markdown_it.rules_inline import StateInline
+
+MAX_MESSAGE_BYTES = 256 * 1024
+BOUNDARY = "\x00"
+# Inline HTML that ends at its first closer (CommonMark 0.31.2): opener, closer,
+# and the offset where the closer search starts (`<!-->` is a whole comment).
+HTML_SPANS = (("<!--", "-->", 2), ("<![CDATA[", "]]>", 9), ("<?", "?>", 2))
+HTML_DECLARATION = re.compile(r"<![A-Za-z]")
+HTML_TAG = re.compile(HTML_OPEN_CLOSE_TAG_STR.removeprefix("^"))
+CODERABBIT_START = re.compile(
+    r"<!--\s*This is an auto-generated comment:\s*release notes by coderabbit\.ai\s*-->", re.IGNORECASE,
+)
+CODERABBIT_END = re.compile(
+    r"<!--\s*end of auto-generated comment:\s*release notes by coderabbit\.ai\s*-->", re.IGNORECASE,
 )
 CONVENTIONAL_REVERT = re.compile(r"revert(\([^)]*\))?!?:", re.IGNORECASE)
 CLOSING_KEYWORD = re.compile(
@@ -59,178 +70,88 @@ class GhError(RuntimeError):
     """Raised when a `gh api` request fails."""
 
 
-_QUOTE_MARK = re.compile(r"[ \t]{0,3}>[ ]?")
-# One list marker and its trailing space. `_fence_opener` loops over it, so
-# no nested quantifier can backtrack (a spaced `- - -` divider stays linear).
-_LIST_MARK = re.compile(r"[ \t]*([-*+]|\d{1,9}[.)])[ \t]+")
-_FENCE_RUN = re.compile(r"[ \t]*(`{3,}|~{3,})")
-_ATX_HEADING = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
-_BLOCK_START = re.compile(r"\n[ \t]*(?:\n|$|[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}[ \t]|<!--)")
-_TICKS = re.compile(r"`+")
-_INLINE_START = re.compile(r"`|<!--")
-BOUNDARY = "\x00"
+def _next_closer(state: StateInline, closer: str, start: int) -> int:
+    """Return the first index of `closer` at or after `start` in the inline source, or -1.
 
-
-class _Fence(NamedTuple):
-    char: str
-    length: int
-    max_indent: int
-    depth: int
-    item_indent: int  # 0 outside a list item
-
-
-def _unquote(line: str, limit: int | None = None) -> tuple[str, int]:
-    """Remove leading `>` markers (at most `limit`); return the rest and the count removed."""
-    pos = 0
-    depth = 0
-    while limit is None or depth < limit:
-        match = _QUOTE_MARK.match(line, pos)
-        if match is None:
-            break
-        pos = match.end()
-        depth += 1
-    return line[pos:], depth
-
-
-def _fence_opener(content: str, depth: int) -> _Fence | None:
-    """Return the fence that `content` opens, or None. Runs in linear time."""
-    text = content.expandtabs(4)
-    pos = 0
-    item_indent = 0
-    while (mark := _LIST_MARK.match(text, pos)) is not None:
-        pos = mark.end()
-        # The smallest content column CommonMark allows; a smaller column strips more.
-        item_indent = mark.end(1) + 1
-    run = _FENCE_RUN.match(text, pos)
-    if run is None:
-        return None
-    fence = run.group(1)
-    return _Fence(fence[0], len(fence), run.start(1) + 3, depth, item_indent)
-
-
-def _indent(text: str) -> int:
-    return len(text) - len(text.lstrip(" "))
-
-
-def _is_fence_close(content: str, fence: _Fence) -> bool:
-    text = content.expandtabs(4).rstrip("\r\n \t")
-    body = text.lstrip(" ")
-    return _indent(text) <= fence.max_indent and len(body) >= fence.length and set(body) == {fence.char}
-
-
-def _strip_fenced_code(text: str) -> str:
-    """Drop fenced and indented code lines, including those in quotes and lists.
-
-    Remove quote markers so code spans can cross lines in a quoted paragraph.
-    Use blank lines to keep code spans from crossing block boundaries.
+    Each answer is cached, so many openers without a closer cost one scan.
     """
-    kept: list[str] = []
-    fence: _Fence | None = None
-    after_break = True  # previous line was blank or code
-    prev_depth = 0
-    for line in text.splitlines(keepends=True):
-        if fence is not None:
-            content, depth = _unquote(line, fence.depth)
-            left_item = fence.item_indent and content.strip() and _indent(content.expandtabs(4)) < fence.item_indent
-            if depth == fence.depth and not left_item:
-                if _is_fence_close(content, fence):
-                    fence = None
-                continue
-            # The quote or list item that holds the fence ended, so the fence ends too.
-            fence = None
-        content, depth = _unquote(line)
-        if depth > prev_depth:
-            kept.append("\n")
-            after_break = True
-        prev_depth = depth
-        fence = _fence_opener(content, depth)
-        if fence is not None:
-            kept.append("\n")
-            after_break = True
-            continue
-        if after_break and content.expandtabs(4).startswith("    ") and content.strip():
-            continue
-        kept.append(content)
-        heading = _ATX_HEADING.match(content) is not None
-        if heading:
-            kept.append("\n")
-        after_break = heading or not content.strip()
-    return "".join(kept)
+    cache = cast(dict[tuple[str, str], tuple[int, int]], state.env.setdefault("close_linked_issues.closers", {}))
+    key = (state.src, closer)
+    cached = cache.get(key)
+    if cached is not None and cached[0] <= start and (cached[1] == -1 or cached[1] >= start):
+        return cached[1]
+    index = state.src.find(closer, start)
+    cache[key] = (start, index)
+    return index
 
 
-def _is_escaped(text: str, index: int) -> bool:
-    count = 0
-    while index - count > 0 and text[index - count - 1] == "\\":
-        count += 1
-    return count % 2 == 1
+def _html_inline(state: StateInline, silent: bool) -> bool:
+    """Match inline HTML like markdown-it's `html_inline` rule, in linear time.
 
-
-def _find_closing_run(text: str, start: int, length: int) -> int:
-    """Return the end of the next backtick run of exactly `length`, or -1.
-
-    A span cannot cross a line that starts a new block.
+    The library rule rescans to the end of the paragraph for each `<!--`,
+    `<?`, `<!X`, or `<![CDATA[` opener without a closer. That is quadratic.
     """
-    block = _BLOCK_START.search(text, start)
-    limit = block.start() if block else len(text)
-    for run in _TICKS.finditer(text, start, limit):
-        if run.end() - run.start() == length:
-            return run.end()
-    return -1
+    src, pos = state.src, state.pos
+    if src[pos] != "<" or pos + 2 >= state.posMax:
+        return False
+    end = -1
+    span = next((item for item in HTML_SPANS if src.startswith(item[0], pos)), None)
+    if span is None and HTML_DECLARATION.match(src, pos):
+        span = ("<!", ">", 2)
+    if span is not None:
+        index = _next_closer(state, span[1], pos + span[2])
+        end = -1 if index == -1 else index + len(span[1])
+    elif (tag := HTML_TAG.match(src, pos)) is not None:
+        end = tag.end()
+    if end == -1:
+        return False
+    if not silent:
+        token = state.push("html_inline", "", 0)
+        token.content = src[pos:end]
+    state.pos = end
+    return True
 
 
-def _strip_inline(text: str) -> str:
-    """Strip code spans, CodeRabbit blocks, and HTML comments from left to right.
+MARKDOWN = MarkdownIt("commonmark")
+MARKDOWN.inline.ruler.at("html_inline", _html_inline)
 
-    The construct that starts first wins, as in Markdown: a backtick inside a
-    comment cannot open a code span, and `<!--` inside a code span is code.
-    """
-    out: list[str] = []
+
+def _in_coderabbit_block(html: str, inside: bool) -> bool:
+    """Return whether a CodeRabbit release-notes block is open after the HTML in `html`."""
     index = 0
-    comment_close_missing = False
-    while (start := _INLINE_START.search(text, index)) is not None:
-        out.append(text[index:start.start()])
-        index = start.start()
-        if start.group() == "<!--":
-            block = CODERABBIT_BLOCK.match(text, index)
-            close = -1 if comment_close_missing else text.find("-->", index + 4)
-            if block is not None:
-                out.append(BOUNDARY)
-                index = block.end()
-            elif close == -1:
-                comment_close_missing = True  # no later `<!--` can close either
-                out.append("<!--")
-                index += 4
-            else:
-                out.append(BOUNDARY)
-                index = close + 3
-            continue
-        if _is_escaped(text, index):
-            out.append("`")
-            index += 1
-            continue
-        run_end = start.end()
-        while run_end < len(text) and text[run_end] == "`":
-            run_end += 1
-        close_end = _find_closing_run(text, run_end, run_end - index)
-        if close_end == -1:
-            out.append(text[index:run_end])
-            index = run_end
-        else:
-            out.append(BOUNDARY)
-            index = close_end
-    out.append(text[index:])
-    return "".join(out)
+    while (marker := (CODERABBIT_END if inside else CODERABBIT_START).search(html, index)) is not None:
+        inside = not inside
+        index = marker.end()
+    return inside
 
 
 def strip_ignored_markdown(text: str) -> str:
-    """Remove fenced code, inline code, CodeRabbit auto-blocks, and HTML comments.
+    """Return the prose of a CommonMark message without code, HTML, or CodeRabbit blocks.
 
-    When unsure whether text is code, strip it. Over-stripping only misses a
-    closure; under-stripping closes the wrong issue. Stripped spans become a
-    NUL boundary so a keyword and its number cannot join across a span.
+    Only the text of inline content stays. Fenced code, indented code, and
+    HTML blocks hold no inline content, so they drop out. Code spans, inline
+    HTML, and images become a NUL boundary so a keyword and its number cannot
+    join across them. Each block ends with a newline. Text between CodeRabbit
+    release-notes markers drops out; a start marker without an end hides the rest.
     """
-    cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
-    return _strip_inline(_strip_fenced_code(cleaned))
+    parts: list[str] = []
+    in_coderabbit = False
+    for block in MARKDOWN.parse(text):
+        if block.type == "html_block":
+            in_coderabbit = _in_coderabbit_block(block.content, in_coderabbit)
+        if block.type != "inline":
+            continue
+        for child in block.children or []:
+            if child.type == "html_inline":
+                in_coderabbit = _in_coderabbit_block(child.content, in_coderabbit)
+            if in_coderabbit or child.type in ("code_inline", "html_inline", "image"):
+                parts.append(BOUNDARY)
+            elif child.type == "text":
+                parts.append(child.content)
+            elif child.type in ("softbreak", "hardbreak"):
+                parts.append("\n")
+        parts.append("\n")
+    return "".join(parts)
 
 
 def extract_closing_issues(text: str, repo: str) -> list[int]:
@@ -385,6 +306,18 @@ def _push_commits(event: dict[str, object]) -> list[tuple[str, str]]:
     return commits
 
 
+def _message_issues(sha: str, message: str, repo: str) -> list[int]:
+    """Return the closing issues in `message`, or none when it is over the size cap."""
+    size = len(message.encode("utf-8", "surrogatepass"))
+    if size > MAX_MESSAGE_BYTES:
+        print(
+            f"::warning::commit {sha}: message is {size} bytes, over the {MAX_MESSAGE_BYTES}-byte cap;"
+            + " no issues closed from it"
+        )
+        return []
+    return extract_closing_issues(message, repo)
+
+
 def collect_targets(
     event: dict[str, object], repo: str, client: GhClient,
 ) -> tuple[dict[int, tuple[int | None, str]], list[str]]:
@@ -399,7 +332,7 @@ def collect_targets(
             pr_number = client.merged_pr(sha)
         except GhError as error:
             errors.append(str(error))
-        issues = [] if is_revert_commit(message) else extract_closing_issues(message, repo)
+        issues = [] if is_revert_commit(message) else _message_issues(sha, message, repo)
         if pr_number is not None:
             try:
                 issues.extend(client.manually_linked_issues(pr_number))

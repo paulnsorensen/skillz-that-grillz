@@ -1002,6 +1002,9 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+close-issues = [
+    { name = "markdown-it-py" },
+]
 dev = [
     { name = "basedpyright" },
     { name = "coverage" },
@@ -1025,6 +1028,7 @@ retry = [
 requires-dist = [{ name = "fromargs", editable = "packages/fromargs" }]
 
 [package.metadata.requires-dev]
+close-issues = [{ name = "markdown-it-py", specifier = "==4.2.0" }]
 dev = [
     { name = "basedpyright", specifier = "==1.40.2" },
     { name = "coverage", specifier = "==7.17.3" },

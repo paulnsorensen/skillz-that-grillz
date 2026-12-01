@@ -6,7 +6,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from typing import TypedDict, cast
@@ -216,12 +215,36 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
     def test_comment_markers_inside_inline_code_do_not_hide_text(self) -> None:
         self.assertEqual(self._extract("Use the `<!--` marker. Fixes #5. End with `-->`."), [5])
 
-    def test_spaced_divider_parses_in_linear_time(self) -> None:
-        # The old fence regex took about 0.7 s at 22 dashes and grew 16x per 4 more.
-        divider = "  ".join("-" * 40)
-        started = time.perf_counter()
-        self.assertEqual(self._extract(f"{divider}\n" * 50 + "Fixes #7"), [7])
-        self.assertLess(time.perf_counter() - started, 1.0)
+    def test_hostile_inputs_finish(self) -> None:
+        # The hand parser took 6.4 s and 21.6 s on the 64 KB backtick inputs, and
+        # markdown-it-py's own inline HTML rule took 204 s on the unclosed comments.
+        # No wall-clock assertion: GATE_STEP_SECONDS bounds a hang.
+        cases = {
+            "quoted backtick lines": "> `a\n" * (64 * 1024 // 5),
+            "backtick lines": "`a\n" * (64 * 1024 // 3),
+            "spaced dividers": f"{'  '.join('-' * 40)}\n" * 50,
+            "unclosed comments": "x <!-- " * (36 * 1024),
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self._extract(f"{text}\n\nFixes #7"), [7])
+
+    def test_unclosed_line_start_comment_hides_the_rest(self) -> None:
+        self.assertEqual(self._extract("<!-- open\nFixes #8"), [])
+        self.assertEqual(self._extract("Fixes #1\n\n<!-- open\n\nFixes #8"), [1])
+
+    def test_quoted_heading_with_one_backtick_does_not_join_the_next_paragraph(self) -> None:
+        heading = "> ### The ` character\n"
+        self.assertEqual(self._extract(heading + "> Example only: `Fixes #123`"), [])
+        self.assertEqual(self._extract(heading + "> Fixes #123. Use `ls`"), [123])
+
+    def test_coderabbit_markers_inside_code_do_not_expose_code(self) -> None:
+        start = "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->"
+        end = "<!-- end of auto-generated comment: release notes by coderabbit.ai -->"
+        self.assertEqual(self._extract(f"Example: `a {start} b {end} closes #5`"), [])
+        self.assertEqual(self._extract(f"para\n\n    code {start} b {end} closes #5"), [])
+        self.assertEqual(self._extract(f"{start}\n```text\n{end}\ncloses #5\n```"), [])
+        self.assertEqual(self._extract(f"Fixes #1 {start} Fixes #2 {end} Fixes #3"), [1, 3])
 
     def test_code_span_continues_across_quoted_lines(self) -> None:
         self.assertEqual(self._extract("> Use `the literal text\n> Fixes #123` here."), [])
@@ -277,7 +300,10 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
         self.assertEqual(job["permissions"], {"contents": "read", "issues": "write", "pull-requests": "read"})
         steps = cast(list[dict[str, object]], job["steps"])
         self.assertEqual(steps[0]["uses"], "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
-        self.assertEqual(steps[1]["run"], "python3 .github/scripts/close_linked_issues.py")
+        self.assertEqual(steps[1]["uses"], "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2")
+        self.assertEqual(
+            steps[2]["run"], "uv run --locked --only-group close-issues python .github/scripts/close_linked_issues.py",
+        )
 
     def _run_script(
         self, event: object, calls: list[GhCall],
@@ -301,6 +327,35 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
             result = subprocess.run([sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True, check=False)
             remaining = cast(list[GhCall], json.loads(state.read_text(encoding="utf-8")))
             return result, remaining
+
+    def _capped_message(self, size: int) -> str:
+        """Return a commit message of exactly `size` UTF-8 bytes that fixes #50."""
+        head = "fix: big (#9)\n\nFixes #50.\n\n"
+        filler = "é" * ((size - len(head)) // 2)  # two bytes each
+        message = head + filler + "x" * ((size - len(head)) % 2)
+        self.assertEqual(len(message.encode("utf-8")), size)
+        return message
+
+    def test_message_over_the_cap_closes_nothing_and_warns(self) -> None:
+        sha = "8888888800000000000000000000000000000000"
+        message = self._capped_message(close_linked_issues.MAX_MESSAGE_BYTES + 1)
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": message}]}
+        result, remaining = self._run_script(event, [pulls_call(sha, [])])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"::warning::commit {sha}: message is 262145 bytes", result.stdout)
+        self.assertEqual(remaining, [])
+
+    def test_message_at_the_cap_still_closes_its_issue(self) -> None:
+        sha = "9999999900000000000000000000000000000000"
+        message = self._capped_message(close_linked_issues.MAX_MESSAGE_BYTES)
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": message}]}
+        result, remaining = self._run_script(event, [
+            pulls_call(sha, []),
+            *close_calls(50, "Closed by commit `99999999` pushed to `main`."),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("::warning::", result.stdout)
+        self.assertEqual(remaining, [])
 
     def test_github_squash_message_closes_its_issue(self) -> None:
         sha = "8bcc3f3430000000000000000000000000000000"

@@ -17,6 +17,8 @@ dev = [
     "typing-extensions==4.16.0",
     "vulture==2.16",
 ]
+# close-linked-issues.yml runs .github/scripts/close_linked_issues.py with only this group.
+close-issues = ["markdown-it-py==4.2.0"]
 experiments = ["gepa==0.1.4"]
 # Keep this pin inside packages/skillz/pyproject.toml's tenacity range; the skillz-experiment bundle carries it.
 retry = ["tenacity==9.2.1"]
