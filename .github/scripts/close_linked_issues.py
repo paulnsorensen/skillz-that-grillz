@@ -37,6 +37,8 @@ CODERABBIT_END = re.compile(
     r"<!--\s*end of auto-generated comment:\s*release notes by coderabbit\.ai\s*-->", re.IGNORECASE,
 )
 CONVENTIONAL_REVERT = re.compile(r"revert(\([^)]*\))?!?:", re.IGNORECASE)
+ISSUE_URL = r"https://github\.com/(?P<url_repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<url_num>\d+)(?![A-Za-z0-9_/])"
+LINKED_ISSUE_URL = re.compile(ISSUE_URL, re.IGNORECASE)
 CLOSING_KEYWORD = re.compile(
     r"(?<![A-Za-z0-9_-])"
     + r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
@@ -44,7 +46,7 @@ CLOSING_KEYWORD = re.compile(
     + r"(?:"
     + r"#(?P<local>\d+)"
     + r"|(?P<full_repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<full_num>\d+)"
-    + r"|https://github\.com/(?P<url_repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<url_num>\d+)(?![A-Za-z0-9_/])"
+    + r"|" + ISSUE_URL
     + r")"
     + r"(?![0-9A-Za-z_])",
     re.IGNORECASE,
@@ -132,9 +134,10 @@ def strip_ignored_markdown(text: str) -> str:
     HTML blocks hold no inline content, so they drop out. Code spans, inline
     HTML, images, and link labels become a NUL boundary so a keyword and its
     number cannot join across them. A label does not name the target of its
-    link; an autolink shows its own URL, so its text stays. Each block ends
-    with a newline. Text between CodeRabbit release-notes markers drops out;
-    a start marker without an end hides the rest.
+    link, so a link to an issue URL gives that URL in place of its label. An
+    autolink shows its own URL, so its text stays. Each block ends with a
+    newline. Text between CodeRabbit release-notes markers drops out; a start
+    marker without an end hides the rest.
     """
     parts: list[str] = []
     in_coderabbit = False
@@ -149,6 +152,9 @@ def strip_ignored_markdown(text: str) -> str:
                 in_coderabbit = _in_coderabbit_block(child.content, in_coderabbit)
             elif child.type in ("link_open", "link_close"):
                 in_link = child.type == "link_open" and child.markup != "autolink"
+                issue = LINKED_ISSUE_URL.match(str(child.attrGet("href") or "")) if in_link else None
+                if issue is not None and not in_coderabbit:
+                    parts.append(issue.group(0))
             if in_coderabbit or in_link or child.type in ("code_inline", "html_inline", "image"):
                 parts.append(BOUNDARY)
             elif child.type == "text":

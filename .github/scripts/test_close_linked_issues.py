@@ -245,6 +245,16 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
         self.assertEqual(self._extract(f"Fixes [#42][ref]\n\n[ref]: {foreign}"), [])
         self.assertEqual(self._extract(f"Fixes <{foreign}> and fixes #4"), [4])
         self.assertEqual(self._extract(f"Fixes <https://github.com/{REPO}/issues/9>"), [9])
+
+    def test_explicit_link_to_an_issue_counts_by_its_destination(self) -> None:
+        local = f"https://github.com/{REPO}/issues"
+        self.assertEqual(self._extract(f"Fixes [#42]({local}/42)"), [42])
+        self.assertEqual(self._extract(f"Fixes [the parser bug]({local}/42)"), [42])
+        self.assertEqual(self._extract(f"Fixes [#42]({local}/43)"), [43])
+        self.assertEqual(self._extract(f"Fixes []({local}/4)2"), [4])
+        self.assertEqual(self._extract(f"[Fixes #42]({local}/42)"), [])
+        self.assertEqual(self._extract("Fixes [x](#42)"), [])
+        self.assertEqual(self._extract(f"Fixes [#42](https://github.com/{REPO}/pull/42)"), [])
     def test_coderabbit_markers_inside_code_do_not_expose_code(self) -> None:
         start = "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->"
         end = "<!-- end of auto-generated comment: release notes by coderabbit.ai -->"
