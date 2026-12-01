@@ -8,6 +8,34 @@ There, `--model` is optional when each role in the file names its model. It sets
 Under `run`, the judge uses `--judge-model`, else `--model`.
 `--judge-model` applies only to `--harness claude` or `codex`. A role file or a command sets the judge model itself.
 
+## Adapter capabilities
+
+Each adapter declares its capabilities in code. Each stop message names the adapters from this data.
+A test fails when this table differs from the code.
+
+<!-- capabilities:start -->
+| adapter | contract surface | capture judge | journey conversation | journey steps | run options |
+| --- | --- | --- | --- | --- | --- |
+| `claude` | every part | yes | yes | yes | yes |
+| `codex` | tools `Edit`, `MultiEdit`, `Write` | no | yes | yes | no |
+| `command` | none | no | no | no | no |
+<!-- capabilities:end -->
+
+- Contract surface: the `surface` parts that a task role runs. A tool list runs no MCP config, agent, or companion.
+- Capture judge: as judge, the role shows capture files to the judge.
+- Journey conversation: as task, the role runs a journey case in one live conversation.
+- Journey steps: the judge sees the journey tool calls as harness-neutral steps.
+- Run options: the role takes `--effort`, `--sandbox-read`, and `--sandbox-seconds`.
+
+Every adapter gets the candidate at `<workspace>/.agents/skills/<skill>`. The `claude` adapter also copies it to `.claude/skills/<skill>`.
+Claude Code invokes a skill as `/NAME`, and Codex as `$NAME`. A plain-language contract `invocation`, such as `Use the {skill} skill at {path}.`, names no host syntax.
+A run without a contract and the `scaffold` draft both use this invocation. It is syntax-neutral, not runnable everywhere: the `scaffold` draft has only a `journey` kind, and the `command` adapter cannot run a journey.
+
+Two defaults differ on purpose. Without `--harness`, `run` and `doctor` use `claude`.
+A role in a role file without `adapter` uses `codex`. Each default is a published contract.
+A changed role-file default changes the frozen identity of an existing role file, so its resume stops with `harness-changed`.
+Name the harness on every call, and name the adapter in every role file.
+
 ## Select a command
 
 Ask: "Which harness command and model do you want to check?"
@@ -297,7 +325,8 @@ It raises `contract-surface-unsupported` when the session opens.
 The runner uses the host subscription login for Claude and for Codex. It needs no API key.
 `doctor` prints a `credential` row. Its detail is `subscription login`, `api key`, `unverified (macOS Keychain)`, or `missing`.
 A Codex login file with an `OPENAI_API_KEY` value gives `api key`. The harness bills that key per token.
-A macOS Keychain login has no file, so the runner cannot read it. The kind is `unverified (macOS Keychain)`.
+A macOS Keychain login of Claude Code has no file, so the runner cannot read it. The kind is `unverified (macOS Keychain)`.
+For Codex the runner reads only `auth.json` in `CODEX_HOME` (default `~/.codex`). A Codex login that lives only in the system keyring reports `missing`.
 A Codex role without a login stops with `login-missing`. Run `codex login`.
 The `run.json` preflight evidence records the same `credential` value for each built-in `claude` and `codex` role.
 A `missing` value fails the doctor. The row tells the user to log in with the harness CLI.

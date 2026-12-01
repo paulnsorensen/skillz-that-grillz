@@ -115,7 +115,7 @@ def evaluate(task: _Responder, judge_transport: _Responder, candidate: Candidate
         raise ValueError("a journey case needs the journey grader, and the journey grader needs a journey case")
     if case.journey is not None and not isinstance(task, Conversant):
         raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
-                         + "run with --harness claude")
+                         + "choose a harness whose task adapter declares conversation")
     if grader.type == "audit":
         if not case.eligible:
             raise ValueError("audit requires human-reviewed labels and provider approval")
