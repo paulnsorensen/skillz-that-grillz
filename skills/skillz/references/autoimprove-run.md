@@ -41,7 +41,7 @@ Claim no improvement. The report exposes scored cases to its human reader. The a
 
 Keep the same run directory and configuration. Use `--search` when the user requests a candidate patch.
 Each `--search` call takes an objective. `--objective quality` is the default and needs a strict gain.
-`--objective tokens` also accepts a tie with fewer task tokens. It needs `min_token_saving` in the contract statistics.
+`--objective tokens` also accepts a tie that saves at least `min_token_saving` of the task tokens. It needs `min_token_saving` in the contract statistics.
 Give the same `--objective` on each `--search` call until the search budget approval. Only that approval records it.
 After the approval, a resume keeps the recorded objective. A different `--objective` stops the resume.
 
