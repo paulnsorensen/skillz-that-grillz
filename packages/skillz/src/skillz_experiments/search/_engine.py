@@ -40,9 +40,10 @@ class _State(Protocol):
 
 @final
 class CheaperTie:
-    """The GEPA acceptance of a token-rule search: a higher minibatch score sum, or an equal sum with fewer task tokens.
+    """The GEPA acceptance of a token-rule search: a higher minibatch score sum, or an equal sum that `cheaper` accepts.
 
     The sums are equal when they differ by a relative 1e-9 or an absolute 1e-12, as in the token thresholds.
+    A higher sum accepts with no token check. On an equal sum, the run asks `cheaper`, which needs the `min_token_saving` margin.
     """
 
     def __init__(self, cheaper: Cheaper, train: Sequence[object]) -> None:

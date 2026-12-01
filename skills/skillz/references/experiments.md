@@ -624,7 +624,10 @@ It also adds `incumbent_task_tokens`, the mean task tokens of the scored search 
 A field with an unknown count stays out. Without a token field, the feedback record has neither field.
 With `--search --objective tokens`, the search also reflects on a train minibatch that the parent scores perfectly.
 A child can tie the minibatch score sum of its parent.
-Such a child enters the candidate pool only when its mean task tokens on that minibatch are known and lower.
+Both minibatch task token means must be known, and the child mean must be lower than the parent mean.
+The child mean must also be at most `(1 - min_token_saving)` times the parent mean. A saving at the threshold counts.
+A smaller saving rejects the tie, and the child gets no validation pass. Token use varies between runs, so this margin keeps noise from deciding a tie.
+A child with a higher minibatch score sum enters with no token check.
 With the default `--objective quality`, the search skips a perfect minibatch, and a child must score a higher sum.
 A token field alone does not change the search. `--objective tokens` needs `min_token_saving`.
 
