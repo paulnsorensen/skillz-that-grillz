@@ -228,7 +228,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `harness-missing` | The built-in `claude` or `codex` executable is not on `PATH`. A fresh run reports it in `host-not-ready` before case approval. A resume stops with this code. | Install the CLI or put it on `PATH`, then run again. |
 | `run-config-differs` | A resume uses a different `--model`, `--judge-model`, `--harness`, `--edit`, `--repeats`, `--seed`, `--effort`, `--sandbox-read`, `--sandbox-seconds`, `--min-gain`, `--min-lower-bound`, `--family-budget`, `--max-token-increase-per-gain`, `--min-token-saving`, `--min-coverage`, `--max-quality-loss`, or target skill directory than the recorded run. A completed run checks each threshold flag that you pass in the same way. The message names the field. | Run again with the recorded value, or start a new `--out`. |
 | `hidden-file` | The target skill holds a hidden file or directory. The stop comes before case approval. | Remove the hidden file, then run again. |
-| `frozen-file-too-large` | A frozen file is over 16 MiB, or the frozen files together are over 64 MiB. The message names the file. | Remove the file from the skill, or shrink it, then run again. |
+| `frozen-file-too-large` | A frozen file is over 24 MiB, or the frozen files together are over 64 MiB. The message names the file. | Remove the file from the skill, or shrink it, then run again. |
 | `package-too-large` | The counted text of the skill is over 1,000,000 characters. Test files and frozen bytes do not count. The message gives the total, the limit, and the five largest files. The stop comes before case approval. | Move large text out of the skill or into `evals/`, then run again. |
 | `target-not-built` | `wedge.toml` lists a target, and its `scripts/NAME.pyz` is missing, is a symlink, or is not a file. | Run `wedge bundle` for the skill, then run again. |
 | `wedge-config-invalid` | The `wedge.toml` of the skill is not a valid wedge config. The message gives the cause. | Fix `wedge.toml`, then run again. |
@@ -702,10 +702,11 @@ A frozen file is a file that no proposal edits. The runner keeps its bytes as th
 A file is frozen when it is binary, holds a NUL byte, is not UTF-8, or is over 262144 bytes.
 A test file is frozen too: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, or a file below `tests/` or `__tests__/`.
 The sandbox copy of the skill keeps each test file, so the skill can run its tests. No proposal edits a test file.
+A contract `surface` agent or MCP config on a test path stays text, because the run reads it. It stays read-only.
 A valid UTF-8 file with a NUL byte is frozen. This changes the identity of such a file from earlier runs, by intent.
 A `.pyz` file is never editable. A binary `.pyz` is frozen, including one the skill does not own.
 Frozen bytes do not count against the 1,000,000-character text limit.
-A frozen file may be up to 16 MiB. All frozen files together may be up to 64 MiB.
+A frozen file may be up to 24 MiB. All frozen files together may be up to 64 MiB.
 A larger file stops the run with `frozen-file-too-large`.
 The candidate identity includes a digest of each frozen file.
 The run directory keeps the frozen files in `frozen/`. A changed frozen file stops a resume with `run-record-tampered`.

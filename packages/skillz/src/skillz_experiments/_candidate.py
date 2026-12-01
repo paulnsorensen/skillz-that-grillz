@@ -39,7 +39,7 @@ def is_skill_file(name: str) -> bool:
 
 def is_test_file(name: str) -> bool:
     """Return whether `name` is a test file: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, or below `tests/` or `__tests__/`. Capture freezes it."""
-    return re.search(r"(?:^|/)(?:tests|__tests__)/|[^/]\.(?:test|spec)\.[^/]+$|(?:^|/)(?:test_[^/]*|[^/]*_test)\.py$", name) is not None
+    return re.search(r"(?:^|/)(?:tests|__tests__)/|[^/]\.(?:test|spec)\.[^/]*$|(?:^|/)(?:test_[^/]*|[^/]*_test)\.py$", name) is not None
 
 
 def _megabytes(size: int) -> str:
@@ -140,7 +140,7 @@ class Candidate:
 
         A git-ignored archive of a declared wedge target is not skipped: the skill runs it.
 
-        A file that is binary, is not UTF-8, exceeds `TEXT_FILE_LIMIT`, or is a test file (`is_test_file`) becomes frozen bytes.
+        A binary, non-UTF-8, or over-`TEXT_FILE_LIMIT` file, or a test file (`is_test_file`) other than a contract surface file, becomes frozen bytes.
         """
         if root.is_symlink():
             raise ValueError("candidate must not contain symlinks")
@@ -169,7 +169,7 @@ class Candidate:
                                          + f"the limit is {_megabytes(FROZEN_FILE_LIMIT)} per file")
                     data = path.read_bytes()
                     text = as_text(data)
-                    if text is None or is_test_file(posix):
+                    if text is None or (is_test_file(posix) and not (contract is not None and contract.surface_fixed(name))):
                         frozen[name] = data
                     else:
                         files[name] = text

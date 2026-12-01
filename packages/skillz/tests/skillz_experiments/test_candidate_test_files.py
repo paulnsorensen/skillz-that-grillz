@@ -10,8 +10,10 @@ import pytest
 
 from skillz_experiments._candidate import FROZEN_FILE_LIMIT, FROZEN_TOTAL_LIMIT, PACKAGE_LIMIT, Candidate, is_test_file
 from skillz_experiments._cases import CodedError
+from skillz_experiments._contract import parse
 from skillz_experiments._intake import intake_contract
 from skillz_experiments.run._edit_plan import plan_edit
+from skillz_experiments.run._plan import editable_files
 from skillz_experiments.run._run import run
 
 Maker = Callable[..., Path]
@@ -80,7 +82,7 @@ def test_a_test_file_stays_under_the_frozen_limits() -> None:
 @pytest.mark.ac("skillz-test-files-uncounted:AC-2")
 @pytest.mark.parametrize("name", ["a.test.mjs", "scripts/a.test.mjs", "scripts/b.spec.ts", "test_x.py", "scripts/x_test.py",
                                   "tests/data.json", "scripts/tests/run.sh", "scripts/__tests__/a.js",
-                                  "@sibling/kit/tests/a.md"])
+                                  "@sibling/kit/tests/a.md", "scripts/check.test.", "check.spec."])
 def test_a_test_file_name_is_a_test_file(name: str) -> None:
     assert is_test_file(name)
 
@@ -92,6 +94,21 @@ def test_a_test_file_name_is_a_test_file(name: str) -> None:
 def test_another_name_is_not_a_test_file(name: str) -> None:
     assert not is_test_file(name)
 
+
+@pytest.mark.ac("skillz-test-files-uncounted:AC-7")
+def test_a_surface_file_on_a_test_path_stays_text_and_keeps_its_host_run_scripts_read_only(tmp_path: Path) -> None:
+    root = _skill(tmp_path / "skill", {"scripts/server.py": 10, "scripts/tool.py": 10})
+    (root / "tests").mkdir()
+    _ = (root / "tests/mcp.json").write_text('{"mcpServers": {"docs": {"command": "python3 scripts/server.py"}}}', encoding="utf-8")
+    _ = (root / "tests/reviewer.md").write_text("---\nname: reviewer\n---\n", encoding="utf-8")
+    _ = (root / "tests/run.sh").write_text("true\n", encoding="utf-8")
+    contract = parse({"schema_version": 1, "status": "approved", "skill": "skill", "invocation": "$skill run",
+                      "kinds": {"echo": {"grader": "exact-json"}},
+                      "surface": {"mcp_config": "tests/mcp.json", "agents": ["tests/reviewer.md"]}}, "skill")
+    candidate = Candidate.capture(root, [], contract)
+    assert {"tests/mcp.json", "tests/reviewer.md"} <= candidate.files.keys()
+    assert "tests/run.sh" in candidate.frozen
+    assert editable_files(candidate.files, contract, "prose+cli", candidate.frozen.keys()) == ["SKILL.md", "scripts/tool.py"]
 
 @pytest.mark.ac("skillz-test-files-uncounted:AC-3")
 def test_a_package_over_the_limit_stops_with_a_code_the_total_and_the_largest_files(tmp_path: Path) -> None:
