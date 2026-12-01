@@ -176,9 +176,11 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
         raise ValueError("unknown harness role configuration field")
     adapter = value.get("adapter", "codex")
     selected_model = string(value["model"], "role model") if "model" in value else None
+    if adapter == "codex" and set(value) - {"adapter", "model", *OPTION_FIELDS}:
+        raise ValueError("Codex role accepts only adapter and model")
+    if adapter in ("codex", "command") and set(value) & OPTION_FIELDS:
+        raise ValueError(f"effort, sandbox_read, and sandbox_seconds apply only to a {' or '.join(supporting('run_options'))} role")
     if adapter == "codex":
-        if set(value) - {"adapter", "model"}:
-            raise ValueError("Codex role accepts only adapter and model")
         return OfflineRole("codex", selected_model, _command(["codex"], root, offline=True), CODEX_IDENTITY)
     if adapter == "claude":
         if set(value) - {"adapter", "model", "command", *OPTION_FIELDS}:
@@ -191,8 +193,6 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
                            CLAUDE_IDENTITY, ClaudeOptions.parse(value))
     if adapter != "command":
         raise ValueError("harness adapter must be codex, claude, or command")
-    if set(value) & OPTION_FIELDS:
-        raise ValueError(f"effort, sandbox_read, and sandbox_seconds apply only to a {' or '.join(supporting('run_options'))} role")
     return OfflineRole("command", selected_model, _command(value.get("command"), root, offline=True),
                        string(value.get("identity"), "adapter identity"))
 

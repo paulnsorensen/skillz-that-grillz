@@ -23,7 +23,8 @@ from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._claude import ClaudeCode
 from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
 from skillz_experiments.harness._codex import Codex
-from skillz_experiments.harness._roles import ADAPTERS, adapter_class, capabilities, parse_role_offline
+from skillz_experiments.harness._command import Command
+from skillz_experiments.harness._roles import ADAPTERS, adapter_class, capabilities
 from skillz_experiments.harness._steps import claude_steps, codex_steps, journey_steps
 from skillz_experiments.run._run import _check_arguments  # pyright: ignore[reportPrivateUsage]
 
@@ -114,7 +115,7 @@ def test_a_journey_case_on_a_command_task_role_stops_with_every_conversing_adapt
     assert str(caught.value).endswith("run with --harness claude or codex")
 
 
-def _declare(monkeypatch: pytest.MonkeyPatch, adapter: type[Codex] | type[ClaudeCode], **fields: object) -> None:
+def _declare(monkeypatch: pytest.MonkeyPatch, adapter: type[Codex] | type[ClaudeCode] | type[Command], **fields: object) -> None:
     """Change the declared capabilities of one adapter class, so that a stop must follow the data, not a fixed name."""
     monkeypatch.setattr(adapter, "capabilities", replace(adapter.capabilities, **fields))
 
@@ -171,16 +172,19 @@ def test_the_run_option_stop_names_the_adapters_that_declare_run_options(monkeyp
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
+@pytest.mark.parametrize("role, additional_adapter, expected", [
+    ({"adapter": "codex"}, Command, "claude or command"), (COMMAND_ROLE, Codex, "claude or codex")])
 def test_the_role_option_stop_names_the_adapters_that_declare_run_options(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    role: dict[str, object] = COMMAND_ROLE | {"effort": "high"}
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: dict[str, object],
+        additional_adapter: type[Codex] | type[Command], expected: str) -> None:
+    config = _role_file(tmp_path, role | {"effort": "high"})
     with pytest.raises(ValueError, match="apply only to") as caught:
-        _ = parse_role_offline(role, tmp_path)
+        _ = Configuration.load(config, "m")
     assert str(caught.value).endswith("apply only to a claude role")
-    _declare(monkeypatch, Codex, run_options=True)
+    _declare(monkeypatch, additional_adapter, run_options=True)
     with pytest.raises(ValueError, match="apply only to") as widened:
-        _ = parse_role_offline(role, tmp_path)
-    assert str(widened.value).endswith("apply only to a claude or codex role")
+        _ = Configuration.load(config, "m")
+    assert str(widened.value).endswith(f"apply only to a {expected} role")
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
