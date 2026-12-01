@@ -80,8 +80,8 @@ Then generate the launcher and lock, and verify the installed path.
 
 Otherwise, ship the CLI unpackaged.
 When `uv` is missing, ship the stdlib `argparse` CLI or a shell pipeline, not fromargs.
-Resolve each script path against the loaded skill directory, as `<this-skill-directory>` does in `SKILL.md`.
-The call site in the target `SKILL.md` stays relative.
+Write each call site in the target `SKILL.md` relative to its skill directory, as the table shows.
+The wired step tells the agent to resolve that path against the loaded skill directory (§ 5).
 
 | CLI | Invocation line | Host needs |
 | --- | --- | --- |
@@ -111,6 +111,7 @@ In this repository, do not change the `packages/fromargs` closure to make packag
 
 Replace the prose step with the invocation line and the output contract.
 Show the path relative to the target's `SKILL.md`.
+Add one sentence that tells the agent to resolve `scripts/` against the loaded skill directory, not the shell working directory.
 State when to run the command and the recovery action for each error status.
 Keep the interpretation in prose.
 Tell the agent to run the CLI, not to read its source on each use.

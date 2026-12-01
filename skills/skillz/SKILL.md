@@ -115,7 +115,7 @@ The helper rejects a file that has no frontmatter, so it cannot check a referenc
 
 ## Mode: add
 
-1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, and no collision in `skills/`, `~/.claude/skills`, `~/.agents/skills`.
+1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.
 2. Collect from the argument, or ask for: a one-sentence purpose, ≥5 trigger phrases, anti-triggers, invocation policy, and the harness set.
    The invocation policy is model-invoked or user-only.
 3. Write the skill from `references/harness-layout.md § Template`.
