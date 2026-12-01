@@ -37,6 +37,8 @@ See [session-driven skill prompt and CLI optimization](../ideas/session-driven-s
 
 Note 2026-10-11: the runner no longer pins Codex to 0.154.0. It requires 0.154.0 or newer, passes `--strict-config` to `codex exec` and `codex app-server`, keeps every behavior probe, and records the observed version. The findings above come from 0.154.0 source and stay a baseline.
 
+Note 2026-11-29: at commit `4999d81`, `host_roots.rs` calls `$CODEX_HOME/skills` a deprecated user skills location that Codex keeps for backward compatibility. The User layer adds that root and then `~/.agents/skills`. The project configuration layer adds `<project>/.codex/skills`.[^roots-2026] The Codex documentation page [Build skills](./codex-build-skills.md) lists neither root. Other hosts are in [Agent skill host facts](../research/agent-skill-host-facts.md).
+
 [^local]: Installed Codex CLI 0.154.0 help and parser probes, 2026-09-28; shared configuration and parser preflight in `packages/skillz/src/skillz_experiments/harness/_codex.py`.
 
 [^roots]: https://github.com/openai/codex/blob/rust-v0.154.0/codex-rs/ext/skills/src/host_roots.rs#L74-L199
@@ -46,4 +48,6 @@ Note 2026-10-11: the runner no longer pins Codex to 0.154.0. It requires 0.154.0
 [^tests]: https://github.com/openai/codex/blob/rust-v0.154.0/codex-rs/app-server/tests/suite/v2/skills_list.rs#L133-L180
 [^feature]: https://github.com/openai/codex/blob/rust-v0.154.0/codex-rs/features/src/lib.rs#L222-L225
 
-_Source: OpenAI Codex rust-v0.154.0 primary source files · Updated: 2026-10-11_
+[^roots-2026]: https://github.com/openai/codex/blob/4999d8167b3c3c3204e3fd2c32779740952c5e9c/codex-rs/ext/skills/src/host_roots.rs
+
+_Source: OpenAI Codex primary source files at rust-v0.154.0 and at commit 4999d81 · Updated: 2026-11-30_
