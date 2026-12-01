@@ -24,13 +24,14 @@ Since PR #778, the maintained table is `skills/skillz/references/harness-layout.
 | OpenCode | `.opencode/skills`; `.claude/skills`; `.agents/skills`; V2 also `.opencode/skill`. V2 scans up to the filesystem root, V1 up to the git worktree | `~/.config/opencode/skills`; `~/.claude/skills`; `~/.agents/skills`; `/etc/opencode/skills` |
 | Antigravity | `.agents/skills`, up to the repository root; `.agent`, `_agents`, and `_agent` also load | `~/.gemini/config/skills`; CLI only: `~/.gemini/antigravity-cli/skills` and `~/.gemini/skills`; IDE legacy: `~/.gemini/antigravity/skills` |
 
-- Claude Code: the page [Extend Claude with skills](../sources/claude-code-extend-claude-with-skills.md) names only `.claude` trees.
+- Claude Code uses `.claude/skills` for personal and project skills. It also loads plugin skills outside those trees; see [Extend Claude with skills](../sources/claude-code-extend-claude-with-skills.md).
 - Codex: the page [Build skills](../sources/codex-build-skills.md) lists the `.agents` roots and `/etc/codex/skills`. Codex reads `$CODEX_HOME/skills` as a deprecated user skills root, and the loader source also adds `.codex/skills`; see [Codex 0.154 skill discovery and isolation](../sources/codex-skill-discovery-isolation.md).
 - Pi: the documentation names only the `.agents` paths. The `.pi` paths and the trust gate on both trees come from `package-manager.ts` at `e51e7d8`.
 - OMP: an older OMP had a `.github/skills` provider. At commit `fbac17d`, the discovery code has none.
 - Gemini CLI: `.agents` wins over `.gemini` in the same tier. The skills page says: "Unpaid tier and Google One users: Gemini CLI was replaced by Antigravity CLI on June 18th, 2026."
 - Antigravity: its docs do not list `~/.agents/skills`. Only a code comment in `agents.ts` says that Antigravity skips that tree.
-- The `skills` CLI installs to `.agents/skills` in a project for every checked host except Claude Code, and it has no OMP entry; see [agents.ts](../sources/vercel-labs-skills-agents-ts.md).
+- For each host in the [install-path table](../sources/vercel-labs-skills-agents-ts.md) except Claude Code, the `skills` CLI installs project skills in `.agents/skills`.
+  The installer has no OMP entry. An install path does not prove that the host discovers skills there.
 
 Consequence for skillz: Claude Code is the only host that needs a project link to a repo-local skill in `.agents/skills`.
 
