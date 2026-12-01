@@ -12,6 +12,7 @@ from typing import cast
 
 from skillz_experiments._cases import CodedError, digest, string
 from skillz_experiments._contract import Surface
+from skillz_experiments.harness._capabilities import Capabilities, Feature, run_with
 from skillz_experiments._budget import Budget
 from skillz_experiments.harness._claude import OPTION_FIELDS, ClaudeCode, ClaudeLogin, ClaudeOptions
 from skillz_experiments.harness._codex import CODEX_IDENTITY, Codex
@@ -27,6 +28,8 @@ NONO_REMOVED = ("this run used the nono isolation backend, which the runner no l
 
 
 COMMAND_SELECTION = "command"
+ADAPTERS = (*BUILTIN_ADAPTERS, COMMAND_SELECTION)
+"""Every adapter name, in the order that a stop message lists them."""
 CONFIG_SELECTION = "config"
 CONFIGURED_SELECTIONS = frozenset({COMMAND_SELECTION, CONFIG_SELECTION})
 """The run-level labels of a harness selection that carries a configuration instead of a built-in adapter name."""
@@ -45,14 +48,24 @@ def check_selection(adapter: str, configured: bool) -> None:
         raise ValueError("--harness command requires a command configuration")
 
 
-def has_claude_sandbox(adapter: str) -> bool:
-    """Return whether `adapter` runs the Claude Code sandbox, so it can show captures to a judge."""
-    return adapter_class(adapter).claude_sandbox
+def capabilities(adapter: str) -> Capabilities:
+    """Return the declared capabilities of `adapter`. Raise `ValueError` for an unknown name."""
+    return adapter_class(adapter).capabilities
+
+
+def supporting(feature: Feature) -> list[str]:
+    """Return each adapter, in `ADAPTERS` order, whose declared capabilities include `feature`."""
+    return [name for name in ADAPTERS if getattr(capabilities(name), feature) is True]
+
+
+def runs_claude_preflight(adapter: str) -> bool:
+    """Return whether `ClaudeCode` serves `adapter`: its preflight makes the `PREFLIGHT_CALLS` live checks, whatever it declares."""
+    return adapter_class(adapter) is ClaudeCode
 
 
 def unsupported_surface(adapter: str, surface: Surface) -> list[str]:
     """Return each part of `surface` that `adapter` cannot run, in contract order: `tool X`, `mcp_config X`, `agent X`, `companion X`."""
-    tools = adapter_class(adapter).surface_tools
+    tools = capabilities(adapter).surface_tools
     if tools is None:
         return []
     return [*(f"tool {tool}" for tool in surface.tools if tool not in tools),
@@ -60,9 +73,9 @@ def unsupported_surface(adapter: str, surface: Surface) -> list[str]:
             *(f"agent {agent}" for agent in surface.agents), *(f"companion {root}" for root in surface.companions)]
 
 
-def refuses_claude_options(adapter: str) -> bool:
-    """Return whether a run-level Claude option flag is an error for `adapter`."""
-    return adapter_class(adapter).refuses_claude_options
+def surface_hint(surface: Surface) -> str:
+    """Return the fix that names each adapter that runs every part of `surface`."""
+    return run_with(name for name in ADAPTERS if not unsupported_surface(name, surface))
 
 
 def adapter_class(adapter: str) -> type[Transport]:
@@ -163,9 +176,11 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
         raise ValueError("unknown harness role configuration field")
     adapter = value.get("adapter", "codex")
     selected_model = string(value["model"], "role model") if "model" in value else None
+    if adapter == "codex" and set(value) - {"adapter", "model", *OPTION_FIELDS}:
+        raise ValueError("Codex role accepts only adapter and model")
+    if adapter in ("codex", "command") and set(value) & OPTION_FIELDS:
+        raise ValueError(f"effort, sandbox_read, and sandbox_seconds apply only to a {' or '.join(supporting('run_options'))} role")
     if adapter == "codex":
-        if set(value) - {"adapter", "model"}:
-            raise ValueError("Codex role accepts only adapter and model")
         return OfflineRole("codex", selected_model, _command(["codex"], root, offline=True), CODEX_IDENTITY)
     if adapter == "claude":
         if set(value) - {"adapter", "model", "command", *OPTION_FIELDS}:
@@ -178,8 +193,6 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
                            CLAUDE_IDENTITY, ClaudeOptions.parse(value))
     if adapter != "command":
         raise ValueError("harness adapter must be codex, claude, or command")
-    if set(value) & OPTION_FIELDS:
-        raise ValueError("effort, sandbox_read, and sandbox_seconds apply only to a claude role")
     return OfflineRole("command", selected_model, _command(value.get("command"), root, offline=True),
                        string(value.get("identity"), "adapter identity"))
 

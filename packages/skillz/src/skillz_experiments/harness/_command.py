@@ -17,6 +17,7 @@ from skillz_experiments.evaluation import CheckResult, answer_schema, helper_fai
 from skillz_experiments._protocol import LEDGER_KEY, RESPONSE_FIELDS, USAGE_KEYS, VERSION, argv_strings
 from skillz_experiments._budget import Budget
 from skillz_experiments._runtime import SANDBOX_SECONDS, SandboxTimeout, model_call, process, sandboxed
+from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._check import Check
 from skillz_experiments.harness._isolation import listening, probe
 from skillz_experiments.harness._witness import LedgerError, Witness, ledger_entries, stage_witness
@@ -129,9 +130,8 @@ def _failure(stderr: str) -> str:
 
 @final
 class Command:
-    claude_sandbox: ClassVar[bool] = False
-    surface_tools: ClassVar[frozenset[str] | None] = frozenset()
-    refuses_claude_options: ClassVar[bool] = False
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        surface_tools=frozenset(), capture=False, conversation=False, steps=None, run_options=False)
     role: str = "task"
 
     def __init__(self, command: tuple[str, ...], model: str, budget: Budget, checkpoint: Callable[[], None]) -> None:

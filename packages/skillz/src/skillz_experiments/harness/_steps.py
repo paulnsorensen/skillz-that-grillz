@@ -83,6 +83,6 @@ def codex_steps(events: list[dict[str, object]]) -> list[Step]:
     return steps
 
 
-def journey_steps(adapter: str) -> Renderer | None:
-    """Return the step renderer of a task adapter, or None for an adapter whose raw events have no known shape."""
-    return {"claude": claude_steps, "codex": codex_steps}.get(adapter)
+def journey_steps(dialect: str | None) -> Renderer | None:
+    """Return the step renderer of a declared event dialect, or None for a dialect with no known shape."""
+    return {"claude": claude_steps, "codex": codex_steps}.get(dialect) if dialect is not None else None

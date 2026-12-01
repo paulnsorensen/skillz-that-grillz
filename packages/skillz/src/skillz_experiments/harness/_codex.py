@@ -19,6 +19,7 @@ from tenacity import RetryCallState, Retrying
 from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
 from skillz_experiments._cases import Case, CodedError, digest, loads_untrusted, mapping, string
 from skillz_experiments._contract import resolve
+from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._discovery import discover
 from skillz_experiments.harness._codex_events import parse_events
 from skillz_experiments._redact import redact
@@ -37,7 +38,7 @@ MINIMUM_TEXT = ".".join(map(str, MINIMUM_VERSION))
 CODEX_IDENTITY = "codex-cli 0.154.0"
 _MAX_DIGITS = 4000  # Python's default limit for int(): `sys.int_info.default_max_str_digits` (4300) stays above it.
 _AUTH_LIMIT = 1_000_000
-CODEX_FIX = f"install Codex {MINIMUM_TEXT} or newer and log in with `codex`, or run with `--harness claude`"
+CODEX_FIX = f"install Codex {MINIMUM_TEXT} or newer and log in with `codex`, or choose another harness with `--harness`"
 _NUMBER = f"([0-9]{{1,{_MAX_DIGITS}}})"
 _VERSION_OUTPUT = re.compile(rf"codex-cli {_NUMBER}\.{_NUMBER}\.{_NUMBER}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?")
 
@@ -157,9 +158,8 @@ def configuration(workspace: Path, executable: Path, disabled: list[Path]) -> li
 
 @final
 class Codex:
-    claude_sandbox: ClassVar[bool] = False
-    surface_tools: ClassVar[frozenset[str] | None] = frozenset({"Write", "Edit", "MultiEdit"})  # Its native file edit grants them.
-    refuses_claude_options: ClassVar[bool] = True
+    capabilities: ClassVar[Capabilities] = Capabilities(  # Its native file edit grants Write, Edit, and MultiEdit.
+        surface_tools=frozenset({"Write", "Edit", "MultiEdit"}), capture=False, conversation=True, steps="codex", run_options=False)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None]) -> None:

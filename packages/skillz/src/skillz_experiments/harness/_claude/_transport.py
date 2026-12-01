@@ -19,6 +19,7 @@ from skillz_experiments.evaluation import answer_schema, CheckResult, helper_fai
 from skillz_experiments._graders import CAPTURE_DIRECTORY, with_capture_files
 from skillz_experiments._budget import Budget, BudgetExhausted
 from skillz_experiments._runtime import live, model_call, process, sandboxed
+from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._check import (
     Check,
     credential_row,
@@ -99,9 +100,8 @@ MCP_FILE = "mcp.json"
 
 @final
 class ClaudeCode:
-    claude_sandbox: ClassVar[bool] = True
-    surface_tools: ClassVar[frozenset[str] | None] = None
-    refuses_claude_options: ClassVar[bool] = False
+    capabilities: ClassVar[Capabilities] = Capabilities(
+        surface_tools=None, capture=True, conversation=True, steps="claude", run_options=True)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], executable: Path | None = None,
