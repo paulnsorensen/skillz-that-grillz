@@ -38,7 +38,8 @@ CODERABBIT_END = re.compile(
 )
 CONVENTIONAL_REVERT = re.compile(r"revert(\([^)]*\))?!?:", re.IGNORECASE)
 ISSUE_URL = r"https://github\.com/(?P<url_repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<url_num>\d+)(?![A-Za-z0-9_/])"
-LINKED_ISSUE_URL = re.compile(ISSUE_URL, re.IGNORECASE)
+# A link destination is a whole URL, so only its end, a query, or a fragment may follow the number.
+LINKED_ISSUE_URL = re.compile(ISSUE_URL + r"(?=[?#]|\Z)", re.IGNORECASE)
 CLOSING_KEYWORD = re.compile(
     r"(?<![A-Za-z0-9_-])"
     + r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"

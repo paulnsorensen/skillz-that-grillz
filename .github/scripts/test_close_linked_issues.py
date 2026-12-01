@@ -255,6 +255,13 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
         self.assertEqual(self._extract(f"[Fixes #42]({local}/42)"), [])
         self.assertEqual(self._extract("Fixes [x](#42)"), [])
         self.assertEqual(self._extract(f"Fixes [#42](https://github.com/{REPO}/pull/42)"), [])
+
+    def test_explicit_link_destination_must_be_a_whole_issue_url(self) -> None:
+        local = f"https://github.com/{REPO}/issues"
+        self.assertEqual(self._extract(f"Fixes [related notes]({local}/42-notes)"), [])
+        self.assertEqual(self._extract(f"Fixes [data]({local}/42.json)"), [])
+        self.assertEqual(self._extract(f"Fixes [a comment]({local}/42#issuecomment-5)"), [42])
+        self.assertEqual(self._extract(f"Fixes [a view]({local}/43?notification=1)"), [43])
     def test_coderabbit_markers_inside_code_do_not_expose_code(self) -> None:
         start = "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->"
         end = "<!-- end of auto-generated comment: release notes by coderabbit.ai -->"
