@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import PurePosixPath
 from typing import cast
 
-from skillz_experiments._candidate import NEW_CLI, WEDGE_PREFIX, Candidate
+from skillz_experiments._candidate import NEW_CLI, WEDGE_PREFIX, Candidate, as_text, is_test_file
 from skillz_experiments._cases import Case
 from skillz_experiments._graders import CAPTURE_DIRECTORY, OUTPUT_DIRECTORY
 
@@ -40,7 +40,15 @@ _PLACEHOLDER = re.compile(r"<[^<>\s/]+>")
 _SURROUNDING = re.compile(r"^[^\w<>]+|[^\w<>]+$")
 
 
-def _runner_terms(seed: Candidate | None) -> tuple[re.Pattern[str], ...]:
+def _seed_vocabulary(seed: Candidate | None) -> tuple[str, ...]:
+    if seed is None:
+        return ()
+    # A frozen test contributes only if it passed the text filter before tests were frozen.
+    tests = (text for name, data in seed.frozen.items() if is_test_file(name) and (text := as_text(data)) is not None)
+    return (*seed.files.values(), *tests)
+
+
+def _runner_terms(seed: Candidate | None, held: tuple[str, ...]) -> tuple[re.Pattern[str], ...]:
     """Return the runner terms that are runner context for `seed`.
 
     A seed that offers a wedge source or `@new-cli` gets wedge text in its prompt, so no term is runner context.
@@ -49,7 +57,7 @@ def _runner_terms(seed: Candidate | None) -> tuple[re.Pattern[str], ...]:
     if seed is None or any(name == NEW_CLI or name.startswith(WEDGE_PREFIX) for name in seed.editable):
         return ()
     patterns = (_token(term) for term in RUNNER_TERMS)
-    return tuple(pattern for pattern in patterns if not any(pattern.search(text) for text in seed.files.values()))
+    return tuple(pattern for pattern in patterns if not any(pattern.search(text) for text in held))
 
 
 @dataclass(frozen=True)
@@ -136,7 +144,7 @@ class HarnessText:
                 found |= {token for token in map(_harness_token, _HARNESS_PATH.findall(text)) if _HARNESS_PATH.fullmatch(token)}
         tokens = tuple(sorted((token for token in found if token), key=lambda token: (-len(token), token)))
         patterns = tuple(pattern for token in tokens for pattern in _harness_patterns(token))
-        held = () if seed is None else tuple(seed.files.values())
+        held = _seed_vocabulary(seed)
         return cls(tokens, patterns, tuple(pattern for pattern in patterns if not any(pattern.search(text) for text in held)))
 
     def mask(self, text: str) -> str:
@@ -179,11 +187,12 @@ class Denylist:
             answers |= {leaf for leaf in map(_squash, _leaves(case.expected)) if len(leaf) >= MIN_ANSWER_CHARS}
             identifiers.add(case.identifier)
             fixtures |= {PurePosixPath(name).name for name in case.files}
-        held = () if seed is None else tuple(seed.files.values())
+        harness = HarnessText.build(cases, phrases, seed)
+        held = _seed_vocabulary(seed)
         named = (_token(name, _FIXTURE_TAIL) for name in sorted(fixtures))
         return cls(frozenset(spans), frozenset(answers), tuple(_token(name) for name in sorted(identifiers)),
                    tuple(pattern for pattern in named if not any(pattern.search(text) for text in held)),
-                   _runner_terms(seed), HarnessText.build(cases, phrases, seed))
+                   _runner_terms(seed, held), harness)
 
 
 def _rule(denylist: Denylist, before: str, after: str) -> str | None:

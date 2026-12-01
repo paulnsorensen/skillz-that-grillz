@@ -68,14 +68,28 @@ class DependabotAutoMergeTest(unittest.TestCase):
         self.assertEqual(queue[0]["batch_size"], 1)
         self.assertEqual(queue[0]["batch_max_wait_time"], "30s")
         self.assertNotIn("allow_inplace_checks", queue[0])
+        policies: dict[str, list[str]] = {}
         for key in ("queue_conditions", "merge_conditions"):
             conditions = cast(list[object], queue[0][key])
             self.assertEqual(conditions[0], "base = main")
             branches = cast(list[object], cast(dict[str, object], conditions[1])["or"])
             self.assertEqual(branches[0], "author != dependabot[bot]")
-            self.assertIs(cast(dict[str, object], branches[1])["and"], self.policy)
+            policies[key] = cast(list[str], cast(dict[str, object], branches[1])["and"])
         protections = cast(dict[str, object], self.config["merge_protections_settings"])
-        self.assertIs(protections["auto_merge_conditions"], self.policy)
+        policies["auto_merge_conditions"] = cast(list[str], protections["auto_merge_conditions"])
+        for consumer, policy in policies.items():
+            with self.subTest(consumer=consumer):
+                self.assertIs(policy, self.policy)
+                guards = [condition for condition in policy
+                          if "commits-unverified" in condition
+                          or "commit_verification_verified" in condition]
+                self.assertEqual(len(guards), 1, guards)
+                parts = guards[0].split()
+                self.assertEqual(parts[:-1], ["#commits-unverified", "="], guards[0])
+                required_count = int(parts[-1])
+                for unverified, accepted in (([], True), (["Bump hypothesis"], False)):
+                    with self.subTest(unverified=unverified):
+                        self.assertEqual(len(unverified) == required_count, accepted)
         self.assertEqual(set(self.config), {"shared", "queue_rules", "merge_protections_settings"})
 
     def test_policy_uses_immutable_commit_identity_and_complete_metadata(self) -> None:
@@ -84,7 +98,6 @@ class DependabotAutoMergeTest(unittest.TestCase):
             f"head-repo-full-name = {REPO}", "#commits = 1",
             "commits[*].author = dependabot[bot]",
             "commits[*].email_author = 49699333+dependabot[bot]@users.noreply.github.com",
-            "commits[*].commit_verification_verified",
             "#dependabot-dependency-name > 0", "#dependabot-dependency-type > 0",
             "#dependabot-update-type > 0",
             "dependabot-update-type != version-update:semver-major",

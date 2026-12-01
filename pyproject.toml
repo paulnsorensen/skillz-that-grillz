@@ -17,6 +17,8 @@ dev = [
     "typing-extensions==4.16.0",
     "vulture==2.16",
 ]
+# close-linked-issues.yml runs .github/scripts/close_linked_issues.py with only this group.
+close-issues = ["markdown-it-py==4.2.0"]
 experiments = ["gepa==0.1.4"]
 # Keep this pin inside packages/skillz/pyproject.toml's tenacity range; the skillz-experiment bundle carries it.
 retry = ["tenacity==9.2.1"]
@@ -89,8 +91,14 @@ ignore_names = ["pytestmark", "pytest_collection_modifyitems", "pytest_sessionst
 [tool.coverage.run]
 # Measure the xdist workers and the CLI tests that start Python subprocesses.
 patch = ["subprocess"]
+# CI runs Python 3.12, where the default core is the C tracer. It made the search tests up to 22x slower than
+# sys.monitoring, and the test-time ratchet failed (quality-ratchets ADR-002). Python 3.11 falls back to the C tracer.
+core = "sysmon"
 # Most measured processes run no package code; a warning on their stderr breaks the tests that parse it.
-disable_warnings = ["no-data-collected", "module-not-imported", "module-not-measured"]
+# `no-sysmon` is the warning for every fallback to the C tracer: Python 3.11, and also branch measurement on
+# Python 3.12 or 3.13, a dynamic context, and greenlet concurrency. If a change enables one of them, the slow
+# tracer returns with no warning.
+disable_warnings = ["no-data-collected", "module-not-imported", "module-not-measured", "no-sysmon"]
 
 [tool.coverage.report]
 # The measured total at adoption, rounded down. Raise it when the gate says so; never lower it to pass.
