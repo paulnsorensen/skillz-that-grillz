@@ -200,7 +200,7 @@ def editable_files(files: Mapping[str, str], contract: Contract, edit: Edit, fro
     pinned = [name for name in contract.editable if name in frozen]
     if pinned:
         raise CodedError("editable-frozen", f"the contract editable list names {', '.join(pinned)}; each is a frozen file "
-                         + "(binary, not UTF-8, or over the text limit), so no proposal can edit it")
+                         + "(binary, not UTF-8, over the text limit, or a test file), so no proposal can edit it")
     if edit == "prose":
         code_names = [name for name in contract.editable if not name.endswith(".md")]
         if code_names:
