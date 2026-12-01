@@ -246,6 +246,13 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
         self.assertEqual(self._extract(f"{start}\n```text\n{end}\ncloses #5\n```"), [])
         self.assertEqual(self._extract(f"Fixes #1 {start} Fixes #2 {end} Fixes #3"), [1, 3])
 
+    def test_container_indentation_and_comment_blocks_follow_commonmark(self) -> None:
+        self.assertEqual(self._extract("<!--\nFixes #123\n### Example\n    -->"), [])
+        self.assertEqual(self._extract("1. Context\n   ### Fix\n    Fixes #123"), [123])
+        self.assertEqual(self._extract("Use the literal `example\n    ~~~\n    ~~~\nFixes #123` in tests."), [])
+        self.assertEqual(self._extract("-     Fixes #123"), [])
+        self.assertEqual(self._extract("- Fixes #123"), [123])
+
     def test_code_span_continues_across_quoted_lines(self) -> None:
         self.assertEqual(self._extract("> Use `the literal text\n> Fixes #123` here."), [])
         self.assertEqual(self._extract("> Use `x\n> Fixes #123` here.\n\nFixes #4"), [4])
