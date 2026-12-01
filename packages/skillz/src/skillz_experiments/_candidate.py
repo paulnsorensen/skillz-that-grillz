@@ -37,6 +37,11 @@ def is_skill_file(name: str) -> bool:
     return not name.startswith((WEDGE_PREFIX, SIBLING_PREFIX)) and name not in {NEW_CLI, HYPOTHESIS, NOTES}
 
 
+def is_test_file(name: str) -> bool:
+    """Return whether `name` is a test file: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, or below `tests/` or `__tests__/`. Capture freezes it."""
+    return re.search(r"(?:^|/)(?:tests|__tests__)/|[^/]\.(?:test|spec)\.[^/]*$|(?:^|/)(?:test_[^/]*|[^/]*_test)\.py$", name) is not None
+
+
 def _megabytes(size: int) -> str:
     return f"{size / (1024 * 1024):.1f} MiB"
 
@@ -107,7 +112,7 @@ class Candidate:
     """The skill files of one candidate.
 
     `files` holds text, including wedge sources under `WEDGE_PREFIX`. `frozen` holds bytes that no
-    proposal edits: binary files, non-UTF-8 files, text over `TEXT_FILE_LIMIT`, and built `.pyz` files.
+    proposal edits: binary files, non-UTF-8 files, text over `TEXT_FILE_LIMIT`, test files, and built `.pyz` files.
     """
 
     files: dict[str, str]
@@ -116,12 +121,13 @@ class Candidate:
     frozen: dict[str, bytes] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if sum(len(text) for text in self.files.values()) > PACKAGE_LIMIT:
-            raise ValueError("candidate package exceeds size limit")
+        if (total := sum(len(text) for text in self.files.values())) > PACKAGE_LIMIT:
+            largest = ", ".join(f"{name} ({len(self.files[name])})" for name in sorted(self.files, key=lambda name: (-len(self.files[name]), name))[:5])
+            raise CodedError("package-too-large", f"the candidate package exceeds the size limit: its text is {total} characters, and the limit is "
+                             + f"{PACKAGE_LIMIT}; the largest files are {largest}; frozen files do not count")
         for name, data in self.frozen.items():
             if len(data) > FROZEN_FILE_LIMIT:
-                raise CodedError("frozen-file-too-large",
-                                 f"{name} is {_megabytes(len(data))}; the limit is {_megabytes(FROZEN_FILE_LIMIT)} per file")
+                raise CodedError("frozen-file-too-large", f"{name} is {_megabytes(len(data))}; the limit is {_megabytes(FROZEN_FILE_LIMIT)} per file")
         if sum(len(data) for data in self.frozen.values()) > FROZEN_TOTAL_LIMIT:
             largest = max(self.frozen, key=lambda name: len(self.frozen[name]))
             raise CodedError("frozen-file-too-large", f"the frozen files exceed {_megabytes(FROZEN_TOTAL_LIMIT)} in total; "
@@ -132,13 +138,12 @@ class Candidate:
                 exclude: tuple[str, ...] = ()) -> Candidate:
         """Read the skill files under `root`. Skip git-ignored files, VCS metadata, bytecode caches, `evals/`, and `exclude`.
 
-        A git-ignored archive of a declared wedge target is not skipped: the skill runs it.
-
-        A file that is binary, is not UTF-8, or exceeds `TEXT_FILE_LIMIT` becomes frozen bytes.
+        Keep declared wedge archives. Freeze binary files, non-UTF-8 files, oversized text, and tests other than declared surface files.
         """
         if root.is_symlink():
             raise ValueError("candidate must not contain symlinks")
         surface = contract.surface if contract is not None else None
+        companion_guides: set[str] = {f"{key}/SKILL.md" for key in surface.companion_keys} if surface else set()
         trees = [(root, "")] + [(path, f"{SIBLING_PREFIX}{name}/") for path, name in sibling_trees(root, surface.companions if surface else ())]
         files: dict[str, str] = {}
         frozen: dict[str, bytes] = {}
@@ -162,8 +167,9 @@ class Candidate:
                         raise CodedError("frozen-file-too-large", f"{name} is {_megabytes(path.stat().st_size)}; "
                                          + f"the limit is {_megabytes(FROZEN_FILE_LIMIT)} per file")
                     data = path.read_bytes()
-                    text = as_text(data)
-                    if text is None:
+                    freeze_test = (is_test_file(posix) and name not in companion_guides
+                                   and not (contract is not None and contract.surface_fixed(name)))
+                    if freeze_test or (text := as_text(data)) is None:
                         frozen[name] = data
                     else:
                         files[name] = text

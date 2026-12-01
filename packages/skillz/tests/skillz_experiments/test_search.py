@@ -356,6 +356,7 @@ class _State:
 
 
 @pytest.mark.ac("skillz-search-token-tie:AC-1")
+@pytest.mark.ac("gh-770:AC-3")
 def test_the_token_tie_accepts_a_gain_rejects_a_loss_and_asks_cheaper_only_on_a_tie() -> None:
     asked: list[tuple[str, str, list[object]]] = []
 
