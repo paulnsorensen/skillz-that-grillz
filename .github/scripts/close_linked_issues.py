@@ -131,14 +131,11 @@ def _in_coderabbit_block(html: str, inside: bool) -> bool:
 def strip_ignored_markdown(text: str) -> str:
     """Return the prose of a CommonMark message without code, HTML, or CodeRabbit blocks.
 
-    Only the text of inline content stays. Fenced code, indented code, and
-    HTML blocks hold no inline content, so they drop out. Code spans, inline
-    HTML, images, and link labels become a NUL boundary so a keyword and its
-    number cannot join across them. A label does not name the target of its
-    link, so a link to an issue URL gives that URL in place of its label. An
-    autolink shows its own URL, so its text stays. Each block ends with a
-    newline. Text between CodeRabbit release-notes markers drops out; a start
-    marker without an end hides the rest.
+    Fenced code, indented code, and HTML blocks hold no inline content.
+    Code spans, inline HTML, and images become boundaries. Links use an issue
+    URL from the destination, never the label. Each link ends at a boundary.
+    Each block ends with a newline. Text between CodeRabbit markers drops out.
+    A start marker without an end hides the rest.
     """
     parts: list[str] = []
     in_coderabbit = False
@@ -147,16 +144,24 @@ def strip_ignored_markdown(text: str) -> str:
             in_coderabbit = _in_coderabbit_block(block.content, in_coderabbit)
         if block.type != "inline":
             continue
-        in_link = False
+        link_depth = 0
         for child in block.children or []:
             if child.type == "html_inline":
                 in_coderabbit = _in_coderabbit_block(child.content, in_coderabbit)
-            elif child.type in ("link_open", "link_close"):
-                in_link = child.type == "link_open" and child.markup != "autolink"
-                issue = LINKED_ISSUE_URL.match(str(child.attrGet("href") or "")) if in_link else None
-                if issue is not None and not in_coderabbit:
-                    parts.append(issue.group(0))
-            if in_coderabbit or in_link or child.type in ("code_inline", "html_inline", "image"):
+            if child.type == "link_open":
+                link_depth += 1
+                if link_depth > 1:
+                    continue
+                href = child.attrGet("href")
+                if not in_coderabbit and isinstance(href, str):
+                    if (issue := LINKED_ISSUE_URL.match(href)) is not None:
+                        parts.append(issue.group())
+                parts.append(BOUNDARY)
+            elif child.type == "link_close":
+                link_depth -= 1
+            elif link_depth:
+                continue
+            elif in_coderabbit or child.type in ("code_inline", "html_inline", "image"):
                 parts.append(BOUNDARY)
             elif child.type == "text":
                 parts.append(child.content)

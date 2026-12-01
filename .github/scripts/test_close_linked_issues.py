@@ -262,6 +262,11 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
         self.assertEqual(self._extract(f"Fixes [data]({local}/42.json)"), [])
         self.assertEqual(self._extract(f"Fixes [a comment]({local}/42#issuecomment-5)"), [42])
         self.assertEqual(self._extract(f"Fixes [a view]({local}/43?notification=1)"), [43])
+        self.assertEqual(self._extract(f"Fixes <{local}/44-notes>"), [])
+        self.assertEqual(self._extract(f"Fixes [<{local}/45> Fixes #46](https://github.com/other/project/issues/45)"), [])
+        self.assertEqual(self._extract(f"Fixes [notes](https://github.com.example/{REPO}/issues/47) #47"), [])
+        self.assertEqual(self._extract(f"Fixes [this issue][ref]\n\n[ref]: {local}/48"), [48])
+
     def test_coderabbit_markers_inside_code_do_not_expose_code(self) -> None:
         start = "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->"
         end = "<!-- end of auto-generated comment: release notes by coderabbit.ai -->"
@@ -399,6 +404,30 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(remaining, [])
 
+    def test_push_closes_only_visible_directives_across_markdown_blocks(self) -> None:
+        sha = "99999999" + "0" * 32
+        comment = "Closed by commit `99999999` pushed to `main`."
+        cases = [
+            ("comment heading", "<!--\nFixes #123\n### Example\n    -->\nFixes #124", 124),
+            ("list heading", "1. Context\n   ### Fix\n    Fixes #123\n\n       Fixes #124", 123),
+            ("paragraph code span", "Use `example\n    ~~~\n    ~~~\nFixes #123` in tests. Fixes #124", 124),
+            ("indented list item", "-     Fixes #123\n- Fixes #124", 124),
+            ("unclosed block comment", "Fixes #124\n<!--\nFixes #123", 124),
+            ("unclosed quoted comment", "> <!--\n> Fixes #123\n\nFixes #124", 124),
+            ("unclosed inline comment", "Use the literal <!-- opener. Fixes #124", 124),
+            ("ordered list continuation", "Use `example\n2. Fixes #123` in tests. Fixes #124", 124),
+            ("ordered list interruption", "Use ` as an example.\n1. Fixes #124` in tests.", 124),
+            ("ordered list after blank line", "Use ` as an example.\n\n2. Fixes #124` in tests.", 124),
+        ]
+        for name, markdown, expected_issue in cases:
+            with self.subTest(markdown=name):
+                message = f"fix: update examples\n\n{markdown}"
+                event = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": message}]}
+                result, remaining = self._run_script(event, [pulls_call(sha, []), *close_calls(expected_issue, comment)])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"closed #{expected_issue}: {comment}\n")
+                self.assertEqual(remaining, [])
+
     def test_quoted_heading_keeps_code_and_real_directives_separate(self) -> None:
         sha = "9999999900000000000000000000000000000000"
         message = (
@@ -426,6 +455,54 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(remaining, [])
+
+    def test_direct_push_uses_a_local_link_only_after_a_closing_keyword(self) -> None:
+        sha = "42434243" + "0" * 32
+        url = f"https://github.com/{REPO}/issues"
+        message = f"fix: update examples\n\nFixes [#42]({url}/42). See [#43]({url}/43)."
+        event = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": message}]}
+        comment = "Closed by commit `42434243` pushed to `main`."
+        result, remaining = self._run_script(event, [pulls_call(sha, []), *close_calls(42, comment)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"closed #42: {comment}\n")
+        self.assertEqual(remaining, [])
+
+    def test_push_writes_only_to_issues_named_by_valid_references(self) -> None:
+        sha = "12345678" + "0" * 32
+        url = f"https://github.com/{REPO}/issues"
+        message = (
+            "fix: update examples (#100)\n\n"
+            "Fixes [#42](https://github.com/other/project/issues/42).\n"
+            "Fixes #43.\n"
+            f"Fixes {REPO}#44.\n"
+            f"Fixes https://github.com/{REPO}/issues/45.\n"
+            f"Fixes [#99](https://github.com/{REPO}/issues/46).\n"
+            f"Fixes [related notes]({url}/42-notes).\n"
+            f"Fixes [#48]({url}/48.extra).\n"
+            f"Fixes [#49]({url}/49%2Fnotes).\n"
+            f"Fixes [#50]({url}/50/events).\n"
+            f"Fixes [query]({url}/51?view=all).\n"
+            f"Fixes [fragment]({url}/52#issuecomment-5).\n"
+            f"Fixes <{url}/53-notes>."
+        )
+        event: dict[str, object] = {"ref": "refs/heads/main", "commits": [{"id": sha, "message": message}]}
+        comment = "Closed by #100 (`12345678`) merged into `main`."
+        expected = [pulls_call(sha, [merged_pr(100, sha)]), graphql_call(100, [])]
+        for number in (43, 44, 45, 46, 51, 52):
+            expected.extend(close_calls(number, comment))
+        # The backend also serves open issues with numbers from rejected links.
+        rejected = [call for number in (42, 48, 49, 50, 53, 99) for call in close_calls(number, comment)]
+        calls = [*expected, *rejected]
+        responses = {tuple(call["argv"][1:]): call for call in calls}
+
+        def respond(*args: str) -> subprocess.CompletedProcess[str]:
+            call = responses[args]
+            return subprocess.CompletedProcess(call["argv"], call["exit"], call["stdout"], call["stderr"])
+
+        client = close_linked_issues.GhClient(REPO)
+        with mock.patch.object(client, "_run", side_effect=respond) as api, mock.patch("sys.stdout"):
+            self.assertEqual(close_linked_issues.process_push(event, REPO, client), 0)
+        self.assertEqual(api.call_args_list, [mock.call(*call["argv"][1:]) for call in expected])
 
     def test_mergify_squash_message_closes_its_issue_and_sidebar_links(self) -> None:
         sha = "49a9c54300000000000000000000000000000000"
