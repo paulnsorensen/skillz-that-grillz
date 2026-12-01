@@ -1,0 +1,52 @@
+name: close linked issues
+
+# GitHub auto-closes linked issues only on pushes to the default branch (`dist`).
+# `main` is the source branch, so each push to `main` (GitHub or Mergify squash
+# merges) closes same-repo issues named by closing keywords in the pushed commit
+# messages. The merged PR whose merge commit is the pushed commit adds its
+# Development sidebar links. PR bodies are never read. The script parses each
+# message with markdown-it-py from the root `close-issues` dependency group;
+# `uv run --locked` installs it at the hash-pinned version in uv.lock.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: close-linked-issues-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  close-issues:
+    name: close linked issues on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Checkout script and lock
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # uv validates the lock against every workspace member's pyproject.toml.
+          sparse-checkout: |
+            .github/scripts/close_linked_issues.py
+            pyproject.toml
+            uv.lock
+            packages/*/pyproject.toml
+          sparse-checkout-cone-mode: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: Close linked issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UV_PYTHON_DOWNLOADS: never
+        run: uv run --locked --only-group close-issues python .github/scripts/close_linked_issues.py

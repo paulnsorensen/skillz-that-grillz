@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from skillz_experiments._cases import CodedError, Journey, Split
@@ -18,6 +18,8 @@ from skillz_experiments._intake import (
 JOURNEY_KINDS = ("journey", "tour")
 OTHER_KINDS = ("task", "trigger", "near-miss", *JOURNEY_KINDS)
 FAMILY_LIMIT = 7
+# A loaded host can stretch one example past the 200 ms default deadline; pytest-timeout bounds a hang.
+PROPERTY = settings(deadline=None)
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,7 @@ def _feasible(size: Mapping[str, int]) -> bool:
     return False
 
 
+@PROPERTY
 @given(_runs(MINIMUM_FAMILIES))
 def test_a_family_never_crosses_splits(run: _Run) -> None:
     result = run.split()
@@ -93,6 +96,7 @@ def test_a_family_never_crosses_splits(run: _Run) -> None:
     assert set(split_of) == {case.family for case in run.cases}
 
 
+@PROPERTY
 @given(_runs(MINIMUM_FAMILIES))
 def test_the_same_seed_and_input_give_the_same_output(run: _Run) -> None:
     first = run.split()
@@ -102,6 +106,7 @@ def test_the_same_seed_and_input_give_the_same_output(run: _Run) -> None:
     assert again == first
 
 
+@PROPERTY
 @given(_runs(MINIMUM_FAMILIES))
 def test_every_split_minimum_holds_whenever_some_whole_family_split_meets_it(run: _Run) -> None:
     result = run.split()
@@ -121,6 +126,7 @@ def test_every_split_minimum_holds_whenever_some_whole_family_split_meets_it(run
     assert totals["holdout"] >= HOLDOUT_MINIMUM
 
 
+@PROPERTY
 @given(st.dictionaries(st.sampled_from([f"f{index}" for index in range(FAMILY_LIMIT)]), st.integers(1, 8)))
 def test_too_few_is_none_exactly_when_some_whole_family_split_meets_every_minimum(size: dict[str, int]) -> None:
     stop = too_few(size)
@@ -129,6 +135,7 @@ def test_too_few_is_none_exactly_when_some_whole_family_split_meets_every_minimu
     assert stop is None or stop.code == "cases-too-few"
 
 
+@PROPERTY
 @given(_runs())
 def test_fewer_than_the_minimum_scored_families_stops_with_cases_too_few(run: _Run) -> None:
     if len(_sizes(run)) < MINIMUM_FAMILIES:
@@ -139,6 +146,7 @@ def test_fewer_than_the_minimum_scored_families_stops_with_cases_too_few(run: _R
         assert len(run.split()) == len(run.cases)
 
 
+@PROPERTY
 @given(_runs(MINIMUM_FAMILIES))
 def test_no_scored_case_switches_between_a_task_kind_and_a_journey_kind(run: _Run) -> None:
     result = run.split()
@@ -148,6 +156,7 @@ def test_no_scored_case_switches_between_a_task_kind_and_a_journey_kind(run: _Ru
             assert (case.journey is not None) == (case.kind in JOURNEY_KINDS)
 
 
+@PROPERTY
 @given(_runs(MINIMUM_FAMILIES))
 def test_scored_and_kind_follow_the_kind_journeys_and_also_rules(run: _Run) -> None:
     result = run.split()
@@ -159,6 +168,7 @@ def test_scored_and_kind_follow_the_kind_journeys_and_also_rules(run: _Run) -> N
         assert case.kind == (run.kind if retargeted else draft.kind)
 
 
+@PROPERTY
 @given(_runs(MINIMUM_FAMILIES))
 def test_output_order_identifiers_and_content_match_the_input(run: _Run) -> None:
     result = run.split()
