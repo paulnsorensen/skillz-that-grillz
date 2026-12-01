@@ -84,7 +84,7 @@ class DependabotAutoMergeTest(unittest.TestCase):
             f"head-repo-full-name = {REPO}", "#commits = 1",
             "commits[*].author = dependabot[bot]",
             "commits[*].email_author = 49699333+dependabot[bot]@users.noreply.github.com",
-            "commits[*].commit_verification_verified",
+            "#commits-unverified = 0",
             "#dependabot-dependency-name > 0", "#dependabot-dependency-type > 0",
             "#dependabot-update-type > 0",
             "dependabot-update-type != version-update:semver-major",
