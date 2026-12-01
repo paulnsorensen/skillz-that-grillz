@@ -37,7 +37,7 @@ SKILL_DIR = re.compile(r"\$\{CLAUDE_SKILL_DIR\}")
 FILE_MENTION = re.compile(
     r"(?<![\w@])@(?:file\b|(?:\.{1,2}|~)/[\w./-]+|[\w-]+(?:/[\w.-]+)*\.(?:md|txt|json|ya?ml|toml|py|sh|js|ts|csv)\b)"
 )
-IMPLICIT_OFF = re.compile(r"^\s*allow_implicit_invocation:\s*false\s*(?:#.*)?$")
+IMPLICIT_OFF = re.compile(r"^allow_implicit_invocation:[ \t]+false(?:[ \t]+#.*)?$")
 INTERNAL = re.compile(r"^internal:\s*[\"']?true[\"']?\s*(?:#.*)?$")
 BARE_VARIABLE = re.compile(r"\s*(?:\$ARGUMENTS|\$\{CLAUDE_SKILL_DIR\})\s*")
 

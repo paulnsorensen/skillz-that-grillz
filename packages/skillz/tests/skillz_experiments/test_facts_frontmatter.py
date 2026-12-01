@@ -153,6 +153,9 @@ PARENTS = [
     ("comment after the parent", "policy: # invocation settings\n  allow_implicit_invocation: false\n", "pass", 2),
     ("double-quoted parent", '"policy":\n  allow_implicit_invocation: false\n', "pass", 2),
     ("single-quoted parent", "'policy' : # settings\n  allow_implicit_invocation: false\n", "pass", 2),
+    ("no space after the child colon", "policy: # settings\n  allow_implicit_invocation:false\n", "fail", None),
+    ("no space before the child comment", '"policy":\n  allow_implicit_invocation: false# comment\n', "fail", None),
+    ("separated child comment", "'policy' : # settings\n  allow_implicit_invocation: false # user only\n", "pass", 2),
     ("another parent with a comment", "interface: # ui\n  allow_implicit_invocation: false\n", "fail", None),
     ("parent with a value", "policy: x\n  allow_implicit_invocation: false\n", "fail", None),
 ]
