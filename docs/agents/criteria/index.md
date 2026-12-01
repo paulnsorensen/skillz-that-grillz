@@ -173,6 +173,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-756](./gh-756.md) — gh-756: measure the baseline before search
 - [gh-757](./gh-757.md) — gh-757: the search objective and the candidate floor
 - [gh-770](./gh-770.md) — gh-770: the margin of the cheaper tie in a token search
+- [gh-771](./gh-771.md) — gh-771: warn about the editable share, saturated families, and a small case set before the search
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
 - [proposer-cli-early](./proposer-cli-early.md) — proposer-cli-early: the reflection prompt offers @new-cli early and keeps room for its two edits

@@ -253,13 +253,13 @@ class SearchPhase:
             return result
 
     def cheaper(self, parent: dict[str, str], child: dict[str, str], examples: Sequence[object]) -> bool:
-        """Return whether `child` saves at least `min_token_saving` of the mean task tokens of `parent` on `examples`.
-
-        GEPA asks after it scores both on the train minibatch. Each mean uses the newest scored outcome per case. A saving at the threshold counts; an unknown mean gives False.
-        """
+        """Check whether the child uses fewer mean task tokens and meets the saving margin on the train minibatch."""
         with self._state.lock:
             old, new = (self._train_tokens(self._identities.get(digest(components)), examples) for components in (parent, child))
-        return old is not None and new is not None and (new < (cap := old * (1 - (self._state.statistics.min_token_saving or 0.0))) or close(new, cap))
+        if old is None or new is None or new >= old:
+            return False
+        cap = old * (1 - (self._state.statistics.min_token_saving or 0.0))
+        return new <= cap or close(new, cap)
 
     def _train_tokens(self, identity: str | None, examples: Sequence[object]) -> float | None:
         """Return the mean task tokens of `identity` on the train cases `examples`, or None. The caller holds the lock."""

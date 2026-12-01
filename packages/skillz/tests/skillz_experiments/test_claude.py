@@ -22,7 +22,8 @@ import pytest
 from in_process_claude import in_process_claude
 from skillz_experiments.harness import _codex
 from skillz_experiments.harness._claude import _login as claude_login
-from skillz_experiments.harness._claude._preflight import READ_INTRO, SANDBOX_INTRO, probe_sandbox
+from skillz_experiments.harness._claude._preflight import probe_sandbox
+from skillz_experiments.harness._claude._prompts import READ_INTRO, SANDBOX_INTRO
 from skillz_experiments.harness._claude import _constants, _events, _late, _memory, _options, _preflight, _sandbox, _settings, _transport
 from skillz_experiments._candidate import Candidate, make_workspace
 from skillz_experiments.evaluation import CheckResult
@@ -117,7 +118,7 @@ def test_a_failed_claude_call_books_its_seconds_under_failed(tmp_path: Path) -> 
 
 
 def test_view_writes_the_attachments_into_the_judge_workspace_and_lists_their_paths(tmp_path: Path) -> None:
-    from skillz_experiments._graders import CAPTURE_INSTRUCTION, Viewer, judge_schema
+    from skillz_experiments._graders import CAPTURE_FILES_LABEL, CAPTURE_INSTRUCTION, Viewer, judge_schema
     executable = fake_claude(tmp_path)
     session = harness(tmp_path, executable)
     attachments = {"page.png": b"\x89PNG\r\n\x1a\nimage", "notes/page.txt": b"text"}
@@ -132,7 +133,7 @@ def test_view_writes_the_attachments_into_the_judge_workspace_and_lists_their_pa
     captured = cast(dict[str, str | None], call["captured"])
     assert captured == {str(workspace / "capture" / name): data.hex() for name, data in sorted(attachments.items())}
     paths = "\n".join(str(workspace / "capture" / name) for name in sorted(attachments))
-    assert call["prompt"] == "score it" + CAPTURE_INSTRUCTION + "\nCAPTURE FILES:\n" + paths
+    assert call["prompt"] == "score it" + CAPTURE_INSTRUCTION + CAPTURE_FILES_LABEL + paths
     assert "listed at the end of this prompt" in CAPTURE_INSTRUCTION
     assert result["answer"] == {"criteria": {"answer": {"level": 3, "reason": "fake judge"}}}
 

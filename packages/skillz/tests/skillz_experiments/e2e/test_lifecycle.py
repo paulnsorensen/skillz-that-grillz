@@ -15,6 +15,7 @@ from typing import cast
 import pytest
 
 from skillz_experiments._intake import DRAFT_NAME
+from skillz_experiments.run._outcomes import holdout_unscored
 from support import CLI, assert_replayed, call_cli, cli_error, command_adapter, export_and_apply, make_scenario, read_events
 
 
@@ -32,16 +33,32 @@ def _held_tasks(pause_dir: Path) -> list[Path]:
     return [path for path in pause_dir.glob("*.task.pending") if not path.with_suffix(".release").exists()]
 
 
+def _baseline_durable(record: dict[str, object], cases: set[str]) -> bool:
+    """Return whether each baseline holdout slot of `cases` has a scored outcome.
+
+    The gate queues each baseline slot before the winner slots. After this point, no baseline call is in flight.
+    A baseline call that runs at the kill has no outcome, so the resume evaluates its slot again.
+    A case with no baseline row yet is not durable.
+    """
+    done = {(item["case_id"], item.get("repeat")) for item in cast(list[dict[str, object]], record.get("outcomes", []))
+            if item.get("split") == "holdout" and item.get("arm") == "baseline" and not holdout_unscored(item)}
+    return all((case, repeat) in done for case in cases for repeat in range(cast(int, record["repeats"])))
+
+
 def _advance(process: subprocess.Popen[str], pause_dir: Path, checkpoint: Path,
-             *, stop_at_holdout: bool) -> tuple[dict[str, object], str, str]:
+             *, baseline_cases: set[str] | None = None) -> tuple[dict[str, object], str, str]:
+    """Release held calls until the CLI exits.
+
+    With `baseline_cases`, stop once the winner holdout runs and every baseline slot of those cases is durable.
+    """
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         record = _record(checkpoint)
         pending = list(pause_dir.glob("*.pending"))
-        if (stop_at_holdout and record is not None and record["phase"] == "searched"
+        if (baseline_cases is not None and record is not None and record["phase"] == "searched"
                 and any(item.get("split") == "holdout" and item.get("arm") == "winner"
                         for item in cast(list[dict[str, object]], record.get("outcomes", [])))
-                and _held_tasks(pause_dir)):
+                and _baseline_durable(record, baseline_cases) and _held_tasks(pause_dir)):
             return record, "", ""
         for path in pending:
             _ = path.with_suffix(".release").touch()
@@ -116,7 +133,9 @@ def test_killed_cli_resumes_durable_holdout_without_repeating_completed_work(
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, start_new_session=True, pipesize=pipesize)
     try:
-        _, output, error = _advance(process, pause_dir, checkpoint, stop_at_holdout=True)
+        held_cases = {cast(str, item["case_id"]) for item in cast(list[dict[str, object]], original["outcomes"])
+                      if item.get("split") == "holdout"}
+        _, output, error = _advance(process, pause_dir, checkpoint, baseline_cases=held_cases)
         assert process.poll() is None, (process.returncode, output, error)
         os.killpg(process.pid, signal.SIGKILL)
         _, error = process.communicate(timeout=5)
@@ -139,7 +158,7 @@ def test_killed_cli_resumes_durable_holdout_without_repeating_completed_work(
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, start_new_session=True, pipesize=pipesize)
     try:
-        after, output, error = _advance(resumed, pause_dir, checkpoint, stop_at_holdout=False)
+        after, output, error = _advance(resumed, pause_dir, checkpoint)
         assert resumed.returncode == 0, (resumed.returncode, output, error)
     finally:
         if resumed.poll() is None:

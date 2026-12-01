@@ -54,11 +54,20 @@ Each `--search` call applies three checks in this order before it spends a searc
 1. On `cases-too-easy`, report the saved baseline. Do not run `export` or claim improvement.
    The token objective skips this check.
    Draft harder cases in a new run directory only when the user asks to optimize. To fix a failing criterion, edit the skill.
-2. On `search-underpowered`, the plan buys fewer than 6 candidates. Show `expected_candidates`.
+2. On `search-underpowered`, the plan buys fewer than 6 candidates. Show `expected_candidates` and each `search_warnings` entry.
    When `smallest_approval` holds a number, ask the user to approve that budget. Else report `next`: lower `--repeats`, or draft fewer validation and holdout cases in a new run directory.
 3. On `budget-unapproved`, show the search estimate and any reflection warnings. Include `estimate.reflection.seconds` when it is present.
-   Show `estimate.expected_candidates` and the gate `estimate.reserve`. Show `objective_warning` when it is present.
+   Show `estimate.expected_candidates` and the gate `estimate.reserve`. Show `objective_warning` and each `search_warnings` entry when present.
    Do not add the reflection time to the total estimate. Ask separately for search budget approval.
+
+`search_warnings` lists the conditions that make a search weak. No warning stops the run, and none makes a model call.
+
+- Editable share, token objective only: the editable text is too small to reach `min_token_saving`.
+  The warning names the editable tokens (characters / 4), the mean seed task tokens, the ceiling, and `min_token_saving`.
+  The saving must come from fewer task steps, not from shorter text.
+- Saturated families, token objective only: the headroom verdict is `too-easy`. The warning names each family at or above the ceiling, its split, and its seed mean.
+- Case count: the search has fewer than 30 eligible train and validation cases. The GEPA FAQ says "Aim for 30-300 examples".
+  To search on more cases, draft them in a new run directory.
 
 Set `SEARCH_CALLS` to the approved search call count.
 
