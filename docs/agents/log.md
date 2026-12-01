@@ -182,3 +182,4 @@
 - 2026-11-23 · 6b90116607472ee2 · merged · sources/gepa-faq.md · Record the budget and dataset guidance without making either a hard minimum.
 - 2026-11-23 · 6b90116607472ee2 · merged · research/gepa-session-optimization.md · Compare the observed budget, DSPy presets, intentional token tie policy, and proposed noise checks.
 - 2026-11-23 · 6b90116607472ee2 · skipped-near-duplicate · research/gepa-session-optimization.md · Keep the existing 70-evaluation field result and official gskill comparison.
+- 2026-11-29 · wiki-harvest · updated · criteria/index.md · Add the three criteria files that the index list lacked (gh-740, gh-745, gh-746), so the list matches the directory.

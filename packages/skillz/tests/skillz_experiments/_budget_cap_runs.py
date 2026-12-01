@@ -27,7 +27,7 @@ def receipt(target: Path, out: Path) -> Stop:
 def start(tmp_path: Path, make_target: Maker, write_draft: Drafter, *, large: bool = False) -> tuple[Path, Path, str]:
     """Draft the cases and return the target, the run directory, and the case hash.
 
-    `large` adds 40 cases to one holdout family, so a search at three repeats does not fit the standard cap.
+    `large` adds 30 cases to one holdout family, so a search at three repeats does not fit the standard cap.
     """
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
@@ -38,7 +38,7 @@ def start(tmp_path: Path, make_target: Maker, write_draft: Drafter, *, large: bo
         family = next(case.family for case in split if case.split == "holdout")
         rows = cast(list[dict[str, object]], json.loads(draft.read_text()))
         example = next(row for row in rows if row["family"] == family)
-        rows.extend(example | {"id": f"large-{i}", "request": f"request-large-{i}-end"} for i in range(40))
+        rows.extend(example | {"id": f"large-{i}", "request": f"request-large-{i}-end"} for i in range(30))
         _ = draft.write_text(json.dumps(rows))
         stop = receipt(target, out)
     return target, out, cast(str, stop.data["case_hash"])

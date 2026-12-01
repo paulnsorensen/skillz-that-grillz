@@ -307,7 +307,7 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
         self.assertEqual(job["permissions"], {"contents": "read", "issues": "write", "pull-requests": "read"})
         steps = cast(list[dict[str, object]], job["steps"])
         self.assertEqual(steps[0]["uses"], "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
-        self.assertEqual(steps[1]["uses"], "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2")
+        self.assertEqual(steps[1]["uses"], "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d")
         self.assertEqual(
             steps[2]["run"], "uv run --locked --only-group close-issues python .github/scripts/close_linked_issues.py",
         )
