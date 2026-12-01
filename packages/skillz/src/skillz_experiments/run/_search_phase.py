@@ -11,6 +11,7 @@ from skillz_experiments._budget import CallTimeout
 from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import Case, CodedError, digest, mapping
 from skillz_experiments.evaluation import task_tokens
+from skillz_experiments.gate import close
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._match import matches
 from skillz_experiments.run._plan import VALIDATION_REPEATS, repeat_indices
@@ -252,14 +253,13 @@ class SearchPhase:
             return result
 
     def cheaper(self, parent: dict[str, str], child: dict[str, str], examples: Sequence[object]) -> bool:
-        """Return whether `child` has known, lower mean task tokens than `parent` on the train cases `examples`.
-
-        GEPA asks after it scores both on the minibatch. Each count comes from the newest scored outcome of the pair.
-        A component map that was never admitted, or a missing count, gives False.
-        """
+        """Check whether the child uses fewer mean task tokens and meets the saving margin on the train minibatch."""
         with self._state.lock:
             old, new = (self._train_tokens(self._identities.get(digest(components)), examples) for components in (parent, child))
-        return old is not None and new is not None and new < old
+        if old is None or new is None or new >= old:
+            return False
+        cap = old * (1 - (self._state.statistics.min_token_saving or 0.0))
+        return new <= cap or close(new, cap)
 
     def _train_tokens(self, identity: str | None, examples: Sequence[object]) -> float | None:
         """Return the mean task tokens of `identity` on the train cases `examples`, or None. The caller holds the lock."""
