@@ -9,12 +9,14 @@ from typing import cast
 import pytest
 
 from skillz_experiments._candidate import FROZEN_FILE_LIMIT, FROZEN_TOTAL_LIMIT, PACKAGE_LIMIT, Candidate, is_test_file
-from skillz_experiments._cases import CodedError
+from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._contract import parse
 from skillz_experiments._intake import intake_contract
+from skillz_experiments.harness._claude._settings import declared_names
 from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._plan import editable_files
 from skillz_experiments.run._run import run
+from skillz_experiments.search import Denylist, Leak, check
 
 Maker = Callable[..., Path]
 Drafter = Callable[..., list[str]]
@@ -109,6 +111,37 @@ def test_a_surface_file_on_a_test_path_stays_text_and_keeps_its_host_run_scripts
     assert {"tests/mcp.json", "tests/reviewer.md"} <= candidate.files.keys()
     assert "tests/run.sh" in candidate.frozen
     assert editable_files(candidate.files, contract, "prose+cli", candidate.frozen.keys()) == ["SKILL.md", "scripts/tool.py"]
+
+
+@pytest.mark.ac("skillz-test-files-uncounted:AC-7")
+def test_a_declared_companion_guide_on_a_test_path_still_loads(tmp_path: Path) -> None:
+    root = _skill(tmp_path / "skill", {"scripts/tool.py": 10, "tests/kit/smoke.py": 10})
+    _ = (root / "tests/kit/SKILL.md").write_text("---\nname: kit\ndescription: Test companion.\n---\n", encoding="utf-8")
+    contract = parse({"schema_version": 1, "status": "approved", "skill": "skill", "invocation": "$skill run",
+                      "kinds": {"echo": {"grader": "exact-json"}}, "surface": {"companions": ["tests/kit"]}}, "skill")
+    seed = Candidate.capture(root, [], contract)
+
+    assert declared_names(contract.surface, seed.files).skills == frozenset({"kit"})
+    assert "tests/kit/smoke.py" in seed.frozen
+    assert editable_files(seed.files, contract, "prose+cli", seed.frozen.keys()) == ["SKILL.md", "scripts/tool.py"]
+
+
+@pytest.mark.ac("skillz-test-files-uncounted:AC-8")
+def test_small_text_tests_still_supply_seed_vocabulary(tmp_path: Path) -> None:
+    root = _skill(tmp_path / "skill", {})
+    tests = root / "tests"
+    tests.mkdir()
+    _ = (tests / "parser.test.mjs").write_text("Read sample.csv using fromargs and write output/report.md.", encoding="utf-8")
+    _ = (tests / "binary").write_bytes(b"case-only.csv\x00")
+    seed = Candidate.capture(root, ["SKILL.md"])
+    case = Case("case-1", "family", "train", "Write output/report.md.", {"sample.csv": "", "case-only.csv": ""},
+                {}, "echo", True)
+    denylist = Denylist.build([case], seed=seed)
+
+    assert "tests/parser.test.mjs" in seed.frozen
+    assert check(denylist, seed.files, {"SKILL.md": "Use fromargs with sample.csv. Save to output/report.md."}) is None
+    assert check(denylist, seed.files, {"SKILL.md": "Read case-only.csv."}) == Leak("fixture-name", "SKILL.md")
+
 
 @pytest.mark.ac("skillz-test-files-uncounted:AC-3")
 def test_a_package_over_the_limit_stops_with_a_code_the_total_and_the_largest_files(tmp_path: Path) -> None:

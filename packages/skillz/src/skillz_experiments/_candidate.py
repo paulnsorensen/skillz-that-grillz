@@ -124,7 +124,7 @@ class Candidate:
         if (total := sum(len(text) for text in self.files.values())) > PACKAGE_LIMIT:
             largest = ", ".join(f"{name} ({len(self.files[name])})" for name in sorted(self.files, key=lambda name: (-len(self.files[name]), name))[:5])
             raise CodedError("package-too-large", f"the candidate package exceeds the size limit: its text is {total} characters, and the limit is "
-                             + f"{PACKAGE_LIMIT}; the largest files are {largest}; test files and frozen bytes do not count")
+                             + f"{PACKAGE_LIMIT}; the largest files are {largest}; frozen files do not count")
         for name, data in self.frozen.items():
             if len(data) > FROZEN_FILE_LIMIT:
                 raise CodedError("frozen-file-too-large", f"{name} is {_megabytes(len(data))}; the limit is {_megabytes(FROZEN_FILE_LIMIT)} per file")
@@ -138,13 +138,12 @@ class Candidate:
                 exclude: tuple[str, ...] = ()) -> Candidate:
         """Read the skill files under `root`. Skip git-ignored files, VCS metadata, bytecode caches, `evals/`, and `exclude`.
 
-        A git-ignored archive of a declared wedge target is not skipped: the skill runs it.
-
-        A binary, non-UTF-8, or over-`TEXT_FILE_LIMIT` file, or a test file (`is_test_file`) other than a contract surface file, becomes frozen bytes.
+        Keep declared wedge archives. Freeze binary files, non-UTF-8 files, oversized text, and tests other than declared surface files.
         """
         if root.is_symlink():
             raise ValueError("candidate must not contain symlinks")
         surface = contract.surface if contract is not None else None
+        companion_guides: set[str] = {f"{key}/SKILL.md" for key in surface.companion_keys} if surface else set()
         trees = [(root, "")] + [(path, f"{SIBLING_PREFIX}{name}/") for path, name in sibling_trees(root, surface.companions if surface else ())]
         files: dict[str, str] = {}
         frozen: dict[str, bytes] = {}
@@ -168,8 +167,9 @@ class Candidate:
                         raise CodedError("frozen-file-too-large", f"{name} is {_megabytes(path.stat().st_size)}; "
                                          + f"the limit is {_megabytes(FROZEN_FILE_LIMIT)} per file")
                     data = path.read_bytes()
-                    text = as_text(data)
-                    if text is None or (is_test_file(posix) and not (contract is not None and contract.surface_fixed(name))):
+                    freeze_test = (is_test_file(posix) and name not in companion_guides
+                                   and not (contract is not None and contract.surface_fixed(name)))
+                    if freeze_test or (text := as_text(data)) is None:
                         frozen[name] = data
                     else:
                         files[name] = text
