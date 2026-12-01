@@ -13,6 +13,7 @@ from skillz_experiments._gate_files import expand_gates
 from skillz_experiments.gate import Statistics
 
 LOCATION = "evals/autoimprove.json"
+INVOCATION = "Use the {skill} skill at {path}."  # The default invocation: plain language, no host syntax such as `/name` or `$name`.
 GraderType = Literal["exact-json", "judge", "command", "hybrid", "audit", "journey"]
 GRADERS = ("exact-json", "judge", "command", "hybrid", "audit", "journey")
 JUDGED = ("audit", "judge", "hybrid", "journey")
@@ -26,8 +27,7 @@ _TOOL = re.compile(TOOL_PATTERN)
 # is ASCII, so the parser matches ASCII too.
 HARNESS_PHRASE_PATTERN = r"\w[\s\S]*\s[\s\S]*\w"
 _HARNESS_PHRASE = re.compile(HARNESS_PHRASE_PATTERN, re.ASCII)
-CONTRACT_FIELDS = ("schema_version", "status", "skill", "invocation", "kinds", "helper", "editable", "surface", "statistics",
-                   "harness_phrases")
+CONTRACT_FIELDS = ("schema_version", "status", "skill", "invocation", "kinds", "helper", "editable", "surface", "statistics", "harness_phrases")
 GRADER_FIELDS = ("grader", "argv", "gate", "rubric", "capture")
 HELPER_FIELDS = ("path", "input", "fixtures")
 SURFACE_FIELDS = ("tools", "mcp_config", "agents", "companions")

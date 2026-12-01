@@ -29,6 +29,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 
 <!-- HALLOUMINATE:INDEX-START -->
 - [autoimprove-authoring-headroom](./autoimprove-authoring-headroom.md) — autoimprove-authoring-headroom: stop a run when the seed already saturates a family
+- [autoimprove-harness-neutral](./autoimprove-harness-neutral.md) — autoimprove-harness-neutral: each adapter declares its capabilities, and every stop message and doc table derives from them
 - [autoimprove-live-proof](./autoimprove-live-proof.md) — autoimprove-live-proof: the autoimprove journey promotes a planted-defect fix with a suggested CLI
 - [autoimprove-observability](./autoimprove-observability.md) — autoimprove-observability: trace a run, and let the judge see the task's evidence
 - [autoimprove-seed-signals](./autoimprove-seed-signals.md) — autoimprove-seed-signals: a command gate keeps its output tails and records a gate fault

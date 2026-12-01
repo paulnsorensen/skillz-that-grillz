@@ -28,7 +28,7 @@ ADAPTER_NAMES = {"claude", "codex"}
 ADAPTER_NAME_ALLOWED: dict[str, str] = {}
 CAPABILITY_PROBES = {
     "check_name", "check_candidate", "rejection", "credential_kind", "claude_sandbox", "refuses_claude_options",
-    "host_checks", "reuse_key", "resume", "run_facts", "adopt_login", "surface_tools"}
+    "host_checks", "reuse_key", "resume", "run_facts", "adopt_login", "surface_tools", "capabilities"}
 CREDENTIAL_NAMES = {"SUBSCRIPTION_LOGIN", "API_KEY", "UNVERIFIED_CREDENTIAL", "MISSING_CREDENTIAL"}
 
 
@@ -243,7 +243,7 @@ def test_the_barrels_export_exactly_the_contract_names() -> None:
     assert set(harness_barrel.__all__) == {
         "Configuration", "Harness", "EnvironmentDiffers", "BUILTIN_ADAPTERS", "CONFIGURED_SELECTIONS", "doctor",
         "host_report", "ClaudeOptions", "Effort", "NONO_REMOVED", "check_selection", "command_profile",
-        "configured_selection", "has_claude_sandbox", "refuses_claude_options", "seatbelt_environment", "stop_kind"}
+        "configured_selection", "run_with", "seatbelt_environment", "stop_kind", "supporting"}
     assert set(wrapper_barrel.__all__) == {"register"}
     assert set(evaluation_barrel.__all__) == {
         "CheckMemo", "CheckResult", "Reply", "Transcript", "answer_schema", "evaluate", "helper_failure", "task_tokens", "usage"}
