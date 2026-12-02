@@ -1499,6 +1499,8 @@ Registration and repo-local checks also report `not-applicable` outside a reposi
 Wedge checks report `not-applicable` when the project has no `pyproject.toml` or `uv.lock`, such as an installed copy of the skill.
 The command finds the repository root by walking up for `.git`.
 A repo-local skill lives under `.agents/skills/` and needs no README row.
+One host table gives the repo-local link checks. Each host without project `.agents/skills` discovery adds one `repo-local.<host>-symlink` check for its project skill directory.
+On 2026-11-29, Claude Code is the only such host, so `repo-local.claude-symlink` is the only link check.
 The wedge checks read `wedge.toml` and the first-party sources. They build nothing and use no network.
 They run when the skill has a `wedge.toml` or holds a `.pyz` file. A `wedge.toml` that is not valid gives one failed `wedge.own-targets` check. An unreadable target source also fails it.
 A foreign `.pyz` bundle is a `.pyz` file below the skill that no own target builds.

@@ -17,6 +17,8 @@ TOKEN_BUDGET = 5000
 NAME_LIMIT = 64
 DESCRIPTION_LIMIT = 1024
 LOCAL_ROOT = ".agents/skills"
+# Hosts that do not read project `.agents/skills`, each with the project skill directory it reads instead.
+PROJECT_LINKS = (("claude", ".claude/skills"),)
 # Spec fields plus the harness-layout.md matrix host extensions; tests pin this set and validate_skills.py to it.
 ALLOWED_KEYS = frozenset({
     "name", "description", "license", "compatibility", "metadata", "allowed-tools", "disable-model-invocation",
@@ -249,17 +251,14 @@ def _repository(context: _Context, package: Path, fields: dict[str, Field], root
                 internal[0] if internal else fields["metadata"].line if "metadata" in fields else None,
                 NOT_APPLICABLE if reason else PASS if internal else FAIL,
                 reason or ("metadata.internal is true" if internal else "metadata.internal: true not found"))
-    link = root / ".claude/skills" / package.name if root else None
-    status, detail = NOT_APPLICABLE, reason
-    if link is not None and not reason:
-        if not link.is_symlink():
-            status, detail = FAIL, "no symlink at .claude/skills/" + package.name
-        elif link.resolve() != package:
-            status, detail = FAIL, "symlink does not resolve to the skill"
-        else:
-            status, detail = PASS, "symlink resolves to the skill"
-    context.add("repo-local.claude-symlink", "repo-local",
-                os.path.relpath(link, package).replace(os.sep, "/") if link else ".claude/skills", None, status, detail)
+    for host, directory in PROJECT_LINKS:
+        link = root / directory / package.name if root else None
+        status, detail = (NOT_APPLICABLE, reason) if link is None or reason else \
+            (FAIL, f"no symlink at {directory}/{package.name}") if not link.is_symlink() else \
+            (FAIL, "symlink does not resolve to the skill") if link.resolve() != package else \
+            (PASS, "symlink resolves to the skill")
+        context.add(f"repo-local.{host}-symlink", "repo-local",
+                    os.path.relpath(link, package).replace(os.sep, "/") if link else directory, None, status, detail)
 
 
 def _wedge(context: _Context, package: Path) -> None:

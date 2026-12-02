@@ -9,6 +9,7 @@ from typing import cast
 
 import pytest
 
+from skillz_experiments import _facts
 from skillz_experiments._cli import main
 from skillz_experiments._facts import ALLOWED_KEYS, SCHEMA_VERSION
 from skillz_experiments._frontmatter import read_fields
@@ -222,6 +223,32 @@ def test_repository_checks_are_not_applicable_outside_a_repository(
     checks = run(make(tmp_path / ".agents/skills"), capsys)
     for check in ("registration.readme-row", "repo-local.internal-metadata", "repo-local.claude-symlink"):
         assert find(checks, check)["status"] == "not-applicable"
+
+
+@pytest.mark.ac("validation-harness-neutral:AC-4")
+def test_repo_local_link_check_covers_every_listed_host(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_facts, "PROJECT_LINKS", (*_facts.PROJECT_LINKS, ("other", ".other/skills")))
+    _repository(tmp_path, "")
+    package = make(tmp_path / ".agents/skills", skill("metadata:\n  internal: true\n"))
+    (tmp_path / ".claude/skills").mkdir(parents=True)
+    (tmp_path / ".claude/skills/demo").symlink_to("../../.agents/skills/demo")
+    other = find(run(package, capsys), "repo-local.other-symlink")
+    assert (other["status"], other["path"], other["detail"]) == (
+        "fail", "../../../.other/skills/demo", "no symlink at .other/skills/demo")
+    (tmp_path / ".other/skills").mkdir(parents=True)
+    (tmp_path / ".other/skills/demo").symlink_to("../../.agents/skills/demo")
+    checks = run(package, capsys)
+    assert find(checks, "repo-local.other-symlink")["status"] == "pass"
+    assert find(checks, "repo-local.claude-symlink")["status"] == "pass"
+
+
+@pytest.mark.ac("validation-harness-neutral:AC-4")
+def test_every_listed_link_host_has_a_contract_row() -> None:
+    contract = (LAYOUT.parent / "experiments.md").read_text()
+    assert dict(_facts.PROJECT_LINKS) == {"claude": ".claude/skills"}
+    for host, directory in _facts.PROJECT_LINKS:
+        assert f"| `repo-local.{host}-symlink` | `repo-local` | `{directory}/<name>` is not a symlink" in contract
 
 
 BLOCK_TEXT = "\n  Does a thing.\n  Use when asked.\n\n  Then more text.\n\n"
