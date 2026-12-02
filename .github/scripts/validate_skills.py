@@ -9,7 +9,7 @@ Per-file checks:
   trailing newline are tolerated.
 - Frontmatter parses as a YAML mapping.
 - Required keys present and non-empty: name, description.
-- Only spec-allowed keys (plus Claude Code extensions) are present.
+- Only spec fields and the host extensions of the harness-layout matrix are present.
 - name is kebab-case, 1-64 chars, no leading/trailing/consecutive hyphens.
 - name matches the parent directory name.
 - description is at most 1024 characters (Codex enforces this limit).
@@ -52,25 +52,43 @@ import yaml
 # and rich. A direct pin changes uv.lock, and the wedge example lock keys on it.
 from markdown_it import MarkdownIt
 
+# Spec fields plus the host extensions of the frontmatter matrix in
+# skills/skillz/references/harness-layout.md. Tests pin this set and the
+# audit-facts ALLOWED_KEYS (packages/skillz/src/skillz_experiments/_facts.py)
+# to that matrix, so both validators accept the same keys.
 ALLOWED_KEYS = {
+    # Agent Skills spec
     "name",
     "description",
     "license",
     "compatibility",
     "metadata",
     "allowed-tools",
-    "version",
-    "argument-hint",
+    # Claude Code, Cursor, OMP, OpenCode, Pi, Zed
     "disable-model-invocation",
+    # Claude Code
+    "disallowed-tools",
     "user-invocable",
-    # model, effort, and context are Claude-Code-only frontmatter keys; tolerated here
-    # because frontmatter is harness-scoped metadata, not portable body logic.
-    # The /skillz rubric requires model + effort on model-invoked skills.
+    "argument-hint",
+    "arguments",
+    "when_to_use",
     "model",
     "effort",
     "context",
     "agent",
+    "background",
     "hooks",
+    "shell",
+    # Claude Code, Cursor
+    "paths",
+    # OMP
+    "hide",
+    "enabled",
+    "globs",
+    "alwaysApply",
+    # Cursor
+    "icon",
+    "color",
 }
 
 NAME_RE = re.compile(r"^(?!-)(?!.*--)[a-z0-9-]{1,64}(?<!-)$")
