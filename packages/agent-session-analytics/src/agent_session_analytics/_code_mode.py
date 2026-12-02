@@ -5,14 +5,14 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-# Skip simple literals and comments before matching a direct tools.name call.
+# Skip literals, comments, and spaced qualifiers. A spread token is not a qualifier.
 _SITE = re.compile(
     r"""(?P<skip>
-        //[^\n]*|/\*[\s\S]*?\*/|\.\s+tools\s*\.
-        | '(?:\\.|[^'\\])*'
-        | "(?:\\.|[^"\\])*"
-        | `(?:\\.|[^`\\])*`
-    )|(?<![\w.$])tools\s*\.\s*(?P<name>[A-Za-z_$][\w$]*)\s*\(""",
+        //[^\n]*|/\*[\s\S]*?\*/|(?<!\.\.)\.\s+tools\s*\.
+        | '(?:\\(?:\r\n|[\s\S])|[^'\\\r\n])*'
+        | "(?:\\(?:\r\n|[\s\S])|[^"\\\r\n])*"
+        | `(?:\\[\s\S]|[^`\\])*`
+    )|(?:(?<=\.\.\.)|(?<![\w.$]))tools\s*\.\s*(?P<name>[A-Za-z_$][\w$]*)\s*\(""",
     re.VERBOSE,
 )
 
