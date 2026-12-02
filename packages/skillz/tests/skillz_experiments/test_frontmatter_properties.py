@@ -1,6 +1,6 @@
 """Property-based checks of the frontmatter readers, with inputs that Hypothesis generates.
 
-`read_frontmatter` is the shared reader. `_facts._frontmatter` reads the same block for the rubric checks, and
+`read_frontmatter` is the shared reader. `read_fields` reads the same block for the audit-facts rubric checks, and
 `_settings._frontmatter_name` reads its `name:` field. The locked workspace environment holds PyYAML, so PyYAML is
 the reference on the YAML subset that the readers claim.
 """
@@ -13,8 +13,7 @@ import yaml
 from hypothesis import given
 from hypothesis import strategies as st
 
-from skillz_experiments._facts import _frontmatter as facts_frontmatter  # pyright: ignore[reportPrivateUsage]
-from skillz_experiments._frontmatter import read_frontmatter
+from skillz_experiments._frontmatter import read_fields, read_frontmatter
 from skillz_experiments.harness._claude._settings import _frontmatter_name  # pyright: ignore[reportPrivateUsage]
 
 # No character that `str.splitlines` breaks on, so each drawn string stays on one line. The text mixes Unicode runs
@@ -32,6 +31,8 @@ def _texts(excluded: str) -> st.SearchStrategy[str]:
 LINE = _texts("")
 KEYS = st.from_regex(r"[A-Za-z_][A-Za-z0-9_-]{0,11}", fullmatch=True)
 SEPARATORS = st.sampled_from(["", " ", "  ", "\t"])
+# YAML needs a space after the colon of a key with a value; `read_fields` refuses `key:value`, as YAML does.
+YAML_SEPARATORS = st.sampled_from([" ", "  ", "\t"])
 # A plain value has no `#`, so only the drawn comment is a comment, and it does not open a quote, a collection,
 # or a block scalar.
 PLAIN = _texts("#").map(str.strip).filter(lambda value: value[:1] not in ("'", '"', "[", "{", "|", ">"))
@@ -125,7 +126,7 @@ def _shared_fields(draw: st.DrawFn) -> tuple[list[str], frozenset[str]]:
     literal: set[str] = set()
     for key in draw(st.lists(KEYS, unique=True, max_size=5)):
         if draw(st.booleans()):
-            lines.append(f"{key}:{draw(SEPARATORS)}{draw(_scalars())[0]}")
+            lines.append(f"{key}:{draw(YAML_SEPARATORS)}{draw(_scalars())[0]}")
         else:
             literal.add(key)
             rows = draw(st.lists(LINE.map(str.strip), max_size=4))
@@ -214,8 +215,9 @@ def test_the_audit_reader_agrees_with_the_reader_on_one_line_fields_and_literal_
         case: tuple[list[str], frozenset[str]]) -> None:
     rows, literal = case
     lines = ["---", *rows, "---"]
-    fields = facts_frontmatter(lines, len(lines) - 1)
+    fields, unreadable = read_fields(lines, len(lines) - 1)
 
+    assert unreadable == []
     assert {key: field.text().strip() if key in literal else field.text() for key, field in fields.items()} == \
         read_frontmatter("\n".join(lines))
 
@@ -240,4 +242,4 @@ def test_a_plain_value_that_continues_on_indented_lines_reads_as_one_line(
     fields = read_frontmatter("\n".join(lines))
 
     assert fields == {key: " ".join([first, *(word for _, word, _ in rest)]), "after": after[1]}
-    assert facts_frontmatter(lines, len(lines) - 1)[key].text() == fields[key]
+    assert read_fields(lines, len(lines) - 1)[0][key].text() == fields[key]

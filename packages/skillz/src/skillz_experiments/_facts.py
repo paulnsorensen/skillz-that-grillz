@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from skillz_experiments._cases import CodedError, repo_root
+from skillz_experiments._frontmatter import Field, child_line, read_fields
 from skillz_experiments.run import audit_targets
 
 SCHEMA_VERSION = 1
@@ -18,21 +19,18 @@ DESCRIPTION_LIMIT = 1024
 LOCAL_ROOT = ".agents/skills"
 # Hosts that do not read project `.agents/skills`, each with the project skill directory it reads instead.
 PROJECT_LINKS = (("claude", ".claude/skills"),)
-# Spec fields plus the Claude extensions; a test pins this set to the matrix in harness-layout.md.
+# Spec fields plus the harness-layout.md matrix host extensions; tests pin this set and validate_skills.py to it.
 ALLOWED_KEYS = frozenset({
-    "name", "description", "license", "compatibility", "metadata", "allowed-tools", "disallowed-tools",
-    "disable-model-invocation", "user-invocable", "argument-hint", "arguments", "model", "effort", "context",
-    "agent", "background", "hooks", "paths", "shell", "when_to_use",
+    "name", "description", "license", "compatibility", "metadata", "allowed-tools", "disable-model-invocation",
+    "disallowed-tools", "user-invocable", "argument-hint", "arguments", "when_to_use", "model", "effort", "context",
+    "agent", "background", "hooks", "shell", "paths", "hide", "enabled", "globs", "alwaysApply", "icon", "color",
 })
-TOP = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$")
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 LINK = re.compile(r"\[[^\]]*\]\(([^\s)]+)\)")
 SEPARATOR = re.compile(r"—|–|--|\s-\s|:(?=\s)")
 CONDITION = re.compile(
     r"\b(?:when|whenever|if|once|until|while|before|after|only|fires?|needs?|absent|selects?|flags?|opts?)\b", re.I)
 START_VERB = re.compile(r"(?:^|[;.])[\s`]*(?:read|load|use|run|open|consult)\b", re.I)
-COMMENT = re.compile(r"(?:^|\s+)#.*$")
-QUOTED = re.compile(r"^([\"'])(.*?)\1\s*(?:#.*)?$", re.S)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 SPAN = re.compile(r"(`{1,16}).+?\1")
 FLOW_INTERNAL = re.compile(r"[{,]\s*internal:\s*[\"']?true[\"']?\s*[,}]")
@@ -41,50 +39,11 @@ SKILL_DIR = re.compile(r"\$\{CLAUDE_SKILL_DIR\}")
 FILE_MENTION = re.compile(
     r"(?<![\w@])@(?:file\b|(?:\.{1,2}|~)/[\w./-]+|[\w-]+(?:/[\w.-]+)*\.(?:md|txt|json|ya?ml|toml|py|sh|js|ts|csv)\b)"
 )
-IMPLICIT_OFF = re.compile(r"^\s*allow_implicit_invocation:\s*false\s*(?:#.*)?$")
+IMPLICIT_OFF = re.compile(r"^allow_implicit_invocation:[ \t]+false(?:[ \t]+#.*)?$")
 INTERNAL = re.compile(r"^internal:\s*[\"']?true[\"']?\s*(?:#.*)?$")
 BARE_VARIABLE = re.compile(r"\s*(?:\$ARGUMENTS|\$\{CLAUDE_SKILL_DIR\})\s*")
-BLOCK_HEADERS = frozenset({">", ">-", "|", "|-"})
 
 PASS, FAIL, NOT_APPLICABLE = "pass", "fail", "not-applicable"
-
-
-@dataclass
-class _Field:
-    line: int
-    value: str
-    block: list[tuple[int, str]] = field(default_factory=lambda: [])
-
-    def text(self) -> str:
-        if self.value in BLOCK_HEADERS:
-            return self._block_scalar()
-        if self.value[:1] in (">", "|"):
-            return ("\n" if self.value[0] == "|" else " ").join(text for _, text in self.block)
-        parts = [self.value, *(text for _, text in self.block if self.value[:1] in ("'", '"') or not text.startswith("#"))]
-        if self.value[:1] in ("'", '"'):
-            joined = " ".join(parts)
-            quoted = QUOTED.match(joined)
-            return quoted[2] if quoted else joined
-        return " ".join(part for part in (COMMENT.sub("", part) for part in parts) if part)
-
-    def _block_scalar(self) -> str:
-        rows = [text for _, text in self.block]
-        while rows and not rows[-1].strip():
-            _ = rows.pop()
-        indent = min((len(row) - len(row.lstrip()) for row in rows if row.strip()), default=0)
-        rows = [row[indent:] for row in rows]
-        if self.value[0] == "|":
-            body = "\n".join(rows)
-        else:
-            body = ""
-            pending = 0
-            for row in rows:
-                if not row.strip():
-                    pending += 1
-                    continue
-                body += ("\n" * pending if pending else " " if body else "") + row
-                pending = 0
-        return body if self.value.endswith("-") or not body else body + "\n"
 
 
 @dataclass
@@ -105,21 +64,6 @@ def _read(path: Path) -> list[str]:
         raise ValueError(f"{path} must be UTF-8 text") from None
 
 
-def _frontmatter(lines: list[str], end: int) -> dict[str, _Field]:
-    fields: dict[str, _Field] = {}
-    current: _Field | None = None
-    for number, line in enumerate(lines[1:end], 2):
-        match = TOP.match(line)
-        if match:
-            current = _Field(number, match[2].strip())
-            fields[match[1]] = current
-        elif current is not None and current.value in BLOCK_HEADERS and (not line.strip() or line[0] in " \t"):
-            current.block.append((number, line.rstrip()))
-        elif line.strip() and line[0] in " \t" and current is not None:
-            current.block.append((number, line.strip()))
-    return fields
-
-
 def _first(lines: list[str], offset: int, *patterns: re.Pattern[str]) -> tuple[int, str] | None:
     for number, line in enumerate(lines, offset + 1):
         for pattern in patterns:
@@ -129,7 +73,7 @@ def _first(lines: list[str], offset: int, *patterns: re.Pattern[str]) -> tuple[i
     return None
 
 
-def _identity(context: _Context, fields: dict[str, _Field], directory: str) -> None:
+def _identity(context: _Context, fields: dict[str, Field], directory: str) -> None:
     name = fields.get("name")
     value = name.text() if name else ""
     line = name.line if name else None
@@ -145,32 +89,32 @@ def _identity(context: _Context, fields: dict[str, _Field], directory: str) -> N
     unknown = sorted(set(fields) - ALLOWED_KEYS)
     first = min((fields[key].line for key in unknown), default=None)
     context.add("frontmatter.known-keys", "portability.1", "SKILL.md", first, FAIL if unknown else PASS,
-                "unknown keys: " + ", ".join(unknown) if unknown else "all keys are spec or Claude fields")
+                "unknown keys: " + ", ".join(unknown) if unknown else "all keys are spec fields or listed host extensions")
 
 
-def _policy(context: _Context, fields: dict[str, _Field], package: Path, user_only: bool) -> None:
-    flag = fields.get("disable-model-invocation")
+def _policy(context: _Context, fields: dict[str, Field], package: Path, user_only: list[str]) -> None:
+    context.add("user-only.canonical-flag", "portability.3", "SKILL.md", fields[user_only[0]].line if user_only else None,
+                NOT_APPLICABLE if not user_only else FAIL if user_only == ["hide"] else PASS,
+                "skill is model-invoked" if not user_only else "hide: true needs disable-model-invocation: true"
+                if user_only == ["hide"] else "disable-model-invocation is true")
     sidecar = package / "agents/openai.yaml"
     exists = sidecar.is_file()
     context.add("sidecar.exists", "portability.3", "agents/openai.yaml", None,
                 NOT_APPLICABLE if not user_only else PASS if exists else FAIL,
                 "skill is model-invoked" if not user_only else "sidecar present" if exists else "sidecar missing")
-    off = _first(_read(sidecar), 0, IMPLICIT_OFF) if user_only and exists else None
-    context.add("sidecar.implicit-invocation-off", "portability.3", "agents/openai.yaml", off[0] if off else None,
+    off = child_line(_read(sidecar), "policy", IMPLICIT_OFF) if user_only and exists else None
+    context.add("sidecar.implicit-invocation-off", "portability.3", "agents/openai.yaml", off,
                 NOT_APPLICABLE if not (user_only and exists) else PASS if off else FAIL,
                 "needs a user-only skill with a sidecar" if not (user_only and exists)
-                else "allow_implicit_invocation is false" if off else "allow_implicit_invocation: false not found")
-    extras = sorted(key for key in ("model", "effort") if key in fields)
+                else "policy.allow_implicit_invocation is false" if off else "policy.allow_implicit_invocation: false not found")
+    extras = [key for key in ("model", "effort") if key in fields]
+    detail = ("sets " + " and ".join(extras) + "; hosts without these keys ignore them" if extras
+              else "sets neither model nor effort")
     context.add("model-policy.user-only", "portability.10", "SKILL.md",
-                min((fields[key].line for key in extras), default=flag.line if flag else None),
-                NOT_APPLICABLE if not user_only else FAIL if extras else PASS,
-                "skill is model-invoked" if not user_only
-                else "user-only skill sets " + ", ".join(extras) if extras else "user-only skill sets neither")
-    missing = sorted(key for key in ("model", "effort") if key not in fields)
+                min((fields[key].line for key in extras), default=fields[user_only[0]].line if user_only else None),
+                PASS if user_only else NOT_APPLICABLE, detail if user_only else "skill is model-invoked")
     context.add("model-policy.model-invoked", "portability.10", "SKILL.md", None,
-                NOT_APPLICABLE if user_only else FAIL if missing else PASS,
-                "skill is user-only" if user_only
-                else "model-invoked skill lacks " + ", ".join(missing) if missing else "model and effort are set")
+                NOT_APPLICABLE if user_only else PASS, "skill is user-only" if user_only else detail)
 
 
 def _code_free(lines: list[str]) -> list[str]:
@@ -281,7 +225,7 @@ def _scripts(context: _Context, package: Path, body: list[str], offset: int, pre
                     f"SKILL.md invokes `scripts/{relative}`" if hit else f"no SKILL.md line names `scripts/{relative}`")
 
 
-def _repository(context: _Context, package: Path, fields: dict[str, _Field], root: Path | None) -> None:
+def _repository(context: _Context, package: Path, fields: dict[str, Field], root: Path | None) -> None:
     relative = package.relative_to(root).as_posix() if root else ""
     local = relative.startswith(f"{LOCAL_ROOT}/")
     where = os.path.relpath(root / "README.md", package).replace(os.sep, "/") if root else "README.md"
@@ -339,7 +283,7 @@ def _wedge(context: _Context, package: Path) -> None:
                     f"`{name}` is a binary that no own wedge target builds")
 
 
-def _internal(fields: dict[str, _Field]) -> tuple[int, str] | None:
+def _internal(fields: dict[str, Field]) -> tuple[int, str] | None:
     metadata = fields.get("metadata")
     if metadata is None:
         return None
@@ -366,9 +310,11 @@ def audit_facts(directory: Path) -> dict[str, object]:
                         "SKILL.md needs frontmatter delimiters")
         else:
             end = lines.index("---", 1)
-            fields = _frontmatter(lines, end)
-            user_only = "disable-model-invocation" in fields and \
-                fields["disable-model-invocation"].text().lower() == "true"
+            fields, unreadable = read_fields(lines, end)
+            context.add("frontmatter.syntax", "layout.skill-file", "SKILL.md", unreadable[0] if unreadable else None,
+                        FAIL if unreadable else PASS, f"line {unreadable[0]} is not a supported `key: value` form"
+                        if unreadable else "every top-level line is a supported `key: value` form")
+            user_only = [key for key in ("disable-model-invocation", "hide") if key in fields and fields[key].is_true()]
             body = lines[end + 1:]
             _identity(context, fields, package.name)
             _policy(context, fields, package, user_only)
@@ -381,9 +327,5 @@ def audit_facts(directory: Path) -> dict[str, object]:
             _repository(context, package, fields, root)
     else:
         context.add("package.skill-file", "layout.skill-file", "SKILL.md", None, FAIL, "SKILL.md is missing")
-    context.checks.sort(key=lambda c: (str(c["path"]), str(c["id"]), _line_key(c["line"])))
+    context.checks.sort(key=lambda c: (str(c["path"]), str(c["id"]), c["line"] if isinstance(c["line"], int) else -1))
     return {"schema_version": SCHEMA_VERSION, "input": str(directory), "checks": context.checks}
-
-
-def _line_key(line: object) -> int:
-    return line if isinstance(line, int) else -1

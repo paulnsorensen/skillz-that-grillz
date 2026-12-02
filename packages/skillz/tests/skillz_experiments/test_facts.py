@@ -11,7 +11,8 @@ import pytest
 
 from skillz_experiments import _facts
 from skillz_experiments._cli import main
-from skillz_experiments._facts import ALLOWED_KEYS, SCHEMA_VERSION, _frontmatter  # pyright: ignore[reportPrivateUsage]
+from skillz_experiments._facts import ALLOWED_KEYS, SCHEMA_VERSION
+from skillz_experiments._frontmatter import read_fields
 
 LAYOUT = Path(__file__).resolve().parents[4] / "skills/skillz/references/harness-layout.md"
 DESCRIPTION = "Does a demo thing. Use when asked. Do NOT use for other things."
@@ -87,12 +88,6 @@ CASES: list[tuple[str, str, str, int | None, dict[str, object]]] = [
     ("no sidecar", "sidecar.exists", "agents/openai.yaml", None, {"text": USER_ONLY_SKILL}),
     ("sidecar allows implicit", "sidecar.implicit-invocation-off", "agents/openai.yaml", None,
      {"text": USER_ONLY_SKILL, "files": {"agents/openai.yaml": "policy:\n  allow_implicit_invocation: true\n"}}),
-    ("user-only model", "model-policy.user-only", "SKILL.md", 5,
-     {"text": skill(USER_ONLY + "model: sonnet\n"), "files": {"agents/openai.yaml": SIDECAR}}),
-    ("user-only effort", "model-policy.user-only", "SKILL.md", 5,
-     {"text": skill(USER_ONLY + "effort: low\n"), "files": {"agents/openai.yaml": SIDECAR}}),
-    ("model-invoked without effort", "model-policy.model-invoked", "SKILL.md", None,
-     {"text": skill("model: sonnet\n")}),
     ("large body", "body.token-estimate", "SKILL.md", None, {"text": skill(body=BODY + "x" * 20004 + "\n")}),
     ("nested reference", "references.nested", "references/guide.md", 3,
      {"files": {"references/guide.md": NESTED, "references/other.md": "# Other\n"},
@@ -140,6 +135,7 @@ def test_user_only_package_with_sidecar_passes(tmp_path: Path, capsys: pytest.Ca
     assert [c for c in checks if c["status"] == "fail"] == []
     assert find(checks, "sidecar.implicit-invocation-off")["line"] == 2
     assert find(checks, "model-policy.model-invoked")["status"] == "not-applicable"
+    assert find(checks, "user-only.canonical-flag")["status"] == "pass"
 
 
 def test_empty_package_reports_the_missing_skill_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -269,7 +265,7 @@ def test_block_scalar_description_is_read_in_full(
         tmp_path: Path, capsys: pytest.CaptureFixture[str], header: str, expected: str) -> None:
     text = skill(description=header + BLOCK_TEXT)
     lines = text.splitlines()
-    assert _frontmatter(lines, lines.index("---", 1))["description"].text() == expected
+    assert read_fields(lines, lines.index("---", 1))[0]["description"].text() == expected
     checks = run(make(tmp_path, text), capsys)
     assert find(checks, "description.length")["detail"] == f"{len(expected)} of at most 1024 characters"
     assert find(checks, "description.length")["line"] == 3
@@ -316,6 +312,17 @@ def test_inline_comment_does_not_hide_the_user_only_flag(tmp_path: Path, capsys:
     checks = run(make(tmp_path, text, {"agents/openai.yaml": SIDECAR}), capsys)
     assert find(checks, "model-policy.model-invoked")["status"] == "not-applicable"
     assert find(checks, "sidecar.exists")["status"] == "pass"
+
+
+@pytest.mark.ac("frontmatter-harness-neutral:AC-6")
+@pytest.mark.parametrize("files", [{}, {"agents/openai.yaml": SIDECAR}], ids=["no sidecar", "sidecar"])
+def test_omp_hide_flag_alone_is_a_user_only_skill_without_the_canonical_flag(
+        files: dict[str, str | None], tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    checks = run(make(tmp_path, skill("hide: true\n"), files), capsys)
+    assert find(checks, "model-policy.model-invoked")["status"] == "not-applicable"
+    assert find(checks, "sidecar.exists")["status"] == ("pass" if files else "fail")
+    hit = find(checks, "user-only.canonical-flag")
+    assert (hit["status"], hit["line"]) == ("fail", 4)
 
 
 def test_backtick_mention_of_another_reference_is_nested(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
