@@ -65,6 +65,15 @@ Rollout JSONL. Each line is `{timestamp, type, payload}`:
   `exec_command` copies `cmd`. Legacy `shell` argv arrays collapse to the
   `-lc`/`-c` payload (or a space-join).
   The `exec` custom tool's raw code-string argument becomes the command.
+  For a native Codex code-mode `exec`, staging also records each static direct
+  `tools.name(...)` site as a child in `tool_uses`. Literal `mcp__` names also
+  appear in `mcp_calls`. Child IDs use the wrapper ID and a 1-based source
+  ordinal; `parent_tool_use_id` links them to the wrapper. The wrapper keeps
+  the sole result. Child input, result, and error flags remain unknown.
+  This is a text heuristic, not a JavaScript parser. It skips simple quoted
+  strings, template strings, comments, and qualified lookalikes. It counts
+  source sites, not executions: loops and untaken branches still count.
+  Dynamic property access and template interpolation are not resolved.
 - `response_item / function_call_output` **and `custom_tool_call_output`** → a
   user `tool_result` block. (Dropping the custom outputs was the ~50%
   result-join gap — issue #704.) `tool_search_output` items have no matching
