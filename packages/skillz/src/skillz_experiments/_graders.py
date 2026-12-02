@@ -159,7 +159,7 @@ def require_viewer(task: object, judge_transport: object) -> None:
     if not isinstance(task, Sandbox):
         raise ValueError("a capture grader needs a task transport with a sandbox method")
     if not isinstance(judge_transport, Viewer):
-        raise ValueError("a capture grader needs a judge transport that can view files; use the claude harness")
+        raise ValueError("a capture grader needs a judge transport that can view files; use a judge adapter that declares capture")
 
 
 @contextmanager

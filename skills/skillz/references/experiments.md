@@ -53,10 +53,11 @@ Put `--out` outside the target skill directory.
 A `--out` directory inside the target skill stops with `out-inside-target` before any model call, at run start and on resume.
 Make it a private directory with `mktemp -d`. The run refuses a directory that other users can enter.
 
-```sh
+```bash
 SKILLZ=/absolute/path/to/installed/skillz
 OUT=$(mktemp -d)
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target /path/to/skill --out "$OUT" --model MODEL --harness claude --live
+HARNESS=(--harness claude)  # Or --harness codex, --harness-config FILE, or --harness command --command ARGV...
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target /path/to/skill --out "$OUT" --model MODEL "${HARNESS[@]}" --live
 ```
 
 Pass the same command again after each stop. Add the approval option that the stop names.
@@ -117,7 +118,7 @@ A failed check stops the run with `host-not-ready` before the case draft. The st
 When roles use more than one built-in harness, `checks` stays one flat list. Each check name carries the harness as a prefix, such as `codex:credential`.
 A `claude` role with its own `command` gets the host checks on that executable.
 The `credential` check names the kind: `subscription login`, `api key`, `unverified (macOS Keychain)`, or `missing`.
-Run `python3 "$SKILLZ/scripts/skillz-experiment.pyz" doctor --harness claude` to see the checks without a run.
+Run `python3 "$SKILLZ/scripts/skillz-experiment.pyz" doctor --harness NAME` (`claude` or `codex`) to see the checks without a run.
 Claude Code's own sandbox confines Bash commands.
 `--edit prose+cli` is the default. It also changes the helper scripts and the own wedge sources of the skill, in the same single search.
 A skill with no editable helper script, no own wedge source, and no usable `@new-cli` falls back to `--edit prose`.
@@ -164,7 +165,7 @@ Once any scored case uses a command or hybrid grader, this time applies to every
 Parallel calls share it. The estimate and the holdout gate reserve include it.
 The search shrinks so that the estimate fits the time cap. A value that is too large stops with `budget-unapproved`.
 The stops that ask for approval echo the options as `claude_options`.
-These three options apply only to `--harness claude`. The first run records them.
+These three options apply only to an adapter whose `run options` column in the adapter capability table of the harness reference says yes. The first run records them.
 `--min-gain N` and `--min-lower-bound N` set the floors of the gate. `--family-budget N` sets the regression budget of every family. `--max-token-increase-per-gain N`, `--min-token-saving N`, and `--max-quality-loss N` set the token rule. Each value must be at least 0. `--min-token-saving` must also be above 0 and below 1, and it needs `--max-quality-loss`. `--min-coverage N` sets the least share of planned holdout cases that must be scored, from 0 to 1. "Set promotion thresholds" describes them.
 When the run directory already holds a run, the same command resumes it. A resume needs no `--edit`, `--repeats`, `--seed`, Claude option, or threshold flag.
 A value that you pass on a resume must match the first run. The target skill directory must also match.
@@ -248,8 +249,8 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `brief-missing` | A journey case has no nonempty `brief`. | Add the brief to the case, then run again. |
 | `contract-surface` | The contract `surface` block is malformed, or `editable` names the MCP config, an agent, or a companion file. An agent file also needs a frontmatter `name` equal to its file stem. A candidate also stops when it changes the MCP config text or an agent name. | Fix the surface or `editable` in the contract, or fix the agent name. Then run again. |
 | `contract-surface-missing` | A file that the `surface` block names is missing from the skill, or the MCP config is not a JSON object with an `mcpServers` object. | Restore the file or fix the contract, then run again. |
-| `contract-surface-unsupported` | The contract `surface` declares a part that the task role cannot run. A Codex task role runs only the `Write`, `Edit`, and `MultiEdit` tools. A command task role runs no part. The message names each part. The run stops when the session opens, after the case and budget approvals. | Run with `--harness claude`, or remove the named parts from the `surface` block. |
-| `journey-unsupported` | A scored or also-evaluated kind uses the journey grader, and the task transport cannot hold a conversation. The run stops at prepare time, before the case approval. | Run with `--harness claude`, or pass `--kind task`. |
+| `contract-surface-unsupported` | The contract `surface` declares a part that the task role cannot run. A Codex task role runs only the `Write`, `Edit`, and `MultiEdit` tools. A command task role runs no part. The message names each part. The run stops when the session opens, after the case and budget approvals. | Run with an adapter that the message names, or remove the named parts from the `surface` block. |
+| `journey-unsupported` | A scored or also-evaluated kind uses the journey grader, and the task transport cannot hold a conversation. The run stops at prepare time, before the case approval. The message names each adapter that holds a conversation. | Run with an adapter that the message names, or pass `--kind task`. |
 | `journey-expected-invalid` | A journey `expected` is not an object, holds a key other than `must`, `must_not`, `questions`, `final_stop`, and `criteria`, holds a wrong type, an empty or repeated entry, or has neither a nonempty `must` nor a nonempty `must_not`. A frozen case of an older run can trigger it on resume. | Fix the case. For an older run, start a new run directory. |
 | `expected-missing` | A journey case has no `expected`. | Add the `expected` object. |
 | `case-criteria-missing` | A scored judged case (grader `judge`, `hybrid`, or `journey`) has no `expected.criteria`. | Draft the criteria with the criteria drafting reference that `SKILL.md` lists, then run again. |
@@ -259,7 +260,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `contract-unapproved` | The skill contract has `status` `draft`. | Ask the user to approve the contract, then set `approved`. |
 | `contract-unreadable` | `evals/autoimprove.json` is a symlink, a directory, or too large. | Replace it with a regular file, or remove it. |
 | `contract-audit-unsupported` | The scored kind uses the `audit` grader. | Choose another grader for that kind. |
-| `contract-capture-unsupported` | A kind declares `capture`, and the harness is not `claude`. | Run with `--harness claude`, or remove `capture`. |
+| `contract-capture-unsupported` | A kind declares `capture`, and the judge role cannot show capture files. The message names each adapter that can. | Run with an adapter that the message names, or remove `capture`. |
 | `contract-statistics-invalid` | The `statistics` value is not an object. Or it holds an unknown field, a negative value, or a value that is not a finite number (such as a bool or a string). Or `family_budgets` is not an object of numbers, or has an empty or blank name. Or `min_token_saving` is not `null` or a number above 0 and below 1. Or `min_coverage` is not a number from 0 to 1. | Fix the contract, then run again. |
 | `contract-family-unknown` | A `family_budgets` name matches no family in the case draft. The stop comes after the draft loads. | Fix the family name in the contract, or add the family to the draft. |
 | `run-schema-old` | The run directory comes from an older runner, or its recorded `statistics` lacks fields that a newer runner added. | Start a new run directory. |
@@ -1066,7 +1067,7 @@ It has git headers and paths relative to the repository root. Apply it from the 
 Only a changed wedge source must lie inside the repository root.
 A changed source path outside the repository root stops export with `export-path-escapes`.
 A skill-only change exports outside a repository.
-`doctor --harness claude` runs the free host checks without a run.
+`doctor --harness NAME` (`claude` or `codex`) runs the free host checks without a run.
 `self-test --preflight-only --model MODEL` checks the harness without a run.
 Pass `--harness-config FILE` to check a custom command adapter. The harness reference that `SKILL.md` lists describes it.
 
@@ -1181,7 +1182,7 @@ A `judge` or `hybrid` grader can also declare these fields:
   The judge workspace gets the files under `capture/`. The judge prompt lists their absolute paths, and the judge opens them with the Read tool.
   A non-zero exit, no files, a symlink, or a file that breaks a rule scores 0 with status `capture-failed` and skips the judge.
   The record then holds `capture_failure`, and `gate_diagnostic` holds its redacted text. After a successful capture, the record holds `capture_files`.
-  Only the `claude` harness supports `capture`. Other harnesses stop with `contract-capture-unsupported`.
+  Only an adapter whose `capture judge` column in the adapter capability table of the harness reference says yes supports `capture`. Other harnesses stop with `contract-capture-unsupported`.
   The capture runs in the OS sandbox of the task role, so `--sandbox-read` and `--sandbox-seconds` apply.
   On macOS the sandbox blocks all network access, loopback included, so a capture that starts a local server needs Linux.
 A judge answer that leaves out a criterion `id` or adds one scores 0 with status `evaluation-failed`.

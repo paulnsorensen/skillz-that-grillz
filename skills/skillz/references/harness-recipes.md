@@ -2,8 +2,11 @@
 
 Read this reference when the user wants to run experiments through Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, or Pi.
 Each recipe uses the `command` adapter. The harness reference describes the protocol.
-Facts come from vendor documentation read on 2026-10-11. Flags change between releases.
-Check each flag with `--help` before you rely on it.
+Facts come from vendor documentation read on 2026-10-11 and checked again on 2026-11-29. Flags change between releases.
+The Gemini CLI facts were checked against the `main` source (commit `60f8082b`) on 2026-11-30.
+Check each flag with `--help` before you rely on it. A fact that no vendor page or source file states is marked unverified.
+The runner stages each skill at `<workspace>/.agents/skills/<skill>`. Whether the harness then finds it depends on the adapter and its trust settings.
+For example, Pi in print mode skips a staged project skill without a trust decision (see the Pi recipe). The capability table in the harness reference lists what each adapter runs.
 
 ## Gemini CLI (reference wrapper, not verified live)
 
@@ -12,6 +15,10 @@ It reads one protocol request on stdin and writes one response on stdout.
 Fake-harness tests cover the wrapper, but no live Gemini CLI run has checked it (AC-16).
 Before you rely on it, run `self-test --preflight-only` with this recipe on a host that has Gemini CLI, a Google login, and a sandbox runtime.
 The sandbox probe checks the wrapper's own container or Seatbelt profile, not the Gemini CLI sandbox that `infer` uses.
+
+Account prerequisite: since 2026-06-18, Gemini CLI serves no requests for the free tier, Google AI Pro, or Google AI Ultra.
+It still serves a Gemini Code Assist Standard or Enterprise license, Google Cloud, and paid API keys (https://github.com/google-gemini/gemini-cli/discussions/27274).
+The runner passes no environment variables, so only a cached Google login of a supported account can work. The model-free preflight does not check the account tier.
 
 Create a private configuration file outside the skill:
 
@@ -40,7 +47,8 @@ A `node` binary must sit next to `gemini` or in a searched directory.
 - Headless flag: `gemini -p TEXT`. The wrapper sends the prompt on stdin and adds `-s`, `--approval-mode=yolo`, `-o stream-json`, and `-m MODEL`.
 - Sandbox: Gemini CLI native sandbox, selected with `GEMINI_SANDBOX`.
 - Skill directory: workspace `.agents/skills/`.
-- Login reuse: Gemini CLI reuses its cached Google login, the file `~/.gemini/oauth_creds.json`. The wrapper links this one file into a temporary home and copies no credential.
+- Login reuse: Gemini CLI keeps its cached Google login in `~/.gemini/oauth_creds.json` (`OAUTH_FILE` and `Storage.getOAuthCredsPath` in `packages/core/src/config/storage.ts`). It uses this file unless `GEMINI_FORCE_ENCRYPTED_FILE_STORAGE=true` (`packages/core/src/code_assist/oauth2.ts`). The wrapper links this one file into a temporary home and copies no credential. `GOOGLE_GENAI_USE_GCA=true` selects the Google login (`getAuthTypeFromEnv` in `packages/core/src/core/contentGenerator.ts`).
+- Folder trust: folder trust is on by default (`security.folderTrust.enabled ?? true` in `packages/cli/src/config/trustedFolders.ts`). A headless run in an untrusted folder stops with `FatalUntrustedWorkspaceError` (`docs/cli/trusted-folders.md`). `--skip-trust` or `GEMINI_CLI_TRUST_WORKSPACE=true` trusts the folder for one session (`packages/cli/src/config/config.ts`, `packages/core/src/utils/trust.ts`). The wrapper passes neither, and its temporary home holds no `trustedFolders.json`. See the known limits below.
 
 ### Sandbox runtime dependency
 
@@ -64,8 +72,8 @@ The runner also gives the wrapper no `TMPDIR`, so the wrapper checks the directo
 The temporary home links only `~/.gemini/oauth_creds.json`. It never links `settings.json`, `GEMINI.md`, extensions, or skill directories.
 The wrapper removes the home after each call. Gemini CLI reads its cached Google login from that file.
 The runner passes no environment variables, so an API key in the environment does not reach Gemini. Do not store an API key in a file for this purpose.
-The Gemini source mounts only a sanitized `settings.json` and the gcloud configuration into its container. It does not mount `oauth_creds.json`.
-Whether a cached login reaches a sandboxed `gemini` is therefore unverified on a live host. With rootless Podman, the temporary home can also hide the image store. This is unverified as well.
+The Gemini source mounts only a sanitized `settings.json` and the gcloud configuration into its container. The container does not receive `oauth_creds.json`: `SENSITIVE_SETTINGS_FILENAMES` in `packages/cli/src/utils/sandboxUtils.ts` lists it, and `start_sandbox` in `packages/cli/src/utils/sandbox.ts` mounts no credential file.
+A sandboxed `gemini` therefore finds no cached login file. Whether it can sign in another way is unverified on a live host. With rootless Podman, the temporary home can also hide the image store. This is unverified as well.
 
 #### What `infer` restricts
 
@@ -75,7 +83,7 @@ The probe does not run `infer`. Gemini CLI starts the `infer` sandbox itself, an
 - `SANDBOX_FLAGS` carries `--cap-drop ALL`, `--security-opt no-new-privileges`, `--pids-limit 256`, `--memory 2g`, and a `--label` that the wrapper uses to find the container.
 - `SANDBOX_MOUNTS` mounts `.agents` read-only.
 - `DOCKER_CONFIG` is passed so the container runtime finds its configuration.
-- `TMPDIR` names a private temporary directory for each call. Gemini gives its sandbox write access to the temporary directory, so other trials under `/tmp` stay out of reach in the container. On macOS the Seatbelt profile denies reads below `/private/var/folders` and `/private/tmp`. It then allows reads of the workspace, the private temporary directory, the cache directory, and the call's HOME. Check the container mount with `docker inspect` during the AC-16 run.
+- `TMPDIR` names a private temporary directory for each call. A Linux container gets no host temporary directory: Gemini mounts only a private `gemini-sandbox-*` directory, which it makes under `TMPDIR`, at `/home/node/.gemini` (`start_sandbox` in `packages/cli/src/utils/sandbox.ts`). On macOS, Gemini makes a `gemini-sandbox-*` directory under `TMPDIR` and gives it to the sandbox as its `TMPDIR`. The private `TMPDIR` keeps these directories out of the shared `/tmp`. On macOS the Seatbelt profile denies reads below `/private/var/folders` and `/private/tmp`. It then allows reads of the workspace, the private temporary directory, the cache directory, and the call's HOME. Check the container mount with `docker inspect` during the AC-16 run.
 - On macOS, `SEATBELT_PROFILE` selects the custom profile `.gemini/sandbox-macos-skillz.sb`. It copies upstream `strict-open`. It denies content reads of sibling temp dirs under `/private/var/folders` and `/private/tmp`, and keeps metadata reads. It also adds a write deny for `.agents`. This is unverified on a live host.
 
 The wrapper cannot enforce these restrictions:
@@ -88,22 +96,39 @@ The tool-event mapping is also unverified until AC-16 runs. The wrapper reads th
 
 - `run_shell_command` becomes `sh -c COMMAND`.
 - `read_file` becomes `cat FILE_PATH`.
-- The exit code comes from the last `Exit Code: N` line of the shell output. Whether the stream-json `output` field carries that line is unverified.
+- The exit code comes from the last `Exit Code: N` line of the shell output. Without `--debug`, Gemini does not print that line in the stream-json `output` field (see the known limits below).
 - A shell `tool_result` with a numeric `Exit Code: N` line gives exit code N. If the status is not `success` and N is 0, the exit code is 1. A line that is not a number gives exit code 1.
 - A `tool_result` with status `success` and no such line gives exit code 0. With any other status and no such line, the exit code is 1.
 - A call without a result, a call of another tool, or an event of another shape adds nothing. With no usable event the trace is empty, and graders that need command traces score such runs as unloaded.
 
 The macOS Seatbelt path and the token field names are unverified on a live host.
 Record the live check from the preflight command above before you trust a run.
-These facts come from the Gemini CLI documentation and source, read on 2026-10-11.
+These facts come from the Gemini CLI documentation and source, read on 2026-10-11 and on 2026-11-30.
 They cover the event and tool names, the `SANDBOX_*` variables, and the `SEATBELT_PROFILE` values.
 They also cover the `-p` and stdin behavior and `skills list`.
+
+#### Known limits of the bundled wrapper
+
+The Gemini CLI source shows three defects in `wrapper/_gemini.py`. No live run has confirmed them. Expect each to fail or mislead an AC-16 run.
+
+- Exit code: `_exit_code` reads `Exit Code: N` from the stream-json `tool_result.output`. That field is the shell tool's `returnDisplay` (`packages/cli/src/nonInteractiveCli.ts`). Without `--debug`, `returnDisplay` is the raw output, or `Command exited with code: N` when the output is empty (`packages/core/src/tools/shell.ts`). The wrapper then reports exit code 0 for a failed command whose status is `success`.
+- Folder trust: `_infer` passes neither `--skip-trust` nor `GEMINI_CLI_TRUST_WORKSPACE=true`. Folder trust is on by default, and the temporary home holds no trust decision, so a headless `infer` in the runner workspace can stop with `FatalUntrustedWorkspaceError` (`packages/core/src/utils/trust.ts`, `docs/cli/trusted-folders.md`).
+- User mapping: `SANDBOX_FLAGS` drops all capabilities. On Debian, Ubuntu, Fedora, Arch, SUSE, and NixOS hosts, Gemini starts its container as root and maps the host user with `groupadd`, `useradd`, and `su` (`shouldUseCurrentUserInSandbox` in `packages/cli/src/utils/sandboxUtils.ts`, `start_sandbox` in `packages/cli/src/utils/sandbox.ts`). Without `CAP_SETUID` and `CAP_SETGID`, that switch can fail, so `infer` can exit before the model runs.
+
+Sources:
 
 - https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/sandbox.md
 - https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md
 - https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md
+- https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md
 - https://github.com/google-gemini/gemini-cli/blob/main/packages/cli/src/utils/sandbox.ts
+- https://github.com/google-gemini/gemini-cli/blob/main/packages/cli/src/utils/sandboxUtils.ts
+- https://github.com/google-gemini/gemini-cli/blob/main/packages/cli/src/nonInteractiveCli.ts
+- https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/tools/shell.ts
+- https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/utils/trust.ts
+- https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/config/storage.ts
 - https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/output/types.ts
+- https://github.com/google-gemini/gemini-cli/discussions/27274
 
 ## Other harnesses
 
@@ -113,31 +138,33 @@ The runner probe checks the `sandbox` operation only. It does not check the sand
 
 ### GitHub Copilot CLI
 
-- Headless flag: `copilot -p PROMPT` (long form `--prompt`), which exits after the prompt.
-- Sandbox: built-in sandbox with a proxy certificate authority (`copilot help sandbox`, `copilot sandbox ca`). The Linux platform list is unverified.
-- Skill directory: project `.agents/skills/`.
-- Login reuse: `copilot login` stores the token in the system credential store. Without one, it uses `~/.copilot/` (or `COPILOT_HOME`). A token in `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` also works. The runner passes no environment variables to the wrapper.
+- Headless flag: `copilot -p PROMPT` (long form `--prompt`), which exits after the prompt. `--output-format json` prints JSONL. The docs give an event schema only for `workflow run`.
+- Sandbox: built-in sandbox with a proxy certificate authority (`copilot help sandbox`, `copilot sandbox ca`). `copilot help sandbox` lists the Linux prerequisites.
+- Skill directory: project `.agents/skills/`. `/NAME` invokes a skill.
+- Login reuse: `copilot login` stores the token in the system credential store. Without one, it uses `~/.copilot/` (or `COPILOT_HOME`). A token in `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` also works, but a classic `ghp_` token does not. The runner passes no environment variables to the wrapper.
 
 ### Cursor CLI
 
-- Headless flag: `agent -p` (print mode). Add `--force` to apply file changes. Use `--output-format` to choose the output shape.
-- Sandbox: Landlock on Linux with a Bubblewrap fallback. It covers shell commands only. The agent can rerun a failed command outside the sandbox after review. Check the run mode before you trust it.
-- Skill directory: project `.agents/skills/` and `.cursor/skills/`.
+- Headless flag: `agent -p` (print mode). Add `--force` to apply file changes. `--output-format text|json|stream-json` needs `-p`.
+- Sandbox: Landlock and seccomp on Linux (kernel 6.2 or later). `--sandbox enabled|disabled` selects it, and `agent sandbox run` runs one command in it. It covers shell commands only. The agent can rerun a failed command outside the sandbox after review. Check the run mode before you trust it.
+- Skill directory: `.cursor/skills/`. Whether the CLI also loads `.agents/skills/` is unverified on 2026-11-29.
 - Login reuse: the docs show `CURSOR_API_KEY` for scripts. Headless reuse of a subscription login is unverified.
 
 ### OpenCode
 
-- Headless flag: `opencode run MESSAGE`, with `-m provider/model`.
+- Headless flag: `opencode run MESSAGE`, with `-m provider/model`. `--format json` prints JSONL events.
+  Without `--auto`, the run rejects every permission request. `--auto` approves each request that the configuration does not deny.
 - Sandbox: none found in the documentation. Run it inside an outer sandbox, such as a container with no network.
-- Skill directory: project `.agents/skills/<name>/SKILL.md`. OpenCode also walks up to the git worktree root and loads user skills from `~/.agents/skills/`.
-- Login reuse: `opencode auth login` stores credentials in `~/.local/share/opencode/auth.json`. Mount that file read-only into the outer sandbox only if you accept the exposure.
+- Skill directory: project `.agents/skills/<name>/SKILL.md`, `.opencode/skills/`, and `.claude/skills/`. OpenCode searches up to the filesystem root and loads user skills from `~/.agents/skills/`. The model loads a skill by its ID, or the user writes `@ID`.
+- Login reuse: OpenCode 2 stores credentials in a `credential` table in its database. It imports the legacy `~/.local/share/opencode/auth.json` once. Mount the credential store read-only into the outer sandbox only if you accept the exposure.
 
 ### Pi
 
 - Headless flag: `pi --print PROMPT` (short `-p`). Use `--mode json` for structured output.
 - Sandbox: none found in the documentation. Run it inside an outer sandbox. The Pi containerization guide warns that mounting `~/.pi/agent` exposes credentials.
-- Skill directory: project `.agents/skills/`, found from the working directory up to the repository root.
-- Login reuse: `/login` saves the credential in `auth.json` under `~/.pi/agent` (`PI_CODING_AGENT_DIR` moves it). The guide advises against a real credential inside the sandbox. Use a placeholder token where the sandbox tool supports one.
+- Skill directory: project `.agents/skills/`, found from the working directory up to the repository root. In print and JSON mode, Pi skips project skills unless you pass `--approve` or set `defaultProjectTrust: always`. `/skill:NAME` forces a skill.
+- Login reuse: `/login` saves the credential under `~/.pi/agent` (`PI_CODING_AGENT_DIR` moves it). The file name `auth.json` is unverified on 2026-11-29. The guide advises against a real credential inside the sandbox. Use a placeholder token where the sandbox tool supports one.
+- Source: the project moved from `badlogic/pi-mono` to `earendil-works/pi`.
 
 ## Limits
 
@@ -160,4 +187,4 @@ The tag is mutable, so a new image can change the probe result. Pass `--image` w
 The protocol has no field for evidence, so the wrapper cannot record the image ID or the `gemini --version` output.
 Record both by hand next to the run: `docker image inspect --format '{{.Id}}' IMAGE` and `gemini --version`.
 The runner rejects a sandbox response over 1 MB. A probe or helper that prints more output fails with that limit.
-The login reuse is unverified (AC-16): a cached subscription login may not reach the sandboxed `gemini`.
+The login reuse is unverified (AC-16): the Gemini container receives no `oauth_creds.json`, so a cached login may not reach the sandboxed `gemini`.

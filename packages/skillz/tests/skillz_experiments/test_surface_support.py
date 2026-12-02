@@ -38,7 +38,8 @@ def _refusal(tmp_path: Path, document: dict[str, object], surface: Surface) -> s
     with pytest.raises(CodedError) as caught:
         _ = _harness(tmp_path, document, surface)
     assert caught.value.code == "contract-surface-unsupported"
-    assert str(caught.value).endswith("; the claude harness runs every part, so run with --harness claude")
+    assert str(caught.value).endswith(f"; {_roles.surface_hint(surface)}")
+    assert str(caught.value).endswith("; run with --harness claude")
     return str(caught.value)
 
 

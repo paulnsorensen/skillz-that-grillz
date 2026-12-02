@@ -29,10 +29,12 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 
 <!-- HALLOUMINATE:INDEX-START -->
 - [autoimprove-authoring-headroom](./autoimprove-authoring-headroom.md) — autoimprove-authoring-headroom: stop a run when the seed already saturates a family
+- [autoimprove-harness-neutral](./autoimprove-harness-neutral.md) — autoimprove-harness-neutral: each adapter declares its capabilities, and every stop message and doc table derives from them
 - [autoimprove-live-proof](./autoimprove-live-proof.md) — autoimprove-live-proof: the autoimprove journey promotes a planted-defect fix with a suggested CLI
 - [autoimprove-observability](./autoimprove-observability.md) — autoimprove-observability: trace a run, and let the judge see the task's evidence
 - [autoimprove-seed-signals](./autoimprove-seed-signals.md) — autoimprove-seed-signals: a command gate keeps its output tails and records a gate fault
 - [autoimprove-useful-answer](./autoimprove-useful-answer.md) — autoimprove-useful-answer: a stopped baseline answers a diagnosis, and a missing fixture stops before a call
+- [creation-harness-neutral](./creation-harness-neutral.md) — creation-harness-neutral: skill creation names no host as the unstated default
 - [fromargs-benefit-smoke](./fromargs-benefit-smoke.md) — fromargs-benefit-smoke: autoimprove writes its own eval and ships a fromargs CLI
 - [fromargs-cli-library](./fromargs-cli-library.md) — fromargs-cli-library: fromargs public contract
 - [frontmatter-harness-neutral](./frontmatter-harness-neutral.md) — frontmatter-harness-neutral: no host is the default in the frontmatter rules

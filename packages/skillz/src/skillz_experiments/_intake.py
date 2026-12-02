@@ -13,7 +13,7 @@ from typing import cast
 from skillz_experiments._cases import (
     JOURNEY_FIELDS, CodedError, Fixture, Journey, Split, case_criteria, journey_of, loads_untrusted, mapping, string, text_map,
 )
-from skillz_experiments._contract import LOCATION, RUBRIC_GRADERS, Contract, Grader, load_contract, parse
+from skillz_experiments._contract import INVOCATION, LOCATION, RUBRIC_GRADERS, Contract, Grader, load_contract, parse
 from skillz_experiments._evals_format import EVAL_KINDS, SOURCES, TASK_FIXTURE, regression_of
 from skillz_experiments._frontmatter import skill_frontmatter as skill_frontmatter
 from skillz_experiments._records import approval_digest, share_files, write_cases
@@ -421,5 +421,5 @@ def intake_contract(target: Path) -> Contract:
     if os.path.lexists(target / LOCATION):
         return load_contract(target)
     name = cast(str, skill_facts(target)["name"])
-    built = Contract(name, f"${name}", {"task": Grader("judge", rubric=TASK_RUBRIC)}, source="intake")
+    built = Contract(name, INVOCATION, {"task": Grader("judge", rubric=TASK_RUBRIC)}, source="intake")
     return parse(built.data(), "intake")

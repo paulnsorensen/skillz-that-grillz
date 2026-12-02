@@ -504,7 +504,7 @@ OFFLOAD = SKILL_DIR / "references/offload.md"
 WEDGE_BRIEF = SKILL_DIR / "references/wedge-brief.md"
 EXPERIMENTS = SKILL_DIR / "references/experiments.md"
 ADD_NAME = ("1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, "
-            "and no collision in `skills/`, `~/.claude/skills`, `~/.agents/skills`.")
+            "and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.")
 ADD_EVALS = ("Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger. "
              "Draft at least three task cases from the purpose and the Flow. "
              "Give each task case `assertions` that a grader can check in the output.")
@@ -578,7 +578,7 @@ def test_mode_steps_keep_the_invariant_that_the_fixture_depends_on() -> None:
 
 
 MUTATIONS = [
-    ("add", "Mode: add", ADD_NAME, ", and no collision in `skills/`, `~/.claude/skills`, `~/.agents/skills`", ""),
+    ("add", "Mode: add", ADD_NAME, " or in a tree of `references/harness-layout.md § Layout`", ""),
     ("add", "Mode: add", ADD_EVALS, "Draft at least three task cases", "Draft a task case"),
     ("improve", "Mode: improve", IMPROVE_SHOW, "before the first edit, ", "after the edits, "),
     ("improve", "Mode: improve", IMPROVE_AUDIT, "Otherwise run `audit` steps 1-3.", "Otherwise run the shared protocol."),
