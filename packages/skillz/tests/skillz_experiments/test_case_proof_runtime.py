@@ -175,7 +175,7 @@ def test_path_lookup_uses_a_clean_environment_and_keeps_argv_tokens(tmp_path: Pa
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     executable = bin_dir / "proof-tool"
-    _ = executable.write_text("#!/usr/bin/env python3\nimport json, os, sys\n" +
+    _ = executable.write_text(f"#!{sys.executable}\nimport json, os, sys\n" +
                               "print(json.dumps({'score': int(sys.argv[1] == 'a b' and 'SECRET' not in os.environ)}))\n")
     executable.chmod(0o755)
     workspace = tmp_path / "workspace"
