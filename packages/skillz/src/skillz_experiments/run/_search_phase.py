@@ -16,13 +16,14 @@ from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._match import matches
 from skillz_experiments.run._plan import VALIDATION_REPEATS, repeat_indices
 from skillz_experiments.run._outcomes import (
-    case_ids, fault_reason, failed_outcome, is_failed, is_unscored, mean_tokens, reflection_fault, repeat_feedback,
-    search_fault, stall_observations,
+    case_ids, fault_reason, failed_outcome, is_failed, mean_tokens, reflection_fault, repeat_feedback, search_fault,
 )
+from skillz_experiments.run._phase_record import PhaseRecord
 from skillz_experiments.run._record_fields import field, int_field, recorded_rejections
 from skillz_experiments.run._reflections import ReflectionLog
 from skillz_experiments.run._state import RunState
-from skillz_experiments.search import FOCUS_REASON, HYPOTHESIS, NOTES, Denylist, Edit, Progress, Signal, assess
+from skillz_experiments.run._token_objective import TokenObjective, prompt_feedback
+from skillz_experiments.search import FOCUS_REASON, HYPOTHESIS, NOTES, Denylist, Edit, Progress
 from skillz_experiments.search import accept as accept_proposal
 from skillz_experiments.search import attempts as build_attempts
 from skillz_experiments.search import check as check_leakage
@@ -67,6 +68,8 @@ class SearchPhase:
         # The attempts of compatible earlier runs that `search` receives. They feed the prompt only, never the stall signal.
         self.earlier: tuple[Mapping[str, object], ...] = ()
         self.leak_rejections = recorded_rejections(state.record)
+        self.tokens = TokenObjective(state, self.search_outcomes)
+        self.phases = PhaseRecord(state)
 
     def search_outcomes(self) -> list[dict[str, object]]:
         """Return the recorded search evaluations on train and validation cases."""
@@ -107,17 +110,10 @@ class SearchPhase:
         spent = int_field(mapping(field(estimate, "headroom")), "outcomes") + validation
         return search_allowance(int_field(estimate, "metric_calls"), validation) + spent
 
-    def _stall(self) -> Signal:
-        """Return the stall signal that the recorded outcomes give. The caller holds the lock."""
-        validation = {case.identifier for case in self._state.cases_for("validation")}
-        cheaper = self._state.record.get("objective") == "tokens"
-        return assess(stall_observations(self._state.outcomes, validation, VALIDATION_REPEATS, cheaper=cheaper),
-                      band=self._state.statistics.min_gain)
-
     def stalled(self) -> bool:
         """Return whether the stall signal is at `stop`. GEPA calls this before each iteration."""
         with self._state.lock:
-            return self._stall().level == "stop"
+            return self.phases.stall().level == "stop"
 
     def share_spent(self, allowance: int) -> bool:
         """Return whether the live search evaluations of this search reach `allowance`. GEPA checks it before each iteration."""
@@ -206,31 +202,13 @@ class SearchPhase:
         candidate = self._admit(components)
         if not isinstance(candidate, Candidate):
             request = self._denylist.harness.mask(case.request)
-            return 0.0, {"task_correct": 0.0, "request": request, "case_id": case.identifier} | candidate
+            return self.tokens.result(case, 0.0, {"task_correct": 0.0, "request": request, "case_id": case.identifier} | candidate)
         with state.lock:
             self._identities[digest(components)] = candidate.identity
         results = [self._run(candidate, case, repeat) for repeat in repeat_indices(case.split)]
         if state.record.get("val_policy", "full") != "subset":
             Leaderboard(state).keep_if_best(candidate, case)
-        score, feedback = repeat_feedback(results, case, self._denylist.harness, candidate)
-        return score, feedback if is_unscored(feedback) else feedback | self._token_fields(case, results)
-
-    def _token_fields(self, case: Case, results: Sequence[Mapping[str, object]]) -> dict[str, object]:
-        """Return the task tokens of `case` and the incumbent mean on it, when the run sets a token rule.
-
-        `task_tokens` is the mean over the scored outcomes in `results`. `incumbent_task_tokens` is the mean over the
-        scored search outcomes of the incumbent on `case`. A field with an unknown count stays out.
-        """
-        state = self._state
-        if not state.statistics.token_rule:
-            return {}
-        with state.lock:
-            incumbent = Leaderboard(state).best_identity()
-            theirs = [item for item in self.search_outcomes() if matches(item, candidate=incumbent, case_id=case.identifier)]
-        means = {"task_tokens": results, "incumbent_task_tokens": theirs}
-        found = {name: mean_tokens([task_tokens(item) for item in items if not is_failed(item)])
-                 for name, items in means.items()}
-        return {name: value for name, value in found.items() if value is not None}
+        return self.tokens.result(case, *repeat_feedback(results, case, self._denylist.harness, candidate), results)
 
     def _run(self, candidate: Candidate, case: Case, repeat: int | None) -> dict[str, object]:
         """Return the recorded outcome of one run, else score it live. A provider failure records a failed outcome."""
@@ -312,7 +290,7 @@ class SearchPhase:
                 # GEPA retries a failed proposal once. The retry must not run a second reflection call.
                 self._ended_proposal = None
                 raise ValueError("the reflection of this proposal ended with no candidate")
-            stall = self._stall()
+            stall = self.phases.stall()
             history = self.attempts()
             # At `shift`, the cohort is this run and the compatible earlier runs. The focus never bypasses validation.
             chosen = focus_component([*self.earlier, *history], state.seed.editable) if stall.level == "shift" else None
@@ -323,7 +301,7 @@ class SearchPhase:
             protect = protected_cases(state.outcomes, leaderboard.best_identity())
             memory = rejected_memory(history, band=state.statistics.min_gain)
             journal = build_journal(state.outcomes)
-        feedback = {name: [item for item in items if not is_unscored(item)] for name, items in feedback.items()}
+        feedback = prompt_feedback(feedback)
         if not any(feedback.values()):
             with state.lock:
                 self._ended_proposal = asked

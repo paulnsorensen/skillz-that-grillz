@@ -190,6 +190,11 @@ _Source: PR #579 guard review and approved repair · Updated: 2026-10-30_
 - **Amendment (2026-11-28, gh-757): the token rule needs `--objective tokens`.** A contract threshold alone no longer changes the search mode.
   `run --search --objective tokens` passes the `cheaper` callback, reflects on a perfect minibatch, and counts a cheaper tie as progress in the stall signal.
   The default `--objective quality` uses `strict_improvement` and skips a perfect minibatch, also when the contract sets `min_token_saving`. The gate keeps `promote-cheaper` keyed to the contract threshold.
+- **Amendment (2026-12-04, quality-then-tokens): a token contract searches in two phases by default.** A `--search` call with no `--objective` and a contract that sets `min_token_saving` records the objective `quality-then-tokens`. Without `min_token_saving`, the default stays `quality`.
+  The quality phase uses `strict_improvement` and skips a perfect minibatch. It switches to the token phase once, when the stall signal reaches `stop`, when `skip_limit` iterations pass idle, or when half of the allowance is spent. The switch keeps the pool and does not end the search. The engine's `runs` counter restarts at 0 on a resume, so after a resume the half-allowance trigger measures half of the remaining allowance.
+  The token phase uses the cheaper-tie acceptance and reflects on a perfect minibatch. At the switch, the idle count resets and the stall level counts only the observations after it, so the token phase makes at least one proposal. One `metric_calls` bound counts both phases.
+  Each search case reports `scores.neg_tokens_if_held` to GEPA: `-min(tokens/seed_tokens, 2)` when the case score is at least the seed score, else `-2*(N+1)`, with N the count of search cases that have a known seed token count. A candidate that holds more cases always gets the higher mean. GEPA 0.1.4 averages an objective over the cases that report it, so a case with no seed count reports nothing. The search passes `frontier_type="hybrid"`. The prompt never shows the scores.
+  `run.json` holds `search_phases`, a list of `{phase, began, switch_reason}`. A resume restores the current phase from it, and a different `--objective` stops the resume. The A/B follow-up that compares a single phased run with the two-pass procedure is open. Until then the procedures keep two passes. gh-757 AC-1 is superseded by AC-1 of `criteria/skillz-quality-then-tokens.md`.
   The search budget approval records `objective` in `run.json` with `plan_mode` `search`, and a resume refuses a different `--objective`. `--objective tokens` needs `min_token_saving`.
   The token objective with the `prose` edit mode adds `objective_warning` to each search stop: `search-underpowered` and `budget-unapproved`. The reflection prompt keeps its token sentence while a token field is set.
   The reflection minibatch holds 3 train cases, so `skip_limit` is 2 x ceil(train / 3). GEPA can then hold one case twice in a minibatch.
@@ -227,6 +232,9 @@ _Source: PR #579 guard review and approved repair · Updated: 2026-10-30_
     A `--search --objective tokens` call skips that stop, because a cheaper tie needs no headroom. It still stops on `cases-unscorable`.
     The saturation warning still drops for a contract that sets `min_token_saving`. The criteria are in `criteria/gh-757.md`.
     The headroom verdict still uses train and validation families only. The family ceiling and the token-rule exception stay unchanged.
+  - **Amendment 2026-12-04 (quality-then-tokens):** A saturated seed no longer stops a `quality-then-tokens` run with `cases-too-easy`.
+    The run starts in the token phase and records `search_phases[0]` with the reason `saturated-seed`. The objectives `quality` and `tokens` keep the rules above.
+    The criteria are in `criteria/skillz-quality-then-tokens.md`.
     Only `--search` applies `cases-too-easy`, before it asks for separate search budget approval.
     The stop returns the saved baseline report. Export still requires phase `complete`.
     Search reuses the original train and validation seed slots. It cannot reuse the extra train slot or any holdout slot.

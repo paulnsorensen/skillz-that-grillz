@@ -12,6 +12,8 @@ from typing import Literal, Protocol, cast, final, get_args
 
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS
 from skillz_experiments._cases import CodedError
+from skillz_experiments.search._phases import (
+    PhasedAcceptance, PhaseSwitch, Proposal, State, perfect_minibatch, switch_reason)
 from skillz_experiments.search._policy import FixedSubset
 
 REFLECTION_MINIBATCH = 3
@@ -23,19 +25,6 @@ Cheaper = Callable[[dict[str, str], dict[str, str], Sequence[object]], bool]
 """Return whether the child (second) has known, lower mean task tokens than the parent (first) on the examples."""
 StopReason = Literal["metric-count", "call-share", "stall", "idle"]
 """The stop condition that ended a search. `idle` is `skip_limit` iterations without a new evaluation."""
-
-
-class _Proposal(Protocol):
-    """The fields of a GEPA 0.1.4 `CandidateProposal` that the token tie-break reads."""
-    candidate: dict[str, str]
-    parent_program_ids: list[int]
-    subsample_indices: list[int] | None
-    subsample_scores_before: list[float] | None
-    subsample_scores_after: list[float] | None
-
-
-class _State(Protocol):
-    program_candidates: list[dict[str, str]]
 
 
 @final
@@ -50,7 +39,7 @@ class CheaperTie:
         self._cheaper = cheaper
         self._train = train
 
-    def should_accept(self, proposal: _Proposal, state: _State) -> bool:
+    def should_accept(self, proposal: Proposal, state: State) -> bool:
         before = math.fsum(proposal.subsample_scores_before or [])
         after = math.fsum(proposal.subsample_scores_after or [])
         if not math.isclose(after, before, rel_tol=1e-9, abs_tol=1e-12):
@@ -100,7 +89,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
            evaluate: Evaluate, propose: Propose, *, metric_calls: int,
            workers: int = MAX_CONCURRENT_CALLS, stalled: Callable[[], bool] | None = None,
            spent: Callable[[], bool] | None = None, cheaper: Cheaper | None = None,
-           validation_repeats: int = 1, val_policy: str = "full", val_subset: tuple[int, ...] = ()) -> StopReason:
+           validation_repeats: int = 1, val_policy: str = "full", val_subset: tuple[int, ...] = (),
+           phases: PhaseSwitch | None = None) -> StopReason:
     """Run one GEPA search over `seed`, which holds only the editable components.
 
     `metric_calls` bounds the physical runs of the distinct candidate and case evaluations. A new train pair costs 1,
@@ -110,6 +100,10 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
     the minibatch. `skip_limit` consecutive iterations without a new evaluation end the search.
     `cheaper` is set for the token objective. Then GEPA reflects on a perfect minibatch too, and a child whose minibatch
     score sum equals its parent's enters the pool when `cheaper` returns true. Else a child must score a higher sum.
+    `phases` needs `cheaper`. It runs a quality phase first, which accepts only a higher minibatch score sum and skips
+    a minibatch of correct tasks, then a token phase with the `cheaper` tie. The quality phase ends at a stall, after
+    `skip_limit` idle iterations, or at half of `metric_calls`: the search calls `phases.switch` and goes on.
+    The `runs` counter restarts at 0 on a resume, so then the half trigger measures half of the remaining allowance.
     GEPA calls `stalled` and `spent` before each iteration and stops when either returns true.
     Return the first stop condition that held: `stall` when `stalled` returned true, `metric-count` when the runs reach
     `metric_calls`, `idle` after `skip_limit` iterations without a new evaluation, and `call-share` when `spent`
@@ -122,6 +116,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
         raise ValueError("search needs independent train and validation cases")
     if metric_calls < 1:
         raise ValueError("search needs at least one metric call")
+    if phases is not None and cheaper is None:
+        raise ValueError("search phases need the token objective")
     if validation_repeats < 1:
         raise ValueError("search needs at least one run per validation case")
     if val_policy not in ("full", "subset") or (val_policy == "subset" and not val_subset):
@@ -184,7 +180,16 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
             idle = idle + 1 if len(evaluated) == seen else 0
             seen = len(evaluated)
             idled, counted = idle >= skip_limit(len(train)), runs >= metric_calls
-        if reason is None:
+        if reason is None and phases is not None and phases.current == "quality":
+            # The quality phase ends at its own triggers, not at a stall, so only the hard stops end the search here.
+            reason = "metric-count" if counted else "call-share" if spent is not None and spent() else None
+            switching = None if reason else switch_reason(
+                stalled=stalled is not None and stalled(), idled=idled, runs=runs, metric_calls=metric_calls)
+            if switching is not None:
+                phases.switch(switching)
+                with lock:
+                    idle, seen = 0, len(evaluated)
+        elif reason is None:
             if stalled is not None and stalled():
                 reason = "stall"
             elif counted:
@@ -199,6 +204,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
     # A ValueError, coded or not, is a deliberate skip. Any other exception is a defect, so it ends the search below.
     def guarded(candidate: dict[str, str], feedback: Mapping[str, Sequence[Mapping[str, object]]],
                 components: list[str]) -> dict[str, str]:
+        if phases is not None and phases.current == "quality" and perfect_minibatch(feedback):
+            raise ValueError("the minibatch holds only correct tasks, so the quality phase skips it")
         try:
             return propose(candidate, feedback, components)
         except ValueError:
@@ -217,8 +224,10 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
                                 candidate_selection_strategy="pareto",
                                 val_evaluation_policy=("full_eval" if val_policy == "full" else
                                                        FixedSubset(val_subset)),
+                                frontier_type="hybrid",
                                 acceptance_criterion=("strict_improvement" if cheaper is None
-                                                      else CheaperTie(cheaper, train))),
+                                                      else CheaperTie(cheaper, train) if phases is None
+                                                      else PhasedAcceptance(phases, CheaperTie(cheaper, train)))),
         reflection=api.ReflectionConfig(custom_candidate_proposer=guarded, reflection_lm=None,
                                         module_selector="all", reflection_minibatch_size=REFLECTION_MINIBATCH,
                                         skip_perfect_score=cheaper is None, perfect_score=1.0),
