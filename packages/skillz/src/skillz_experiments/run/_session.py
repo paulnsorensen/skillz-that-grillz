@@ -228,15 +228,14 @@ class Session:
         searching.earlier = tuple(earlier)
         reason = "search-share-spent-best-validated"
         trigger = "metric-count"
-        timed_out = False
-        budget_stopped = False
+        timed_out = budget_stopped = False
         self.headroom()
+        searching.phases.open()
         self.telemetry.phase("search")
         files = {name: self.seed.files[name] for name in self.seed.editable}
         train = [case.identifier for case in self.cases_for("train")]
         validation = [case.identifier for case in self.cases_for("validation")]
-        spent = len(searching.search_outcomes())
-        allowance = searching.search_ceiling() - spent
+        allowance = searching.search_ceiling() - len(searching.search_outcomes())
         if finalists is not None and finalists.search_done():
             searching.mark_start()
         elif allowance >= 1 and searching.stalled():
@@ -250,7 +249,8 @@ class Session:
                                         stalled=searching.stalled,
                                         spent=lambda: searching.share_spent(allowance - (0 if finalists is None else
                                             finalists.reserved() + overshoot(VALIDATION_REPEATS * len(validation)))),
-                                        cheaper=searching.cheaper if self.record.get("objective") == "tokens" else None,
+                                        cheaper=searching.cheaper if searching.tokens.enabled else None,
+                                        phases=searching.phases if searching.phases.enabled else None,
                                         validation_repeats=VALIDATION_REPEATS,
                                         val_policy=cast(str, self.record.get("val_policy", "full")),
                                         val_subset=() if finalists is None else finalists.indices)

@@ -22,6 +22,8 @@ Objectives are measured outcomes.
 The gskill guide uses side information's `scores` for multi-objective tracking.
 The [Creating Adapters guide](./gepa-adapters.md) exposes `EvaluationBatch.objective_scores` and component-specific reflection records.[^2][^3]
 Do not read a bare two-number return as two objectives. The documented tuple means score and side information.
+In GEPA 0.1.4, objective scores choose parents only. The scalar score decides acceptance and the final candidate.
+The skillz search sends no `scores` key, so it has no second objective. See [the multi-objective research page](../research/gepa-multi-objective-search.md).
 
 ## Version and quality constraints
 
@@ -42,4 +44,4 @@ These tests do not establish statistical improvement or validate this source's e
 [^4]: [GEPA release notes](https://github.com/gepa-ai/gepa/releases), fetched 2026-09-28.
 [^5]: [Frequently Asked Questions](https://gepa-ai.github.io/gepa/guides/faq), fetched 2026-09-28.
 
-_Source: GEPA API article, guides, FAQ, and release notes · Updated: 2026-09-28_
+_Source: GEPA API article, guides, FAQ, and release notes · Updated: 2026-12-03_

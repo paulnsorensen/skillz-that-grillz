@@ -63,7 +63,7 @@ def test_no_editable_share_warning_at_or_above_the_saving_or_without_a_task_toke
     assert unknown.code == "budget-unapproved"
     assert not [text for text in _warnings(unknown.data) if "editable text" in text]
     _with_task_tokens(out, 250_000)
-    quality = _stop(target, out)
+    quality = _stop(target, out, objective="quality")
     assert not [text for text in _warnings(quality.data) if "editable text" in text]
     _with_task_tokens(out, 10)
     reached = _stop(target, out, objective="tokens")
