@@ -190,6 +190,33 @@ def test_codex_exec_parser_boundaries(sandbox: Sandbox, code: str, expected: lis
 
 @needs_duckdb
 @pytest.mark.ac("gh-794:AC-1")
+def test_codex_exec_without_call_id_keeps_wrapper_only(sandbox: Sandbox) -> None:
+    code = "await tools.mcp__alpha__search({q: 1});"
+    _ = sandbox.write_log(
+        "codex/sessions/2026/01/01/rollout.jsonl",
+        [
+            {"timestamp": "2026-01-01T00:00:00Z", "type": "session_meta", "payload": {"id": "s1", "cwd": "/w"}},
+            {"timestamp": "2026-01-01T00:00:01Z", "type": "response_item", "payload": {
+                "type": "custom_tool_call", "name": "exec", "input": code,
+            }},
+            {"timestamp": "2026-01-01T00:00:02Z", "type": "response_item", "payload": {
+                "type": "custom_tool_call_output", "output": "done",
+            }},
+        ],
+    )
+    result = sandbox.run("ingest", "--force")
+    assert result.returncode == 0, result.stderr
+    assert sandbox.query(
+        "SELECT tool_name, tool_use_id, parent_tool_use_id, bash_cmd FROM tool_uses"
+    ) == [{"tool_name": "exec", "tool_use_id": None, "parent_tool_use_id": None, "bash_cmd": code}]
+    assert sandbox.query("SELECT * FROM mcp_calls") == []
+    assert sandbox.query("SELECT tool_use_id, content FROM tool_results") == [
+        {"tool_use_id": None, "content": "done"}
+    ]
+
+
+@needs_duckdb
+@pytest.mark.ac("gh-794:AC-1")
 @pytest.mark.parametrize(
     "code",
     [
