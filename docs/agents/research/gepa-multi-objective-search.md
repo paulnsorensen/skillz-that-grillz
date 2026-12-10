@@ -1,26 +1,17 @@
 # GEPA multi-objective search and the skillz token objective
 
-The skillz GEPA search optimizes one scalar, task correctness. Token cost enters only as a tie-break under `--objective tokens`, in a second run.
-GEPA 0.1.4 can track more objectives, but those objectives choose parents only. The scalar score still decides acceptance and the final candidate.
-So wiring a token objective into GEPA cannot by itself replace the two passes.
-The durable research report is `research/gepa-multi-objective-cost-search/gepa-multi-objective-cost-search.md` in the cheese corpus.
+This page began as research into the pre-`quality-then-tokens` implementation. That historical search used task correctness as its only scalar and sent no GEPA objective scores. The current default, when `min_token_saving` is set, is one gated quality-then-token search. An explicit `--objective quality` still uses only correctness; an explicit `--objective tokens` starts in the token objective.
+GEPA 0.1.4 uses objective scores to select parents, while the scalar minibatch score governs acceptance and the scalar validation mean ranks final GEPA results. The durable research report is `research/gepa-multi-objective-cost-search/gepa-multi-objective-cost-search.md` in the cheese corpus.
 
-## What the skillz GEPA search optimizes today
+## Current skillz behavior
 
-The skillz GEPA search passes one objective string, "Maximize independent task correctness.", and one scalar score per case ([`search/_engine.py:228-229`](../../../packages/skillz/src/skillz_experiments/search/_engine.py)).
-`candidate_selection_strategy="pareto"` uses the per-case frontier, not a cost frontier (`search/_engine.py:217`).
-`feedback_for` puts the grader sub-scores under `grader_scores`, not `scores` ([`run/_outcomes.py:166-168`](../../../packages/skillz/src/skillz_experiments/run/_outcomes.py)).
-GEPA therefore sees no objective scores, and its `hybrid` default acts as an instance frontier.
-The export writes `"cost_usd": None`, so no dollar cost is measured or optimized.
+The search passes the scalar objective string "Maximize independent task correctness." and uses `candidate_selection_strategy="pareto"` with `frontier_type="hybrid"` ([engine](../../../packages/skillz/src/skillz_experiments/search/_engine.py)). An explicit quality objective emits no token `scores`. A phased objective emits gated `neg_tokens_if_held` side information in **both** phases for the hybrid parent frontier. During the quality phase, acceptance ignores the token tie, skips a perfect minibatch, and admits only a higher scalar minibatch sum. The token phase enables the cheaper tie and reflects on perfect minibatches. Its score rewards fewer task tokens only where correctness holds against the **original seed**; a dropped case gets a penalty. `CheaperTie` admits an equal-correctness child only if its task-token saving meets `min_token_saving`. The token phase still accepts a higher-correctness child by scalar score.
 
-## How the token objective works in two passes
+A phased run switches after a stall, idle limit, or half of its **live** search allowance after finalist reserves. Replayed outcomes do not count as new live calls. On resume, a token phase starts GEPA from the admitted quality parent, while scoring and holdout comparisons still use the original seed baseline. The run keeps an independent holdout gate and its finalist and holdout call reserves. The export's `"cost_usd": None` does not measure or optimize dollar cost.
 
-The skillz token objective is lexicographic: correctness first, then fewer tokens at equal correctness.
-`--objective tokens` needs `min_token_saving` ([`run/_continuation.py:33-58`](../../../packages/skillz/src/skillz_experiments/run/_continuation.py)).
-It swaps `strict_improvement` for `CheaperTie` and turns off `skip_perfect_score` (`search/_engine.py:42-62, 220-224`).
-`CheaperTie` accepts a higher minibatch sum with no token check. At an equal sum, it asks `cheaper` for the `min_token_saving` margin.
-The procedure runs a quality search first and a token search second, each with its own baseline, approvals, and budget ([autoimprove-run](../../../skills/skillz/references/autoimprove-run.md), [gh-757 AC-9](../criteria/gh-757.md)).
-ADR-016 records the token rule, and ADR-018 lets a token search skip `cases-too-easy` ([decisions](../decisions/skillz-autoimprove.md)).
+## Recommended two-pass procedure
+
+For more control, run a quality search first and a token search second, each with its own baseline, approvals, and budget ([autoimprove-run](../../../skills/skillz/references/autoimprove-run.md), [gh-757 AC-9](../criteria/gh-757.md)). This remains the recommended procedure pending an A/B comparison with the phased search, especially when the operator needs a separate quality checkpoint before spending a token budget. ADR-016 records the token rule, and ADR-018 lets an explicit token search skip `cases-too-easy` ([decisions](../decisions/skillz-autoimprove.md)).
 
 ## What GEPA 0.1.4 does with objective scores
 
@@ -32,27 +23,10 @@ An objective frontier holds only the programs with the highest mean on that obje
 `best_idx` takes the highest scalar validation mean (`gepa/core/result.py:76-79`).
 The [DSPy GEPA overview](https://dspy.ai/api/optimizers/GEPA/overview/) states the same split: "objectives only affect parent and merge selection".
 
-## Trade-offs of one multi-objective run against two passes
+## Trade-offs against two passes
 
-One multi-objective run would make GEPA breed from the cheapest accepted candidate, because that candidate wins the token key.
-It would still need `CheaperTie`, because the built-in acceptance never reads objective scores.
-It must also settle three rules that the two passes keep apart:
+The phased search can reflect from an admitted low-token parent without losing the correctness gate. Its scalar acceptance cannot trade away correctness merely because an objective frontier favors a cheap parent. A two-pass run still gives each objective its own approval and budget, and a separate gate verdict for each patch. Neither procedure turns lower tokens into evidence of better task performance.
 
-- The `cases-too-easy` stop applies to quality and is skipped for tokens (ADR-018).
-- The six-candidate floor and the budget are per pass (gh-757 AC-6). Two objectives share one budget in one run.
-- The gate verdict would cover one patch that mixes quality and token changes, which affects `promote` against `promote-cheaper`.
+Open GEPA issue [#532](https://github.com/gepa-ai/gepa/issues/532) notes that sum-based acceptance can accept a child that loses a case its parent passed. The skillz token feedback therefore penalizes cases that fall below the original seed, and the independent holdout gate remains decisive.
 
-No source checked on 2026-12-03 compares one multi-objective run with sequential quality-then-cost runs. No GEPA source warns about a trade of correctness for cost.
-Open GEPA issue [#532](https://github.com/gepa-ai/gepa/issues/532) notes that sum-based acceptance can accept a child that loses a case its parent passed. It proposes a protected-objective acceptance that has not shipped.
-v0.1.4 (2026-07-15) is the latest release. `main` adds a fix that rejects missing objectives before admission.
-
-## Open choices for a multi-objective skillz search
-
-These choices stay open until a `/mold` pass decides them:
-
-- The parent selector: the built-in per-key `pareto` front or a custom `NonDominatedSelector`.
-- The token objective form: negated mean tokens, an inverse, or a saving ratio against the seed.
-- The frontier type: `hybrid`, `objective`, or `cartesian`.
-- The smallest local check: an offline `search()` test with a fake evaluator that returns `scores: {"neg_tokens": ...}` and asserts the parents that GEPA selects.
-
-_Source: GEPA 0.1.4 installed source, skillz code at 2026-12-03, [Candidate Selection Strategies](../sources/gepa-candidate-selection.md), DSPy GEPA overview, GEPA issue #532 · Updated: 2026-12-03_
+_Source: GEPA 0.1.4 installed source, skillz code at 2026-12-10, [Candidate Selection Strategies](../sources/gepa-candidate-selection.md), DSPy GEPA overview, GEPA issue #532 · Updated: 2026-12-10_

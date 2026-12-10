@@ -115,10 +115,10 @@ class SearchPhase:
         with self._state.lock:
             return self.phases.stall().level == "stop"
 
-    def share_spent(self, allowance: int) -> bool:
-        """Return whether the live search evaluations of this search reach `allowance`. GEPA checks it before each iteration."""
+    def live_calls(self) -> int:
+        """Count only new evaluations, excluding recorded outcomes replayed to GEPA."""
         with self._state.lock:
-            return self._live >= allowance
+            return self._live
 
     def stop_if_faulted(self) -> None:
         """Latch and raise `search-faulted` when the recorded search evaluations meet the failure rule."""

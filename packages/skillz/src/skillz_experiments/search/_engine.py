@@ -90,7 +90,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
            workers: int = MAX_CONCURRENT_CALLS, stalled: Callable[[], bool] | None = None,
            spent: Callable[[], bool] | None = None, cheaper: Cheaper | None = None,
            validation_repeats: int = 1, val_policy: str = "full", val_subset: tuple[int, ...] = (),
-           phases: PhaseSwitch | None = None) -> StopReason:
+           phases: PhaseSwitch | None = None,
+           phase_progress: Callable[[], tuple[int, int]] | None = None) -> StopReason:
     """Run one GEPA search over `seed`, which holds only the editable components.
 
     `metric_calls` bounds the physical runs of the distinct candidate and case evaluations. A new train pair costs 1,
@@ -102,9 +103,11 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
     score sum equals its parent's enters the pool when `cheaper` returns true. Else a child must score a higher sum.
     `phases` needs `cheaper`. It runs a quality phase first, which accepts only a higher minibatch score sum and skips
     a minibatch of correct tasks, then a token phase with the `cheaper` tie. The quality phase ends at a stall, after
-    `skip_limit` idle iterations, or at half of `metric_calls`: the search calls `phases.switch` and goes on.
-    The `runs` counter restarts at 0 on a resume, so then the half trigger measures half of the remaining allowance.
-    GEPA calls `stalled` and `spent` before each iteration and stops when either returns true.
+    `skip_limit` idle iterations, or at half of the live search capacity after finalist reserves:
+    the search calls `phases.switch` and goes on. Replay credits do not count toward this half trigger.
+    `phase_progress` supplies (new live calls, capacity after reserves); without it, local distinct GEPA runs
+    and `metric_calls` set the half trigger. GEPA calls `stalled` and `spent` before each iteration and stops
+    when either returns true.
     Return the first stop condition that held: `stall` when `stalled` returned true, `metric-count` when the runs reach
     `metric_calls`, `idle` after `skip_limit` iterations without a new evaluation, and `call-share` when `spent`
     returned true because the caller's live-call share is used up. GEPA ends only at a stop condition, so a GEPA that
@@ -180,11 +183,13 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
             idle = idle + 1 if len(evaluated) == seen else 0
             seen = len(evaluated)
             idled, counted = idle >= skip_limit(len(train)), runs >= metric_calls
+        live, capacity = phase_progress() if phase_progress is not None else (runs, metric_calls)
+        share_spent = (phase_progress is not None and live >= capacity) or (spent is not None and spent())
         if reason is None and phases is not None and phases.current == "quality":
             # The quality phase ends at its own triggers, not at a stall, so only the hard stops end the search here.
-            reason = "metric-count" if counted else "call-share" if spent is not None and spent() else None
+            reason = "metric-count" if counted else "call-share" if share_spent else None
             switching = None if reason else switch_reason(
-                stalled=stalled is not None and stalled(), idled=idled, runs=runs, metric_calls=metric_calls)
+                stalled=stalled is not None and stalled(), idled=idled, runs=live, metric_calls=capacity)
             if switching is not None:
                 phases.switch(switching)
                 with lock:
@@ -196,7 +201,7 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
                 reason = "metric-count"
             elif idled:
                 reason = "idle"
-            elif spent is not None and spent():
+            elif share_spent:
                 reason = "call-share"
         return reason is not None or bool(faults)
 
