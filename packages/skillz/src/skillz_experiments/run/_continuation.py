@@ -20,10 +20,12 @@ from skillz_experiments.run._signals import warn
 from skillz_experiments.run._plan import preflight_calls
 from skillz_experiments.run._sizing import Sizer, budget_data, raised_cap
 from skillz_experiments.run._state import RunState
+from skillz_experiments.run._token_objective import TOKEN_OBJECTIVES
 from skillz_experiments.search import Edit
 
-Objective = Literal["quality", "tokens"]
-"""`quality` searches for a strict gain. `tokens` also accepts a cheaper tie, for `promote-cheaper` (gh-757)."""
+Objective = Literal["quality", "tokens", "quality-then-tokens"]
+"""`quality` searches for a strict gain. `tokens` also accepts a cheaper tie, for `promote-cheaper` (gh-757).
+`quality-then-tokens` starts as `quality` and switches to the token rules once the quality gain stalls."""
 
 PROSE_TOKENS_WARNING = ("the token objective with the prose edit mode can edit Markdown only, and the task input "
                         + "tokens dwarf that text; to move steps into a helper CLI, start a new run directory with "
@@ -35,16 +37,17 @@ def search_objective(record: dict[str, object], given: str | None, search: bool,
     """Return the objective of this call. Each refusal comes before any model call.
 
     A record whose `plan_mode` is `search` keeps its recorded objective, and another `given` value refuses the resume.
-    Else `given` applies only with `search`, and an omitted value means `quality`. `tokens` needs `min_token_saving`
-    in `statistics`, or else in the frozen statistics of `record`, which only that case reads.
+    Else `given` applies only with `search`. An omitted value means `quality-then-tokens` when `min_token_saving` is set,
+    else `quality`. A token objective needs `min_token_saving` in `statistics`, or else in the frozen statistics of
+    `record`, which only that case reads.
     """
     if given is not None and given not in get_args(Objective):
-        raise ValueError("--objective must be quality or tokens")
+        raise ValueError("--objective must be quality, tokens, or quality-then-tokens")
     if record.get("plan_mode") == "search":
         recorded = record.get("objective")
         if recorded not in get_args(Objective):
-            raise CodedError("run-record-tampered", f"the run record holds the objective {recorded!r}, not quality or "
-                             + "tokens; create a new run")
+            raise CodedError("run-record-tampered", f"the run record holds the objective {recorded!r}, not quality, "
+                             + "tokens, or quality-then-tokens; create a new run")
         recorded = cast(Objective, recorded)
         if given is not None and given != recorded:
             raise CodedError("run-config-differs", f"--objective {given} differs from the recorded objective {recorded}; "
@@ -52,10 +55,11 @@ def search_objective(record: dict[str, object], given: str | None, search: bool,
         return recorded
     if given is not None and not search:
         raise ValueError("--objective applies only to a --search call; add --search or omit --objective")
-    if given == "tokens" and (statistics or frozen_statistics(record)).min_token_saving is None:
-        raise ValueError("--objective tokens needs min_token_saving: set statistics.min_token_saving in the contract "
+    saving = search and (statistics or frozen_statistics(record)).min_token_saving is not None
+    if given in TOKEN_OBJECTIVES and not saving:
+        raise ValueError(f"--objective {given} needs min_token_saving: set statistics.min_token_saving in the contract "
                          + "or pass --min-token-saving in a new run directory, or use --objective quality")
-    return cast(Objective, given or "quality")
+    return cast(Objective, given or ("quality-then-tokens" if saving else "quality"))
 
 
 def approve_search(record: dict[str, object], out: Path, approval: int | None, configuration: Configuration | None,
@@ -70,7 +74,7 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
         warnings = cast(dict[str, object], headroom).get("warnings")
         if isinstance(warnings, list):
             warn([item for item in cast(list[object], warnings) if isinstance(item, str)])
-    refuse_too_easy(record, out, tokens=objective == "tokens")
+    refuse_too_easy(record, out, tokens=objective in TOKEN_OBJECTIVES)
     contract, imported = frozen_inputs(record, out, configuration)
     cases = [case for case in imported if case.eligible]
     options = (configuration.sizing_options() if configuration is not None
@@ -81,8 +85,8 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     chars = editable_chars(candidate_files(field(record, "seed")), cast(list[str], field(record, "editable")))
     edit = cast(Edit, text_field(record, "edit"))
     notes = ReflectionNotes.for_edit(chars, edit, offer_prose=record.get("offer_prose") is True)
-    prose = {"objective_warning": PROSE_TOKENS_WARNING} if objective == "tokens" and edit == "prose" else {}
-    weak = search_warnings(record, cases, chars, tokens=objective == "tokens")
+    prose = {"objective_warning": PROSE_TOKENS_WARNING} if objective in TOKEN_OBJECTIVES and edit == "prose" else {}
+    weak = search_warnings(record, cases, chars, tokens=objective in TOKEN_OBJECTIVES)
     warn(weak)
     sizer = Sizer(contract, cases, options, raised_cap(approval, cases), given, sum(case.split == "holdout" for case in cases),
                   notes, {"statistics": record["statistics"], "objective": objective, **prose,

@@ -184,6 +184,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [skillz-autoimprove-claims](./skillz-autoimprove-claims.md) — skillz-autoimprove-claims: validate the three autoimprove claims separately
 - [skillz-experiments-end-to-end](./skillz-experiments-end-to-end.md) — Skillz experiments end-to-end prototype criteria
 - [skillz-pragmatic-autoimprove](./skillz-pragmatic-autoimprove.md) — skillz-pragmatic-autoimprove: pragmatic autoimprove
+- [skillz-quality-then-tokens](./skillz-quality-then-tokens.md) — skillz-quality-then-tokens: a search spends its first phase on quality and its second on tokens
 - [skillz-search-free-repeats](./skillz-search-free-repeats.md) — skillz-search-free-repeats: free repeats and skipped minibatches do not end the search
 - [skillz-search-token-tie](./skillz-search-token-tie.md) — skillz-search-token-tie: a token-rule search can find a cheaper candidate on saturated cases
 - [skillz-wedge-first-class](./skillz-wedge-first-class.md) — skillz-wedge-first-class: wedge first-class in autoimprove

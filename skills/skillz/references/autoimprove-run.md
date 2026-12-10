@@ -48,7 +48,7 @@ Claim no improvement. The report exposes scored cases to its human reader. The a
 ## Search only on request
 
 Keep the same run directory and configuration. Use `--search` when the user requests a candidate patch.
-Each `--search` call takes an objective. `--objective quality` is the default and needs a strict gain.
+Each `--search` call takes an objective. `--objective quality` is the default when the contract sets no `min_token_saving`, and it needs a strict gain.
 `--objective tokens` also accepts a tie that saves at least `min_token_saving` of the task tokens. It needs `min_token_saving` in the contract statistics.
 Give the same `--objective` on each `--search` call until the search budget approval. Only that approval records it.
 After the approval, a resume keeps the recorded objective. A different `--objective` stops the resume.
@@ -94,7 +94,7 @@ Apply a winner only when `claims.apply` is true and the user approves it.
 
 An improvement has two passes in this order. Each pass has its own baseline, approvals, and budget.
 
-1. Run a quality search as above, with no `--objective`.
+1. Run a quality search as above, with `--objective quality`.
 2. When the contract sets `min_token_saving`, run a token search on the result of the first pass.
    Apply the `candidate.patch` that `export` writes for the first pass. Then use a new run directory.
 
@@ -109,3 +109,5 @@ When the first pass writes no patch, for example it stops with `cases-too-easy`,
 The token objective skips `cases-too-easy`. Keep the `claims.apply` and user-approval checks for any patch that exists.
 With no `--edit`, the run plans `prose+cli` and can move deterministic steps into a helper CLI.
 No code checks the order of the two passes. Follow it in the procedure.
+A call with no `--objective` and `min_token_saving` set records `quality-then-tokens`: one run with a quality phase and then a token phase.
+Do not use it in this procedure. One `quality-then-tokens` run waits on the A/B follow-up that compares it with the two passes.

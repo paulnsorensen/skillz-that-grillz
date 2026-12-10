@@ -226,17 +226,15 @@ class Session:
         searching = self._searching
         finalists = Finalists(self, searching, self._built) if self.record.get("val_policy", "full") == "subset" else None
         searching.earlier = tuple(earlier)
-        reason = "search-share-spent-best-validated"
-        trigger = "metric-count"
-        timed_out = False
-        budget_stopped = False
+        reason, trigger = "search-share-spent-best-validated", "metric-count"
+        timed_out = budget_stopped = False
         self.headroom()
+        searching.phases.open()
         self.telemetry.phase("search")
-        files = {name: self.seed.files[name] for name in self.seed.editable}
+        parent = self._best_validated() if searching.phases.enabled and searching.phases.current == "tokens" else self.seed
         train = [case.identifier for case in self.cases_for("train")]
         validation = [case.identifier for case in self.cases_for("validation")]
-        spent = len(searching.search_outcomes())
-        allowance = searching.search_ceiling() - spent
+        allowance = searching.search_ceiling() - len(searching.search_outcomes())
         if finalists is not None and finalists.search_done():
             searching.mark_start()
         elif allowance >= 1 and searching.stalled():
@@ -245,12 +243,14 @@ class Session:
             self.budget.reserve_time(number_field(mapping(field(self.record, "budget")), "reserve_seconds"))
             reusable = searching.recorded_for_reuse()
             try:
-                stopped = pareto_search(files, self.edit, cast(list[object], train), cast(list[object], validation),
+                stopped = pareto_search({name: parent.files[name] for name in self.seed.editable}, self.edit,
+                                        cast(list[object], train), cast(list[object], validation),
                                         self._evaluate_example, self._propose, metric_calls=allowance + reusable,
                                         stalled=searching.stalled,
-                                        spent=lambda: searching.share_spent(allowance - (0 if finalists is None else
-                                            finalists.reserved() + overshoot(VALIDATION_REPEATS * len(validation)))),
-                                        cheaper=searching.cheaper if self.record.get("objective") == "tokens" else None,
+                                        phase_progress=lambda: (searching.live_calls(), allowance if finalists is None else
+                                                                allowance - finalists.reserved() - overshoot(VALIDATION_REPEATS * len(validation))),
+                                        cheaper=searching.cheaper if searching.tokens.enabled else None,
+                                        phases=searching.phases if searching.phases.enabled else None,
                                         validation_repeats=VALIDATION_REPEATS,
                                         val_policy=cast(str, self.record.get("val_policy", "full")),
                                         val_subset=() if finalists is None else finalists.indices)

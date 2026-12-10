@@ -21,6 +21,7 @@ from typing import NamedTuple, cast, final
 import pytest
 
 from skillz_experiments.run import _session
+from skillz_experiments.search._phases import PhaseSwitch
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments.harness._claude._constants import CONFIG_PREFIX
@@ -449,12 +450,14 @@ def test_holdout_ids_requests_and_expected_values_never_reach_search_or_reflecti
     def spy_search(seed: dict[str, str], edit_mode: Edit, train: list[object], validation: list[object],
                    evaluate: Evaluate, propose: Propose, *, metric_calls: int,
                    stalled: Callable[[], bool] | None = None, spent: Callable[[], bool] | None = None,
-                   cheaper: Cheaper | None = None, validation_repeats: int = 1,
-                   val_policy: str = "full", val_subset: tuple[int, ...] = ()) -> object:
+                   cheaper: Cheaper | None = None, phases: PhaseSwitch | None = None, validation_repeats: int = 1,
+                   val_policy: str = "full", val_subset: tuple[int, ...] = (),
+                   phase_progress: Callable[[], tuple[int, int]] | None = None) -> object:
         seen["train"], seen["validation"] = list(train), list(validation)
         return search(seed, edit_mode, train, validation, evaluate, propose, metric_calls=metric_calls,
-                      stalled=stalled, spent=spent, cheaper=cheaper, validation_repeats=validation_repeats,
-                      val_policy=val_policy, val_subset=val_subset)
+                      stalled=stalled, spent=spent, cheaper=cheaper, phases=phases,
+                      validation_repeats=validation_repeats, val_policy=val_policy, val_subset=val_subset,
+                      phase_progress=phase_progress)
 
     monkeypatch.setattr(_session, "pareto_search", spy_search)
     spy = Spy()

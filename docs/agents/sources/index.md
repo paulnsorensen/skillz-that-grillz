@@ -7,6 +7,7 @@
 - [codex-build-skills](./codex-build-skills.md) — Build skills
 - [codex-skill-discovery-isolation](./codex-skill-discovery-isolation.md) — Codex 0.154 skill discovery and isolation
 - [gepa-adapters](./gepa-adapters.md) — Creating Adapters
+- [gepa-candidate-selection](./gepa-candidate-selection.md) — Candidate Selection Strategies
 - [gepa-faq](./gepa-faq.md) — Frequently Asked Questions
 - [gepa-gskill](./gepa-gskill.md) — gskill: Learning Repository-Specific Skills
 - [gepa-optimize-anything](./gepa-optimize-anything.md) — optimize_anything: A Universal API for Optimizing any Text Parameter
