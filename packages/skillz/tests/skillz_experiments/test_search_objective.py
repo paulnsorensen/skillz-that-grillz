@@ -69,9 +69,9 @@ def _stop(target: Path, out: Path, **options: Any) -> Stop:  # pyright: ignore[r
     return stopped.value
 
 
-@pytest.mark.ac("gh-757:AC-1")
+@pytest.mark.ac("skillz-quality-then-tokens:AC-1")
 @pytest.mark.ac("gh-757:AC-13")
-def test_a_search_call_without_an_objective_uses_strict_improvement_and_records_quality(
+def test_a_search_call_without_an_objective_and_with_min_token_saving_records_quality_then_tokens(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
         monkeypatch: pytest.MonkeyPatch) -> None:
     target, out, state = _measured(tmp_path, make_target, write_draft, approvals, statistics=TOKENS)
@@ -84,8 +84,9 @@ def test_a_search_call_without_an_objective_uses_strict_improvement_and_records_
                  factory=state.factory)
     assert result["phase"] == "complete"
     record = _record(out)
-    assert record["objective"] == "quality" and record["statistics"]["min_token_saving"] == 0.3
-    assert starts and all(start["cheaper"] is None for start in starts)
+    assert record["objective"] == "quality-then-tokens" and record["statistics"]["min_token_saving"] == 0.3
+    assert starts and all(callable(start["cheaper"]) and start["phases"] is not None for start in starts)
+    assert record["search_phases"][0]["phase"] == "quality"
 
 
 @pytest.mark.ac("gh-757:AC-2")
@@ -111,7 +112,7 @@ def test_a_token_objective_without_min_token_saving_and_an_objective_without_sea
         _ = run(target, out, MODEL, live=True, search=True, objective="tokens", factory=state.factory)
     with pytest.raises(ValueError, match="--objective applies only to a --search call"):
         _ = run(target, out, MODEL, live=True, objective="quality", factory=state.factory)
-    with pytest.raises(ValueError, match="--objective must be quality or tokens"):
+    with pytest.raises(ValueError, match="--objective must be quality, tokens, or quality-then-tokens"):
         _ = run(target, out, MODEL, live=True, search=True, objective="cost", factory=state.factory)
     assert (state.invokes, len(state.search_log), (out / "run.json").read_bytes()) == before
 
@@ -139,7 +140,8 @@ def test_a_saturated_family_stops_the_quality_objective_and_the_token_objective_
     starts = _engine_starts(monkeypatch)
     for _ in range(2):
         with pytest.raises(CodedError) as quality:
-            _ = run(target, out, MODEL, live=True, search=True, approve_budget=JOURNEY_CALLS, factory=state.factory)
+            _ = run(target, out, MODEL, live=True, search=True, approve_budget=JOURNEY_CALLS, objective="quality",
+                    factory=state.factory)
         assert quality.value.code == "cases-too-easy"
     tokens = _stop(target, out, objective="tokens")
     assert tokens.code == "search-underpowered" and cast(int, tokens.data["expected_candidates"]) < MINIMUM_CANDIDATES
@@ -251,7 +253,7 @@ def test_a_token_search_that_falls_back_to_prose_states_why_and_warns_in_the_bud
     assert _record(out)["edit"] == "prose" and "this run uses --edit prose" in capsys.readouterr().err
     assert asked.code == "budget-unapproved" and asked.data["objective_warning"] == PROSE_TOKENS_WARNING
     assert "Markdown only" in PROSE_TOKENS_WARNING and "--edit prose+cli" in PROSE_TOKENS_WARNING
-    assert "objective_warning" not in _stop(target, out).data
+    assert "objective_warning" not in _stop(target, out, objective="quality").data
 
 
 @pytest.mark.ac("gh-757:AC-11")

@@ -17,7 +17,7 @@ classifiers = [
   "Environment :: Console",
   "Intended Audience :: Developers",
 ]
-dependencies = ["fromargs>=0.2.0,<0.3"]
+dependencies = ["fromargs>=0.2.0,<0.3", "esprima2==6.0.0"]
 
 [project.scripts]
 agent-session-analytics = "agent_session_analytics:main"
@@ -29,7 +29,7 @@ Issues = "https://github.com/paulnsorensen/skillz-that-grillz/issues"
 Changelog = "https://github.com/paulnsorensen/skillz-that-grillz/blob/main/packages/agent-session-analytics/CHANGELOG.md"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-timeout>=2.4.0", "pytest-xdist>=3", "basedpyright==1.40.2", "hypothesis>=6.170.16"]
+dev = ["pytest>=8", "pytest-timeout>=2.4.0", "pytest-xdist>=3", "basedpyright==1.40.2", "hypothesis>=6.170.17"]
 
 [build-system]
 requires = ["hatchling>=1.33.0"]

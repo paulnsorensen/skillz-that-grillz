@@ -7,19 +7,20 @@ dependencies = ["fromargs>=0.2.0,<0.3"]
 [dependency-groups]
 dev = [
     "basedpyright==1.40.2",
-    "coverage==7.17.3",
+    "coverage==7.17.5",
     "diff-cover==11.0.4",
-    "hypothesis>=6.170.16",
+    "hypothesis>=6.170.17",
     "jsonschema>=4.26.0",
     "pytest>=9.2.0",
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.4",
     "types-PyYAML==6.0.12.20260906",
     "typing-extensions==4.16.0",
     "vulture==2.16",
 ]
 # close-linked-issues.yml runs .github/scripts/close_linked_issues.py with only this group.
-close-issues = ["markdown-it-py==4.2.0"]
+close-issues = ["markdown-it-py==4.3.0"]
 experiments = ["gepa==0.1.4"]
+analytics = ["esprima2==6.0.0"]
 # Keep this pin inside packages/skillz/pyproject.toml's tenacity range; the skillz-experiment bundle carries it.
 retry = ["tenacity==9.2.1"]
 
@@ -149,7 +150,7 @@ max_lines = 300
 "packages/skillz/src/skillz_experiments/harness/_codex.py" = { max_lines = 503, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/run/_outcomes.py" = { max_lines = 333, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/run/_run.py" = { max_lines = 360, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
-"packages/skillz/src/skillz_experiments/run/_search_phase.py" = { max_lines = 410, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
+"packages/skillz/src/skillz_experiments/run/_search_phase.py" = { max_lines = 388, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/run/_session.py" = { max_lines = 322, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/run/_wedge_targets.py" = { max_lines = 787, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/search/_history.py" = { max_lines = 334, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }

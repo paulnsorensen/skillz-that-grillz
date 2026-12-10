@@ -99,7 +99,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
                 min_token_saving: float | None = None, min_coverage: float | None = None,
                 max_quality_loss: float | None = None, history: bool | None = None,
                 kind: list[str] | None = None, val_policy: Literal["full", "subset"] | None = None,
-                search: bool = False, objective: Literal["quality", "tokens"] | None = None) -> dict[str, object]:
+                search: bool = False, objective: Literal["quality", "tokens", "quality-then-tokens"] | None = None) -> dict[str, object]:
     """Measure the baseline, or continue into search with separate approval.
 
     Parameters
@@ -137,7 +137,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     search
         Continue from the baseline into search, gate, and replay.
     objective
-        With --search: quality (default) or tokens, which needs min_token_saving. Repeat it until the search approval.
+        With --search: quality, tokens, or quality-then-tokens. The last is the default with min_token_saving. Repeat it until the search approval.
     kind
         Contract kind to score. Repeat for more. Default: task drives the split and journey kinds are still evaluated, else all journey kinds.
         With --kind, a drafted case of another kind stays out of the run. The first run freezes the choice.

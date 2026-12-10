@@ -70,12 +70,11 @@ Rollout JSONL. Each line is `{timestamp, type, payload}`:
   appear in `mcp_calls`. Child IDs use the wrapper ID and a 1-based source
   ordinal; `parent_tool_use_id` links them to the wrapper. The wrapper keeps
   the sole result. Child input, result, and error flags remain unknown.
-  This is a text heuristic, not a JavaScript parser. It skips simple quoted
-  strings, template strings, comments, and qualified lookalikes. It counts
-  source sites, not executions: loops and untaken branches still count.
-  Dynamic property access and template interpolation are not resolved.
-  Regular-expression literals can cause false or missed sites. Comments between
-  parts of a call, such as `tools/* note */.name()`, can also hide a site.
+  A JavaScript parser identifies direct calls. It skips quoted strings, template
+  strings and interpolation, comments, regular-expression literals, and qualified
+  lookalikes. Comments between call tokens act as whitespace. It counts source
+  sites, not executions: loops and untaken branches still count. Dynamic property
+  access and optional calls are excluded. Unparseable code has no inferred sites.
 - `response_item / function_call_output` **and `custom_tool_call_output`** → a
   user `tool_result` block. (Dropping the custom outputs was the ~50%
   result-join gap — issue #704.) `tool_search_output` items have no matching
@@ -201,7 +200,7 @@ Packs must degrade gracefully rather than fabricate.
 `agent-session-analytics ingest` returns a per-harness **coverage** list after every rebuild.
 `results_joined_pct` measures the percentage of source calls with a joined result.
 Coverage excludes inferred sites because the source has no result for them.
-A low value means per-tool error rates for that harness are floors, not estimates.
+A low value means error rates among joined results may be too high or too low for all calls. Missing successes raise the observed rate; missing failures lower it.
 `explicit_error_flag_pct` counts results whose error flag came from the source rather than the `'false'` backfill.
 Read it before quoting cross-harness error-rate comparisons.
 An empty `model_turns` result or zero errors is not evidence of speed or no failures. Unsupported native events and missing result joins can produce both outcomes. Inspect native Codex JSONL read-only before making either claim.

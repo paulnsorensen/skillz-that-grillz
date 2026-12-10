@@ -126,7 +126,7 @@ def _summary() -> dict[str, object]:
     """
     )
     # Measure result coverage only for source calls. Inferred sites cannot join results.
-    # A low results_joined_pct means per-tool error rates for that harness are floors.
+    # Missing results can hide either successes or failures, biasing joined error rates either way.
     coverage = query_rows(
         """
         WITH result_ids AS (SELECT DISTINCT tool_use_id FROM tool_results)

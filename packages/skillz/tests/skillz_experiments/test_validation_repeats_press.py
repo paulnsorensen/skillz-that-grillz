@@ -16,8 +16,10 @@ from skillz_experiments._cases import Case
 from skillz_experiments.gate import DEFAULT_STATISTICS
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._outcomes import stall_observations
+from skillz_experiments.run._phase_record import PhaseRecord
 from skillz_experiments.run._search_phase import SearchPhase
 from skillz_experiments.run._state import RunState
+from skillz_experiments.run._token_objective import TokenObjective
 from skillz_experiments.search import (
     Denylist, add_validation_scores, is_reflection, is_search_validation, search, unit_score, validation_complete,
 )
@@ -74,6 +76,7 @@ def _phase(state: FakeState, candidate: Candidate) -> SearchPhase:
     vars(phase).update(_state=cast(RunState, cast(object, state)),
                        _search_cases={case.identifier: case for case in state.found},
                        _reusable={}, _identities={}, _live=0, _admit=admit, _denylist=Denylist.build([]))
+    vars(phase).update(tokens=TokenObjective(phase._state, phase.search_outcomes), phases=PhaseRecord(phase._state))
     return phase
 
 

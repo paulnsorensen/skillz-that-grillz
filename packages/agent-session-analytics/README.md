@@ -15,8 +15,9 @@ uv tool install agent-session-analytics
 pip install agent-session-analytics
 ```
 
-The only runtime dependency is `fromargs`. The package calls the `duckdb`
-command-line tool and does not need the Python `duckdb` module. Install DuckDB
+The runtime dependencies are `fromargs` and the pure-Python `esprima2` parser.
+The package calls the `duckdb` command-line tool and does not need the Python
+`duckdb` module. Install DuckDB
 with one of these commands:
 
 ```bash

@@ -47,7 +47,8 @@ Do not treat this as a published `/skillz` mode.
    Apply the patch only on a `promote` verdict and the user's approval. Then run the step 5 audit again.
    On a `promote-cheaper` verdict, do not apply the patch. Report the verdict, the delta, the SE, the token change, and the `max_quality_loss` margin.
    Run two passes in this order, as `autoimprove-run.md` `## Improve in two passes` says.
-   The first pass is the quality search above, with no `--objective`.
+   The first pass is the quality search above, with `--objective quality`.
+   Do not use `quality-then-tokens`. One `quality-then-tokens` run waits on the A/B follow-up.
    When the contract sets `min_token_saving`, the second pass is a token search in a new run directory.
    Run it on the result of the first pass, with `--search --objective tokens` and `--edit prose+cli`.
    Give `--objective tokens` on each `--search` call of that pass until its search budget approval.

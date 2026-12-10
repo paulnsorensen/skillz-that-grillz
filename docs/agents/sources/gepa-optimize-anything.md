@@ -22,6 +22,8 @@ Objectives are measured outcomes.
 The gskill guide uses side information's `scores` for multi-objective tracking.
 The [Creating Adapters guide](./gepa-adapters.md) exposes `EvaluationBatch.objective_scores` and component-specific reflection records.[^2][^3]
 Do not read a bare two-number return as two objectives. The documented tuple means score and side information.
+In GEPA 0.1.4, objective scores choose parents in the hybrid frontier. The scalar score decides acceptance and the final GEPA candidate.
+The historical skillz quality search sent no `scores` key. Today, explicit `--objective quality` still sends no token score. Explicit `--objective tokens` and **both phases** of the default `quality-then-tokens` search send gated `neg_tokens_if_held` feedback: tokens help parent selection only when correctness holds against the original seed; a lost case receives a penalty. The phased switch changes acceptance, not feedback emission. The quality phase accepts only higher scalar minibatch correctness; the token phase also accepts an equal-correctness `CheaperTie` that meets `min_token_saving`. A resumed token phase starts from the admitted quality parent, but normalization and the independent holdout gate keep the original seed as baseline. The two-pass quality-then-token procedure remains recommended pending an A/B comparison, especially when separate approvals and budgets matter. See [the multi-objective research page](../research/gepa-multi-objective-search.md).
 
 ## Version and quality constraints
 
@@ -42,4 +44,4 @@ These tests do not establish statistical improvement or validate this source's e
 [^4]: [GEPA release notes](https://github.com/gepa-ai/gepa/releases), fetched 2026-09-28.
 [^5]: [Frequently Asked Questions](https://gepa-ai.github.io/gepa/guides/faq), fetched 2026-09-28.
 
-_Source: GEPA API article, guides, FAQ, and release notes · Updated: 2026-09-28_
+_Source: GEPA API article, guides, FAQ, and release notes · Updated: 2026-12-03_
