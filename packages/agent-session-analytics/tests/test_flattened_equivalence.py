@@ -34,7 +34,7 @@ OLD_TOOL_USES = """
         json_extract_string(block, '$.input.pattern') AS grep_pattern,
         json_extract_string(block, '$.input.file_path') AS file_path,
         json_extract_string(block, '$.input.query') AS query,
-        timestamp, sessionId, cwd, gitBranch
+        timestamp, sessionId, cwd, gitBranch, NULL::VARCHAR AS parent_tool_use_id
     FROM content_blocks
     WHERE json_extract_string(block, '$.type') = 'tool_use'
 """

@@ -99,7 +99,7 @@ def build_tables(log: Callable[[str], None]) -> None:
             json_extract_string(grep_pattern, '$') AS grep_pattern,
             json_extract_string(file_path, '$') AS file_path,
             json_extract_string(query, '$') AS query,
-            timestamp, sessionId, cwd, gitBranch
+            timestamp, sessionId, cwd, gitBranch, parent_tool_use_id
         FROM {_read_derived(tables["tool_uses"])};
     """)
 
@@ -214,7 +214,7 @@ def build_tables(log: Callable[[str], None]) -> None:
             tool_use_id AS anchor_id,
             timestamp, sessionId, cwd
         FROM tool_uses
-        WHERE tool_name IN ('Agent', 'Task');
+        WHERE tool_name IN ('Agent', 'Task') AND parent_tool_use_id IS NULL;
     """)
 
     # Step 6: skill_invocations.
@@ -225,14 +225,14 @@ def build_tables(log: Callable[[str], None]) -> None:
             harness, skill_name, skill_args AS args, tool_use_id AS anchor_id,
             timestamp, sessionId, cwd
         FROM tool_uses
-        WHERE tool_name = 'Skill';
+        WHERE tool_name = 'Skill' AND parent_tool_use_id IS NULL;
     """)
 
     # Step 7: mcp_calls.
     log("  Creating mcp_calls...")
     run_sql("""
         CREATE TABLE mcp_calls AS
-        SELECT * FROM tool_uses WHERE tool_name LIKE 'mcp__%';
+        SELECT * FROM tool_uses WHERE starts_with(tool_name, 'mcp__');
     """)
 
     # Step 8: sessions summary.
