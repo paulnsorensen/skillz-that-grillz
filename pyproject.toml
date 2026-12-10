@@ -20,6 +20,7 @@ dev = [
 # close-linked-issues.yml runs .github/scripts/close_linked_issues.py with only this group.
 close-issues = ["markdown-it-py==4.3.0"]
 experiments = ["gepa==0.1.4"]
+analytics = ["esprima2==6.0.0"]
 # Keep this pin inside packages/skillz/pyproject.toml's tenacity range; the skillz-experiment bundle carries it.
 retry = ["tenacity==9.2.1"]
 

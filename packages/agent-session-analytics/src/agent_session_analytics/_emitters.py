@@ -4,13 +4,10 @@ The staging pass flattens each canonical entry into narrow rows, one JSONL
 file per derived table. DuckDB reads those files with typed columns and never
 runs json_extract over the wide raw_entries.message column.
 
-A table is (name, columns, make_emitter). make_emitter(harness, source) runs
-once per source file. It returns a function that maps one entry to zero or
-more rows, so an emitter can keep per-file state. To add a table, append one
-DerivedTable to DERIVED_TABLES.
-
-JSON-typed columns hold the raw value found at a path. SQL then applies the
-same json_extract_string / TRY_CAST that it applied to raw_entries.message.
+An emitter factory runs once per source file and may keep per-file state.
+Each emitter maps a canonical entry to derived rows.
+JSON columns preserve source values. SQL applies json_extract_string or
+TRY_CAST after DuckDB reads those values.
 """
 
 from __future__ import annotations
@@ -22,6 +19,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import cast
+
+from ._code_mode import static_tool_rows
 
 Row = dict[str, object]
 Entry = dict[str, object]
@@ -147,7 +146,7 @@ def _tool_uses(_harness: str, _source: str) -> Emitter:
                 continue
             tool_input = _at(block, "input")
             has_input = "input" in cast(dict[str, object], block)
-            yield {
+            yield from static_tool_rows({
                 "harness": entry.get("harness"),
                 "tool_name": _at(block, "name"),
                 "tool_use_id": _at(block, "id"),
@@ -163,7 +162,7 @@ def _tool_uses(_harness: str, _source: str) -> Emitter:
                 "file_path": _at(tool_input, "file_path"),
                 "query": _at(tool_input, "query"),
                 **_envelope(entry, "timestamp", "sessionId", "cwd", "gitBranch"),
-            }
+            })
 
     return emit
 
@@ -383,6 +382,7 @@ DERIVED_TABLES = (
             "harness": "VARCHAR",
             "tool_name": "JSON",
             "tool_use_id": "JSON",
+            "parent_tool_use_id": "VARCHAR",
             "input": "JSON",
             "bash_cmd": "JSON",
             "skill_name": "JSON",

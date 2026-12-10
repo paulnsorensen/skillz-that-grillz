@@ -125,10 +125,8 @@ def _summary() -> dict[str, object]:
             (SELECT count(*) FROM permission_denials) AS permission_denials;
     """
     )
-    # Coverage (issue #704): measurement quality per harness, so consumers can
-    # see how much of the call volume has joined results and how many error
-    # flags were explicit in the source vs backfilled. A low results_joined_pct
-    # means per-tool error rates for that harness are floors.
+    # Measure result coverage only for source calls. Inferred sites cannot join results.
+    # Missing results can hide either successes or failures, biasing joined error rates either way.
     coverage = query_rows(
         """
         WITH result_ids AS (SELECT DISTINCT tool_use_id FROM tool_results)
@@ -144,6 +142,7 @@ def _summary() -> dict[str, object]:
                 AS explicit_error_flag_pct
         FROM tool_uses u
         LEFT JOIN result_ids r ON u.tool_use_id = r.tool_use_id
+        WHERE u.parent_tool_use_id IS NULL
         GROUP BY u.harness
         ORDER BY u.harness;
     """

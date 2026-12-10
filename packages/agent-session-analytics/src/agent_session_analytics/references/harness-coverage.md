@@ -65,6 +65,16 @@ Rollout JSONL. Each line is `{timestamp, type, payload}`:
   `exec_command` copies `cmd`. Legacy `shell` argv arrays collapse to the
   `-lc`/`-c` payload (or a space-join).
   The `exec` custom tool's raw code-string argument becomes the command.
+  For a native Codex code-mode `exec`, staging also records each static direct
+  `tools.name(...)` site as a child in `tool_uses`. Literal `mcp__` names also
+  appear in `mcp_calls`. Child IDs use the wrapper ID and a 1-based source
+  ordinal; `parent_tool_use_id` links them to the wrapper. The wrapper keeps
+  the sole result. Child input, result, and error flags remain unknown.
+  A JavaScript parser identifies direct calls. It skips quoted strings, template
+  strings and interpolation, comments, regular-expression literals, and qualified
+  lookalikes. Comments between call tokens act as whitespace. It counts source
+  sites, not executions: loops and untaken branches still count. Dynamic property
+  access and optional calls are excluded. Unparseable code has no inferred sites.
 - `response_item / function_call_output` **and `custom_tool_call_output`** → a
   user `tool_result` block. (Dropping the custom outputs was the ~50%
   result-join gap — issue #704.) `tool_search_output` items have no matching
@@ -108,7 +118,7 @@ OMP-specific caveats:
 
 - **MCP naming** is a third scheme: `mcp__tilth_search` = `mcp__` + server +
   *single* underscore + tool.
-  These rows land in `mcp_calls`, because the `mcp__%` prefix filter matches.
+  These names start with the literal prefix `mcp__`, so the rows land in `mcp_calls`.
   A query that splits server and method on a double-underscore separator misparses omp names.
   Split on the prefix + first `_` instead when filtering `harness='omp'`.
 - **Shaken content**: context-compacted tool results are stored as a stub like
@@ -150,7 +160,7 @@ measurement gap) and is excluded from any error-rate query.
 
 `CallMcpTool` calls that carry both `server` and `toolName`
 (`{"name":"CallMcpTool","input":{"server":..., "toolName":...}}`) are remapped
-to `mcp__<server>__<toolName>` to match the `mcp__%` filter and the
+to `mcp__<server>__<toolName>` to match the literal prefix `mcp__` and the
 double-underscore split convention used by claude/codex. Incomplete wrappers
 (missing either key — observed on a subset of live transcripts) keep the native
 `CallMcpTool` name rather than collapsing to `mcp__None__None`. The remapped
@@ -187,8 +197,10 @@ e.g. token/cost data is absent from most logs (`token-economics` degrades to
 entries, so `stop_hooks` / `permission_denials` are effectively claude-only.
 Packs must degrade gracefully rather than fabricate.
 
-`agent-session-analytics ingest` returns a per-harness **coverage** list after every rebuild. It has two fields.
-`results_joined_pct` counts tool calls with a joined result. A low value means per-tool error rates for that harness are floors, not estimates.
+`agent-session-analytics ingest` returns a per-harness **coverage** list after every rebuild.
+`results_joined_pct` measures the percentage of source calls with a joined result.
+Coverage excludes inferred sites because the source has no result for them.
+A low value means error rates among joined results may be too high or too low for all calls. Missing successes raise the observed rate; missing failures lower it.
 `explicit_error_flag_pct` counts results whose error flag came from the source rather than the `'false'` backfill.
 Read it before quoting cross-harness error-rate comparisons.
 An empty `model_turns` result or zero errors is not evidence of speed or no failures. Unsupported native events and missing result joins can produce both outcomes. Inspect native Codex JSONL read-only before making either claim.

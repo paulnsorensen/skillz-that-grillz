@@ -21,9 +21,10 @@ Flattened from assistant `message.content[]` blocks where `type='tool_use'`.
 |--------|------|-------------|
 | harness | VARCHAR | Source harness |
 | tool_name | VARCHAR | Tool invoked (Bash, Read, Edit, Agent, Skill, mcp__*, or a harness-native name like `shell`/`apply_patch`) |
-| tool_use_id | VARCHAR | Unique ID for joining with `tool_results` |
+| tool_use_id | VARCHAR | Source ID, or deterministic `parent:ordinal` ID for a static Codex code-mode site |
+| parent_tool_use_id | VARCHAR | Source `exec` call ID for a static child; NULL for source calls |
 | input | JSON | Full input object |
-| bash_cmd | VARCHAR | Extracted command (Bash only) |
+| bash_cmd | VARCHAR | Extracted command, including the source Codex `exec` code string |
 | skill_name | VARCHAR | Extracted skill (Skill only — claude) |
 | skill_args | VARCHAR | Extracted args (Skill only — claude) |
 | agent_type | VARCHAR | Extracted subagent_type (Agent only — claude) |
@@ -91,7 +92,7 @@ Subset of `tool_uses` for `Skill` calls (claude). Columns: `harness`,
 
 ## `mcp_calls`
 
-Subset of `tool_uses` where `tool_name LIKE 'mcp__%'`. Same columns as
+Subset of `tool_uses` where `tool_name` starts with literal `mcp__`. Same columns as
 `tool_uses`. Names are harness-specific: Claude and Cursor use
 `mcp__<server>__<method>`, while Pi and OMP preserve
 `mcp__<server>_<method>`. Consumers must branch on `harness`; for Pi-family

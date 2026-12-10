@@ -51,6 +51,13 @@ The three `skillz` analytics packs take absolute paths to the schema, the
 conventions, and the coverage notes. `skills/skillz/references/` holds copies of
 these three files. A test fails when a copy differs from the package data.
 
+Codex code-mode rows count static call sites, not executions. The pure-Python
+`esprima2` parser reads each `exec` body as a JavaScript module and emits only
+direct `tools.name(...)` calls. Unparseable bodies produce no inferred sites;
+ingest still records the wrapper. A non-null `parent_tool_use_id` identifies
+the wrapper. Only the wrapper owns the recorded result. See the canonical schema
+reference for the join keys.
+
 ## Local deltas from f6f0cbf5
 
 The package carries these local fixes. They are not in the `dotfiles` engine.

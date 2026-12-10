@@ -17,7 +17,7 @@ classifiers = [
   "Environment :: Console",
   "Intended Audience :: Developers",
 ]
-dependencies = ["fromargs>=0.2.0,<0.3"]
+dependencies = ["fromargs>=0.2.0,<0.3", "esprima2==6.0.0"]
 
 [project.scripts]
 agent-session-analytics = "agent_session_analytics:main"

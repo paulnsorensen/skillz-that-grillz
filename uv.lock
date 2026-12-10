@@ -16,6 +16,7 @@ name = "agent-session-analytics"
 version = "0.2.1"
 source = { editable = "packages/agent-session-analytics" }
 dependencies = [
+    { name = "esprima2" },
     { name = "fromargs" },
 ]
 
@@ -29,7 +30,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "fromargs", editable = "packages/fromargs" }]
+requires-dist = [
+    { name = "esprima2", specifier = "==6.0.0" },
+    { name = "fromargs", editable = "packages/fromargs" },
+]
 
 [package.metadata.requires-dev]
 dev = [
@@ -280,6 +284,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e0/4d/f332313098c1de1b2d2ff91cf2674415cc7cddab2ca1b01ae29774bd5fdf/docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015", size = 29341, upload-time = "2026-04-14T04:09:19.867Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/5f/ed01f9a3cdffbd5a008556fc7b2a08ddb1cc6ace7effa7340604b1d16699/docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b", size = 22484, upload-time = "2026-04-14T04:09:18.638Z" },
+]
+
+[[package]]
+name = "esprima2"
+version = "6.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/8b/b3/87832c18ff84010a08ea64e4c0c4c91550e0e28207b835db4849cd0aec81/esprima2-6.0.0.tar.gz", hash = "sha256:3a4f045a7171b1027ae770d4b28caf55f987f133436d569d52e221ae313d9f83", size = 60044, upload-time = "2026-04-22T01:09:19.38Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7f/10/583154299cde5ba31a2818490788398c9a9cbb01292cc485d505e03b5966/esprima2-6.0.0-py3-none-any.whl", hash = "sha256:0596fae544e0a9d7a07b1243ee9e9016b568812c20f9a06cb8f85bbb7c2ef443", size = 76031, upload-time = "2026-04-22T01:09:17.918Z" },
 ]
 
 [[package]]
@@ -1020,6 +1033,9 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+analytics = [
+    { name = "esprima2" },
+]
 close-issues = [
     { name = "markdown-it-py" },
 ]
@@ -1046,6 +1062,7 @@ retry = [
 requires-dist = [{ name = "fromargs", editable = "packages/fromargs" }]
 
 [package.metadata.requires-dev]
+analytics = [{ name = "esprima2", specifier = "==6.0.0" }]
 close-issues = [{ name = "markdown-it-py", specifier = "==4.3.0" }]
 dev = [
     { name = "basedpyright", specifier = "==1.40.2" },
