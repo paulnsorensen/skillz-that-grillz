@@ -24,7 +24,7 @@ Name the prose that stays and the target line that will call the command.
 
 ## 3. Implement
 
-Use fromargs by default.
+Use fromargs by default. Decide how to deliver the CLI before you choose a fallback (§ 4).
 Read the fromargs contract before you write handlers.
 Copy `assets/records.py` from this skill into the target skill.
 Then replace the example names and behavior.
@@ -44,7 +44,7 @@ It sorts by descending count, then by case-sensitive value.
 Its output limit does not bound input size or computation.
 For large inputs, define and test a separate resource limit.
 
-When the user declines fromargs, write a stdlib `argparse` script that runs as `python3 -I`.
+If the user rules out fromargs or neither delivery path supports it, use stdlib `argparse` with `python3 -I`.
 A shell pipeline over existing binaries is also acceptable.
 Keep the same contract: one JSON document on stdout, and one JSON error line on stderr.
 Use exit status 2 for a usage error and 3 for a failed input contract.
@@ -61,25 +61,28 @@ The experiments reference describes `@new-cli`.
 
 ## 4. Deliver
 
-Wedge the CLI when all of these conditions are true:
+By default, wedge each supported CLI. Honor explicit constraints without asking users to opt out.
+Check these requirements before proposing delivery:
 
 - The target repository has a uv project with `pyproject.toml` and a committed `uv.lock`.
-- `uv` is on `PATH`.
+- The build host has `uv` on `PATH`. The installed launcher needs Python 3.11 or later, not `uv`.
 - Every dependency is a pure-Python wheel without a platform marker.
 - No dependency is a path or URL requirement.
 - fromargs resolves: it is in the project's `pyproject.toml` and `uv.lock`, or the manifest vendors it through `include`.
-- The user does not decline wedging.
 
-A dependency write is a change to the target's `pyproject.toml` or `uv.lock`.
-Name each dependency write in the approval question.
+A dependency write changes the target's `pyproject.toml` or `uv.lock`.
+Name each change and get approval before editing either file. Selecting a candidate does not authorize dependency writes.
 Wedge each CLI from its own directory, as `<skill>/<cli>/wedge.toml`; the wedge packaging reference shows the layout.
 
 A CLI that runs an external binary through a subprocess can still be wedged.
 Read the wedge packaging reference before you create a manifest or run the builder.
 Then generate the launcher and lock, and verify the installed path.
 
-Otherwise, ship the CLI unpackaged.
-When `uv` is missing, ship the stdlib `argparse` CLI or a shell pipeline, not fromargs.
+If packaging is unsupported or the user declines it, ship the CLI unpackaged.
+“Do not bundle” rules out both wedge modes, not just the `wedge bundle` command.
+Omit the manifest, launcher, lock, archive, and release. This restriction does not rule out fromargs.
+Keep fromargs with PEP 723 metadata when the deployment host can run `uv run --script` and allows dependencies.
+Otherwise use the stdlib or shell fallback in § 3.
 Write each call site in the target `SKILL.md` relative to its skill directory, as the table shows.
 The wired step tells the agent to resolve that path against the loaded skill directory (§ 5).
 
@@ -89,9 +92,8 @@ The wired step tells the agent to resolve that path against the loaded skill dir
 | `argparse` | `python3 -I scripts/<name>.py` | Python 3.11 or later |
 | Shell | `bash scripts/<name>.sh` | the binaries it runs |
 
-The PEP 723 block pins `fromargs>=0.2,<0.3` and every other dependency.
-State why the run did not wedge.
-The reasons are: no uv project, no committed `uv.lock`, no `uv` on `PATH`, fromargs not resolvable, a platform wheel, a path or URL requirement, or the user declined.
+For unpackaged fromargs, the PEP 723 block pins `fromargs>=0.2,<0.3` and every other dependency.
+State the specific blocker or user constraint that prevented packaging.
 
 Do not silently copy shared libraries or change shared dependencies.
 Do not claim that installing wedge creates the required project.

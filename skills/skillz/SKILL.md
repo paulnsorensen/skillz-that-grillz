@@ -148,6 +148,7 @@ The inspector reports an empty `long_sentences` list.
    Recommend `apply` for a `<certain>` finding of severity medium or higher that does not change protocol semantics.
    Recommend `offload` or `decline` for a Deterministic offload finding. An offload changes protocol semantics, so it needs explicit approval.
    Recommend `apply` or `decline` for every other finding. Give the reason.
+   For each proposed offload, state the delivery plan and request approval for any dependency writes in step 3.
 3. Ask the user one approval question that covers every surfaced finding.
    Apply the approved findings. Implement each approved offload with `references/offload.md`.
    Record the declined findings as residuals.
@@ -185,11 +186,14 @@ Follow `references/offload.md`; its steps are Find, Contract, Implement, Deliver
    Rank candidates by how often a run repeats the work, then by target line, ascending.
    With zero candidates, report `No offload candidates` and stop.
 3. Emit the brief in `references/wedge-brief.md`.
-   Ask the user which candidates to implement, with your recommendation.
-   Ask in the same question whether the user declines fromargs or wedging.
-   Name each dependency write in that question.
+   Recommend candidates and state the delivery plan. Default to fromargs and wedge each supported CLI.
+   Respect explicit constraints. Do not ask users to opt out of fromargs or packaging.
+   Treat “do not bundle” as a request for an unpackaged script, not a launcher or archive.
+   Ask which candidates to implement, unless the user already selected them.
+   Even for preselected candidates, request approval for each required dependency write.
+   Combine outstanding requests in one question. Wait for the answers before writing.
 4. Run Implement, Deliver, and Wire for each selected candidate.
-   Read `references/fromargs.md` before Implement, unless the user declined fromargs.
+   Read `references/fromargs.md` before writing a fromargs handler.
    Read `references/wedge-packaging.md` before you wedge a CLI.
 5. Run the prose check on the target `SKILL.md`. Then run the repo's quality gate.
 6. Run the repo's deploy step when a sync distributes the target, as improve step 7 does.

@@ -45,6 +45,18 @@ def test_ac12_reference_exists_and_draft_section_links_it() -> None:
     assert "`references/criteria-drafting.md`" in SKILL.read_text()
 
 
+def test_first_draft_requires_independent_cases_even_with_a_seed() -> None:
+    run = (REFERENCES / "autoimprove-run.md").read_text()
+    assert run.index("**Draft the cases**") < run.index("On `cases-unapproved`")
+    draft = _section(EXPERIMENTS.read_text(), "Draft the cases")
+    assert draft.index("fresh, independent agent") < draft.index("Now read the `facts`")
+    assert "Withhold the skill implementation, the author's answer" in draft
+    assert "one constraint that changes the correct decision" in draft
+    assert "plausible wrong answer and the check that rejects it" in draft
+    assert "Retain seed and regression cases" in draft and "same `family`" in draft
+    assert "approve the cases and budget before scoring" in draft
+
+
 @pytest.mark.ac("judge-criteria-verdicts:AC-12")
 @pytest.mark.parametrize("marker", STEP_MARKERS)
 def test_ac12_step_is_present(marker: str) -> None:

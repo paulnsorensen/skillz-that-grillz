@@ -177,12 +177,14 @@ The records above own them:
 - Lock and launcher mode, and the opt-in direct mode: ADR-004 and ADR-010.
 - Output limits and the reserved `--full` flag: the fromargs record, `fromargs-cli-library.md`.
 
-The CLI uses fromargs unless the user declines it.
-A declined fromargs CLI is a stdlib `argparse` script run as `python3 -I`, or a shell pipeline.
-The procedure wedges the CLI when the target has a uv project, a committed `uv.lock`, and a pure-Python closure, and the user does not decline.
-Otherwise it ships the CLI unpackaged and states the reason.
-An unpackaged fromargs CLI carries PEP 723 metadata and runs through `uv run --script`, which resolves fromargs from PyPI.
-The run never silently copies libraries or changes shared dependencies.
+By default, `/skillz wedge` uses fromargs and generates a launcher and lock for supported helpers.
+It asks for candidate selection and approval of specific dependency changes, not parser or packaging preferences.
+An existing selection does not authorize changes to `pyproject.toml` or `uv.lock`.
+The build host needs uv; the installed launcher does not.
+“Do not bundle” excludes both direct archives and launchers that fetch an archive, not only the `wedge bundle` command.
+If packaging is blocked or explicitly declined, keep fromargs via PEP 723 and `uv run --script` when the deployment host supports it.
+Use stdlib `argparse` with `python3 -I` or a shell pipeline when fromargs is unavailable or ruled out.
+The run states the reason for unpackaged delivery and never silently copies libraries or changes shared dependencies.[^12]
 It verifies source behavior and a relocated launcher with a hash-checked local archive.
 That local verification does not prove remote asset availability.[^13]
 
@@ -202,7 +204,7 @@ A prompt such as "wedge this" no longer invokes it on its own; the user types `/
 `improve` now proposes each offload in its approval question instead of recording it as a residual.
 The autoimprove wedge arm (`skillz-autoimprove.md`, ADR-005) is unchanged; its alignment is deferred.
 
-_Source: the published teaching skill and the records above · Updated: 2026-11-01 · Supersedes: bundled Shiv builder and obsolete Wedge dependency-group instructions_
+_Source: the published teaching skill and the records above · Updated: 2026-12-12 · Supersedes: prompting for parser and packaging opt-outs_
 
 [^12]: `skills/skillz/SKILL.md`; `skills/skillz/references/offload.md`
 [^13]: `skills/skillz/references/wedge-packaging.md`; `packages/wedge/tests/wedge/test_skill_template.py`
