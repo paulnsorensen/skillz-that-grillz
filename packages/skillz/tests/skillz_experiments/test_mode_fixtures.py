@@ -523,7 +523,13 @@ IMPROVE_ASK = (
     "A delegated run returns the findings to its parent, and the parent asks. A PR body or a report is not approval.")
 IMPROVE_NEVER = ("`improve` never edits before the user answers its approval question, "
                  "and it never changes protocol semantics without approval.")
-WEDGE_ASK = "Ask the user which candidates to implement, with your recommendation."
+WEDGE_ASK = (
+    "Recommend candidates and state the delivery plan. Default to fromargs and wedge each supported CLI. "
+    "Respect explicit constraints. Do not ask users to opt out of fromargs or packaging. "
+    "Treat “do not bundle” as a request for an unpackaged script, not a launcher or archive. "
+    "Ask which candidates to implement, unless the user already selected them. "
+    "Even for preselected candidates, request approval for each required dependency write. "
+    "Combine outstanding requests in one question. Wait for the answers before writing.")
 WEDGE_CANDIDATES = (
     "A candidate is a fixed parse, validation, count, filter, sort, or projection that every run repeats. "
     "A bundled script without an output contract is also a candidate. "

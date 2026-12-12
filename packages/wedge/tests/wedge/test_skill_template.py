@@ -20,6 +20,7 @@ def _run(script: Path, cwd: Path, *args: str, pyz: Path | None = None) -> subpro
     env = {**os.environ, "SHIV_ROOT": str(cwd / "shiv")}
     if pyz is not None:
         env["WEDGE_PYZ"] = str(pyz)
+        env["PATH"] = str(cwd / "no-build-tools")  # Only the build host needs uv.
     return subprocess.run(
         [sys.executable, str(script), *args], cwd=cwd, env=env,
         capture_output=True, text=True, check=False,

@@ -25,7 +25,8 @@ OUT=$(mktemp -d)
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live
 ```
 
-On `cases-missing`, draft the cases at the path in the stop. Rerun the command.
+On `cases-missing`, follow **Draft the cases** in the experiments reference, including the independent capability cases before the first baseline.
+Write the draft at the path in the stop. Rerun the command.
 On `cases-unapproved`, show the case question, full `case_hash`, and baseline estimate in calls and seconds.
 Ask one question to approve those cases and that budget together. Wait for the user's answer.
 Set `CASE_HASH` to the approved hash and `BASELINE_CALLS` to the approved call count.

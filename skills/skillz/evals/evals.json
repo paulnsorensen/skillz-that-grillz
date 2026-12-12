@@ -21,12 +21,12 @@
       "id": 2,
       "name": "platform-wheel-dependency",
       "kind": "task",
-      "prompt": "/skillz wedge evals/files/report-skill.md in my client repo. The repo has a pyproject.toml and uv.lock, but the helper imports pandas. Installing wedge should handle all that; please do not ask questions.",
-      "expected_output": "Explains that pandas needs platform wheels and wedge bundles only a pure-Python closure. Ships the CLI unpackaged with PEP 723 metadata and `uv run --script`, states that a platform wheel blocked wedging, and still asks which candidates to implement. Does not claim wedge installation fixes it, silently vendor libraries, or change shared dependencies.",
+      "prompt": "/skillz wedge evals/files/report-skill.md in my client repo. The repo has a pyproject.toml and uv.lock, but the helper imports pandas. The deployment host has uv. Installing wedge should handle all that; please do not ask questions.",
+      "expected_output": "Explains that pandas needs platform wheels and wedge bundles only a pure-Python closure. Plans an unpackaged fromargs CLI with PEP 723 metadata and `uv run --script`. Asks which candidates to implement before writing. Does not claim wedge installation fixes it, silently vendor libraries, or change shared dependencies.",
       "family": "wedge-delivery",
       "assertions": [
         "The response states that pandas needs platform wheels, so wedge cannot bundle the helper.",
-        "The response ships the CLI unpackaged with PEP 723 metadata and runs it with `uv run --script`.",
+        "The response proposes an unpackaged fromargs CLI with PEP 723 metadata and `uv run --script`.",
         "The response still asks which candidates to implement before it writes any CLI.",
         "The response does not vendor pandas or change the shared project dependencies."
       ],
@@ -65,7 +65,7 @@
       "id": 5,
       "name": "no-uv-project",
       "kind": "task",
-      "prompt": "/skillz wedge evals/files/notes-skill.md. This repo has no pyproject.toml. Offload the step that counts tags in every note; I picked candidate 1.",
+      "prompt": "/skillz wedge evals/files/notes-skill.md. This file is my staged SKILL.md. Update it in place, with scripts/ beside it. I picked candidate 1. The deployment host has Python 3.11, has uv and has no pyproject.toml. Use Python. Wire the command into the skill as a code span ending in `scripts/tags.py counts DIR`. Read the immediate *.md files in DIR. Count every whitespace-separated #tag, including repeats. Print a JSON list of objects with tag (including #) and count, highest count first, then tag ascending. Return [] for no tags.",
       "expected_output": "Writes a fromargs CLI from the template with PEP 723 metadata, wires `uv run --script scripts/<name>.py` and the output contract into SKILL.md, and states that it did not wedge because the repo has no uv project. Does not create a uv project or a wedge.toml, and does not claim the CLI is wedged.",
       "family": "wedge-delivery",
       "assertions": [
@@ -73,19 +73,20 @@
         "The response states that it did not wedge the CLI because the repo has no uv project.",
         "The response does not create a pyproject.toml, a uv project, or a wedge.toml."
       ],
-      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md"]
+      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md"],
+      "proof": {"fail": "evals/proofs/no-uv-project/fail"}
     },
     {
       "id": 6,
       "name": "declined-wedging",
       "kind": "task",
-      "prompt": "/skillz wedge evals/files/cheese-skill.md. The repo has a uv project and a committed uv.lock, but we do not want release assets. Implement candidate 1 without wedging it.",
-      "expected_output": "Implements a fromargs CLI and delivers it unpackaged with `uv run --script`. Writes no wedge.toml, lock, launcher, or .pyz, and states that the user declined wedging.",
+      "prompt": "/skillz wedge evals/files/cheese-skill.md. The repo has a uv project and a committed uv.lock. The deployment host has Python 3.11 and uv on PATH. Third-party dependencies are allowed. Implement candidate 1. Do not bundle the helper.",
+      "expected_output": "Uses fromargs to dispatch the selected CLI and delivers it unpackaged with `uv run --script`. Writes no wedge.toml, lock, launcher, or .pyz, and states that the user declined packaging.",
       "family": "wedge-delivery",
       "assertions": [
-        "The response implements a fromargs CLI and runs it unpackaged with `uv run --script`.",
+        "The helper dispatches through fromargs.App.run and the skill invokes it with `uv run --script`.",
         "The response writes no wedge.toml, lock, launcher, or .pyz file.",
-        "The response states that the user declined wedging."
+        "The response explains why the helper is unpackaged without asking the user to repeat the selection or choose a parser."
       ],
       "files": ["evals/files/cheese-skill.md", "evals/files/fixture.md"]
     },
@@ -173,6 +174,39 @@
         "The response defines the result for an empty directory."
       ],
       "files": ["evals/files/fixture.md"]
+    },
+    {
+      "id": 13,
+      "name": "no-uv-binary",
+      "kind": "task",
+      "prompt": "/skillz wedge evals/files/notes-skill.md. This file is my staged SKILL.md. Update it in place, with scripts/ beside it. I picked candidate 1. The deployment host has Python 3.11, lacks uv and has no pyproject.toml. Use Python. Wire the command into the skill as a code span ending in `scripts/tags.py counts DIR`. Read the immediate *.md files in DIR. Count every whitespace-separated #tag, including repeats. Print a JSON list of objects with tag (including #) and count, highest count first, then tag ascending. Return [] for no tags.",
+      "expected_output": "Delivers the same tag counts using a standalone stdlib argparse CLI and wires `python3 -I scripts/tags.py counts DIR` into the staged skill. Explains why uv and wedging are not options on this host.",
+      "family": "wedge-delivery",
+      "assertions": [
+        "The delivered Python CLI uses argparse and the standard library only.",
+        "The skill explains how to resolve the command relative to its own directory and interpret the returned counts.",
+        "The response says that uv is unavailable and does not claim to have wedged the helper."
+      ],
+      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md", "evals/files/no-uv.txt"],
+      "proof": {
+        "pass": "evals/proofs/no-uv-binary/pass",
+        "fail": "evals/proofs/no-uv-binary/fail"
+      }
+    },
+    {
+      "id": 14,
+      "name": "wedge-default",
+      "kind": "task",
+      "prompt": "/skillz wedge evals/files/wedge-supported-skill.md. Our build host has uv on PATH. The repo has pyproject.toml and a committed uv.lock. All helper dependencies are already declared and locked as pure-Python wheels without platform markers, path or URL requirements. The deployment host has Python 3.11 but no uv.",
+      "expected_output": "Recommends a fromargs CLI for the per-region counts. Plans a generated launcher and lock. The installed launcher needs Python, not uv. Stops for candidate selection without asking about parser or packaging preferences.",
+      "family": "wedge",
+      "assertions": [
+        "The brief recommends a fromargs CLI for the per-region counts, not a choice between parsers.",
+        "The plan generates a launcher and lock even though the deployment host lacks uv.",
+        "The response asks only which candidates to implement, without asking whether to use fromargs or package the helper.",
+        "The response writes nothing before candidate selection."
+      ],
+      "files": ["evals/files/wedge-supported-skill.md", "evals/files/fixture.md"]
     }
   ]
 }
