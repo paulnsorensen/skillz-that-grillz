@@ -17,18 +17,10 @@ from zipfile import ZIP_BZIP2, ZipFile
 
 import pytest
 
-from wedge._build import build
 from wedge._digest import content_sha256
 from wedge._launcher import LAUNCHER_SOURCE
 
 FIXTURE_NAME = "cheese-cave"
-
-
-@pytest.fixture(scope="module")
-def built_pyz(tmp_path_factory: pytest.TempPathFactory, fixture_skill_dir: Path) -> Path:
-    out_dir = tmp_path_factory.mktemp("wedge-launcher-pyz")
-    result = build(fixture_skill_dir, out_dir)
-    return result.path
 
 
 class _RecordingHandler(http.server.SimpleHTTPRequestHandler):

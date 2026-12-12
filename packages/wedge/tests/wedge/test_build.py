@@ -322,7 +322,7 @@ def test_build_resolves_managed_pins_from_a_non_uv_host(
 def test_warm_managed_pin_resolves_without_a_writable_install_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from wedge._bytecode import _python_for_pin  # pyright: ignore[reportPrivateUsage]
+    from wedge._bytecode import ManagedInterpreters
 
     pin = ".".join(map(str, sys.version_info[:3]))
     minor = ".".join(pin.split(".")[:2])
@@ -333,6 +333,6 @@ def test_warm_managed_pin_resolves_without_a_writable_install_root(
     monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(root))
     root.chmod(0o555)
     try:
-        assert _python_for_pin(pin) == str(interpreter)
+        assert ManagedInterpreters().get(pin).path == str(interpreter)
     finally:
         root.chmod(0o755)

@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
+import stat
 import subprocess
 import sys
-from typing import cast
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
+from typing import Callable, cast
 
 import pytest
 
-from wedge._build import build
 from wedge._zipapp import write_archive
 
 
@@ -49,11 +52,35 @@ def test_archive_names_native_modules_in_trees_outside_site(tmp_path: Path) -> N
     assert not output.exists()
 
 
-@pytest.fixture(scope="module")
-def built_pyz(tmp_path_factory: pytest.TempPathFactory, fixture_skill_dir: Path) -> Path:
-    out_dir = tmp_path_factory.mktemp("wedge-pyz-runtime")
-    result = build(fixture_skill_dir, out_dir)
-    return result.path
+def test_archive_built_once_for_concurrent_consumers(
+    tmp_path: Path, archive_once: Callable[[Path, Callable[[Path], Path]], Path],
+) -> None:
+    calls: list[Path] = []
+    ready = Barrier(2)
+
+    def build_archive(scratch: Path) -> Path:
+        with (scratch.parent / "build.lock").open("a") as lock, pytest.raises(BlockingIOError):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        calls.append(scratch.parent)
+        archive = scratch / "built.pyz"
+        _ = archive.write_bytes(b"archive contents")
+        return archive
+
+    def consume() -> Path:
+        _ = ready.wait(timeout=5)
+        return archive_once(tmp_path / "run", build_archive)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(consume) for _ in range(2)]
+        first, second = (future.result() for future in pending)
+    assert first == second
+    assert first.read_bytes() == b"archive contents"
+    assert first.stat().st_mode & 0o222 == 0
+    assert calls == [tmp_path / "run"]
+
+    fresh = archive_once(tmp_path / "next-run", build_archive)
+    assert fresh != first
+    assert calls == [tmp_path / "run", tmp_path / "next-run"]
 
 
 def _run_pyz(pyz: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -67,7 +94,12 @@ def _run_pyz(pyz: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W3")
-def test_pyz_runs_under_a_clean_interpreter_with_no_project_on_path(built_pyz: Path) -> None:
+def test_pyz_runs_under_a_clean_interpreter_with_no_project_on_path(
+    built_pyz: Path, cheese_cave_archive: Path, tmp_path: Path,
+) -> None:
+    assert built_pyz.parent == tmp_path
+    assert not built_pyz.samefile(cheese_cave_archive)
+    assert built_pyz.stat().st_mode & stat.S_IWUSR
     result = _run_pyz(built_pyz, "--json", "wheels", "list")
     assert result.returncode == 0, result.stderr
     payload = cast(object, json.loads(result.stdout))

@@ -20,7 +20,7 @@ import wedge._archive as wedge_archive
 import wedge._build as wedge_build
 import wedge._layer_cache as layer_cache
 from wedge._build import SiteLayer, build, build_from_layer, site_layer_key
-from wedge._bytecode import build_bytecode_trees
+from wedge._bytecode import ManagedInterpreters, build_bytecode_trees
 from wedge._config import WedgeConfig
 from wedge._layer_cache import cache_root, cached_layer, manifest
 
@@ -297,10 +297,11 @@ def test_bytecode_uses_verified_snapshot_when_layer_changes_during_compile(
     compile_trees = build_bytecode_trees
 
     def mutate_then_compile(
-        snapshot: Path, scratch: Path, entry: str, config: WedgeConfig, first_party: frozenset[str]
+        snapshot: Path, scratch: Path, entry: str, config: WedgeConfig, first_party: frozenset[str],
+        interpreters: ManagedInterpreters | None = None,
     ) -> dict[str, Path]:
         _ = source.write_text("VALUE = 2\n")
-        return compile_trees(snapshot, scratch, entry, config, first_party)
+        return compile_trees(snapshot, scratch, entry, config, first_party, interpreters)
 
     monkeypatch.setattr(wedge_build, "build_bytecode_trees", mutate_then_compile)
     _, pyz = wedge_build._build_from_layer(  # pyright: ignore[reportPrivateUsage]

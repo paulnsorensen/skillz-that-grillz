@@ -19,7 +19,6 @@ from zipfile import ZipFile
 import pytest
 
 import wedge._build as wedge_build
-from wedge._build import build_many
 from wedge._config import load_targets, parse_targets
 
 from skillz_experiments._candidate import NEW_CLI, TEXT_FILE_LIMIT, Candidate
@@ -35,6 +34,7 @@ from skillz_experiments.search import request as reflection_request
 from skillz_experiments.run._wedge_targets import Rebuilder
 from skillz_experiments.run import Stop, export, run
 from fake_provider import FakeRunProvider
+from wedge_setup import copy_setup_archives
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -62,7 +62,7 @@ class World:
         return Candidate.capture(self.skill, []).files
 
 
-def make_world(tmp_path: Path, make_target: Callable[..., Path]) -> World:
+def make_world(tmp_path: Path, make_target: Callable[..., Path], setup_archives: Path) -> World:
     repo = tmp_path / "repo"
     _ = subprocess.run(["git", "init", "-q", str(repo)], check=True)
     skill = make_target(repo)
@@ -74,10 +74,7 @@ def make_world(tmp_path: Path, make_target: Callable[..., Path]) -> World:
         _ = path.write_text(text)
     _ = (skill / "wedge.toml").write_text(
         'project = ".."\nrepo = "o/n"\nname = "alpha"\nentry = "alpha:main"\nsource = "../alpha"\ninclude = ["../lib/fromargs"]\n')
-    (skill / "scripts").mkdir(exist_ok=True)
-    for outcome in build_many([skill], repo / "built"):
-        assert outcome.error is None and outcome.value is not None, outcome.error
-        _ = shutil.copy2(outcome.value.path, skill / "scripts" / f"{outcome.value.name}.pyz")
+    copy_setup_archives(skill, setup_archives)
     return World(repo, repo, skill)
 
 
@@ -159,10 +156,7 @@ def archive_text(data: bytes, suffix: str) -> str:
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path]) -> World:
-    def empty(_project: Path, _groups: object) -> tuple[str, bool]:
-        return "", False
-
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path], setup_archives: Path) -> World:
     def closure(_project: Path, _groups: object) -> tuple[str, bool]:
         return "x", True
 
@@ -170,8 +164,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable
         (site_dir / "cyclopts").mkdir(parents=True, exist_ok=True)
         _ = (site_dir / "cyclopts" / "__init__.py").write_text("")
 
-    monkeypatch.setattr(wedge_build, "_closure_requirements", empty)
-    built = make_world(tmp_path, make_target)
+    built = make_world(tmp_path, make_target, setup_archives)
     monkeypatch.setattr(wedge_build, "_closure_requirements", closure)
     monkeypatch.setattr(wedge_build, "_install_third_party", install)
     return built
