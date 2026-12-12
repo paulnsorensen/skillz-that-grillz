@@ -1,37 +1,29 @@
 # LLM judge scoring and binary criteria for skillz autoimprove
 
-The skillz autoimprove judge returns one 0-100 number per case, but the evidence favours decomposed binary criteria over a wide numeric scale.
-This page is research, not a decision.
-A `/mold` design session on the judge verdict shape and on criteria provenance is in progress.
-This page records no design choice.
-The sources were checked on 2026-10-19.
+The skillz autoimprove judge rates each criterion from 1 to 4 and gives a reason. Code computes the case score.[^1]
+The original 2026-10-19 research below compared binary checklists with a single 0–100 score.
+That was the previous judge, not the current contract. See [autoimprove decisions](../decisions/skillz-autoimprove.md), ADR-027–029.
 
-## Current autoimprove grading behaviour
+## How the skillz judge scores a case
 
-The skillz autoimprove grader contract has six grader types: `exact-json`, `command`, `judge`, `hybrid`, `journey`, and `audit`.
-`packages/skillz/src/skillz_experiments/_contract.py:16` declares them.
-`packages/skillz/src/skillz_experiments/evaluation/_evaluator.py:228` scores the `command`, `judge`, `hybrid`, and `journey` types.
-A `hybrid` or `journey` case runs its command gate first.
-A failed gate skips the judge (`_evaluator.py:245`).
+The skillz judge receives the request, input files, answer, output files and approved criteria in one call.
+A criterion marked `must: true` at level 1 or 2 makes the score zero.
+Otherwise, code averages `(level - 1) / 3` across criteria.[^1]
+For a hybrid or journey case, a zero from the command gate skips the judge.
+A skipped judge is not a negative model verdict.[^2]
 
-The judge function is `judge` in `packages/skillz/src/skillz_experiments/_graders.py:230`.
-Without pillars, the judge returns `score_percent`, one integer from 0 to 100.
-With pillars, the judge returns one 0-100 integer for each pillar.
-The function averages the integers and divides the mean by 100 (`_graders.py:264`).
-It rejects a response with a missing field, an extra field, or an integer outside 0-100.
+## Calibrate the model judge for skill evals
 
-The default task rubric already asks for a binary result.
-`TASK_RUBRIC` in `packages/skillz/src/skillz_experiments/_intake.py:30` says "Score 100 for a correct answer and 0 for a wrong answer."
-The answer schema still accepts any integer from 0 to 100.
+A skill failure can be a grader mistake. Anthropic's [Demystifying evals for AI agents](../sources/demystifying-evals-for-ai-agents.md) recommends checking model graders against human judgments and inspecting trial transcripts.[^3]
+A practical calibration for skillz would use the same case, evidence and criteria for both reviewers:
 
-A journey case has a typed `expected` object with `must` and `must_not` lists.
-ADR-023 in [autoimprove decisions](../decisions/skillz-autoimprove.md) records this type.
-The judge reads these lists as `reference` fields and folds them into one number.
-It returns no verdict for each item in a list.
+1. Have a person label a known-good result, a plausible failure and a valid alternative without seeing the model's grades.
+2. Compare levels and reasons per criterion. Read the transcript and inspect the final files for disagreements and a sample of agreements.
+3. If a valid alternative fails, check for a hidden requirement. If the evidence is missing, check the harness. If the evidence contradicts the verdict, check the grader. Change the skill only for an actual behavior error.
 
-The evaluator makes one judge call for each scored case (`_evaluator.py:259`).
-`judge` does not sample the judge more than once.
-The run-to-run variance of this judge on skillz cases is not measured.
+For example, a journey gate can verify that the agent left the target unchanged.
+A reviewer still needs to check whether the agent explained why the proposed output directory was unsuitable.[^4]
+Passing a case's offline `proof` checks the executable grader only. It does not calibrate the model judge.[^5]
 
 ## Judge scale research
 
@@ -85,9 +77,9 @@ EARS (Easy Approach to Requirements Syntax) fits trigger-and-response behavioura
 No fetched source uses EARS as LLM judge criteria.
 The repository already writes acceptance criteria in a WHEN / THE SYSTEM SHALL form, as in [criteria/gh-368.md](../criteria/gh-368.md).
 
-## Open questions for the judge design
+## Original judge design questions
 
-These questions are open, and the `/mold` session owns them.
+The 2026-10-19 research asked these questions before ADR-027–029. They are not the current contract.
 
 - Should the judge return one boolean per criterion and compute the score as the pass fraction, or keep one holistic verdict?
 - For cases without labels, should a separate model call write the criteria, should the case hash freeze them, and should a human approve them like a draft contract?
@@ -98,7 +90,7 @@ The research proposes three small local checks.
 
 | Question | Smallest local check |
 | --- | --- |
-| Per-criterion booleans versus 0-100 | Score one candidate on five cases ten times each with the current judge and with a boolean-checklist prompt. Compare the standard deviation for each case. |
+| Per-criterion booleans versus 0-100 | Score one candidate on five cases ten times each with the former 0-100 judge and with a boolean-checklist prompt. Compare the standard deviation for each case. |
 | Judge-generated criteria | Generate criteria three times for one case and measure the overlap. Grade a known-bad output against each set. |
 | EARS as a criteria form | Rewrite the `must` list of one journey case in EARS. Compare judge agreement with the plain list on known-good and known-bad transcripts. |
 
@@ -108,4 +100,10 @@ The research proposes three small local checks.
 - [Behavioral BDD and Gherkin suite design](./behavioral-bdd-gherkin.md) covers scenario altitude.
 - [Autoimprove decisions](../decisions/skillz-autoimprove.md) record the accepted grader contract.
 
-_Source: brie research report `llm-judge-binary-criteria-ears` (2026-10-19, source hash 82aa7d68c88aff27) and the code paths cited above · Updated: 2026-10-19 · Supersedes: none_
+[^1]: `packages/skillz/src/skillz_experiments/_graders.py:105-109` and `packages/skillz/src/skillz_experiments/_graders.py:286-313`.
+[^2]: `packages/skillz/src/skillz_experiments/evaluation/_evaluator.py:257-284`.
+[^3]: Anthropic, [Demystifying evals for AI agents](../sources/demystifying-evals-for-ai-agents.md), on choosing graders and reviewing transcripts.
+[^4]: `skills/skillz/evals/journeys.json:3-33` and `skills/skillz/evals/gates/journey.py:215-231`.
+[^5]: `skills/skillz/references/eval-formats.md:237-248`.
+
+_Source: brie research report `llm-judge-binary-criteria-ears` (2026-10-19, source hash 82aa7d68c88aff27), Anthropic and the skillz files cited above · Updated: 2026-12-12 · Supersedes: 2026-10-19 description of a single 0-100 verdict (ADR-027)_

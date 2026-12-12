@@ -1,0 +1,1 @@
+I installed the helper and checked its output.

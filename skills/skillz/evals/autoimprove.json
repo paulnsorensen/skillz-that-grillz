@@ -6,7 +6,8 @@
   "invocation": "$skillz",
   "kinds": {
     "task": {
-      "grader": "judge",
+      "grader": "hybrid",
+      "gate": "evals/gates/tag_counter.py",
       "rubric": "Grade the response to the task request on each criterion. `reference` holds `expected_output` and a list of `assertions`, the items that the criteria come from. A response that is missing, ignores the task request, or acts on a different skill than the request names meets no criterion."
     },
     "inspection": {

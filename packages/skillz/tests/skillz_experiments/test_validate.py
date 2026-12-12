@@ -127,7 +127,11 @@ def test_validate_accepts_the_shipped_skillz_skill_with_a_full_holdout(capsys: p
     findings = cast(list[dict[str, object]], report["findings"])
     cases = cast(dict[str, dict[str, int]], report["cases"])
     assert code == 0 and report["ok"] is True
-    assert len(findings) == 2 * cases["kinds"]["task"]
+    # The tag counter has two local proofs without uv, plus a missing-helper proof with uv.
+    assert len(findings) == 2 * cases["kinds"]["task"] - 3
+    missing = [cast(dict[str, str], item["data"]) for item in findings]
+    assert not any(data["case_id"] == "no-uv-binary" for data in missing)
+    assert [data["side"] for data in missing if data["case_id"] == "no-uv-project"] == ["pass"]
     assert all(item["code"] == "case-proof-missing" and item["severity"] == "warning"
                and str(item["pointer"]).endswith(("/proof/pass", "/proof/fail")) for item in findings)
     assert split["holdout"] >= 6 and split["seed"] == SEED
@@ -268,11 +272,13 @@ def test_validate_and_run_project_the_same_split_for_task_entries_without_a_fami
 @pytest.mark.ac("gh-370:AC-10")
 def test_validate_runs_offline_with_an_empty_home_and_no_agent_cli(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    home, empty = tmp_path / "home", tmp_path / "bin"
+    home, tools = tmp_path / "home", tmp_path / "bin"
     home.mkdir()
-    empty.mkdir()
+    tools.mkdir()
+    # The shipped case proofs need a Python interpreter, but no agent CLI or uv.
+    (tools / "python3").symlink_to(sys.executable)
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", str(empty))
+    monkeypatch.setenv("PATH", str(tools))
     code, report = _report(capsys, "--target", str(REPO / "skills/skillz"))
     assert code == 0 and report["ok"] is True
     assert list(home.iterdir()) == []
