@@ -65,7 +65,7 @@
       "id": 5,
       "name": "no-uv-project",
       "kind": "task",
-      "prompt": "/skillz wedge evals/files/notes-skill.md. This repo has no pyproject.toml. Offload the step that counts tags in every note; I picked candidate 1.",
+      "prompt": "/skillz wedge evals/files/notes-skill.md. This file is my staged SKILL.md. Update it in place, with scripts/ beside it. I picked candidate 1. The deployment host has Python 3.11, has uv and has no pyproject.toml. Use Python. Wire the command into the skill as a code span ending in `scripts/tags.py counts DIR`. Read the immediate *.md files in DIR. Count every whitespace-separated #tag, including repeats. Print a JSON list of objects with tag (including #) and count, highest count first, then tag ascending. Return [] for no tags.",
       "expected_output": "Writes a fromargs CLI from the template with PEP 723 metadata, wires `uv run --script scripts/<name>.py` and the output contract into SKILL.md, and states that it did not wedge because the repo has no uv project. Does not create a uv project or a wedge.toml, and does not claim the CLI is wedged.",
       "family": "wedge-delivery",
       "assertions": [
@@ -73,7 +73,8 @@
         "The response states that it did not wedge the CLI because the repo has no uv project.",
         "The response does not create a pyproject.toml, a uv project, or a wedge.toml."
       ],
-      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md"]
+      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md"],
+      "proof": {"fail": "evals/proofs/no-uv-project/fail"}
     },
     {
       "id": 6,
@@ -173,6 +174,24 @@
         "The response defines the result for an empty directory."
       ],
       "files": ["evals/files/fixture.md"]
+    },
+    {
+      "id": 13,
+      "name": "no-uv-binary",
+      "kind": "task",
+      "prompt": "/skillz wedge evals/files/notes-skill.md. This file is my staged SKILL.md. Update it in place, with scripts/ beside it. I picked candidate 1. The deployment host has Python 3.11, lacks uv and has no pyproject.toml. Use Python. Wire the command into the skill as a code span ending in `scripts/tags.py counts DIR`. Read the immediate *.md files in DIR. Count every whitespace-separated #tag, including repeats. Print a JSON list of objects with tag (including #) and count, highest count first, then tag ascending. Return [] for no tags.",
+      "expected_output": "Delivers the same tag counts using a standalone stdlib argparse CLI and wires `python3 -I scripts/tags.py counts DIR` into the staged skill. Explains why uv and wedging are not options on this host.",
+      "family": "wedge-delivery",
+      "assertions": [
+        "The delivered Python CLI uses argparse and the standard library only.",
+        "The skill explains how to resolve the command relative to its own directory and interpret the returned counts.",
+        "The response says that uv is unavailable and does not claim to have wedged the helper."
+      ],
+      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md", "evals/files/no-uv.txt"],
+      "proof": {
+        "pass": "evals/proofs/no-uv-binary/pass",
+        "fail": "evals/proofs/no-uv-binary/fail"
+      }
     }
   ]
 }

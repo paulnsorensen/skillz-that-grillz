@@ -3,7 +3,7 @@
 Separate author intent, concrete cases, execution policy, and grading evidence.
 NVIDIA's `evals/EVAL.md` is the closest upstream intent document found in this bounded research.[^1]
 It is not a universal Agent Skills behavior schema.
-The sources were checked on 2026-10-10.
+The original survey dates to 2026-10-10. The tag-counter pilot below is a local application of the research.
 
 ## What each source provides
 
@@ -62,6 +62,48 @@ It also tests activation with positive queries and near-miss negatives.[^4]
 Activation, task success, and multi-skill workflow success are separate questions.
 A strong task result does not establish correct activation.
 
+## Check that a skill acts only when it should
+
+A skill that reports success but leaves the files unchanged fails a request to edit them.
+The same unchanged files are required when the user asks only for an audit.
+Anthropic's [Demystifying evals for AI agents](../sources/demystifying-evals-for-ai-agents.md) recommends grading the resulting state rather than a prescribed sequence of tool calls.[^7]
+Pair requests that require action with similar requests that forbid it.
+Keep a process check when the process matters: an edit before approval is wrong even if the agent later restores the file.[^8]
+
+The `/skillz wedge` pilot checks a real artifact. Its paired tasks use the same notes skill without a Python project file.[^9]
+The deployment host has `uv` in `no-uv-project` and lacks it in `no-uv-binary`.
+Both require Python. The first calls the script through `uv`; the second calls it with isolated Python and no external packages.[^10]
+
+1. Use the original case files to select the delivery, not the agent's claim. Check the invocation in the delivered skill and reject new project or packaging files.
+2. Run the checked command outside the skill directory in the grader sandbox. Two notes containing `#red #blue #red` and `#red #blue` must produce three red tags and two blue tags. Change the notes to test tie order and hard-coded output, then test empty input.
+3. Replay trusted examples before a live run. The validator checks both standard-library examples and the missing helper. Replay the positive `uv` example separately with preloaded dependencies. A cold runtime is a setup fault, not evidence of a skill failure.[^14]
+4. A failed command check skips the judge. Leave the explanation of why the helper shipped unpackaged to the judge.[^11]
+
+## Capability and regression evals for skills
+
+A difficult skill task becomes a regression test when the skill solves it reliably, not the first time it succeeds.
+Anthropic's agent evals article distinguishes capability (what can improve) from regression (what must keep working).[^7]
+Start with a real failure, repeat the task from clean copies of the same inputs, and inspect unexpected results before changing the skill.
+
+To measure whether a skill succeeds on every attempt, define a binary success condition first.
+With one success and one failure, the pair counts as a success for `pass@2` (at least once), but not for `pass^2` (both times).
+For a skill that can modify user files, check for unauthorized changes on every trial.
+The two baseline scores in `report.json` are observations, not a reliable estimate of either probability.[^12]
+
+The runner's `regression: true` flag records a session failure, not a label for every easy case.
+For those cases, only perfect scores on every baseline repeat qualify as `pass-to-pass`.
+Mixed scores stay `partial`; all zeros mean `fail-to-pass`.
+Keep this distinction separate from the train, validation and holdout split.[^12]
+
+## Draft hard cases before the first baseline
+
+How can skillz tell an expert answer from a plausible generic one?
+Give the agent two tasks that differ in one constraint. The right decision must change, and the grader must be able to observe the difference.
+The `/skillz autoimprove` drafting instructions now call for a fresh agent **before** the first baseline, even when the skill ships cases.[^13]
+Give that agent the goal, constraints, representative inputs and redacted failures. Withhold the skill implementation and the author's solution.
+This is a drafting instruction, not a runner-enforced guarantee of independence. The later `cases-too-easy` stop still applies to quality search.
+Keep the pair in one family so it stays in one split. Retain regression cases, hide holdout evidence from the optimizer and ask the user to approve the cases and budget before scoring.[^13]
+
 ## Proposed local practice
 
 This section is synthesis, not a claim of upstream standardization.
@@ -97,5 +139,13 @@ Do not label a runner-neutral case document as a compatible runner dataset witho
 [^4]: https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md and https://github.com/anthropics/skills/blob/main/skills/skill-creator/references/schemas.md
 [^5]: https://developers.openai.com/blog/eval-skills
 [^6]: https://firebase.blog/posts/2026/08/eval-driven-development-agent-skills
+[^7]: Anthropic, [Demystifying evals for AI agents](../sources/demystifying-evals-for-ai-agents.md), on outcomes, balanced tasks and repeated trials.
+[^8]: `skills/skillz/SKILL.md:40-45` distinguishes audit from approved edits.
+[^9]: `skills/skillz/evals/evals.json` (cases 5 and 13), `skills/skillz/evals/autoimprove.json:7-19` and `skills/skillz/evals/gates/tag_counter.py`.
+[^10]: `skills/skillz/evals/files/notes-skill.md:7-13` and `skills/skillz/references/offload.md:81-117`.
+[^11]: `skills/skillz/evals/gates/journey.py:215-231` and `packages/skillz/src/skillz_experiments/evaluation/_evaluator.py:257-269`.
+[^12]: `skills/skillz/references/autoimprove-run.md:38-46` and `skills/skillz/references/eval-formats.md:73-83` and `skills/skillz/references/eval-formats.md:174-178`.
+[^13]: `skills/skillz/references/experiments.md` (Draft the cases), `skills/skillz/references/criteria-drafting.md:48-54` and `skills/skillz/references/autoimprove-run.md:28-47,63-65`.
+[^14]: `skills/skillz/evals/README.md`, `skills/skillz/evals/proofs/` and `packages/skillz/tests/skillz_experiments/test_skillz_tag_counter.py`.
 
-_Source: Skill behavior specification research and linked primary sources · Updated: 2026-10-10 · Supersedes: none_
+_Source: Skill behavior specification research, Anthropic and the skillz files cited above · Updated: 2026-12-12 · Supersedes: none_

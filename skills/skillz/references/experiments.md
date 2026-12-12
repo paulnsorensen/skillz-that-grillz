@@ -286,14 +286,30 @@ Lower `--repeats` or the number of holdout cases in the draft, then run again.
 
 ## Draft the cases
 
-Read the `facts` from the `cases-missing` stop, then the skill files that it lists.
-Before the case draft, write one representative example. State the request, the expected target behavior, and the observable checks that refute it.
-Show the example to the user with the case approval question.
+Before the first baseline, have a fresh, independent agent draft capability cases that a plausible generic answer would fail.
+Do this even when the target ships cases. Do not wait for `cases-too-easy`.
+
+1. Give the agent only the user's goal, constraints, representative inputs and redacted examples of real failures, when available.
+   Start without chat history or repository access. Withhold the skill implementation, the author's answer, existing rubrics and holdout data.
+   If a fresh agent is unavailable or needs unapproved calls, ask for an independent draft or permission to use a fresh session. Do not run a trial.
+2. Ask for realistic requests and observable results, not wording or a preferred sequence of tools.
+   Require a pair with the same facts except for one constraint that changes the correct decision.
+   For each request, name a plausible wrong answer and the check that rejects it. Drop a trick question or a check that rejects another valid solution.
+3. Now read the `facts` from `cases-missing` and the skill files they list. Check the draft against the user's goal.
+   Retain seed and regression cases. Put both variants and any near-copies in the same `family` so they stay in one split.
+   Do not send holdout cases, proofs, scores or reasons to the optimizer.
+4. For a result that code can check, test the resulting files or run the delivered command in the task sandbox.
+   Use trusted passing and failing examples to check the grader offline (see **Case proof** in the eval formats reference).
+   Leave judgments such as the explanation of a trade-off to the judge.
+
+Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
+Show the pair to the user with the case approval question.
+The agent drafts only. Wait for the user to approve the cases and budget before scoring.
 Write `RUN/cases.draft.json`. It holds a nonempty list of cases, or an object with a `fixtures` map and a nonempty `cases` list.
 Give each judged case its criteria. Follow the criteria drafting reference that `SKILL.md` lists.
 
 When `<skill>/evals/evals.json` or `<skill>/evals/journeys.json` exists, the runner writes the seed cases to `RUN/cases.seed.json` (mode 0600). The stop names that file in `seed_file` and shows counts in `seed_summary`. Start the draft from the file.
-The seed file is an object. Its `cases` list holds one case for each entry, in file order. The runner maps them and does not write the draft. To accept the seed unchanged, copy the file to `RUN/cases.draft.json`.
+The seed file is an object. Its `cases` list holds one case for each entry, in file order. The runner maps them and does not write the draft. Copy the file to `RUN/cases.draft.json` and merge the independent cases. Do not duplicate a pair already covered by the seed.
 The seed keeps each fixture text once in its `fixtures` map. A seed case lists its fixture paths in `files`, so many cases can share one large fixture.
 When another path has different text, `files` uses a map: strings hold inline text, and `null` references that path in `fixtures`.
 The draft and frozen cases accept this mixed map, complete path lists, and complete inline maps.

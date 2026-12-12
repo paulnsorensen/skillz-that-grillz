@@ -6,6 +6,7 @@
 - [claude-code-extend-claude-with-skills](./claude-code-extend-claude-with-skills.md) — Extend Claude with skills
 - [codex-build-skills](./codex-build-skills.md) — Build skills
 - [codex-skill-discovery-isolation](./codex-skill-discovery-isolation.md) — Codex 0.154 skill discovery and isolation
+- [demystifying-evals-for-ai-agents](./demystifying-evals-for-ai-agents.md) — Demystifying evals for AI agents
 - [gepa-adapters](./gepa-adapters.md) — Creating Adapters
 - [gepa-candidate-selection](./gepa-candidate-selection.md) — Candidate Selection Strategies
 - [gepa-faq](./gepa-faq.md) — Frequently Asked Questions

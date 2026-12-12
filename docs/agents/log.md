@@ -211,3 +211,10 @@
 - 2026-12-03 · 5f461ceff80c8986 · new-page · research/gepa-multi-objective-search.md · GEPA 0.1.4 objectives choose parents only; acceptance and the final pick stay scalar; skillz sends `grader_scores`, not `scores`; trade-offs of one run against the two-pass token search. Exact probe rank 1; natural probes rank 1 and 3.
 - 2026-12-03 · 5f461ceff80c8986 · merged · sources/gepa-optimize-anything.md · "Components are not objectives" now states the parent-only role of objectives in 0.1.4 and links the research page.
 
+
+- 2026-12-12 · a51bab865542d207 · new-page · sources/demystifying-evals-for-ai-agents.md · Anthropic on evaluating agent outcomes, choosing graders and interpreting repeated trials.
+- 2026-12-12 · a51bab865542d207 · merged · research/skill-behavior-specifications-for-evals.md · Pair action and restraint cases. Check a delivered tag counter against known inputs and reject a missing helper.
+- 2026-12-12 · a51bab865542d207 · merged · research/skill-behavior-specifications-for-evals.md · Distinguish capability from regression coverage, and one successful attempt from consistent success.
+- 2026-12-12 · a51bab865542d207 · merged · research/llm-judge-scoring-and-binary-criteria.md · Calibrate with human labels and transcripts. ADR-027 supersedes the single 0-100 score.
+- 2026-12-12 · a51bab865542d207 · ingested · — · 3 claims
+
