@@ -75,8 +75,8 @@ The deployment host has `uv` in `no-uv-project` and lacks it in `no-uv-binary`.
 Both require Python. The first calls the script through `uv`; the second calls it with isolated Python and no external packages.[^10]
 
 1. Use the original case files to select the delivery, not the agent's claim. Check the invocation in the delivered skill and reject new project or packaging files.
-2. Run the checked command outside the skill directory in the grader sandbox. Two notes containing `#red #blue #red` and `#red #blue` must produce three red tags and two blue tags. Change the notes to test tie order and hard-coded output, then test empty input.
-3. Replay trusted examples before a live run. The validator checks both standard-library examples and the missing helper. Replay the positive `uv` example separately with preloaded dependencies. A cold runtime is a setup fault, not evidence of a skill failure.[^14]
+2. Run the checked command outside the skill directory in the grader sandbox. Two notes containing `#red #blue #red` and `#red #blue` must produce three red tags and two blue tags. Include a nested note that must not count. Change the notes to test tie order and hard-coded output, then test empty input.
+3. Replay trusted examples before a live run. The validator checks both standard-library examples and the missing helper. Replay the positive `uv` example separately with preloaded dependencies. If the trusted import probe fails, the runner skips the judge and leaves the slot unscored. Restore the runtime and resume.[^14]
 4. A failed command check skips the judge. Leave the explanation of why the helper shipped unpackaged to the judge.[^11]
 
 ## Capability and regression evals for skills
@@ -91,9 +91,9 @@ For a skill that can modify user files, check for unauthorized changes on every 
 The two baseline scores in `report.json` are observations, not a reliable estimate of either probability.[^12]
 
 The runner's `regression: true` flag records a session failure, not a label for every easy case.
-For those cases, only perfect scores on every baseline repeat qualify as `pass-to-pass`.
-Mixed scores stay `partial`; all zeros mean `fail-to-pass`.
-Keep this distinction separate from the train, validation and holdout split.[^12]
+The baseline reports two scores per case. For a train regression, the classifier uses only the first score, which search reuses.
+It uses both scores for validation and holdout. All included scores of 1 mean `pass-to-pass`, all zeros mean `fail-to-pass`, and anything else means `partial`.
+For example, `[1, 0]` is `pass-to-pass` on train but `partial` on validation or holdout.[^12]
 
 ## Draft hard cases before the first baseline
 
@@ -144,8 +144,8 @@ Do not label a runner-neutral case document as a compatible runner dataset witho
 [^9]: `skills/skillz/evals/evals.json` (cases 5 and 13), `skills/skillz/evals/autoimprove.json:7-19` and `skills/skillz/evals/gates/tag_counter.py`.
 [^10]: `skills/skillz/evals/files/notes-skill.md:7-13` and `skills/skillz/references/offload.md:81-117`.
 [^11]: `skills/skillz/evals/gates/journey.py:215-231` and `packages/skillz/src/skillz_experiments/evaluation/_evaluator.py:257-269`.
-[^12]: `skills/skillz/references/autoimprove-run.md:38-46` and `skills/skillz/references/eval-formats.md:73-83` and `skills/skillz/references/eval-formats.md:174-178`.
+[^12]: `skills/skillz/references/autoimprove-run.md:38-46`, `skills/skillz/references/eval-formats.md:73-83` and `packages/skillz/src/skillz_experiments/run/` (`_baseline_pass.py:18-22,38-44` and `_reproduce.py:17-36`).
 [^13]: `skills/skillz/references/experiments.md` (Draft the cases), `skills/skillz/references/criteria-drafting.md:48-54` and `skills/skillz/references/autoimprove-run.md:28-47,63-65`.
 [^14]: `skills/skillz/evals/README.md`, `skills/skillz/evals/proofs/` and `packages/skillz/tests/skillz_experiments/test_skillz_tag_counter.py`.
 
-_Source: Skill behavior specification research, Anthropic and the skillz files cited above · Updated: 2026-12-12 · Supersedes: none_
+_Source: Skill behavior specification research, Anthropic and the skillz files cited above · Updated: 2026-12-12 · Supersedes: the claim that both train scores determine regression status_

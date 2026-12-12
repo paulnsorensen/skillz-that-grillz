@@ -69,8 +69,9 @@ def test_exit_zero_with_an_invalid_score_records_the_invalid_output_fault(tmp_pa
 
 @pytest.mark.ac("autoimprove-seed-signals:AC-20")
 @pytest.mark.parametrize("script", ["print('{\"score\": 0}')", "print('{\"score\": 0.5}')", "raise SystemExit(3)",
-                                    "print('not json');raise SystemExit(1)", "print('{\"score\": 1}')", "raise SystemExit(124)"],
-                         ids=["clean-zero", "fraction", "nonzero-exit", "nonzero-with-bad-stdout", "pass", "own-exit-124"])
+                                    "print('not json');raise SystemExit(1)", "print('{\"score\": 1}')", "raise SystemExit(124)",
+                                    "raise SystemExit(75)"],
+                         ids=["clean-zero", "fraction", "nonzero-exit", "nonzero-with-bad-stdout", "pass", "own-exit-124", "own-exit-75"])
 def test_every_other_gate_result_records_no_fault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str) -> None:
     assert "gate_fault" not in _outcome(tmp_path, monkeypatch, script)
 

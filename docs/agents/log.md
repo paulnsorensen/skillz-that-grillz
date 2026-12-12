@@ -217,4 +217,5 @@
 - 2026-12-12 · a51bab865542d207 · merged · research/skill-behavior-specifications-for-evals.md · Distinguish capability from regression coverage, and one successful attempt from consistent success.
 - 2026-12-12 · a51bab865542d207 · merged · research/llm-judge-scoring-and-binary-criteria.md · Calibrate with human labels and transcripts. ADR-027 supersedes the single 0-100 score.
 - 2026-12-12 · a51bab865542d207 · ingested · — · 3 claims
+- 2026-12-12 · pr804-review · merged · research/skill-behavior-specifications-for-evals.md · Correct train regression labels and record how the tag-counter grader handles nested notes and an unavailable runtime.
 

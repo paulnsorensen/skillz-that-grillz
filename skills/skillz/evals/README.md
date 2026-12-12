@@ -1,14 +1,15 @@
 # Checking the tag-counter cases
 
 The task gate runs only for the notes fixture. It launches the command in the delivered skill from outside its directory.
-It checks repeated tags across files, different tags with tied counts and an empty directory. Other tasks go to the judge as before.
+It checks repeated tags in immediate Markdown files, ignores nested notes, and tests tied counts and empty input. Other tasks go to the judge as before.
 
 Before a live baseline, check that the chosen **grader sandbox** can run the trusted `no-uv-project/pass` example below.
 It needs Python 3.11 or later, `uv` and the wheels for `fromargs>=0.2,<0.3` and its dependencies, without network access.
 For a Claude sandbox with a system-only path, prepare a dedicated directory with the executable at `/opt/skillz-evals/uv`
 and only the required wheels in `/opt/skillz-evals/wheels/`. Use `--sandbox-read /opt/skillz-evals`.
 Do not mount a personal cache. A harness that already exposes `uv` with its offline dependencies needs no extra mount.
-If the trusted import probe fails, the gate emits a diagnostic instead of a score. Treat the gate fault as a setup failure, not a skill result.
+If the trusted import probe fails, the runner records an unscored `evaluation-failed` outcome and skips the judge.
+Restore the offline runtime and resume to retry the missing slot. A broken helper still scores zero.
 
 `validate` checks both `no-uv-binary` examples and the missing helper for `no-uv-project`.
 It starts with a clean home, so the positive `uv` example is separate. To replay it with a prepared offline runtime,

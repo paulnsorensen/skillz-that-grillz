@@ -1183,6 +1183,9 @@ A gate imports only the standard library and the `.py` files next to it. A sibli
 The loader stops with a `contract-gate-*` code for a path outside `evals/`, a symlink, a syntax error, a non-standard import, or a file over 64 KiB.
 A gate file is never captured, shown to the judge, or editable. `editable` that names one stops with `contract-gate-editable`.
 The run freezes the expanded `argv` in `run.json`, so a later edit to the file does not change a resumed run.
+If a trusted setup probe fails, print only `skillz:grader-setup-failed` on stdout. Write the diagnostic to stderr and exit 75.
+The runner records `evaluation-failed` with reason `grader-setup`, skips the judge and leaves the slot unscored.
+Never forward the candidate's output or exit code as this signal. Exit 75 without the marker still scores 0.
 A `judge` or `hybrid` grader needs a `rubric`.
 
 A `judge` or `hybrid` grader can also declare these fields:

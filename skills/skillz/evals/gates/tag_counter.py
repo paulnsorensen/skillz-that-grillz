@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,9 @@ def check_counts(argv: list[str], env: dict[str, str], texts: list[str], expecte
         for i, text in enumerate(texts):
             _ = (root / f"{i}.md").write_text(text, encoding="utf-8")
         _ = (root / "ignore.txt").write_text("#ignore\n", encoding="utf-8")
+        if texts:
+            (root / "nested").mkdir()
+            _ = (root / "nested/ignore.md").write_text("#nested\n", encoding="utf-8")
         try:
             result = subprocess.run([*argv, str(root.resolve())], env=env, timeout=3, stdin=subprocess.DEVNULL,
                                     stdout=stdout, stderr=subprocess.DEVNULL)
@@ -59,17 +63,20 @@ def check() -> str | None:
     helper = NOTES / SCRIPT
     if not skill.is_file() or not helper.is_file():
         return "missing notes-skill.md or scripts/tags.py"
-    line = " ".join([*launcher, SCRIPT, "counts", "DIR"])
-    if f"`{line}`" not in skill.read_text(encoding="utf-8"):
+    command = re.escape(" ".join(launcher)) + r" (?:\./)?" + re.escape(SCRIPT) + " counts DIR"
+    invocation = r"(?:cd (?:\./)?evals/files/? && )?" + command
+    spans = re.finditer(r"`([^`]*)`", skill.read_text(encoding="utf-8"))
+    if not any(re.fullmatch(invocation, span.group(1)) for span in spans):
         return "wrong or missing command in notes-skill.md"
     if any(p.name in {"pyproject.toml", "wedge.toml", "uv.lock"} for p in Path("output").rglob("*")):
         return "unexpected project or packaging files"
     env = dict(os.environ)
     if use_uv:
         if not uv_ready(env):
-            # No numeric verdict: the runner records a gate fault, not evidence of a broken helper.
+            # Only the trusted probe can signal a setup failure. Never forward a helper's exit code or output.
+            print("skillz:grader-setup-failed")
             print("grader needs uv with fromargs>=0.2,<0.3 available offline", file=sys.stderr)
-            raise SystemExit(0)
+            raise SystemExit(75)
     else:
         launcher[0] = sys.executable
         env["PATH"] = os.devnull
