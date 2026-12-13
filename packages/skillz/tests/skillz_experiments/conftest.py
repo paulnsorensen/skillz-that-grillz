@@ -45,6 +45,13 @@ def harness_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return directory
 
 
+@pytest.fixture(scope="session")
+def setup_archives(tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config) -> Path:
+    """Use the pytest run's base directory, not an individual xdist worker's base."""
+    base = tmp_path_factory.getbasetemp()
+    return (base.parent if hasattr(pytestconfig, "workerinput") else base) / "wedge-setup-archives"
+
+
 @pytest.fixture(autouse=True)
 def harness_on_path(harness_bin: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Put the stub harness executables on PATH, so `run` does not depend on the host's `claude` or `codex`.

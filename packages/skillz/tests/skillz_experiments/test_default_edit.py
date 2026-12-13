@@ -77,10 +77,10 @@ def test_an_omitted_edit_on_a_markdown_only_skill_plans_prose_and_writes_the_not
 @pytest.mark.parametrize("after_settle", [False, True])
 def test_an_explicit_prose_cli_on_a_markdown_only_skill_stops_with_helper_missing(
         after_settle: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Maker, write_draft: Drafter,
-        approvals: Approver, capsys: pytest.CaptureFixture[str]) -> None:
+        approvals: Approver, capsys: pytest.CaptureFixture[str], setup_archives: Path) -> None:
     out = tmp_path / "run"
     if after_settle:
-        target = layered_world(tmp_path, monkeypatch, make_target, "cyclopts").skill
+        target = layered_world(tmp_path, monkeypatch, make_target, setup_archives, "cyclopts").skill
         monkeypatch.setattr(_run, "settle", _drop_new_cli)
     else:
         target = make_target(tmp_path)
@@ -119,8 +119,8 @@ def test_a_resume_without_edit_keeps_the_recorded_mode(
 @pytest.mark.ac("gh-302:AC-9")
 def test_default_edit_falls_back_when_settle_drops_new_cli(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Maker, write_draft: Drafter,
-        capsys: pytest.CaptureFixture[str]) -> None:
-    world = layered_world(tmp_path, monkeypatch, make_target, "cyclopts")
+        capsys: pytest.CaptureFixture[str], setup_archives: Path) -> None:
+    world = layered_world(tmp_path, monkeypatch, make_target, setup_archives, "cyclopts")
     offered = plan_targets(world.skill, world.files(), load_contract(world.skill), "prose+cli")
     assert offered.capable is not None and offered.editable == ()
     monkeypatch.setattr(_run, "settle", _drop_new_cli)

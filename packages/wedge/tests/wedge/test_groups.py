@@ -9,6 +9,7 @@ from typing import Callable
 import pytest
 
 import wedge._build as wedge_build
+from wedge._bytecode import ManagedInterpreters
 from wedge._config import WedgeConfig
 
 FIXTURE_NAME = "cheese-cave"
@@ -55,6 +56,7 @@ def test_build_many_exports_each_skills_groups_and_splits_sites(
         target: WedgeConfig,
         out_dir: Path,
         _expected: Mapping[str, str] | None = None,
+        _interpreters: ManagedInterpreters | None = None,
     ) -> tuple[str, Path]:
         out_path = out_dir / f"{target.name}.pyz"
         _ = out_path.write_bytes(b"fake")

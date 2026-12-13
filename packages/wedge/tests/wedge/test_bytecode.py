@@ -14,7 +14,8 @@ from zipfile import ZipFile
 import pytest
 
 from wedge._build import SiteLayer, build_from_layer, site_layer_key
-from wedge._bytecode import _python_for_pin, _site_modules, build_bytecode_trees  # pyright: ignore[reportPrivateUsage]
+from wedge._bytecode import Interpreter, ManagedInterpreters, build_bytecode_trees
+from wedge._bytecode import _site_modules  # pyright: ignore[reportPrivateUsage]
 from wedge._config import BYTECODE_PYTHONS, WedgeConfig
 
 
@@ -162,7 +163,7 @@ def test_third_party_bytecode_traceback_has_source_line(
     built_archives: tuple[Path, Path], pin: str,
 ) -> None:
     pyz, _ = built_archives
-    result = _run(pyz, "--trace", python=_python_for_pin(pin))
+    result = _run(pyz, "--trace", python=ManagedInterpreters().get(pin).path)
     assert result.returncode != 0
     assert 'File "site-packages/third/active.py", line 5, in boom' in result.stderr
     assert 'raise ValueError("from third-party bytecode")' in result.stderr
@@ -180,7 +181,7 @@ def test_archive_preserves_a_caller_exception_hook(built_archives: tuple[Path, P
         "runpy.run_path(archive, run_name='__main__')\n"
     )
     result = subprocess.run(
-        [_python_for_pin("3.12.16"), "-I", "-c", bootstrap, str(pyz)],
+        [ManagedInterpreters().get("3.12.16").path, "-I", "-c", bootstrap, str(pyz)],
         capture_output=True, text=True, cwd="/",
     )
     assert result.returncode != 0
@@ -233,7 +234,7 @@ def test_coding_cookie_source_compiles_and_supplies_traceback(tmp_path: Path, mi
     layer = SiteLayer(layer_dir.resolve(), site_layer_key(project, ()), (), project)
     target = WedgeConfig(name="latin", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
     pyz = build_from_layer(layer, sources, target, tmp_path / "out")
-    result = _run(pyz, python=_python_for_pin(pin))
+    result = _run(pyz, python=ManagedInterpreters().get(pin).path)
     assert result.returncode != 0
     assert "raise ValueError('café')" in result.stderr
     assert "UnicodeDecodeError" not in result.stderr
@@ -254,7 +255,7 @@ def test_unicode_separator_in_string_keeps_traceback_line(tmp_path: Path, minor:
     _ = (sources / "app.py").write_text("from third import boom\ndef main():\n    boom()\n")
     layer = SiteLayer(package.parent.resolve(), site_layer_key(project, ()), (), project)
     target = WedgeConfig(name="unicode", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
-    result = _run(build_from_layer(layer, sources, target, tmp_path / "out"), python=_python_for_pin(pin))
+    result = _run(build_from_layer(layer, sources, target, tmp_path / "out"), python=ManagedInterpreters().get(pin).path)
     assert result.returncode != 0
     assert 'raise ValueError("marker")' in result.stderr
 
@@ -276,8 +277,6 @@ def test_static_source_analysis_reports_build_error(tmp_path: Path) -> None:
 
 @pytest.mark.ac("gh-581:AC-5")
 def test_production_selection_ignores_different_builder_packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from wedge._bytecode import _python_for_pin  # pyright: ignore[reportPrivateUsage]
-
     installed_root = Path(subprocess.run(
         ["uv", "python", "dir"], check=True, capture_output=True, text=True,
     ).stdout.strip())
@@ -320,7 +319,7 @@ def test_production_selection_ignores_different_builder_packages(tmp_path: Path,
     results: list[dict[str, list[str]]] = []
     for pin, ambient in (("3.11.18", ambient_with_bridge), ("3.13.18", ambient_without_bridge)):
         result = subprocess.run(
-            [_python_for_pin(pin), "-I", "-c", bootstrap, str(wedge_src), str(ambient), str(site),
+            [ManagedInterpreters().get(pin).path, "-I", "-c", bootstrap, str(wedge_src), str(ambient), str(site),
              str(tmp_path / pin), str(Path(pytest.__file__).resolve().parent.parent)],
             capture_output=True, text=True,
         )
@@ -349,7 +348,7 @@ def test_uv_lookup_ignores_a_virtual_environment_with_the_pinned_patch(
     monkeypatch.setenv("UV_OFFLINE", "1")
 
     with pytest.raises(subprocess.CalledProcessError) as error:
-        _ = _python_for_pin(pin)
+        _ = ManagedInterpreters().get(pin)
     assert cast(list[str], error.value.cmd)[1:3] == ["python", "install"]
     assert not list(managed_root.glob("cpython-*"))
 
@@ -462,21 +461,19 @@ def test_caught_beyond_root_relative_import_does_not_stop_build(tmp_path: Path) 
 
 
 def test_matching_analyzer_pin_resolves_once_and_compiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import wedge._bytecode as bytecode
-
     site = tmp_path / "site"
     site.mkdir()
     _ = (site / "app.py").write_text("def main(): pass\n")
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    original = bytecode._python_for_pin  # pyright: ignore[reportPrivateUsage]
+    original = ManagedInterpreters.get
     resolved: list[str] = []
 
-    def resolve(pin: str) -> str:
+    def resolve(interpreters: ManagedInterpreters, pin: str) -> Interpreter:
         resolved.append(pin)
-        return original(pin)
+        return original(interpreters, pin)
 
-    monkeypatch.setattr(bytecode, "_python_for_pin", resolve)
+    monkeypatch.setattr(ManagedInterpreters, "get", resolve)
     config = WedgeConfig(name="app", entry="app:main", source="app.py", repo="o/n", bytecode=("3.11",))
     trees = build_bytecode_trees(site, scratch, config.entry, config, frozenset({"app.py"}))
     assert resolved == ["3.11.18"]

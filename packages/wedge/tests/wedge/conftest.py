@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import fcntl
 import os
 import shutil
 import stat
+import tempfile
 from pathlib import Path
 from typing import Callable, TypedDict
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
+
+from wedge._build import build
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FIXTURE_SKILL_DIR = REPO_ROOT / "packages" / "wedge" / "examples" / "skills" / "cheese-cave"
@@ -38,6 +42,50 @@ def repo_root() -> Path:
 def fixture_skill_dir() -> Path:
     """The committed cheese-cave fixture; already ``wedge lock``-ed."""
     return FIXTURE_SKILL_DIR
+
+
+@pytest.fixture(scope="session")
+def archive_once() -> Callable[[Path, Callable[[Path], Path]], Path]:
+    def prepare(root: Path, build_archive: Callable[[Path], Path]) -> Path:
+        root.mkdir(exist_ok=True)
+        archive = root / "cheese-cave.pyz"
+        with (root / "build.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not archive.is_file():
+                with tempfile.TemporaryDirectory(dir=root) as directory:
+                    built = build_archive(Path(directory))
+                    built.chmod(stat.S_IMODE(built.stat().st_mode) & ~0o222)
+                    _ = built.replace(archive)
+        return archive
+
+    return prepare
+
+
+@pytest.fixture(scope="session")
+def cheese_cave_archive(
+    pytestconfig: pytest.Config,
+    tmp_path_factory: pytest.TempPathFactory,
+    fixture_skill_dir: Path,
+    archive_once: Callable[[Path, Callable[[Path], Path]], Path],
+) -> Path:
+    """Share one read-only archive, not its build cache, across local pytest workers."""
+    worker_base = tmp_path_factory.getbasetemp()
+    run_base = worker_base.parent if hasattr(pytestconfig, "workerinput") else worker_base
+
+    def build_archive(scratch: Path) -> Path:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("WEDGE_CACHE", str(scratch / "cache"))
+            return build(fixture_skill_dir, scratch / "out").path
+
+    return archive_once(run_base / "cheese-cave-archive", build_archive)
+
+
+@pytest.fixture
+def built_pyz(tmp_path: Path, cheese_cave_archive: Path) -> Path:
+    archive = tmp_path / cheese_cave_archive.name
+    _ = shutil.copy(cheese_cave_archive, archive)
+    archive.chmod(stat.S_IMODE(archive.stat().st_mode) | stat.S_IWUSR)
+    return archive
 
 
 @pytest.fixture(scope="session")
