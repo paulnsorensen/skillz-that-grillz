@@ -1,4 +1,4 @@
-"""Case-local offline proof findings for validate."""
+"""Case-local offline proof and sandbox Git form findings for validate."""
 from __future__ import annotations
 
 import os
@@ -12,6 +12,7 @@ from skillz_experiments._intake import DraftCase
 from skillz_experiments._records import proof_problem
 from skillz_experiments.proof._execute import ProofExecutionError, score
 from skillz_experiments.proof._fixtures import fixture_files, stage
+from skillz_experiments.proof._git_forms import git_form_findings
 
 
 def _finding(case: DraftCase, kind: str | None, code: str, severity: str, message: str,
@@ -105,7 +106,7 @@ def _selected(contract: Contract | None, chosen: Sequence[str] | None, cases: Se
 def validate_case_proofs(target: Path, contract: Contract | None, chosen: Sequence[str] | None,
                          drafted: Sequence[DraftCase] | None, seeded: Sequence[Mapping[str, object]] | None,
                          origins: Mapping[str, tuple[str, str]], draft: bool) -> list[dict[str, object]]:
-    """Return the proof findings of `validate`.
+    """Return the proof findings of `validate`, then the sandbox Git form warnings of the drafted cases.
 
     Probe the drafted cases that `run` scores. Check only the metadata of the other seed cases:
     every seed case when a draft is given, else the seed cases that joined no draft case.
@@ -116,5 +117,5 @@ def validate_case_proofs(target: Path, contract: Contract | None, chosen: Sequen
                           proof=case.get("proof", {}), proof_origin=origins.get(str(case["id"])))
                 for case in seeded or [] if str(case["id"]) not in known]
     graders = contract.kinds if contract is not None else {}
-    return probe_case_proofs(target, unscored, {}, {}) + probe_case_proofs(target, scored, graders,
-                                                                            _selected(contract, chosen, scored))
+    return (probe_case_proofs(target, unscored, {}, {})
+            + probe_case_proofs(target, scored, graders, _selected(contract, chosen, scored)) + git_form_findings(scored))
