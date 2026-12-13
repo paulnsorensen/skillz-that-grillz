@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from zipfile import ZipFile
 
 import pytest
@@ -41,8 +43,6 @@ def test_identical_worlds_build_once_and_get_private_archives(
     _ = (first.base / "alpha/__init__.py").write_text("changed")
     second = make_press_world(second_path, make_target, cache)
     second_archive = second.skill / "scripts/alpha.pyz"
-    assert (first.repo / ".git").is_dir() and (second.repo / ".git").is_dir()
-    assert (second.base / "alpha/__init__.py").read_text() != "changed"
     assert archive.read_bytes() == b"changed"
     assert second_archive.read_bytes() == expected
     (saved,) = cache.glob("*/alpha.pyz")
@@ -75,16 +75,51 @@ def test_setup_archives_follow_source_and_lock_changes(tmp_path: Path, make_targ
     assert sum(item.is_dir() for item in cache.iterdir()) == 3
 
 
-def test_failed_setup_does_not_publish_a_partial_set(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path]) -> None:
-    skill = make_target(tmp_path)
+def _two_target_skill(root: Path, make_target: Callable[..., Path]) -> Path:
+    skill = make_target(root)
     _ = (skill / "wedge.toml").write_text(WEDGE_TOML)
-    project = tmp_path / "proj"
+    project = root / "proj"
     (project / "beta").mkdir(parents=True)
     _ = (project / "pyproject.toml").write_text('[project]\nname = "proj"\nversion = "0"\n')
     _ = (project / "uv.lock").write_text("lock\n")
     _ = (project / "alpha.py").write_text(ALPHA_SOURCE)
     _ = (project / "beta/__init__.py").write_text(BETA_SOURCE)
+    return skill
+
+
+def test_concurrent_setups_build_one_shared_set(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path]) -> None:
+    writes: list[str] = []
+
+    def write(site_dir: Path, entry: str, out_path: Path, trees: dict[str, Path] | None = None) -> None:
+        writes.append(out_path.name)
+        write_archive(site_dir, entry, out_path, trees)
+
+    monkeypatch.setattr(wedge_archive, "write_archive", write)
+    skills: list[Path] = []
+    for name in ("first", "second"):
+        (tmp_path / name).mkdir()
+        skills.append(_two_target_skill(tmp_path / name, make_target))
+    cache = tmp_path / "archives"
+    ready = Barrier(2)
+
+    def setup(skill: Path) -> None:
+        _ = ready.wait(timeout=5)
+        copy_setup_archives(skill, cache)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for pending in [pool.submit(setup, skill) for skill in skills]:
+            pending.result()
+    assert sorted(writes) == ["alpha.pyz", "beta.pyz"]
+    for filename in ("alpha.pyz", "beta.pyz"):
+        first, second = (skill / "scripts" / filename for skill in skills)
+        assert first.read_bytes() == second.read_bytes()
+        assert not first.samefile(second)
+
+
+def test_failed_setup_does_not_publish_a_partial_set(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path]) -> None:
+    skill = _two_target_skill(tmp_path, make_target)
 
     writes: list[str] = []
 

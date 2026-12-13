@@ -154,26 +154,36 @@ def _interpreter_identity(root: Path, python: str) -> _InterpreterIdentity:
     )
 
 
+def _unchanged(root: Path, identity: _InterpreterIdentity, interpreter: Interpreter) -> bool:
+    try:
+        return _interpreter_identity(root, interpreter.path) == identity
+    except OSError:  # The interpreter or its root is gone.
+        return False
+
+
 @final
 class ManagedInterpreters:
-    """Reuse successful metadata within one build or batch, not across builds."""
+    """Reuse a successful lookup within one build or batch, not across builds.
+
+    A cached pin resolves again only when its root or its executable changes on disk.
+    """
 
     def __init__(self) -> None:
         self._lock = Lock()
-        self._pins: dict[str, tuple[_InterpreterIdentity, Interpreter]] = {}
+        self._pins: dict[str, tuple[Path, _InterpreterIdentity, Interpreter]] = {}
 
     def get(self, pin: str) -> Interpreter:
-        root, python = _managed_python(pin)
         with self._lock:
-            identity = _interpreter_identity(root, python)
             cached = self._pins.get(pin)
-            if cached is not None and cached[0] == identity and cached[1].path == python:
-                return cached[1]
+            if cached is not None and _unchanged(*cached):
+                return cached[2]
             _ = self._pins.pop(pin, None)
+            root, python = _managed_python(pin)
+            identity = _interpreter_identity(root, python)
             interpreter = _probe_python(pin, python)
             if _interpreter_identity(root, python) != identity:
                 raise ValueError(f"managed CPython {pin} changed while reading its metadata")
-            self._pins[pin] = (identity, interpreter)
+            self._pins[pin] = (root, identity, interpreter)
             return interpreter
 
 
