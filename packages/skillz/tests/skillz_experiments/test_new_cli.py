@@ -21,7 +21,7 @@ import pytest
 
 import wedge._archive as wedge_archive
 import wedge._build as wedge_build
-from wedge._build import SiteLayer, build_many
+from wedge._build import SiteLayer
 from wedge._config import load_targets, parse_targets
 from wedge._zipapp import write_archive
 
@@ -42,6 +42,7 @@ from skillz_experiments.run._wedge_targets import BuildFailed, plan_targets, set
 from skillz_experiments.run import Stop, export, run
 from typing_extensions import override
 from fake_provider import FakeRunProvider, search_approval
+from wedge_setup import copy_setup_archives, empty_closure
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -72,8 +73,8 @@ class World:
         return Candidate.capture(self.skill, []).files
 
 
-def make_world(tmp_path: Path, make_target: Callable[..., Path], *, outside: bool = False, include: str = "fromargs",
-               lock: str = LOCK) -> World:
+def make_world(tmp_path: Path, make_target: Callable[..., Path], setup_archives: Path, *,
+               outside: bool = False, include: str = "fromargs", lock: str = LOCK) -> World:
     repo = tmp_path / "repo"
     _ = subprocess.run(["git", "init", "-q", str(repo)], check=True)
     skill = make_target(repo)
@@ -88,11 +89,7 @@ def make_world(tmp_path: Path, make_target: Callable[..., Path], *, outside: boo
     _ = (skill / "wedge.toml").write_text(
         f'project = "{prefix}"\nrepo = "o/n"\nname = "alpha"\nentry = "alpha:main"\n'
         + f'source = "{prefix}/alpha"\ninclude = ["{prefix}/lib/{include}"]\n')
-    (skill / "scripts").mkdir(exist_ok=True)
-    built = repo / "built"
-    for outcome in build_many([skill], built):
-        assert outcome.error is None and outcome.value is not None, outcome.error
-        _ = shutil.copy2(outcome.value.path, skill / "scripts" / f"{outcome.value.name}.pyz")
+    copy_setup_archives(skill, setup_archives)
     return World(repo, base, skill)
 
 
@@ -109,20 +106,17 @@ def fake_layer(monkeypatch: pytest.MonkeyPatch, package: str = "cyclopts", *, gr
     monkeypatch.setattr(wedge_build, "_install_third_party", install)
 
 
-def layered_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path], package: str) -> World:
+def layered_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path],
+                  setup_archives: Path, package: str) -> World:
     """Return a world whose site layer holds the package `package`."""
-    def empty(_project: Path, _groups: object) -> tuple[str, bool]:
-        return "", False
-
-    monkeypatch.setattr(wedge_build, "_closure_requirements", empty)
-    built = make_world(tmp_path, make_target)
+    built = make_world(tmp_path, make_target, setup_archives)
     fake_layer(monkeypatch, package)
     return built
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path]) -> World:
-    return layered_world(tmp_path, monkeypatch, make_target, "cyclopts")
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path], setup_archives: Path) -> World:
+    return layered_world(tmp_path, monkeypatch, make_target, setup_archives, "cyclopts")
 
 
 @final
@@ -208,13 +202,11 @@ def test_a_prose_run_does_not_offer_the_component(
 
 @pytest.mark.parametrize("case", ["no-wedge-toml", "no-fromargs-include", "no-cyclopts", "skill-outside-project"])
 def test_the_component_is_not_offered_without_a_buildable_fromargs_site(
-        case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path]) -> None:
-    def empty(_project: Path, _groups: object) -> tuple[str, bool]:
-        return "", False
-
-    monkeypatch.setattr(wedge_build, "_closure_requirements", empty)
+        case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path],
+        setup_archives: Path) -> None:
+    monkeypatch.setattr(wedge_build, "_closure_requirements", empty_closure)
     click = 'version = 1\n\n[[package]]\nname = "click"\nversion = "1"\n'
-    built = make_world(tmp_path, make_target, outside=case == "skill-outside-project",
+    built = make_world(tmp_path, make_target, setup_archives, outside=case == "skill-outside-project",
                        include="other" if case == "no-fromargs-include" else "fromargs",
                        lock=click if case == "no-cyclopts" else LOCK)
     if case == "no-wedge-toml":
@@ -608,12 +600,8 @@ def test_an_existing_probe_cli_target_does_not_withdraw_the_component(world: Wor
 
 def test_a_layer_without_cyclopts_drops_the_component(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path],
-        write_draft: Callable[..., list[str]], approvals: Callable[..., tuple[str, int]]) -> None:
-    def empty(_project: Path, _groups: object) -> tuple[str, bool]:
-        return "", False
-
-    monkeypatch.setattr(wedge_build, "_closure_requirements", empty)
-    built = make_world(tmp_path, make_target)
+        write_draft: Callable[..., list[str]], approvals: Callable[..., tuple[str, int]], setup_archives: Path) -> None:
+    built = make_world(tmp_path, make_target, setup_archives)
     _ = (built.skill / "wedge.toml").write_text(built.toml() + 'groups = ["cli"]\n')
     fake_layer(monkeypatch, grouped_only=True)
     guide = built.skill / "SKILL.md"

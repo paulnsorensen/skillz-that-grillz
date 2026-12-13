@@ -34,6 +34,7 @@ from skillz_experiments.search import Edit
 from skillz_experiments.run._wedge_targets import Rebuilder, plan_targets
 from skillz_experiments.run import Stop, export, run
 from fake_provider import FakeRunProvider
+from wedge_setup import copy_setup_archives, empty_closure
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -98,11 +99,8 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path]) -> World:
-    def closure(_project: Path, _groups: object) -> tuple[str, bool]:
-        return "", False
-
-    monkeypatch.setattr(wedge_build, "_closure_requirements", closure)
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path], setup_archives: Path) -> World:
+    monkeypatch.setattr(wedge_build, "_closure_requirements", empty_closure)
     repo = tmp_path / "repo"
     _ = subprocess.run(["git", "init", "-q", str(repo)], check=True)
     skill = make_target(repo)
@@ -114,8 +112,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable
     built.put("alpha.py", ALPHA_SOURCE)
     built.put("beta/__init__.py", BETA_SOURCE)
     _ = (skill / "wedge.toml").write_text(WEDGE_TOML)
-    (skill / "scripts").mkdir(exist_ok=True)
-    built.build()
+    copy_setup_archives(skill, setup_archives)
     return built
 
 

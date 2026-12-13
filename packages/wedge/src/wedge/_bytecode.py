@@ -10,11 +10,13 @@ from importlib.resources import files
 import json
 import modulefinder
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, IO, cast
+from threading import Lock
+from typing import TYPE_CHECKING, IO, NamedTuple, cast, final
 
 if TYPE_CHECKING:
     from wedge._config import WedgeConfig
@@ -91,7 +93,7 @@ def _site_modules(site_dir: Path, entry: str) -> set[Path]:
     return scanned
 
 
-def _python_for_pin(pin: str) -> str:
+def _managed_python(pin: str) -> tuple[Path, str]:
     minor = ".".join(pin.split(".")[:2])
     uv = shutil.which("uv")
     if uv is None:
@@ -118,13 +120,71 @@ def _python_for_pin(pin: str) -> str:
                 _ = subprocess.run([uv, "python", "install", pin], check=True, capture_output=True, text=True)
                 found = subprocess.run(request, check=True, capture_output=True, text=True)
             python = found.stdout.strip()
-    actual = subprocess.run(
-        [python, "-I", "-c", "import sys; print('.'.join(map(str, sys.version_info[:3])))"],
-        check=True, capture_output=True, text=True,
-    ).stdout.strip()
+    return root, python
+
+
+class Interpreter(NamedTuple):
+    path: str
+    cache_tag: str
+
+
+def _probe_python(pin: str, python: str) -> Interpreter:
+    probe = "import sys; print('.'.join(map(str, sys.version_info[:3])), sys.implementation.cache_tag, sep='\\n')"
+    actual, _, tag = subprocess.run(
+        [python, "-I", "-c", probe], check=True, capture_output=True, text=True,
+    ).stdout.strip().partition("\n")
     if actual != pin:
         raise ValueError(f"expected managed CPython {pin}, found {actual}")
-    return python
+    if not re.fullmatch(r"cpython-[a-z0-9]+", tag):
+        raise ValueError(f"managed CPython {pin} returned an invalid cache tag: {tag!r}")
+    return Interpreter(python, tag)
+
+
+_InterpreterIdentity = tuple[Path, Path, tuple[int, int], tuple[int, int, int, int, int]]
+
+
+def _interpreter_identity(root: Path, python: str) -> _InterpreterIdentity:
+    managed_root = root.resolve()
+    root_info = managed_root.stat()
+    executable = Path(python).resolve()
+    info = executable.stat()
+    return (
+        managed_root, executable, (root_info.st_dev, root_info.st_ino),
+        (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns),
+    )
+
+
+def _unchanged(root: Path, identity: _InterpreterIdentity, interpreter: Interpreter) -> bool:
+    try:
+        return _interpreter_identity(root, interpreter.path) == identity
+    except OSError:  # The interpreter or its root is gone.
+        return False
+
+
+@final
+class ManagedInterpreters:
+    """Reuse a successful lookup within one build or batch, not across builds.
+
+    A cached pin resolves again only when its root or its executable changes on disk.
+    """
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._pins: dict[str, tuple[Path, _InterpreterIdentity, Interpreter]] = {}
+
+    def get(self, pin: str) -> Interpreter:
+        with self._lock:
+            cached = self._pins.get(pin)
+            if cached is not None and _unchanged(*cached):
+                return cached[2]
+            _ = self._pins.pop(pin, None)
+            root, python = _managed_python(pin)
+            identity = _interpreter_identity(root, python)
+            interpreter = _probe_python(pin, python)
+            if _interpreter_identity(root, python) != identity:
+                raise ValueError(f"managed CPython {pin} changed while reading its metadata")
+            self._pins[pin] = (root, identity, interpreter)
+            return interpreter
 
 
 def _copy_selected(site_dir: Path, tree: Path, selected: set[Path], first_party: frozenset[str]) -> None:
@@ -170,7 +230,8 @@ def _compile_tree(site_dir: Path, tree: Path, selected: set[Path], first_party: 
 
 
 def build_bytecode_trees(
-    site_dir: Path, scratch: Path, entry: str, config: WedgeConfig, first_party: frozenset[str]
+    site_dir: Path, scratch: Path, entry: str, config: WedgeConfig, first_party: frozenset[str],
+    interpreters: ManagedInterpreters | None = None,
 ) -> dict[str, Path]:
     """Compile isolated trees; never write through links into the cached layer.
 
@@ -183,26 +244,23 @@ def build_bytecode_trees(
 
     pins = dict(BYTECODE_PYTHONS)
     analyzer_pin = next(iter(pins.values()))
-    analyzer = _python_for_pin(analyzer_pin)
+    interpreters = interpreters if interpreters is not None else ManagedInterpreters()
+    analyzer = interpreters.get(analyzer_pin)
     result = subprocess.run(
-        [analyzer, "-I", "-S", "-c", files("wedge").joinpath("_bytecode.py").read_text(), str(site_dir), entry],
+        [analyzer.path, "-I", "-S", "-c", files("wedge").joinpath("_bytecode.py").read_text(), str(site_dir), entry],
         capture_output=True, text=True,
     )
     if result.returncode:
-        raise ValueError(f"managed CPython selector {analyzer} failed: {result.stderr.strip()}")
+        raise ValueError(f"managed CPython selector {analyzer.path} failed: {result.stderr.strip()}")
     selected = {Path(name) for name in cast(list[str], json.loads(result.stdout))}
     trees: dict[str, Path] = {}
     pythons: list[str] = []
     for minor in config.bytecode:
-        python = analyzer if pins[minor] == analyzer_pin else _python_for_pin(pins[minor])
-        tag = subprocess.run(
-            [python, "-I", "-c", "import sys; print(sys.implementation.cache_tag)"],
-            check=True, capture_output=True, text=True,
-        ).stdout.strip()
-        tree = scratch / tag
+        interpreter = analyzer if pins[minor] == analyzer_pin else interpreters.get(pins[minor])
+        tree = scratch / interpreter.cache_tag
         tree.mkdir()
-        trees[tag] = tree
-        pythons.append(python)
+        trees[interpreter.cache_tag] = tree
+        pythons.append(interpreter.path)
     with ThreadPoolExecutor(max_workers=min(len(pythons), os.cpu_count() or 1)) as pool:
         jobs = [pool.submit(_compile_tree, site_dir, tree, selected, first_party, python)
                 for tree, python in zip(trees.values(), pythons)]

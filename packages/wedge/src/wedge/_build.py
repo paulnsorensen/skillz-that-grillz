@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from wedge._archive import archive_into, check_layer_snapshot
-from wedge._bytecode import build_bytecode_trees
+from wedge._bytecode import ManagedInterpreters, build_bytecode_trees
 from wedge._config import ConfigError, WedgeConfig, load_config, load_targets
 from wedge._fanout import Outcome, fan_out
 from wedge._guard import guard_closure
@@ -348,11 +348,10 @@ def build_from_layer(layer: SiteLayer, sources_tree: Path, target: WedgeConfig, 
 
 
 def _build_from_layer(
-    layer: SiteLayer,
-    sources_tree: Path,
-    target: WedgeConfig,
-    out_dir: Path,
+    layer: SiteLayer, sources_tree: Path,
+    target: WedgeConfig, out_dir: Path,
     expected: Mapping[str, str] | None = None,
+    interpreters: ManagedInterpreters | None = None,
 ) -> tuple[str, Path]:
     if layer.key != site_layer_key(layer.project, target.groups):
         raise ValueError(
@@ -375,13 +374,13 @@ def _build_from_layer(
             else:
                 _ = shutil.copy2(entry, destination, follow_symlinks=False)
         _strip_volatile(site_dir, preserve_install_metadata=True)
-        first_party.intersection_update(child.name for child in site_dir.iterdir())
+        included = frozenset(first_party.intersection(child.name for child in site_dir.iterdir()))
         _reject_links(site_dir, linked)
-        check = None if expected is None else (expected, frozenset(first_party))
+        check = None if expected is None else (expected, included)
         with tempfile.TemporaryDirectory(prefix="wedge-bytecode-") as scratch:
             snapshot = shutil.copytree(site_dir, Path(scratch) / "site")
-            check_layer_snapshot(snapshot, expected, frozenset(first_party))
-            trees = build_bytecode_trees(snapshot, Path(scratch), target.entry, target, frozenset(first_party))
+            check_layer_snapshot(snapshot, expected, included)
+            trees = build_bytecode_trees(snapshot, Path(scratch), target.entry, target, included, interpreters)
             return archive_into(snapshot, target.name, target.entry, out_dir, check, trees)
 
 
@@ -430,17 +429,16 @@ def _readable_in_place(entry: Path) -> bool:
 
 
 def _build_prepared(
-    prepared: _Prepared,
-    layer: SiteLayer,
-    stage_dir: Path,
-    out_dir: Path,
+    prepared: _Prepared, layer: SiteLayer,
+    stage_dir: Path, out_dir: Path,
     expected: Mapping[str, str] | None = None,
+    interpreters: ManagedInterpreters | None = None,
 ) -> BuildResult:
     """Stage one target's sources and package them over ``layer`` into ``out_dir``."""
     if layer.project != prepared.paths.project:
         raise ValueError(f"site layer project {layer.project} is not the target's project {prepared.paths.project}")
     sources = stage_sources(prepared.paths, stage_dir)
-    digest, out_path = _build_from_layer(layer, sources, prepared.config, out_dir, expected)
+    digest, out_path = _build_from_layer(layer, sources, prepared.config, out_dir, expected, interpreters)
     return BuildResult(prepared.config.name, prepared.key, digest, out_path)
 
 
@@ -482,11 +480,13 @@ def build_many(
     with tempfile.TemporaryDirectory(prefix="wedge-stage-") as tmp:
         root = Path(tmp)
         stage_dirs = {id(p): root / f"stage-{index}" for index, p in enumerate(ready)}
-        archived = fan_out(
-            ready,
-            lambda p: _build_prepared(p, layers[p.layer_id][0], stage_dirs[id(p)], out_dir, layers[p.layer_id][1]),
-            jobs=jobs,
-        )
+        interpreters = ManagedInterpreters()
+
+        def archive(target: _Prepared) -> BuildResult:
+            layer, expected = layers[target.layer_id]
+            return _build_prepared(target, layer, stage_dirs[id(target)], out_dir, expected, interpreters)
+
+        archived = fan_out(ready, archive, jobs=jobs)
         built = {(p.skill_dir, p.config.name): o for p, o in zip(ready, archived)}
 
     outcomes: list[Outcome[Path, BuildResult]] = []

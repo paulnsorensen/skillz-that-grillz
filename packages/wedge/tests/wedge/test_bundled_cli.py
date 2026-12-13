@@ -13,7 +13,8 @@ from typing import cast
 
 import pytest
 
-from wedge._build import build, build_many
+from wedge import build_from_layer, load_targets, populate_site_layer, resolve_target, stage_sources
+from wedge._digest import content_sha256
 
 _SKILLZ_DIR = Path(__file__).resolve().parents[4] / "skills" / "skillz"
 
@@ -30,21 +31,26 @@ def _base_python() -> str:
     return getattr(sys, "_base_executable", sys.executable)
 
 
-@pytest.fixture(scope="module")
-def wedge_pyz(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    outcomes = build_many([_SKILLZ_DIR], tmp_path_factory.mktemp("wedge-cli"))
-    results = [o.value for o in outcomes if o.value is not None and o.value.name == "wedge"]
-    assert len(results) == 1, [o.error for o in outcomes]
-    return results[0].path
+@pytest.fixture
+def wedge_pyz(tmp_path: Path) -> Path:
+    target = next(target for target in load_targets(_SKILLZ_DIR) if target.name == "wedge")
+    paths = resolve_target(_SKILLZ_DIR, target)
+    layer = populate_site_layer(paths.project, target.groups, tmp_path / "layer")
+    sources = stage_sources(paths, tmp_path / "sources")
+    return build_from_layer(layer, sources, target, tmp_path / "wedge-cli")
 
 
 @pytest.mark.ac("gh-581:AC-11")
 def test_bundled_wedge_builds_a_skill_under_an_interpreter_without_shiv(
-    wedge_pyz: Path, fixture_skill_dir: Path, tmp_path: Path
+    wedge_pyz: Path, fixture_skill_dir: Path, built_pyz: Path, tmp_path: Path
 ) -> None:
+    assert list(wedge_pyz.parent.iterdir()) == [wedge_pyz]
     base = _base_python()
     uv = shutil.which("uv")
     assert uv is not None
+    directory = subprocess.run([uv, "python", "dir"], check=True, capture_output=True, text=True).stdout.strip()
+    compiler_root = Path(directory)
+    assert compiler_root.is_absolute(), directory
     out_dir = tmp_path / "out"
 
     result = subprocess.run(
@@ -53,8 +59,10 @@ def test_bundled_wedge_builds_a_skill_under_an_interpreter_without_shiv(
         text=True,
         cwd=tmp_path,
         env={
-            "PATH": os.pathsep.join([str(Path(uv).parent), "/usr/bin", "/bin"]),
+            "PATH": os.pathsep.join([str(Path(uv).absolute().parent), "/usr/bin", "/bin"]),
             "HOME": str(tmp_path / "home"),
+            "UV_PYTHON_INSTALL_DIR": str(compiler_root),
+            "UV_PYTHON_INSTALL_BIN": "0",
         },
     )
 
@@ -62,5 +70,4 @@ def test_bundled_wedge_builds_a_skill_under_an_interpreter_without_shiv(
     manifest = cast(dict[str, dict[str, object]], json.loads(result.stdout))
     built = Path(cast(str, manifest["cheese-cave"]["path"]))
     assert built.is_file()
-    expected = build(fixture_skill_dir, tmp_path / "reference")
-    assert manifest["cheese-cave"]["content_sha256"] == expected.content_sha256
+    assert manifest["cheese-cave"]["content_sha256"] == content_sha256(built_pyz)
