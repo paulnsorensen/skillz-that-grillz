@@ -374,6 +374,10 @@ Each case has these fields:
     Do not write `home/.config/git/config`: Claude Code binds `home/.config` read-only. The forms `git -c user.name=... -c user.email=... commit` and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables also work.
   - A hook cannot go into `.git/hooks`. Keep the hook in a visible directory such as `githooks/`, make it executable with `chmod +x`, and set `core.hooksPath` with `git config --global`.
     Git skips a hook file that is not executable, and the runner writes fixture files without the execute bit.
+  - `validate` warns about these forms in a case that runs `git init`. It reads the request, the journey brief, and each text fixture, and it takes one line, or one Markdown code span, as one Bash command.
+    `sandbox-git-config` marks a `git config` write without `--global` or `--file` after the `git init` command; use `git config --global`.
+    `sandbox-git-hooks` marks a path into `.git/hooks`; use `core.hooksPath`. `sandbox-git-add-all` marks `git add -A`, `git add --all`, or `git add .`; stage each path by name.
+    Each finding is a warning, so `validate` still accepts the case. A form can still work, for example a `git config` in a script that runs once, in one Bash command, before the repository exists.
 - `expected`: the reference answer as JSON. A `task` case needs it.
   A scored case whose kind uses a `judge`, `hybrid`, or `journey` grader also needs `expected.criteria`. Draft them with the criteria drafting reference that `SKILL.md` lists.
 - `source`: `skill` for a case that you drafted from the skill, or `session` for one from past analytics.
