@@ -167,6 +167,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-702](./gh-702.md) — gh-702: a Claude surface file tool may write in the workspace only
 - [gh-703](./gh-703.md) — gh-703: a journey fixture can rebuild a Git repository under the Claude Code sandbox
 - [gh-707](./gh-707.md) — gh-707: self-test takes each role model from the role file
+- [gh-717](./gh-717.md) — gh-717: validate warns when a case uses a Git form that fails under the Claude Code sandbox
 - [gh-718](./gh-718.md) — gh-718: validate checks frozen targets before case approval
 - [gh-719](./gh-719.md) — gh-719: Codex fixture commits exclude runtime directories
 - [gh-721](./gh-721.md) — gh-721: run-matched edit validation
