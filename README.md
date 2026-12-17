@@ -46,7 +46,7 @@ your agent harness:
 /skillz improve skills/my-skill/SKILL.md     # shows every finding, then asks what to apply
 /skillz wedge skills/my-skill/SKILL.md       # move repeated work into a tested CLI
 /skillz test skills/my-skill                 # check a draft case without a model call
-/skillz autoimprove skills/my-skill          # compare candidate edits on paired holdouts
+/skillz autoimprove skills/my-skill          # measure first; search only on request
 ```
 
 `/skillz` is user-only. A phrase such as "audit this skill" does not invoke it.
@@ -117,7 +117,7 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
 | `audit <path>` | Scores a skill or sub-agent file against the rubric and reports calibrated findings. It never modifies the target. |
 | `wedge <path>` | Finds fixed computation, writes a behavior contract for each candidate, and builds the ones that you select as `fromargs` CLIs. |
 | `test <path>` | [Checks a development case](skills/skillz/references/development-test.md) or compares it with recorded trials. No model call or search. |
-| `autoimprove <path>` | Compares candidate edits on paired holdouts through isolated harness runs. Exports a private patch. Also accepts `experiment`. |
+| `autoimprove <path>` | Measures a baseline. For improvement, [review cases and measure development first](skills/skillz/references/autoimprove-run.md). Only a separate search can produce a private patch. Also accepts `experiment`. |
 
 ## Requirements
 

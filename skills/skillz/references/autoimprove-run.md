@@ -3,7 +3,7 @@
 Follow these steps for approvals, execution, and reports. They replace the older run procedure.
 The user needs no contract or case manifest.
 
-## Measure the baseline
+## Prepare the baseline
 
 Ask for the harness and model only when the user did not name them. Do not ask for keys or tokens.
 Use the installed archive. Put the run directory outside the target and keep it private.
@@ -22,32 +22,76 @@ TARGET=/absolute/path/to/target-skill
 MODEL=your-selected-model
 HARNESS=(--harness claude)  # Replace with the flags of the selected harness.
 OUT=$(mktemp -d)
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live
+RUNNER="$SKILLZ/scripts/skillz-experiment.pyz"
+python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
 ```
 
 On `cases-missing`, follow **Draft the cases** in the experiments reference, including the independent capability cases before the first baseline.
+
+## Review before improvement
+
+For any skill, use this path when the user wants improvement. It works with tasks, journeys or both.
+For a baseline-only request, keep the ordinary full measurement unless the user chooses development only.
+Use `/skillz test` on one case while drafting. Fix known missing instructions first, with permission.
+Keep a regression set for rules already met. Search only for fixes you do not know.
+Keep related examples together in a family. Check that independent families exercise the same target rule in each split.
+
+Run the plan only after reviewing and trusting the local graders. Match the run's kinds, edit mode, seed and sizing options.
+Each command grader must accept a good example and reject a close failure for each evaluated case.
+Check the examples and the expected answer yourself for every `manual_cases` entry. A passing command does not verify a judge.
+Do not weaken a criterion or drop a difficult case to get a review hash.
+
+```bash
+python3 "$RUNNER" plan --multi-pass --target "$TARGET" --draft "$OUT/cases.draft.json"
+```
+
+Show `preview.development` (two trials per training and validation case) separately from `preview.estimate` (optional search and confirmation).
+Check how many candidates the second budget buys before recommending it. Neither amount is approved.
+Stop if `preview.review_hash` is absent. Repair the examples and repeat the offline plan.
+Set `REVIEW` to that hash after review. Keep it on every call through baseline approval. This is not the case hash.
+
+```bash
+python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --reviewed-plan "$REVIEW"
+```
+
+## Approve and read the baseline
 Write the draft at the path in the stop. Rerun the command.
-On `cases-unapproved`, review the offline `plan` warnings. Run `plan` only with trusted local checks.
+On `cases-unapproved`, review the offline `plan` warnings. Do not run an untrusted local check.
 If setup cannot create the starting state under the chosen harness, fix the case and plan again.
 Show the case question, full `case_hash`, and baseline estimate in calls and seconds.
 Ask one question to approve those cases and that budget together. Wait for the user's answer.
 Set `CASE_HASH` to the approved hash and `BASELINE_CALLS` to the approved call count.
 
+For a reviewed plan:
+
 ```bash
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live \
-  --approve-cases "$CASE_HASH" --approve-budget "$BASELINE_CALLS"
+python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live \
+  --reviewed-plan "$REVIEW" --approve-cases "$CASE_HASH" --approve-budget "$BASELINE_CALLS"
 ```
 
+For an ordinary baseline only, omit `--reviewed-plan "$REVIEW"`.
+
 If only the hash is approved, `budget-unapproved` shows the same baseline estimate. Do not spend until the user approves it.
-The baseline scores the seed twice on each scored train, validation, and holdout case.
+The ordinary baseline scores the seed twice on each scored train, validation, and holdout case. A reviewed baseline omits holdout.
 The default run prints the baseline summary, writes `$OUT/report.json`, and exits 0.
 It runs no search, reflection, holdout gate, or replay. Do not run `export` for a baseline-only run.
 Rerunning the default command on a finished baseline prints the saved summary without model calls.
 Use `/skillz test` to check a draft edit against `$OUT/development.json` without another measurement.
 
-Report the family means for all three splits, the two scores for each case, and the reasons for unmet criteria.
+Report the family means for the measured splits, the two scores for each case, and the reasons for unmet criteria.
 Show saturated families, `criteria_flags`, `zero_cases`, and calls, seconds, and tokens by role.
 Claim no improvement. The report exposes scored cases to its human reader. The automated proposer does not see holdout cases, scores, or reasons.
+
+For a reviewed run, read `passes.trials` and `passes.next`. Check required behavior on each attempt, not the average.
+
+- `check-evidence`: resolve missing or inconsistent grades or receipts. On `development-unresolved`, check provider charges. Never automatically retry an unanswered attempt.
+- `repair-or-search-quality`: inspect the failed cases. Fix a known rule directly or request a quality search for an unknown fix.
+- `development-complete`: report the result. This is not a release verdict.
+- `check-task-usage`: missing or zero usage cannot establish savings.
+- `review-offload`: check for a deterministic step before seeking a token budget. See **Improve in two passes**.
+
+Search reuses the saved baseline. If the seed wins, no reviewed holdout runs.
+Otherwise both versions run on the reserved cases before replay. Never reuse exposed results as independent confirmation.
 
 ## Search only on request
 
@@ -64,7 +108,7 @@ After the approval, a resume keeps the recorded objective. A different `--object
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live --search
 ```
 
-Each `--search` call applies three checks in this order before it spends a search call.
+The ordinary `--search` call applies these checks before spending. A reviewed run also checks development evidence before sizing.
 
 1. On `cases-too-easy`, report the saved baseline. Do not run `export` or claim improvement.
    The token objective skips this check.
@@ -130,11 +174,13 @@ For offline recalculation with `/skillz test`, ask for permission to retain priv
 
 ## Improve in two passes
 
-An improvement has two passes in this order. Each pass has its own baseline, approvals, and budget.
+Keep quality and token approvals separate. A reviewed run defaults to quality and rejects `quality-then-tokens`.
 
-1. Run a quality search as above, with `--objective quality`.
-2. When the contract sets `min_token_saving`, run a token search on the result of the first pass.
-   Apply the `candidate.patch` that `export` writes for the first pass. Then use a new run directory.
+1. Meet the required behavior. When a search is needed, use `--objective quality`.
+2. If the reviewed baseline already meets the requirements twice and records usage, request `--search --objective tokens` in the **same** directory. This needs `min_token_saving`.
+3. After a quality patch, check `claims.apply` and ask for permission to apply it. The target changed. Use a new directory, review again and measure that version before asking for token search. Use fresh confirmation cases if the earlier ones informed the edit.
+
+For the ordinary, unreviewed two-pass procedure, the second pass starts in a new directory:
 
 ```bash
 OUT_TOKENS=$(mktemp -d)
@@ -143,7 +189,7 @@ python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$O
 ```
 
 Do not pass `--edit prose` to the token pass. It permits Markdown edits only.
-When the first pass writes no patch, for example it stops with `cases-too-easy`, start the token pass from the unchanged target in a new run directory.
+Only in the ordinary procedure, when the first pass writes no patch, start the token pass from the unchanged target in a new run directory.
 The token objective skips `cases-too-easy`. Keep the `claims.apply` and user-approval checks for any patch that exists.
 Check `preview.edit.resolved` and `preview.editable_files` in the plan. Even `prose+cli` can expose only a package marker.
 Before spending, inspect `preview.offload`. Its `sites` point to at most five possible fixed steps in editable Markdown.
@@ -153,6 +199,6 @@ If neither is available, reuse a documented command or ask before a separate `/s
 Keep decisions and ambiguous selections with the user. Pass explicit IDs to a parser and return only the selected records.
 Test the same input twice. Also test an invalid ID and an excluded record. Never drop required evidence.
 Compare uncached task tokens and quality on the same completed cases and repeats. Do not count an early stop as a saving.
-No code checks the order of the two passes. Follow it in the procedure.
-A call with no `--objective` and `min_token_saving` set records `quality-then-tokens`: one run with a quality phase and then a token phase.
+For an approved Python helper, start with `python3 -I "$SKILLZ/scripts/fromargs.pyz" init "$TARGET/line_counts.py" --limit 20`. Replace the example logic and test it before packaging.
+The ordinary runner does not enforce the order. With no `--objective` and `min_token_saving` set, it records `quality-then-tokens`.
 Do not use it in this procedure. One `quality-then-tokens` run waits on the A/B follow-up that compares it with the two passes.

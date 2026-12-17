@@ -160,8 +160,9 @@ def freeze_compatibility(record: dict[str, object], cases: list[Case], contract:
         "validation_policy": field(record, "validation_policy"), "val_policy": field(record, "val_policy"),
         "split_digest": digest(splits), "scoring_digest": scoring_digest(files("skillz_experiments")),
         "leakage_digest": leakage_digest(files("skillz_experiments"))}
-    if "nominate_on" in record:
-        fields["nominate_on"] = record["nominate_on"]
+    for key in ("nominate_on", "reviewed_plan"):
+        if key in record:
+            fields[key] = record[key]
     record["compatibility"] = {"fingerprint": digest(fields), "fields": fields}
 
 
@@ -223,8 +224,12 @@ def verify_budget(record: dict[str, object], cases: list[Case], contract: Contra
     cap = _cap(budget)
     baseline = record.get("plan_mode") == "baseline"
     preflight = preflight_calls(record.get("harness"))
+    deferred = "reviewed_plan" in record
+    if baseline and deferred:
+        cases = [case for case in cases if case.split != "holdout"]
+        count["holdout"] = 0
     plan = (baseline_plan(contract, cases, sizing, cap, preflight) if baseline
-            else size_plan(contract, cases, repeats, sizing, cap, preflight))
+            else size_plan(contract, cases, repeats, sizing, cap, preflight, deferred=deferred))
     expected = plan_estimate(plan, 2 if baseline else repeats, count["holdout"])
     recorded = mapping(field(record, "estimate"))
     maximum = max(plan.sized.calls, 1)

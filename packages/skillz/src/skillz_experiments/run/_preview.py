@@ -12,9 +12,9 @@ from skillz_experiments._intake import IntakeCase
 from skillz_experiments._new_cli import offload_sites
 from skillz_experiments.harness import ClaudeOptions
 from skillz_experiments.run._edit_plan import ReflectionNotes, plan_edit
-from skillz_experiments.run._plan import preflight_calls
+from skillz_experiments.run._plan import plan_estimate, preflight_calls
 from skillz_experiments.run._run import DEFAULT_REPEATS
-from skillz_experiments.run._sizing import Sizer, raised_cap
+from skillz_experiments.run._sizing import Sizer, baseline_plan, raised_cap
 from skillz_experiments.run._stop import Stop
 from skillz_experiments.search import Edit
 
@@ -42,7 +42,7 @@ def _journey(contract: Contract, kinds: Sequence[str]) -> bool | None:
 def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *, edit: Edit | None = None,
          repeats: int | None = None, planning_call_cap: int | None = None, include_target_hash: bool = False,
          options: ClaudeOptions | None = None, kinds: Sequence[str] = (),
-         harness: object = None) -> dict[str, object]:
+         harness: object = None, multi_pass: bool = False) -> dict[str, object]:
     """Return free planning facts. The app owns diagnostics and draft validation.
 
     Without `cases`, the scored `kinds` decide the ceiling. A mixed or unknown selection leaves it unresolved.
@@ -105,7 +105,12 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         preview["unavailable"] = {"estimate": "valid-draft-required"}
         return preview
     count = sum(case.split == "holdout" for case in scored)
-    sizer = Sizer(contract, scored, options, cap, repeats is not None, count, notes, {}, preflight_calls(harness))
+    preflight = preflight_calls(harness)
+    if multi_pass:
+        visible = [case for case in scored if case.split != "holdout"]
+        baseline = baseline_plan(contract, visible, options, cap, preflight)
+        preview["development"] = plan_estimate(baseline, 2, 0) | {"trials": 2 * len(visible)}
+    sizer = Sizer(contract, scored, options, cap, repeats is not None, count, notes, {}, preflight, deferred=multi_pass)
     try:
         sized = sizer.plan(DEFAULT_REPEATS if repeats is None else repeats)
     except Stop as error:

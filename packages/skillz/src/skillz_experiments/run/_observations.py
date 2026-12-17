@@ -28,7 +28,7 @@ def recording(out: Path, record: Mapping[str, object], case: Case, repeat: int |
     """Check development handoffs without saving private evidence unless approved."""
     baseline = record.get("plan_mode") == "baseline"
     retain = enabled and baseline
-    inspect = case.split == "validation" and isinstance(record.get("nominate_on"), str)
+    inspect = "reviewed_plan" in record or (case.split == "validation" and isinstance(record.get("nominate_on"), str))
     if case.journey is None or case.split == "holdout" or not (baseline or inspect):
         yield {}
         return

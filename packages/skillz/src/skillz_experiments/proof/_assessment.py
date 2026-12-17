@@ -1,6 +1,7 @@
 """Answer draft questions without a split, budget, harness, or access to held-out results."""
 from __future__ import annotations
 
+import hashlib
 import shlex
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -12,8 +13,9 @@ from typing import Literal, cast
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import MET_LEVEL, Case, Split, case_criteria, loads_untrusted, mapping, string
 from skillz_experiments._contract import Contract
-from skillz_experiments._intake import DraftCase, load_draft
-from skillz_experiments._records import DEVELOPMENT, development_key, read_text
+from skillz_experiments._intake import DraftCase, IntakeCase, load_draft
+from skillz_experiments._records import DEVELOPMENT, approval_digest, development_key, proof_problem, read_text
+from skillz_experiments.proof._fixtures import fixture_files
 from skillz_experiments.proof._git_forms import git_form_findings
 from skillz_experiments.proof._probe import probe_case_proofs, selected_kinds
 from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation
@@ -153,6 +155,38 @@ class CaseProofs:
     target: Path
     contract: Contract | None
     chosen: Sequence[str] | None
+
+    @staticmethod
+    def review_hash(target: Path, contract: Contract, cases: Sequence[IntakeCase]) -> str:
+        """Bind the reviewed split, grader and examples. Rechecking the digest never executes a command."""
+        controls: dict[str, object] = {}
+        for case in cases:
+            if not case.scored or not contract.grader(case.kind).argv:
+                continue
+            refs = mapping(case.proof)
+            if proof_problem(refs) or set(refs) != {"pass", "fail"}:
+                raise ValueError(f"review needs both proof sides for {case.identifier}")
+            controls[case.identifier] = {
+                side: {name: hashlib.sha256(data).hexdigest() for name, data in
+                       fixture_files(target, string(path, side), case.journey is not None).items()}
+                for side, path in refs.items()}
+        return approval_digest({"contract": contract.identity, "examples": controls,
+                                "cases": [case.data() | {"proof": case.proof} for case in cases]})
+
+    def review(self, planned: Sequence[IntakeCase] | None, preview: dict[str, object] | None,
+               findings: list[dict[str, object]]) -> None:
+        """An executable control must discriminate. Other graders require explicit human review."""
+        if self.contract is None or not planned or preview is None or "development" not in preview:
+            return
+        commands = {case.identifier for case in planned if case.scored and self.contract.grader(case.kind).argv}
+        preview["control_cases"] = len(commands)
+        preview["manual_cases"] = sum(case.scored and (case.identifier not in commands or self.contract.judged(case.kind))
+                                      for case in planned)
+        for item in findings:
+            if item["code"] == "case-proof-missing" and mapping(item["data"])["case_id"] in commands:
+                item["severity"] = "error"
+        if not any(item["severity"] == "error" for item in findings):
+            preview["review_hash"] = self.review_hash(self.target, self.contract, planned)
 
     def validate(self, drafted: Sequence[DraftCase] | None, seeded: Sequence[Mapping[str, object]] | None,
                  origins: Mapping[str, tuple[str, str]], draft: bool) -> list[dict[str, object]]:

@@ -13,6 +13,7 @@ from skillz_experiments._intake import IntakeCase
 from skillz_experiments._records import write
 from skillz_experiments.gate import Statistics
 from skillz_experiments.harness import ClaudeOptions, Configuration, stop_kind
+from skillz_experiments.run._baseline_pass import check_development
 from skillz_experiments.run._edit_plan import ReflectionNotes, editable_chars
 from skillz_experiments.run._nomination import check_baseline, check_nomination
 from skillz_experiments.run._open import freeze_compatibility, frozen_inputs, verify_budget
@@ -97,6 +98,9 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     refuse_too_easy(record, out, tokens=objective in TOKEN_OBJECTIVES)
     contract, imported = frozen_inputs(record, out, configuration)
     cases = [case for case in imported if case.eligible]
+    deferred = "reviewed_plan" in record
+    if deferred:
+        check_development(record, contract, cases, objective, frozen_statistics(record).min_token_saving)
     check_objective_cases(objective, cases, nominate_on, record.get("val_policy"))
     if nominate_on is not None:
         check_baseline(record, cases, nominate_on)
@@ -114,7 +118,7 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     sizer = Sizer(contract, cases, options, raised_cap(approval, cases), given, sum(case.split == "holdout" for case in cases),
                   notes, {"statistics": record["statistics"], "objective": objective, **prose,
                           **({"nominate_on": nominate_on} if nominate_on is not None else {}),
-                          **({"search_warnings": weak} if weak else {})}, preflight_calls(record.get("harness")))
+                          **({"search_warnings": weak} if weak else {})}, preflight_calls(record.get("harness")), deferred=deferred)
     plan = sizer.plan(chosen)
     sizer.refuse_underpowered(plan, chosen)
     shown = sizer.estimate(plan, chosen)

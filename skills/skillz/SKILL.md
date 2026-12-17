@@ -47,7 +47,7 @@ Ask for a target when the mode requires one.
 `references/analytics-ceremony.md` has the details. Skip Usage and the raw-log fallback write no cache.
 
 For `test`, follow `references/development-test.md` instead of the shared protocol. Never start `autoimprove` from `test`.
-For `autoimprove`, use `references/experiments.md` only for case authoring and technical details.
+For `autoimprove`, use `references/experiments.md` for case authoring. For improvement, start with the reviewed plan for any skill.
 Follow `references/autoimprove-run.md` for approvals, execution, and reports. It replaces the older run procedure and the shared audit protocol.
 Before you write or check `evals/evals.json`, `evals/journeys.json`, or `evals/autoimprove.json`, read `references/eval-formats.md`.
 

@@ -1,6 +1,4 @@
-"""Measure the seed and optionally run a search, holdout gate, and patch replay.
-A baseline report does not advance the search phase.
-"""
+"""Measure the seed and optionally run a search, holdout gate, and patch replay."""
 from __future__ import annotations
 
 import fcntl
@@ -33,11 +31,12 @@ from skillz_experiments.run._wedge_targets import seal, settle
 from skillz_experiments.gate import Statistics
 from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report, run_with, supporting
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
-from skillz_experiments.run._baseline_pass import measure_baseline
+from skillz_experiments.run._baseline_pass import check_reservations, measure_baseline
 from skillz_experiments.run._continuation import Objective, approve_search, check_objective_cases, close_provider, search_objective
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
 from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
+from skillz_experiments.run._multi_pass import Review, objective_for, reviewed_inputs
 from skillz_experiments.run._plan import plan_estimate, preflight_calls, scored_kinds
 from skillz_experiments.run._sizing import baseline_plan, budget_data, raised_cap
 from skillz_experiments.run._resume import (
@@ -61,8 +60,6 @@ from skillz_experiments.run._stop import Stop
 from skillz_experiments.search import Edit
 
 DEFAULT_SEED = 20261006
-
-
 DEFAULT_REPEATS = 3
 
 
@@ -71,11 +68,9 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
              options: ClaudeOptions, configuration: Configuration | None = None,
              statistics_given: Mapping[str, float] | None = None, judge_model: str | None,
              repeats_given: bool = True, history: bool = True, requested_kinds: Sequence[str] = (),
-             val_policy: str = "full", objective: str | None = None, search: bool = False, nominate_on: str | None = None) -> tuple[Statistics, Objective]:
-    """Run the two approvals and write the prepared record. No model call happens here.
-
-    Case approval covers statistics. A fresh built-in harness checks the host before case approval.
-    """
+             val_policy: str = "full", objective: str | None = None, search: bool = False,
+             nominate_on: str | None = None, review: Review | None = None) -> tuple[Statistics, Objective]:
+    """Check the plan and both approvals, then write the prepared record without model calls."""
     draft = out / DRAFT_NAME
     if not draft.is_file():
         hosts = [(adapter, None)] if resolve_harness else (configuration.host_selections() if configuration is not None else [])
@@ -100,7 +95,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     split_seed = DEFAULT_SEED if seed is None else seed
     contract = intake_contract(target)
     resolved = resolve_statistics(contract, statistics_given or {})
-    picked = search_objective({}, objective, search, resolved, nominate_on)
+    picked = search_objective({}, objective_for({}, review, objective, search), search, resolved, nominate_on)
     kinds = scored_kinds(contract, requested_kinds)
     captures = configuration.judge_captures() if configuration is not None else adapter in supporting("capture")
     for kind in kinds:
@@ -133,11 +128,15 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         chosen.check_read_roots(out)
     scored = [case for case in cases if case.scored]
     check_objective_cases(picked, scored, nominate_on, val_policy)
+    reviewed = reviewed_inputs(review, target, contract, cases)
+    if reviewed:
+        scored = [case for case in scored if case.split != "holdout"]
     sizing = options if configuration is None else configuration.sizing_options()
     cap = raised_cap(approve_budget if approve_cases == expected else None, scored)
     plan = baseline_plan(contract, scored, sizing, cap, preflight_calls(configuration.identity() if configuration else None))
     shown = plan_estimate(plan, 2, sum(case.split == "holdout" for case in scored))
-    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **({} if configuration is not None else {"claude_options": options.data()})}
+    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **reviewed,
+                                  **({} if configuration is not None else {"claude_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
@@ -161,7 +160,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     seed_frozen = store_frozen(seed_candidate, out / "frozen")
     write(out / "run.json", {
         "schema_version": SCHEMA_VERSION, "run_id": str(uuid.uuid4()), "history": history,
-        "phase": "prepared", "plan_mode": "baseline", "calls": 0, "retries": 0, "calls_by_role": {},
+        "phase": "prepared", "plan_mode": "baseline", **reviewed, "calls": 0, "retries": 0, "calls_by_role": {},
         "seconds_by_role": {}, "model": model, "adapter": adapter,
         "judge_model_flag": judge_model,
         **({"claude_options": options.data()} if resolve_harness else {}),
@@ -298,11 +297,9 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         factory: Factory | None = None, configuration: Configuration | None = None,
         statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
-        val_policy: str | None = None, search: bool = False, ports: Ports | None = None) -> dict[str, object]:
-    """Run or resume one autoimprove run. Each stop raises a `Stop` that carries the question data.
-
-    An explicit resume option must match its frozen value; `search_objective` rules `objective`. `ports` replaces adapters.
-    """
+        val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
+        review: Review | None = None) -> dict[str, object]:
+    """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters."""
     requested, given = _check_arguments(
         adapter, configuration, factory, edit, repeats,
         {"effort": effort, "sandbox_read": None if sandbox_read is None else tuple(sandbox_read),
@@ -332,7 +329,9 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                 refuse_nono(record)
             check_engine(record)
             refuse_terminated(record)
-            objective = search_objective(record, objective, search, nominate_on=nominate_on)
+            check_reservations(record)
+            selected = objective_for(record, review, objective, search)
+            objective = search_objective(record, selected, search, nominate_on=nominate_on)
             if complete or (finished and not search):
                 check_val_policy(record, val_policy)
                 if statistics_given:
@@ -349,7 +348,8 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                               approve_cases, approve_budget, resolve_harness=factory is None and configuration is None,
                               options=requested, configuration=configuration, history=True if history is None else history,
                               statistics_given=statistics_given, judge_model=judge_model, repeats_given=repeats is not None,
-                              requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy, objective=objective, search=search, nominate_on=nominate_on)
+                              requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy,
+                              objective=objective, search=search, nominate_on=nominate_on, review=review)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call run again with --live"})
         session = Session(out, model, adapter, factory, configuration, statistics=frozen, record_evidence=record_evidence)

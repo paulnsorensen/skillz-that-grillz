@@ -1,7 +1,4 @@
-"""Check a skill's eval files offline without model or host checks or planner-controlled writes.
-
-Every stage runs on its own and reports its findings, so one report shows all the problems at once.
-"""
+"""Check skill eval files offline. Run independent checks to report all problems together."""
 from __future__ import annotations
 
 import json
@@ -140,8 +137,10 @@ def _gate_findings(target: Path, journeys: Sequence[str], drafted: Sequence[Draf
 def validate(target: Path, draft: Path | None = None, seed: int | None = None,
              kinds: Sequence[str] = (), edit: Edit | None = None, *, preview: bool = False,
              repeats: int | None = None, planning_call_cap: int | None = None,
-             harness_config: Path | None = None, sandbox_seconds: int | None = None) -> dict[str, object]:
+             harness_config: Path | None = None, sandbox_seconds: int | None = None, multi_pass: bool = False) -> dict[str, object]:
     """Report eval problems and the projected split. Trusted gate probes can write files."""
+    if multi_pass and draft is None:
+        raise ValueError("plan --multi-pass needs --draft to review the cases for this run")
     findings: list[Finding] = []
     contract, status, source = _contract(target, findings)
     if contract is None:
@@ -150,7 +149,6 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
     journeys = contract.journey_kinds() if contract is not None else ("journey",)
-
     chosen: tuple[str, ...] | None = None
     if contract is not None:
         try:
@@ -256,7 +254,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             unavailable_reason = "configuration-invalid"
         try:
             preview_data = plan(target, contract, planned if sizing_ready else None, edit=edit, repeats=repeats,
-                                planning_call_cap=planning_call_cap, options=options, kinds=evaluated, harness=roles)
+                                planning_call_cap=planning_call_cap, options=options, kinds=evaluated, harness=roles, multi_pass=multi_pass)
             if failure := preview_data.pop("_failure", None):
                 detail = cast(dict[str, str], failure)
                 findings.append(_finding(detail["code"], "error", detail.get("file", ""), detail["message"]))
@@ -267,9 +265,12 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
     # Proof findings come after the preview: run ignores proof, so a proof error does not withhold the estimate.
-    findings.extend(CaseProofs(target, contract, chosen).validate(drafted, seeded, origins, draft is not None))
+    proofs = CaseProofs(target, contract, evaluated if multi_pass and chosen else chosen)
+    findings.extend(proofs.validate(drafted, seeded, origins, draft is not None))
     if contract is not None:
         findings.extend(_gate_findings(target, journeys, drafted))
+    if multi_pass:
+        proofs.review(planned, preview_data, findings)
     used = None if seeded is None else seed_size(seeded)
     capacity = None if used is None else {"bytes": used, "limit": SEED_LIMIT, "remaining": SEED_LIMIT - used}
     if capacity is not None and capacity["remaining"] * 10 < SEED_LIMIT:
