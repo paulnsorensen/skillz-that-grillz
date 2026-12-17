@@ -12,7 +12,7 @@ from skillz_experiments._intake import IntakeCase
 from skillz_experiments._new_cli import offload_sites
 from skillz_experiments.harness import ClaudeOptions
 from skillz_experiments.run._edit_plan import ReflectionNotes, plan_edit
-from skillz_experiments.run._plan import plan_estimate, preflight_calls
+from skillz_experiments.run._plan import MINIMUM_CANDIDATES, plan_estimate, preflight_calls
 from skillz_experiments.run._run import DEFAULT_REPEATS
 from skillz_experiments.run._sizing import Sizer, baseline_plan, raised_cap
 from skillz_experiments.run._stop import Stop
@@ -121,14 +121,20 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
                                    + f"the cap is {max_calls} calls and {max_seconds} seconds"}
             return preview
     sizer = Sizer(contract, scored, options, cap, repeats is not None, count, notes, {}, preflight, deferred=multi_pass)
+    chosen = DEFAULT_REPEATS if repeats is None else repeats
     try:
-        sized = sizer.plan(DEFAULT_REPEATS if repeats is None else repeats)
+        sized = sizer.plan(chosen)
+        preview["estimate"] = sizer.estimate(sized, chosen)
+        if multi_pass:
+            sizer.refuse_underpowered(sized, chosen)
+            preview["search"] = {"status": "sized", "minimum_candidates": MINIMUM_CANDIDATES}
     except Stop as error:
-        preview["unavailable"] = {"estimate": error.code}
-        preview["alternatives"] = {key: value for key, value in error.data.items()
-                                   if key in {"smallest_approval", "estimate", "repeats_table"}}
-        preview["warnings"] = warnings + list(notes.warnings.values())
-        return preview
-    preview["estimate"] = sizer.estimate(sized, DEFAULT_REPEATS if repeats is None else repeats)
+        if preview["estimate"] is None:
+            preview["unavailable"] = {"estimate": error.code}
+            preview["alternatives"] = {key: value for key, value in error.data.items()
+                                       if key in {"smallest_approval", "estimate", "repeats_table"}}
+        if multi_pass:
+            preview["search"] = {"status": error.code, "minimum_candidates": MINIMUM_CANDIDATES,
+                                 "smallest_approval": error.data.get("smallest_approval")}
     preview["warnings"] = warnings + list(notes.warnings.values())
     return preview
