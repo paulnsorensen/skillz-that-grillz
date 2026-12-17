@@ -59,6 +59,12 @@ These records explain the design of `fromargs`, an independent Python distributi
 
 - **Release lanes (2026-09-26):** `v[0-9]*` publishes the skills GitHub release and can later publish the `skillz-that-grillz` Wedge distribution when its PyPI workflow exists. No Wedge PyPI build or upload runs yet. `fromargs-v*` remains the independent `fromargs` PyPI lane. The GitHub `pypi` environment now requires approval from `paulnsorensen` and accepts only `fromargs-v*` tags. The active `release-tag-protection` ruleset limits creation, update, and deletion of both tag namespaces to `paulnsorensen`. The approved `fromargs-v0.1.0` workflow published the wheel and sdist to PyPI on 2026-09-26. The first upload created the `fromargs` project.[^4]
 
+### ADR-007: Bootstrap a single command with fromargs init  [status: accepted]
+
+- **Context:** Authors repeat the parser, error handling and entry point. A separate skill template can drift from the library.
+- **Decision:** The installed `fromargs init` command and the archive that skillz bundles share one entry point. Keep the five library exports unchanged. Write one new script with a typed default handler. Accept a starter or a source file. Validate the syntax without importing the file. Leave dependencies, caller edits and packaging to the author.
+- **Consequences:** A generated script can run without a project through its inline dependency metadata. It still needs review and behavior tests. A list preview is optional; default to complete output for transfers between skills.
+
 _Source: .cheese/age/fromargs-cli-library.md:18-31, the Cure fixes, and the 2026-09-26 release-lane decision · Updated: 2026-09-26_
 
 [^1]: packages/fromargs/src/fromargs/_argv.py:27-38; packages/fromargs/tests/test_argv.py:33-49

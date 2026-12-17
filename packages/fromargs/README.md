@@ -15,6 +15,43 @@ pip install fromargs
 
 `fromargs` pins `cyclopts>=5,<6`.
 
+## Start a command
+
+Run `fromargs init` in an empty directory. It writes one runnable `helper.py`.
+It never overwrites a file, installs a dependency, or changes your project.
+The starter counts nonempty lines, breaks frequency ties by value, and accepts `--minimum`.
+
+```bash
+fromargs init
+python helper.py --help
+printf 'brie\ngouda\nbrie\n' > lines.txt
+python helper.py lines.txt --minimum 2
+```
+
+Use a new output path to choose the command name. Supply `--handler` to wrap your own function instead.
+For example, save this as `pick.py`:
+
+```python
+def pick(value: str, *, copies: int = 1) -> list[str]:
+    """Repeat a value."""
+    return [value] * copies
+```
+
+```bash
+fromargs init echo_values.py --handler pick.py --limit 1
+python echo_values.py brie --copies 2
+python echo_values.py brie --copies 2 --full
+```
+
+The first call to the helper prints `["brie"]` and a note on stderr. The second prints two values.
+Omit `--limit` for complete results. A limit affects only a top-level sequence.
+Use an existing directory and a snake_case Python filename.
+The input file may contain standard library or fromargs imports, then one undecorated, synchronous function.
+Annotate each parameter and the return type. Reserve `app`, `main` and `fromargs` for the wrapper.
+The generator checks the syntax without running the input. Review it before execution, including defaults and imports.
+Run the generated file with Python in your fromargs environment, or use `uv run --script helper.py --help`.
+The script includes its dependency declaration. The returned `entry` names the callable for packaging.
+
 ## Quick start
 
 ```python

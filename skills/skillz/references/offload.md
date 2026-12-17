@@ -25,10 +25,9 @@ Name the prose that stays and the target line that will call the command.
 ## 3. Implement
 
 Use fromargs by default. Decide how to deliver the CLI before you choose a fallback (§ 4).
-Read the fromargs contract before you write handlers.
-Copy `assets/records.py` from this skill into the target skill.
-Then replace the example names and behavior.
-The template carries PEP 723 metadata, so it also runs without a uv project.
+Read the fromargs contract. For one new command, use the bundled `scripts/fromargs.pyz init`.
+Pass `--handler FILE.py` to wrap one typed function. Otherwise replace the starter's line counter.
+For named subcommands, adapt `assets/records.py`. Both paths supply PEP 723 dependency metadata.
 
 1. Keep the CLI noninteractive with explicit inputs and concise generated help.
 2. Validate domain constraints, not only argument types.
@@ -39,7 +38,7 @@ The template carries PEP 723 metadata, so it also runs without a uv project.
 7. Keep diagnostics off stdout.
 8. For writes, define authorization, preview behavior, and retry safety before you implement them.
 
-The template counts nonempty, stripped UTF-8 lines.
+The `records.py` template counts nonempty, stripped UTF-8 lines.
 It sorts by descending count, then by case-sensitive value.
 Its output limit does not bound input size or computation.
 For large inputs, define and test a separate resource limit.

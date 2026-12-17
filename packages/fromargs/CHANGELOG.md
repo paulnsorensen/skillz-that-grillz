@@ -14,6 +14,11 @@ Then relock, and push a `fromargs-v<version>` tag after the release commit merge
 
 ## [Unreleased]
 
+### Added
+
+- `fromargs init [OUT]` writes a runnable line counter or wraps a typed function from `--handler FILE`.
+  It does not execute the input or overwrite files.
+
 ## [0.2.1] - 2026-10-25
 
 ### Changed

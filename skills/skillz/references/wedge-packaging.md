@@ -51,7 +51,8 @@ Installing the wedge command alone does not create the required project.
 
 ## Manifest and source
 
-Copy the bundled manifest and Python template into the packaged skill.
+Copy the bundled manifest. Use the generated source and its `entry`, or copy the Python subcommand template.
+Match the target name, source and entry to the actual file. Do not overwrite an existing helper.
 Set `repo` explicitly to the release repository as `owner/name`.
 The template's placeholder fails validation until you replace it.
 
