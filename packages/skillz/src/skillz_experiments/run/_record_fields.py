@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import cast
 
-from skillz_experiments._cases import mapping
+from skillz_experiments._cases import MET_LEVEL, Case, case_criteria, mapping
+from skillz_experiments._records import conformance as required_result, required_progress
 
 # The phases in order. The phase of a record is one of them.
 PHASES = ("prepared", "searched", "gated", "replayed", "complete")
@@ -97,9 +98,64 @@ def criterion_levels(item: dict[str, object]) -> dict[str, int]:
     found: dict[str, int] = {}
     for name, verdict in cast(dict[str, object], criteria).items():
         level = cast(dict[str, object], verdict).get("level") if isinstance(verdict, dict) else None
-        if type(level) is int and 1 <= level <= 4:
+        if type(level) is int and 1 <= level <= MET_LEVEL:
             found[name] = level
     return found
+
+
+def _unit_grade(value: object) -> float | None:
+    return float(cast(float, value)) if type(value) in (int, float) and 0 <= cast(float, value) <= 1 else None
+
+
+def journey_scores(case: Case, item: dict[str, object]) -> dict[str, object]:
+    """Separate observed development grades from full journey conformance."""
+    if case.journey is None or case.split not in ("train", "validation"):
+        return {}
+    criteria = case_criteria(case.expected, case.identifier)
+    levels = criterion_levels(item)
+    required = {check.id: levels.get(check.id) for check in criteria if check.must}
+    score = _unit_grade(item.get("score"))
+    scores = item.get("scores")
+    grades = cast(dict[str, object], scores) if isinstance(scores, dict) else {}
+    command = _unit_grade(grades.get("command"))
+    judge = _unit_grade(grades.get("judge"))
+    status = item.get("status")
+    progress = None
+    conformance = "unknown"
+    if not item.get("gate_fault") and required:
+        if command is not None and command < 1:
+            conformance = "fail"
+        if (not status and command is not None and command > 0 and judge is not None and judge == score
+                and levels.keys() == {check.id for check in criteria}):
+            observed = [levels[name] for name in required]
+            progress = required_progress(observed)
+            if command == 1:
+                conformance = required_result(observed, mapping(item.get("decision_counts", {})))
+    return {"required_levels": required, "required_progress": progress,
+            "conformance": conformance, "strict_score": score}
+
+
+def journey_progress(case: Case, item: dict[str, object]) -> dict[str, object]:
+    """Return a training diagnostic only for a complete journey judgment, including the optional grades."""
+    if case.split != "train" or case.journey is None or item.get("status") or item.get("gate_fault"):
+        return {}
+    scores = item.get("scores")
+    if not isinstance(scores, dict):
+        return {}
+    grades = cast(dict[str, object], scores)
+    command, judge = grades.get("command"), grades.get("judge")
+    if isinstance(command, bool) or not isinstance(command, (int, float)) or not 0 < command <= 1:
+        return {}
+    if type(judge) not in (int, float) or judge != item.get("score"):
+        return {}
+    criteria = case_criteria(case.expected, case.identifier)
+    levels = criterion_levels(item)
+    if not criteria or levels.keys() != {check.id for check in criteria}:
+        return {}
+    required = {check.id: levels[check.id] for check in criteria if check.must}
+    if not required:
+        return {"required_levels": {}}
+    return {"required_levels": required, "required_progress": required_progress(required.values())}
 
 
 def phase(record: dict[str, object]) -> str:

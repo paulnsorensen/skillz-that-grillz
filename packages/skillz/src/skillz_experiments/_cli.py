@@ -10,9 +10,7 @@ from typing import Literal, cast
 import fromargs
 
 from skillz_experiments._cases import CodedError
-from skillz_experiments.gate import (
-    CHEAPER_SCENARIOS, POWER_EFFECTS, simulate as simulate_gate, simulate_cheaper, simulate_power,
-)
+from skillz_experiments.gate import CHEAPER_SCENARIOS, POWER_EFFECTS, simulate as simulate_gate, simulate_cheaper, simulate_power
 from skillz_experiments._schemas import SchemaName, render as render_schema
 from skillz_experiments._records import read
 from skillz_experiments._budget import Budget
@@ -57,23 +55,14 @@ def _coded() -> Generator[None]:
 app = fromargs.App("skillz-experiment", help="Local, bounded skill experiments. No automatic installation.")
 
 
-def _completed(out: Path, search: bool) -> bool:
-    from skillz_experiments.run import summary
-    with suppress(OSError, ValueError):
-        report = summary(read(out / "run.json"))
-        return report["phase"] == "complete" or (not search and report["baseline_finished"] is True)
-    return False
-
-
 def _run_harness(model: str, target: Path, harness: RunHarness | None, harness_config: Path | None,
                  command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | None]:
     """Resolve the harness options. A summary does not need the harness."""
     if harness_config is not None and (harness is not None or command is not None):
         raise CodedError("usage", "--harness-config cannot combine with --harness or --command")
-    if command is not None and harness != "command":
-        raise CodedError("usage", "--command requires --harness command")
-    if harness == "command" and command is None:
-        raise CodedError("usage", "--harness command requires --command ARGV...")
+    if (command is not None) != (harness == "command"):
+        message = "--command requires --harness command" if command is not None else "--harness command requires --command ARGV..."
+        raise CodedError("usage", message)
     if harness_config is None and harness != "command":
         return harness or "claude", None
     try:
@@ -81,9 +70,12 @@ def _run_harness(model: str, target: Path, harness: RunHarness | None, harness_c
                          else Configuration.command(cast(list[str], command), model))
         configuration.check_boundary(target)
     except (CodedError, ValueError, OSError):
-        if not _completed(out, search):
-            raise
-        return "claude", None
+        from skillz_experiments.run import summary
+        with suppress(OSError, ValueError):
+            report = summary(read(out / "run.json"))
+            if report["phase"] == "complete" or (not search and report["baseline_finished"] is True):
+                return "claude", None
+        raise
     return configured_selection(harness), configuration
 
 
@@ -99,8 +91,9 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
                 min_token_saving: float | None = None, min_coverage: float | None = None,
                 max_quality_loss: float | None = None, history: bool | None = None,
                 kind: list[str] | None = None, val_policy: Literal["full", "subset"] | None = None,
-                search: bool = False, objective: Literal["quality", "tokens", "quality-then-tokens"] | None = None) -> dict[str, object]:
-    """Measure the baseline, or continue into search with separate approval.
+                record_evidence: bool = False, nominate_on: str | None = None,
+                search: bool = False, objective: Literal["quality", "journey-progress", "tokens", "quality-then-tokens"] | None = None) -> dict[str, object]:
+    """Measure a baseline. --record-evidence saves private judge inputs. --nominate-on tests a required journey criterion.
 
     Parameters
     ----------
@@ -137,10 +130,9 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     search
         Continue from the baseline into search, gate, and replay.
     objective
-        With --search: quality, tokens, or quality-then-tokens. The last is the default with min_token_saving. Repeat it until the search approval.
+        With --search: quality, journey-progress, tokens, or quality-then-tokens. The last is the default with min_token_saving. Repeat until approval.
     kind
-        Contract kind to score. Repeat for more. Default: task drives the split and journey kinds are still evaluated, else all journey kinds.
-        With --kind, a drafted case of another kind stays out of the run. The first run freezes the choice.
+        Repeat to score only named kinds. Otherwise score task and evaluate journeys, or score all journey kinds if no task. Frozen on first run.
     """
     flags = {"min_gain": min_gain, "min_lower_bound": min_lower_bound, "family_budget": family_budget,
              "max_token_increase_per_gain": max_token_increase_per_gain, "min_token_saving": min_token_saving,
@@ -153,7 +145,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
                    repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], objective=objective,
                    sandbox_seconds=sandbox_seconds, statistics=statistics or None, judge_model=judge_model, history=history,
-                   kinds=kind or (), val_policy=val_policy, search=search)
+                   kinds=kind or (), val_policy=val_policy, search=search, record_evidence=record_evidence, nominate_on=nominate_on)
 
 
 @app.command(name="doctor")
@@ -196,18 +188,30 @@ def scaffold_command(*, target: Path) -> dict[str, object]:
         return scaffold(target)
 
 
-@app.command(name="validate")
-def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
-                     kind: list[str] | None = None, edit: Edit | None = None) -> dict[str, object]:
-    """Check target diagnostics and the run-matched free edit mode. Exit 1 for error findings."""
-    from skillz_experiments._validate import validate as check_target
-
-    report = check_target(target, draft, seed, kind or (), edit)
+def _checked(report: dict[str, object]) -> dict[str, object]:
     if not report["ok"]:
         print(json.dumps(report))
         raise _Reported
     return report
 
+@app.command(name="test")
+def test_command(*, target: Path, draft: Path, case: str | None = None, baseline: Path | None = None,
+                 kind: list[str] | None = None, check_proofs: bool = False, regrade: Path | None = None) -> dict[str, object]:
+    """Assess a draft or regrade one saved observation offline. Only --check-proofs runs trusted local graders."""
+    from skillz_experiments._intake import intake_contract
+    from skillz_experiments.proof import CaseProofs
+    from skillz_experiments.run import scored_kinds
+    with _coded():
+        contract = intake_contract(target)
+        return _checked(CaseProofs(target, contract, scored_kinds(contract, kind or ())).test(
+            draft, case, baseline, check_proofs, regrade))
+
+@app.command(name="validate")
+def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
+                     kind: list[str] | None = None, edit: Edit | None = None) -> dict[str, object]:
+    """Check target diagnostics and the run-matched free edit mode. Exit 1 for error findings."""
+    from skillz_experiments._validate import validate as check_target
+    return _checked(check_target(target, draft, seed, kind or (), edit))
 
 @app.command(name="plan")
 def plan_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
@@ -216,13 +220,9 @@ def plan_command(*, target: Path, draft: Path | None = None, seed: int | None = 
                  sandbox_seconds: int | None = None) -> dict[str, object]:
     """Preview a free run without case or budget approval. Exit 1 for error findings."""
     from skillz_experiments._validate import validate as check_target
-    report = check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats,
-                          planning_call_cap=planning_call_cap, harness_config=harness_config,
-                          sandbox_seconds=sandbox_seconds)
-    if not report["ok"]:
-        print(json.dumps(report))
-        raise _Reported
-    return report
+    return _checked(check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats,
+                                 planning_call_cap=planning_call_cap, harness_config=harness_config,
+                                 sandbox_seconds=sandbox_seconds))
 
 
 @app.command(name="schema")

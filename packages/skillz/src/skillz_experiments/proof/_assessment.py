@@ -1,0 +1,202 @@
+"""Answer draft questions without a split, budget, harness, or access to held-out results."""
+from __future__ import annotations
+
+import shlex
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from itertools import pairwise
+from pathlib import Path
+from typing import cast
+
+from skillz_experiments._candidate import Candidate
+from skillz_experiments._cases import MET_LEVEL, Case, Split, case_criteria, loads_untrusted, mapping, string
+from skillz_experiments._contract import Contract
+from skillz_experiments._intake import DraftCase, load_draft
+from skillz_experiments._records import DEVELOPMENT, development_key, read_text
+from skillz_experiments.proof._git_forms import git_form_findings
+from skillz_experiments.proof._probe import probe_case_proofs, selected_kinds
+from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation
+
+
+def _config_redirect(line: str) -> bool:
+    """Spot a direct shell redirect, not a comment or an example inside a quoted argument."""
+    if ".config/" not in line or ">" not in line:
+        return False
+    words = shlex.shlex(line, punctuation_chars="<>;&|")
+    words.wordchars = words.wordchars + "${}"  # Keep an unquoted $HOME or ${HOME} with its path.
+    prefixes = ("$HOME/.config/", "${HOME}/.config/", "home/.config/")
+    try:
+        for op, path in pairwise(words):
+            if op in (">", ">>", "&>", "&>>") and (
+                    path.startswith("~/.config/") or path.removeprefix('"').startswith(prefixes)):
+                return True
+        return False
+    except ValueError:
+        # A quote can span several lines. This advisory cannot establish the destination.
+        return False
+
+
+def _fixture_warnings(case: DraftCase) -> Iterator[dict[str, object]]:
+    """Report the first suspect line of each setup script. Never execute a case input."""
+    file, pointer = case.proof_origin or ("", "")
+    for name, script in case.files.items():
+        if not name.endswith((".sh", ".bash")) or not isinstance(script, str):
+            continue
+        for number, line in enumerate(script.splitlines(), 1):
+            if _config_redirect(line):
+                yield {"code": "case-fixture-claude-config", "severity": "warning", "file": file,
+                       "pointer": pointer.removesuffix("/proof") + "/files",
+                       "message": f"case {case.identifier}: {name}:{number} may write to $HOME/.config, read-only in Claude Code on Linux",
+                       "fix": "keep setup writes in the workspace; for a Git identity use git -c user.name=... -c user.email=... commit",
+                       "data": {"case_id": case.identifier, "fixture": name, "line": number}}
+                break
+
+
+@dataclass(frozen=True)
+class _Baseline:
+    run_id: str
+    cases: dict[str, dict[str, object]]
+    changed: str | None
+    root: Path
+    index: dict[str, object]
+
+    @classmethod
+    def load(cls, root: Path, target: Path, contract: Contract) -> _Baseline:
+        # This projection is the only allowed source. Older mixed-split reports are not a fallback.
+        data = mapping(loads_untrusted(read_text(root, DEVELOPMENT, 8_000_000)))
+        if type(data.get("version")) is not int or data["version"] != 1:
+            raise ValueError("unsupported development baseline")
+        rows = {name: mapping(value) for name, value in mapping(data.get("cases")).items()}
+        for row in rows.values():
+            scores = row.get("scores")
+            if row.get("split") not in ("train", "validation") or not isinstance(scores, list):
+                raise ValueError("expected development scores only")
+            pair = cast(list[object], scores)
+            if len(pair) != 2 or any(type(v) not in (int, float) or not 0 <= cast(float, v) <= 1 for v in pair):
+                raise ValueError("expected two baseline scores in [0, 1]")
+        changed = None
+        if data.get("contract_hash") != contract.identity:
+            changed = "contract-changed"
+        elif data.get("seed_hash") != Candidate.capture(target, [], contract).identity:
+            changed = "skill-or-companion-changed"
+        return cls(string(data.get("run_id"), "run_id"), rows, changed, root, data)
+
+    def history(self, case: DraftCase, kind: str, regrade: Path | None = None) -> dict[str, object]:
+        row = self.cases[case.identifier]
+        split = cast(Split, row["split"])
+        draft = Case(case.identifier, case.family, split, case.request, case.files, case.expected,
+                     case.source, provider_approved=False, kind=kind, journey=case.journey, regression=case.regression)
+        reason = self.changed
+        if row.get("key") != development_key(draft):
+            reason = "case-changed"
+        if reason:
+            if regrade is not None:
+                raise ValueError(f"cannot regrade: {reason}")
+            return {"split": split, "status": reason}
+        result: dict[str, object] = {"split": split, "status": "recorded", "previous_scores": row["scores"]}
+        if draft.journey is not None and "journey_scores" in row:
+            result["previous_journey_scores"] = _previous_journey_scores(row["journey_scores"], draft)
+        if "observations" in row:
+            result["observations"] = observation_keys(row)
+        if regrade is not None:
+            result["regrade"] = score_observation(self.root, self.index, row, draft, regrade)
+        return result
+
+
+def _previous_journey_scores(value: object, case: Case) -> list[dict[str, object]]:
+    """Read only compact observations for this draft's required criteria."""
+    if not isinstance(value, list):
+        raise ValueError("expected two journey score observations")
+    pair = cast(list[object], value)
+    if len(pair) != 2:
+        raise ValueError("expected two journey score observations")
+    names = {check.id for check in case_criteria(case.expected, case.identifier) if check.must}
+    observations = [mapping(item) for item in pair]
+    for row in observations:
+        if row.keys() != {"required_levels", "required_progress", "conformance", "strict_score"}:
+            raise ValueError("unexpected journey score fields")
+        levels = mapping(row["required_levels"])
+        if levels.keys() != names or any(level is not None and (type(level) is not int or not 1 <= level <= MET_LEVEL)
+                                         for level in levels.values()):
+            raise ValueError("invalid required journey levels")
+        for key in ("required_progress", "strict_score"):
+            grade = row[key]
+            if grade is not None and (type(grade) not in (int, float) or not 0 <= cast(float, grade) <= 1):
+                raise ValueError(f"invalid journey {key}")
+        if row["conformance"] not in ("pass", "fail", "unknown"):
+            raise ValueError("invalid journey conformance")
+    return observations
+
+
+@dataclass(frozen=True)
+class CaseProofs:
+    """Apply the runner's kind selection to either suite validation or a focused draft check."""
+
+    target: Path
+    contract: Contract | None
+    chosen: Sequence[str] | None
+
+    def validate(self, drafted: Sequence[DraftCase] | None, seeded: Sequence[Mapping[str, object]] | None,
+                 origins: Mapping[str, tuple[str, str]], draft: bool) -> list[dict[str, object]]:
+        """Check unselected seed metadata, then run the selected draft proofs for validate."""
+        scored = drafted or []
+        known = set[str]() if draft else {case.identifier for case in scored}
+        unscored = [DraftCase(str(case["id"]), str(case["id"]), str(case["kind"]), "", "skill", {}, None,
+                              proof=case.get("proof", {}), proof_origin=origins.get(str(case["id"])))
+                    for case in seeded or [] if str(case["id"]) not in known]
+        graders = self.contract.kinds if self.contract is not None else {}
+        selected = selected_kinds(self.contract, self.chosen, scored)
+        findings = probe_case_proofs(self.target, unscored, {}, {})
+        findings.extend(git_form_findings(scored))
+        findings.extend(warning for case in scored if case.identifier in selected for warning in _fixture_warnings(case))
+        return findings + probe_case_proofs(self.target, scored, graders, selected)
+
+    def test(self, draft: Path, case_id: str | None, baseline: Path | None, execute: bool,
+             regrade: Path | None = None) -> dict[str, object]:
+        """Explicit authoring names one case. With a baseline, use its fixed development membership."""
+        if regrade is not None and (case_id is None or baseline is None or execute):
+            raise ValueError("--regrade requires --case and --baseline without --check-proofs")
+        if case_id is None and baseline is None:
+            raise ValueError("name one development --case or supply a --baseline directory")
+        if self.contract is None or self.chosen is None:
+            raise ValueError("test requires a valid contract and scored kinds")
+        prior = _Baseline.load(baseline, self.target, self.contract) if baseline is not None else None
+        journeys = self.contract.journey_kinds()
+        cases = load_draft(draft, journeys, any(kind not in journeys for kind in self.chosen))
+        selected = selected_kinds(self.contract, self.chosen, cases)
+        visible = [c for c in cases if c.identifier in selected and (case_id is None or c.identifier == case_id)
+                   and (prior is None or c.identifier in prior.cases)]
+        if not visible:
+            raise ValueError("no selected development case; check --case, --kind and --baseline")
+        rows: dict[str, dict[str, object]] = {}
+        counts: dict[str, Counter[str]] = {}
+        findings: list[dict[str, object]] = []
+        for case in visible:
+            name = case.identifier
+            kind = selected[name]
+            findings.extend(_fixture_warnings(case))
+            findings.extend(git_form_findings([case]))
+            problems = probe_case_proofs(self.target, [case], self.contract.kinds, {name: kind}, execute=execute)
+            findings.extend(problems)
+            codes = {problem["code"] for problem in problems}
+            missing = [mapping(item["data"])["side"] for item in problems if item["code"] == "case-proof-missing"]
+            totals = counts.setdefault(kind, Counter({"cases": 0, "missing_pass": 0, "missing_fail": 0}))
+            totals["cases"] += 1
+            for side in missing:
+                totals[f"missing_{side}"] += 1
+            status = "checked" if execute else "not-checked"
+            if codes - {"case-proof-missing"}:
+                status = "error"
+            elif not self.contract.grader(kind).argv:
+                status = "unsupported"
+            elif missing:
+                status = "incomplete"
+            history = prior.history(case, kind, regrade) if prior else {"status": "not-recorded"}
+            rows[name] = {"kind": kind, "controls": status, "missing": missing, "baseline": history,
+                          "behavior": "not-tested", "requires_judge": self.contract.judged(kind)}
+        ok = not any(p["severity"] == "error" for p in findings)
+        if execute:
+            ok = ok and all(row["controls"] == "checked" for row in rows.values())
+        return {"ok": ok, "scope": "development", "live_calls": 0, "baseline_run": prior.run_id if prior else None,
+                "cases": rows, "by_kind": counts, "findings": findings}

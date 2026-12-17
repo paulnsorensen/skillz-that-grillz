@@ -1,4 +1,4 @@
-"""Case-local offline proof and sandbox Git form findings for validate."""
+"""Case-local offline proof findings for validate."""
 from __future__ import annotations
 
 import os
@@ -12,7 +12,6 @@ from skillz_experiments._intake import DraftCase
 from skillz_experiments._records import proof_problem
 from skillz_experiments.proof._execute import ProofExecutionError, score
 from skillz_experiments.proof._fixtures import fixture_files, stage
-from skillz_experiments.proof._git_forms import git_form_findings
 
 
 def _finding(case: DraftCase, kind: str | None, code: str, severity: str, message: str,
@@ -60,7 +59,7 @@ def _check_side(target: Path, case: DraftCase, kind: str, grader: Grader | None,
 
 
 def probe_case_proofs(target: Path, cases: Sequence[DraftCase], graders: Mapping[str, Grader],
-                      selected: Mapping[str, str]) -> list[dict[str, object]]:
+                      selected: Mapping[str, str], *, execute: bool = True) -> list[dict[str, object]]:
     """Check all proof metadata, then probe only selected cases with valid metadata."""
     path = os.environ.get("PATH", os.defpath)
     findings: list[dict[str, object]] = []
@@ -83,13 +82,15 @@ def probe_case_proofs(target: Path, cases: Sequence[DraftCase], graders: Mapping
                 findings.append(_finding(case, kind, "case-proof-missing", "warning",
                                          f"{side} proof is absent", f"/{side}", side))
                 continue
+            if not execute:
+                continue
             found = _check_side(target, case, kind, graders.get(kind), side, reference, path)
             if found is not None:
                 findings.append(found)
     return findings
 
 
-def _selected(contract: Contract | None, chosen: Sequence[str] | None, cases: Sequence[DraftCase]) -> dict[str, str]:
+def selected_kinds(contract: Contract | None, chosen: Sequence[str] | None, cases: Sequence[DraftCase]) -> dict[str, str]:
     """Map each scored, non-pending case to the kind that `run` scores it as."""
     if contract is None or chosen is None:
         return {}
@@ -101,21 +102,3 @@ def _selected(contract: Contract | None, chosen: Sequence[str] | None, cases: Se
         if not case.pending and kind is not None:
             selected[case.identifier] = kind
     return selected
-
-
-def validate_case_proofs(target: Path, contract: Contract | None, chosen: Sequence[str] | None,
-                         drafted: Sequence[DraftCase] | None, seeded: Sequence[Mapping[str, object]] | None,
-                         origins: Mapping[str, tuple[str, str]], draft: bool) -> list[dict[str, object]]:
-    """Return the proof findings of `validate`, then the sandbox Git form warnings of the drafted cases.
-
-    Probe the drafted cases that `run` scores. Check only the metadata of the other seed cases:
-    every seed case when a draft is given, else the seed cases that joined no draft case.
-    """
-    scored = drafted or []
-    known = set[str]() if draft else {case.identifier for case in scored}
-    unscored = [DraftCase(str(case["id"]), str(case["id"]), str(case["kind"]), "", "skill", {}, None,
-                          proof=case.get("proof", {}), proof_origin=origins.get(str(case["id"])))
-                for case in seeded or [] if str(case["id"]) not in known]
-    graders = contract.kinds if contract is not None else {}
-    return (probe_case_proofs(target, unscored, {}, {})
-            + probe_case_proofs(target, scored, graders, _selected(contract, chosen, scored)) + git_form_findings(scored))

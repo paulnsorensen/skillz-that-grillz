@@ -8,12 +8,12 @@ from typing import cast
 
 import pytest
 
-from test_case_proof_cli import _target, _validate  # pyright: ignore[reportPrivateUsage]
+from test_case_proof_cli import _validate, proof_target  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.ac("gh-657:AC-31")
 def test_seed_and_rewrite_selection_keep_case_specific_proof(tmp_path: Path) -> None:
-    target, _ = _target(tmp_path)
+    target, _ = proof_target(tmp_path)
     code, report = _validate(target, None, "--kind", "rewrite")
     bad = [item for item in cast(list[dict[str, object]], report["findings"])
            if item["code"] == "case-proof-score-mismatch"]
@@ -23,7 +23,7 @@ def test_seed_and_rewrite_selection_keep_case_specific_proof(tmp_path: Path) -> 
 
 @pytest.mark.ac("gh-657:AC-23")
 def test_dropped_seed_case_keeps_original_proof_pointer_without_split_count(tmp_path: Path) -> None:
-    target, _ = _target(tmp_path)
+    target, _ = proof_target(tmp_path)
     evals_file = target / "evals/evals.json"
     document = cast(dict[str, object], json.loads(evals_file.read_text()))
     entries = cast(list[dict[str, object]], document["evals"])
@@ -49,7 +49,7 @@ def test_dropped_seed_case_keeps_original_proof_pointer_without_split_count(tmp_
 @pytest.mark.ac("gh-657:AC-23")
 @pytest.mark.ac("gh-657:AC-24")
 def test_draft_does_not_suppress_seed_metadata_or_execute_seed_proof(tmp_path: Path) -> None:
-    target, draft = _target(tmp_path)
+    target, draft = proof_target(tmp_path)
     evals_file = target / "evals/evals.json"
     document = cast(dict[str, object], json.loads(evals_file.read_text()))
     entries = cast(list[dict[str, object]], document["evals"])
@@ -71,7 +71,7 @@ def test_draft_does_not_suppress_seed_metadata_or_execute_seed_proof(tmp_path: P
 
 @pytest.mark.ac("gh-657:AC-23")
 def test_shared_fixture_draft_preserves_case_proof_pointer(tmp_path: Path) -> None:
-    target, draft = _target(tmp_path)
+    target, draft = proof_target(tmp_path)
     cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
     for case in cases:
         case["files"] = {"evals/files/input.txt": None}
@@ -85,7 +85,7 @@ def test_shared_fixture_draft_preserves_case_proof_pointer(tmp_path: Path) -> No
 
 @pytest.mark.ac("gh-657:AC-31")
 def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: Path) -> None:
-    target, _ = _target(tmp_path)
+    target, _ = proof_target(tmp_path)
     contract_file = target / "evals/autoimprove.json"
     contract = cast(dict[str, object], json.loads(contract_file.read_text()))
     kinds = cast(dict[str, object], contract["kinds"])

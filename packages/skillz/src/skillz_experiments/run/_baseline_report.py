@@ -7,11 +7,12 @@ from statistics import mean
 from typing import cast
 
 from skillz_experiments._cases import Case, mapping
-from skillz_experiments._records import write
+from skillz_experiments._records import DEVELOPMENT, development_key, write
 from skillz_experiments.run._baseline import NOT_RUN, REPORT_NAME, unmet_criteria
 from skillz_experiments.run._export import criteria_flags, usage_by_role, zero_cases
 from skillz_experiments.run._headroom import saturated
-from skillz_experiments.run._record_fields import field, int_field
+from skillz_experiments.run._observations import recording_identity
+from skillz_experiments.run._record_fields import field, int_field, journey_scores
 from skillz_experiments.search import unit_score
 
 
@@ -68,5 +69,22 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         "seconds_by_role": record.get("seconds_by_role"),
         "usage_by_role": usage_by_role(record),
     } | _diagnostics(measured, seed)
+    # Project the same two observations. A development check must never open the mixed-split report.
+    development: dict[str, dict[str, object]] = {}
+    for case in cases:
+        if case.split not in ("train", "validation"):
+            continue
+        name = case.identifier
+        row: dict[str, object] = {"key": development_key(case), "split": case.split, "scores": scores[name]}
+        if case.journey is not None:
+            row["journey_scores"] = [journey_scores(case, item) for item in measured[name]]
+            if any("observation" in item for item in measured[name]):
+                row["observations"] = [item.get("observation") for item in measured[name]]
+        development[name] = row
+    index: dict[str, object] = {"version": 1, "run_id": record["run_id"], "seed_hash": seed,
+                                "contract_hash": record["contract_hash"], "cases": development}
+    if any("observations" in row for row in development.values()):
+        index["identity"] = recording_identity(record)
+    write(out / DEVELOPMENT, index)
     write(out / REPORT_NAME, report)
     return report

@@ -16,7 +16,7 @@ SCRIPT = ("import json\nfrom pathlib import Path\n"
           "print(json.dumps({'score': 1 if answer == 'pass' and original == 'real' else 0}))\n")
 
 
-def _target(root: Path) -> tuple[Path, Path]:
+def proof_target(root: Path) -> tuple[Path, Path]:
     target = root / "skill"
     (target / "evals/files").mkdir(parents=True)
     _ = (target / "SKILL.md").write_text("---\nname: skill\ndescription: Test skill.\n---\n# Skill\n")
@@ -68,7 +68,7 @@ def _validate(target: Path, draft: Path | None = None, *extra: str) -> tuple[int
 @pytest.mark.ac("gh-657:AC-7")
 @pytest.mark.ac("gh-657:AC-8")
 def test_packaged_validate_names_the_bad_case_then_accepts_a_proof_only_repair(tmp_path: Path) -> None:
-    target, draft = _target(tmp_path)
+    target, draft = proof_target(tmp_path)
     code, report = _validate(target, draft)
     findings = cast(list[dict[str, object]], report["findings"])
     bad = [item for item in findings if item["code"] == "case-proof-score-mismatch"]
@@ -82,9 +82,26 @@ def test_packaged_validate_names_the_bad_case_then_accepts_a_proof_only_repair(t
     assert all(item["code"] == "case-proof-missing" for item in findings), findings
 
 
+@pytest.mark.ac("gh-818:AC-1")
+def test_validate_reports_a_setup_risk_separately_from_missing_proofs(tmp_path: Path) -> None:
+    target, draft = proof_target(tmp_path)
+    rows = cast(list[dict[str, object]], json.loads(draft.read_text()))
+    files = cast(dict[str, str], rows[4]["files"])
+    files["init.bash"] = 'echo x >>"${HOME}/.config/git/config"\n'
+    _ = draft.write_text(json.dumps(rows))
+    _ = (target / "evals/proofs/a-1/pass/output/answer.txt").write_text("pass\n")
+    code, result = _validate(target, draft)
+    assert code == 0 and result["ok"]
+    findings = cast(list[dict[str, object]], result["findings"])
+    alerts = [row for row in findings if row["code"] == "case-fixture-claude-config"]
+    assert len(alerts) == 1 and alerts[0]["pointer"] == "/4/files"
+    assert alerts[0]["data"] == {"case_id": "b-1", "fixture": "init.bash", "line": 1}
+    assert sum(row["code"] == "case-proof-missing" for row in findings) == 26
+
+
 @pytest.mark.ac("gh-657:AC-10")
 def test_plan_keeps_the_estimate_when_only_a_case_proof_fails(tmp_path: Path) -> None:
-    target, draft = _target(tmp_path)
+    target, draft = proof_target(tmp_path)
     executable = Path(sys.executable).parent / "skillz-experiment"
     result = subprocess.run([str(executable), "plan", "--target", str(target), "--draft", str(draft), "--edit", "prose"],
                             capture_output=True, text=True, check=False)
@@ -102,7 +119,7 @@ def test_proof_edits_do_not_change_approved_or_candidate_data(tmp_path: Path) ->
     from skillz_experiments._intake import case_hash, freeze, load_draft, split_cases
     from skillz_experiments._seed import seed_cases
 
-    target, draft = _target(tmp_path)
+    target, draft = proof_target(tmp_path)
     contract = load_contract(target)
     def snapshot() -> tuple[str, bytes, str, str, dict[str, object]]:
         cases = split_cases(load_draft(draft), 17)
@@ -125,7 +142,7 @@ def test_proof_edits_do_not_change_approved_or_candidate_data(tmp_path: Path) ->
 
 @pytest.mark.ac("gh-657:AC-24")
 def test_malformed_loaded_proof_survives_failed_contract_and_kind_resolution(tmp_path: Path) -> None:
-    target, draft = _target(tmp_path)
+    target, draft = proof_target(tmp_path)
     contract_file = target / "evals/autoimprove.json"
     contract = cast(dict[str, object], json.loads(contract_file.read_text()))
     kinds = cast(dict[str, object], contract["kinds"])
@@ -187,7 +204,7 @@ def test_offline_run_preparation_excludes_absent_valid_and_malformed_proof_from_
 
 @pytest.mark.ac("gh-657:AC-17")
 def test_real_grader_cannot_use_proof_output_to_replace_case_input(tmp_path: Path) -> None:
-    target, draft = _target(tmp_path)
+    target, draft = proof_target(tmp_path)
     cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
     files = cast(dict[str, object], cases[0]["files"])
     files["evals/files/input.txt"] = "tampered"

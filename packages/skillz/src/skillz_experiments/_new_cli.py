@@ -18,7 +18,7 @@ from typing import cast
 
 from wedge import TARGET_KEYS, ConfigError, WedgeConfig, parse_targets
 
-from skillz_experiments._candidate import NEW_CLI, TEXT_FILE_LIMIT
+from skillz_experiments._candidate import NEW_CLI, TEXT_FILE_LIMIT, is_skill_file
 from skillz_experiments._cases import CodedError
 
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{1,39}")
@@ -29,6 +29,37 @@ VALUE_LIMIT = 2 * TEXT_FILE_LIMIT
 _PER_TARGET = TARGET_KEYS - {"groups"}
 _HELPER = re.compile(r"scripts/[\w.-]+\.py(?!\w|\.\w)")
 _ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
+
+
+_STEP = re.compile(
+    r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:write a python (?:snippet|script) that )?"
+    + r"(count|sort|order|filter|group|parse|extract|validate|render|deduplicate)s?\b"
+    + r".{0,96}?\b(?:rows?|records?|fields?|keys?|files?|lines?|ids?|json|csv|tables?|findings?|selections?)\b",
+    re.IGNORECASE,
+)
+
+
+def offload_sites(files: Mapping[str, str], editable: Sequence[str]) -> list[dict[str, str | int]]:
+    """Point to possible mechanical steps, not measured savings or permission to change code."""
+    sites: list[dict[str, str | int]] = []
+    for name in sorted(editable, key=lambda path: (path != "SKILL.md", path)):
+        if not is_skill_file(name) or not name.endswith(".md"):
+            continue
+        fence = ""
+        for number, line in enumerate(files.get(name, "").splitlines(), 1):
+            stripped = line.strip()
+            if fence:
+                if stripped.startswith(fence) and not stripped.strip(fence[0]):
+                    fence = ""
+            elif number == 1 and stripped == "---":
+                fence = "---"
+            elif stripped.startswith(("```", "~~~")):
+                fence = stripped[:len(stripped) - len(stripped.lstrip(stripped[0]))]
+            elif "scripts/" not in line and (match := _STEP.match(line)):
+                sites.append({"path": name, "line": number, "operation": match[1].lower()})
+                if len(sites) == 5:
+                    return sites
+    return sites
 
 
 @dataclass(frozen=True)

@@ -103,6 +103,7 @@ def test_the_token_objective_passes_gepa_the_cheaper_tie_and_the_approval_record
     assert starts and all(callable(start["cheaper"]) for start in starts)
 
 
+@pytest.mark.ac("gh-814:AC-3")
 @pytest.mark.ac("gh-757:AC-2")
 def test_a_token_objective_without_min_token_saving_and_an_objective_without_search_stop_before_any_call(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
@@ -110,9 +111,11 @@ def test_a_token_objective_without_min_token_saving_and_an_objective_without_sea
     before = (state.invokes, len(state.search_log), (out / "run.json").read_bytes())
     with pytest.raises(ValueError, match="--objective tokens needs min_token_saving.*in a new run directory"):
         _ = run(target, out, MODEL, live=True, search=True, objective="tokens", factory=state.factory)
+    with pytest.raises(ValueError, match="journey-progress needs a training journey with a required criterion"):
+        _ = run(target, out, MODEL, live=True, search=True, objective="journey-progress", factory=state.factory)
     with pytest.raises(ValueError, match="--objective applies only to a --search call"):
         _ = run(target, out, MODEL, live=True, objective="quality", factory=state.factory)
-    with pytest.raises(ValueError, match="--objective must be quality, tokens, or quality-then-tokens"):
+    with pytest.raises(ValueError, match="--objective must be quality, journey-progress, tokens, or quality-then-tokens"):
         _ = run(target, out, MODEL, live=True, search=True, objective="cost", factory=state.factory)
     assert (state.invokes, len(state.search_log), (out / "run.json").read_bytes()) == before
 

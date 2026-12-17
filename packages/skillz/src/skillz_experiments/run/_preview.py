@@ -5,9 +5,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from skillz_experiments._budget import ceilings
+from skillz_experiments._candidate import NEW_CLI, WEDGE_PREFIX
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._contract import LOCATION, Contract
 from skillz_experiments._intake import IntakeCase
+from skillz_experiments._new_cli import offload_sites
 from skillz_experiments.harness import ClaudeOptions
 from skillz_experiments.run._edit_plan import ReflectionNotes, plan_edit
 from skillz_experiments.run._plan import preflight_calls
@@ -81,6 +83,12 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
     preview["edit"] = {"requested": edit, "resolved": free.mode,
                        "fallback_reason": warnings[0] if warnings else None}
     preview["editable_files"] = sorted(free.seed.editable)
+    preview["offload"] = {
+        "sites": offload_sites(free.seed.files, free.seed.editable),
+        "new_cli": NEW_CLI in free.seed.editable,
+        "helper_sources": sorted(name for name in free.seed.editable
+                                 if name.startswith((WEDGE_PREFIX, "scripts/")) and not name.endswith("/__init__.py")),
+    }
     preview["warnings"] = warnings + list(notes.warnings.values())
     if repeats is not None and repeats < 1:
         preview["unavailable"] = {"estimate": "invalid-repeats"}

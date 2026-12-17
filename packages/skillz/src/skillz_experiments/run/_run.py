@@ -31,11 +31,10 @@ from skillz_experiments._records import SCHEMA_VERSION, open_record, read, write
 from skillz_experiments._seed import SEED_NAME, check_draft, seed_cases, seed_document, seed_inferred, seed_projection, seed_summary
 from skillz_experiments.run._wedge_targets import seal, settle
 from skillz_experiments.gate import Statistics
-from skillz_experiments.harness import (ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report,
-                                        run_with, supporting)
+from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report, run_with, supporting
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
 from skillz_experiments.run._baseline_pass import measure_baseline
-from skillz_experiments.run._continuation import Objective, approve_search, close_provider, search_objective
+from skillz_experiments.run._continuation import Objective, approve_search, check_objective_cases, close_provider, search_objective
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
 from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
@@ -72,7 +71,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
              options: ClaudeOptions, configuration: Configuration | None = None,
              statistics_given: Mapping[str, float] | None = None, judge_model: str | None,
              repeats_given: bool = True, history: bool = True, requested_kinds: Sequence[str] = (),
-             val_policy: str = "full", objective: str | None = None, search: bool = False) -> tuple[Statistics, Objective]:
+             val_policy: str = "full", objective: str | None = None, search: bool = False, nominate_on: str | None = None) -> tuple[Statistics, Objective]:
     """Run the two approvals and write the prepared record. No model call happens here.
 
     Case approval covers statistics. A fresh built-in harness checks the host before case approval.
@@ -101,7 +100,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     split_seed = DEFAULT_SEED if seed is None else seed
     contract = intake_contract(target)
     resolved = resolve_statistics(contract, statistics_given or {})
-    picked = search_objective({}, objective, search, resolved)
+    picked = search_objective({}, objective, search, resolved, nominate_on)
     kinds = scored_kinds(contract, requested_kinds)
     captures = configuration.judge_captures() if configuration is not None else adapter in supporting("capture")
     for kind in kinds:
@@ -133,6 +132,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         chosen = configuration if configuration is not None else Configuration.split(adapter, model, judge_model, options)
         chosen.check_read_roots(out)
     scored = [case for case in cases if case.scored]
+    check_objective_cases(picked, scored, nominate_on, val_policy)
     sizing = options if configuration is None else configuration.sizing_options()
     cap = raised_cap(approve_budget if approve_cases == expected else None, scored)
     plan = baseline_plan(contract, scored, sizing, cap, preflight_calls(configuration.identity() if configuration else None))
@@ -296,7 +296,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         approve_cases: str | None = None, approve_budget: int | None = None,
         effort: str | None = None, sandbox_read: Sequence[str] | None = None, sandbox_seconds: int | None = None,
         factory: Factory | None = None, configuration: Configuration | None = None,
-        statistics: Mapping[str, float] | None = None,
+        statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
         val_policy: str | None = None, search: bool = False, ports: Ports | None = None) -> dict[str, object]:
     """Run or resume one autoimprove run. Each stop raises a `Stop` that carries the question data.
@@ -332,7 +332,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                 refuse_nono(record)
             check_engine(record)
             refuse_terminated(record)
-            objective = search_objective(record, objective, search)
+            objective = search_objective(record, objective, search, nominate_on=nominate_on)
             if complete or (finished and not search):
                 check_val_policy(record, val_policy)
                 if statistics_given:
@@ -343,18 +343,18 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
             check_resume(record, target, edit, repeats, seed, model, adapter, given, configuration is not None,
                          judge_model, history, val_policy)
             if finished:
-                approve_search(record, out, approve_budget, configuration, repeats, objective)
+                approve_search(record, out, approve_budget, configuration, repeats, objective, nominate_on)
         else:
             frozen, objective = _prepare(target, out, model, adapter, edit, repeats or DEFAULT_REPEATS, seed,
                               approve_cases, approve_budget, resolve_harness=factory is None and configuration is None,
                               options=requested, configuration=configuration, history=True if history is None else history,
                               statistics_given=statistics_given, judge_model=judge_model, repeats_given=repeats is not None,
-                              requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy, objective=objective, search=search)
+                              requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy, objective=objective, search=search, nominate_on=nominate_on)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call run again with --live"})
-        session = Session(out, model, adapter, factory, configuration, statistics=frozen)
+        session = Session(out, model, adapter, factory, configuration, statistics=frozen, record_evidence=record_evidence)
         measuring = session.record.get("plan_mode") == "baseline"
         result = _drive(session, ports or Ports())
         if measuring and search:
-            approve_search(session.record, out, None, configuration, objective=objective)
+            approve_search(session.record, out, None, configuration, objective=objective, nominate_on=nominate_on)
         return result
