@@ -1,6 +1,7 @@
 """Write the private report of the completed seed measurement."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from statistics import mean
@@ -42,6 +43,19 @@ def _diagnostics(measured: dict[str, list[dict[str, object]]], seed: str) -> dic
     return {"criteria_flags": criteria_flags(rows), "zero_cases": zero_cases(rows)}
 
 
+def development_reliability(trials: Mapping[str, list[str]]) -> dict[str, int]:
+    """Count the reviewed baseline pairs, not search samples or confirmation repeats."""
+    repeats = 2
+    if any(len(pair) != repeats for pair in trials.values()):
+        raise ValueError("development reliability needs two trials per case")
+    counts = Counter(verdict for pair in trials.values() for verdict in pair)
+    return {"trials_per_case": repeats, "cases": len(trials),
+            "passed_every_trial": sum(pair.count("pass") == repeats for pair in trials.values()),
+            "incomplete_cases": sum("unknown" in pair for pair in trials.values()),
+            "trials": counts.total(), "passed_trials": counts["pass"], "failed_trials": counts["fail"],
+            "incomplete_trials": counts["unknown"]}
+
+
 def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[Case],
                           measured: dict[str, list[dict[str, object]]], seed: str,
                           headroom: Mapping[str, object]) -> dict[str, object]:
@@ -71,6 +85,8 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
     } | _diagnostics(measured, seed)
     if "passes" in record:
         report["passes"] = record["passes"]
+        trials = cast(dict[str, list[str]], mapping(record["passes"])["trials"])
+        report["development_reliability"] = development_reliability(trials)
     # Project the same two observations. A development check must never open the mixed-split report.
     development: dict[str, dict[str, object]] = {}
     for case in cases:
