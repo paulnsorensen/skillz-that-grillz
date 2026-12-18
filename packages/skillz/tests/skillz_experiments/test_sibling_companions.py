@@ -75,6 +75,35 @@ def test_sibling_files_enter_the_candidate_hash(tmp_path: Path, make_target: Mak
     assert before.identity != after.identity
 
 
+@pytest.mark.parametrize("change", ["echo-skill/SKILL.md", "sibling/references/notes.md"])
+def test_case_question_distinguishes_skill_snapshots_without_changing_approval(
+        tmp_path: Path, make_target: Maker, write_draft: Callable[..., list[str]],
+        capsys: pytest.CaptureFixture[str], change: str) -> None:
+    target = sibling_target(tmp_path, make_target, ["../sibling"])
+    out = tmp_path / "run"
+    _ = write_draft(out)
+
+    def preview() -> dict[str, object]:
+        code = _cli.main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--no-live"])
+        result = capsys.readouterr()
+        data = cast(dict[str, object], json.loads(result.out))
+        assert code == 1 and data["stop"] == "cases-unapproved", result.err
+        assert not (out / "run.json").exists()
+        return data
+
+    original = capture(target).identity
+    before = preview()
+    path = tmp_path / change
+    _ = path.write_text(path.read_text() + "Use the revised instructions.\n")
+    revised = capture(target).identity
+    after = preview()
+    assert original != revised
+    assert before["case_hash"] == after["case_hash"] and before["estimate"] == after["estimate"]
+    assert original in str(before["question"]) and revised in str(after["question"])
+    assert str(before["question"]).replace(original, revised) == after["question"]
+    assert str(after["question"]).endswith(f"case hash: {after['case_hash']}")
+
+
 @pytest.mark.ac("gh-699:AC-3")
 def test_the_search_never_edits_a_sibling_file(tmp_path: Path, make_target: Maker) -> None:
     from skillz_experiments.run._plan import editable_files

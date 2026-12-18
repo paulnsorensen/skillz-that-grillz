@@ -64,6 +64,8 @@ Write the draft at the path in the stop. Rerun the command.
 On `cases-unapproved`, review the offline `plan` warnings. Do not run an untrusted local check.
 If setup cannot create the starting state under the chosen harness, fix the case and plan again.
 Show the case question, full `case_hash`, and baseline estimate in calls and seconds.
+Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
+Case approval does not lock those files. Use `case_hash`, not the snapshot, for `--approve-cases`.
 Ask one question to approve those cases and that budget together. Wait for the user's answer.
 Set `CASE_HASH` to the approved hash and `BASELINE_CALLS` to the approved call count.
 
