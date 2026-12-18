@@ -28,7 +28,7 @@ def _family_means(cases: Sequence[Case], scores: dict[str, list[float]]) -> dict
 def _saturated(headroom: Mapping[str, object]) -> dict[str, list[str]]:
     """Return the train and validation families that the `--search` too-easy rule calls saturated.
 
-    The headroom block holds that rule: the seed repeats of the search slots, and no floor case.
+    Unlike the report means, the headroom means exclude floor cases. Both use the two measured repeats.
     """
     block = {name: mapping(entry) for name, entry in mapping(headroom["families"]).items()}
     return {split: sorted(name for name, entry in block.items()

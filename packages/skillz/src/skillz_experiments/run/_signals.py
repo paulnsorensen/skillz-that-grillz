@@ -12,7 +12,6 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from skillz_experiments._cases import Case, mapping
-from skillz_experiments.run._plan import repeat_indices
 from skillz_experiments.run._stop import Stop
 from skillz_experiments.search import REFLECTION_MINIBATCH, unit_score
 
@@ -62,12 +61,12 @@ def _counts(entries: Mapping[str, Mapping[str, object]], key: str) -> dict[str, 
             for name in sorted(names)}
 
 
-def seed_signals(cases: Sequence[Case], found: Mapping[tuple[object, object, object], Mapping[str, object]],
+def seed_signals(cases: Sequence[Case], measured: Mapping[str, Sequence[Mapping[str, object]]],
                  reproduction: Mapping[str, Mapping[str, object]], floor: set[str],
                  expects_saturation: bool) -> dict[str, object]:
     """Return the `cases`, `saturated`, `unscorable`, and `warnings` entries of the headroom block.
 
-    `found` holds the scored seed outcome of each (split, case, repeat). A `fail-to-pass` regression case is never
+    `measured` holds the original seed observations in slot order. A `fail-to-pass` regression case is never
     suspect-zero, but it is unscorable when a setup fault zeroes every repeat. A run that expects saturated cases
     (`min_token_saving`) gets no saturation warning.
     """
@@ -75,8 +74,7 @@ def seed_signals(cases: Sequence[Case], found: Mapping[tuple[object, object, obj
     unscorable: list[dict[str, object]] = []
     warnings: list[str] = []
     for case in cases:
-        items = [found[key] for repeat in repeat_indices(case.split)
-                 if (key := (case.split, case.identifier, repeat)) in found]
+        items = measured.get(case.identifier, ())
         entry = _entry(case, items, reproduction.get(case.identifier, {}).get("state"))
         entries[case.identifier] = entry
         scores = cast(list[float], entry["scores"])
