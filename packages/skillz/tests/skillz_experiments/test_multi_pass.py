@@ -49,6 +49,7 @@ def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms
     preview = _preview(target, out, capsys)
     review = str(preview["review_hash"])
     assert len(review) == 64
+    assert mapping(preview["search"]) == {"status": "sized", "minimum_candidates": 6}
     seed = mapping(preview["development"])
     assert seed["trials"] == 12 and seed["holdout_cases"] == 0
     assert not (out / "run.json").exists()
@@ -82,6 +83,28 @@ def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms
     assert Counter(row["arm"] for row in record_outcomes(record) if row["split"] == "holdout") == {
         "baseline": 18, "winner": 18, "replay": 6}
     assert mapping(record["gate"])["verdict"] == "promote"
+
+
+def test_review_prices_a_short_search_before_any_baseline(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: Capture) -> None:
+    target, out = make_target(tmp_path), tmp_path / "run"
+    _ = write_draft(out)
+    draft = out / DRAFT_NAME
+    preview = mapping(_plan(target, draft, capsys, "--repeats", "12")["preview"])
+    decision = mapping(preview["search"])
+    assert decision["status"] == "search-underpowered"
+    assert decision["minimum_candidates"] == 6
+    assert 0 < int(str(mapping(preview["estimate"])["expected_candidates"])) < 6
+    assert preview["review_hash"] and mapping(preview["development"])["trials"] == 12
+    cap = str(decision["smallest_approval"])
+    retry = mapping(_plan(target, draft, capsys, "--repeats", "12", "--planning-call-cap", cap)["preview"])
+    assert mapping(retry["search"])["status"] == "sized"
+    assert int(str(mapping(retry["estimate"])["expected_candidates"])) >= 6
+    blocked = mapping(_plan(target, draft, capsys, "--repeats", "100")["preview"])
+    assert mapping(blocked["search"]) == {"status": "budget-unapproved", "minimum_candidates": 6,
+                                           "smallest_approval": None}
+    assert blocked["estimate"] is None and blocked["development"] == preview["development"]
+    assert not (out / "run.json").exists()
 
 
 def test_review_needs_both_controls_and_binds_their_contents(tmp_path: Path, capsys: Capture) -> None:

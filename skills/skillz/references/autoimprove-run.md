@@ -46,7 +46,9 @@ python3 "$RUNNER" plan --multi-pass --target "$TARGET" --draft "$OUT/cases.draft
 ```
 
 Show `preview.development` (two trials per training and validation case) separately from `preview.estimate` (optional search and confirmation).
-Check how many candidates the second budget buys before recommending it. Neither amount is approved.
+Neither amount is approved. If `preview.search.status` is not `sized`, show the stop and the minimum candidate count.
+A null `smallest_approval` means a larger budget alone cannot fix it under the ceiling.
+Ask whether a development-only measurement is useful before spending. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Repair the examples and repeat the offline plan.
 Set `REVIEW` to that hash after review. Keep it on every call through baseline approval. This is not the case hash.
 The review binds the resolved executable and any directly invoked absolute Python script.
