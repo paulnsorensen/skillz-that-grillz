@@ -1,0 +1,161 @@
+"""Bootstrap a standalone command without importing or running the author's code."""
+from __future__ import annotations
+
+import ast
+import io
+import keyword
+import re
+import sys
+from pathlib import Path
+
+from fromargs import App, CliError, contract_error
+
+_HEADER = '''# /// script
+# requires-python = ">=3.11"
+# dependencies = ["fromargs>=0.2,<0.3"]
+# ///
+'''
+_STARTER = '''from collections import Counter
+from pathlib import Path
+
+
+def counts(path: Path, *, minimum: int = 1) -> list[dict[str, str | int]]:
+    """Count nonempty lines. Sort by count, then by value."""
+    if minimum < 1:
+        raise fromargs.CliError("--minimum must be at least 1")
+    try:
+        with path.open(encoding="utf-8-sig") as stream:
+            totals = Counter(value for line in stream if (value := line.strip()))
+    except (OSError, UnicodeError) as exc:
+        raise fromargs.contract_error(exc, context=f"cannot read {path}") from exc
+    return [
+        {"value": value, "count": count}
+        for value, count in sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+        if count >= minimum
+    ]
+'''
+_ENTRY = '''
+
+def main() -> int:
+    return app.run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+_MAX_BYTES = 256 * 1024
+_DEFAULT_OUT = Path("helper.py")
+# Use import names, not distribution names. The CLI and the archive must agree
+# even for modules loaded only when the generated helper renders help.
+_RUNTIME_MODULES = frozenset({
+    "attr", "attrs", "cyclopts", "docstring_parser", "fromargs", "markdown_it",
+    "mdurl", "pygments", "rich", "rich_rst",
+})
+_RESERVED = frozenset({"app", "fromargs", "main", "__name__", "SystemExit"})
+# PEP 723 opens a block with `# /// TYPE` and closes it with `# ///`, each on its own line.
+_METADATA = re.compile(r"^# ///( [a-zA-Z0-9-]+)?\r?$", re.MULTILINE)
+
+
+def _bound(statement: ast.Import | ast.ImportFrom) -> tuple[set[str], bool]:
+    """Return other bound names and whether the import binds the fromargs package."""
+    if isinstance(statement, ast.ImportFrom):
+        return {alias.asname or alias.name for alias in statement.names}, False
+    names: set[str] = set()
+    binds_fromargs = False
+    for alias in statement.names:
+        name = alias.asname or alias.name.split(".")[0]
+        # A dotted import without an alias binds the top-level package.
+        if name == "fromargs" and (not alias.asname or alias.name == "fromargs"):
+            binds_fromargs = True
+        else:
+            names.add(name)
+    return names, binds_fromargs
+
+
+def _handler(path: Path) -> str:
+    if path.suffix != ".py" or not path.is_file():
+        raise ValueError("--handler must name a regular Python file")
+    with path.open("rb") as stream:
+        data = stream.read(_MAX_BYTES + 1)
+    if len(data) > _MAX_BYTES:
+        raise ValueError("--handler exceeds 256 KiB")
+    return data.decode("utf-8-sig")
+
+
+def _render(source: str, name: str, limit: int | None) -> str:
+    """Keep import order and comments. Validate the shape, not the behavior."""
+    if _METADATA.search(source):
+        raise ValueError("remove inline script metadata from --handler")
+    body = ast.parse(source).body
+    if not body or not isinstance(fn := body[-1], ast.FunctionDef) or fn.decorator_list:
+        raise ValueError("expected imports followed by one undecorated def")
+    imports: set[str] = set()
+    bound = {fn.name}
+    has_fromargs = False
+    for statement in body[:-1]:
+        if isinstance(statement, ast.Import):
+            imports.update(alias.name.split(".")[0] for alias in statement.names)
+        elif isinstance(statement, ast.ImportFrom) and not statement.level and statement.module:
+            imports.add(statement.module.split(".")[0])
+        else:
+            raise ValueError("only imports may precede the handler")
+        names, binds_fromargs = _bound(statement)
+        bound |= names
+        has_fromargs |= binds_fromargs
+    if bound & _RESERVED:
+        raise ValueError("the generated command reserves app, fromargs, main, __name__ and SystemExit")
+    if unknown := imports - sys.stdlib_module_names - {"fromargs"}:
+        raise ValueError(f"only standard library and fromargs imports are supported: {sorted(unknown)}")
+    args = fn.args
+    params = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+    if args.kwarg or args.vararg or fn.returns is None or any(p.annotation is None for p in params):
+        raise ValueError("annotate each parameter and the return type; use no *args or **kwargs")
+    if any(p.arg in {"json", "full"} for p in params):
+        raise ValueError("fromargs reserves --json and --full")
+    # Split only where the tokenizer ends a line, so ast line numbers index this list.
+    lines = io.StringIO(source, newline="").readlines()
+    prefix = "".join(lines[:fn.lineno - 1]).rstrip()
+    handler = "".join(lines[fn.lineno - 1:]).rstrip()
+    if not has_fromargs:
+        prefix += "\nimport fromargs"
+    decorator = "@app.default" if limit is None else f"@app.default(limit={limit})"
+    return _HEADER + prefix.lstrip() + f'\n\napp = fromargs.App("{name}")\n\n\n{decorator}\n' + handler + "\n" + _ENTRY
+
+
+def init(out: Path = _DEFAULT_OUT, *, handler: Path | None = None, limit: int | None = None) -> dict[str, object]:
+    """Write a new runnable Python CLI. Never overwrite a file or execute its source.
+
+    Parameters
+    ----------
+    out
+        New snake_case.py file in an existing directory.
+    handler
+        UTF-8 file with imports and one typed function. Default: a line counter.
+    limit
+        Preview the first N results of a list. Omit for complete output.
+    """
+    stem = out.stem
+    if (not re.fullmatch(r"[a-z][a-z0-9_]*\.py", out.name) or keyword.iskeyword(stem)
+            or stem in sys.stdlib_module_names or stem in _RUNTIME_MODULES):
+        raise CliError("use a snake_case.py filename that does not shadow a library or Python keyword")
+    if limit is not None and limit < 1:
+        raise CliError("--limit must be at least 1")
+    name = stem.replace("_", "-")
+    try:
+        source = _STARTER if handler is None else _handler(handler)
+        module = _render(source, name, limit)
+        _ = compile(module, str(out), "exec", dont_inherit=True)
+        with out.open("x", encoding="utf-8", newline="\n") as stream:
+            _ = stream.write(module)
+    except FileExistsError as exc:
+        raise CliError(f"{out} already exists; choose a new output path") from exc
+    except (OSError, ValueError, SyntaxError, RecursionError) as exc:
+        raise contract_error(exc, context="cannot create command") from exc
+    return {"source": str(out), "entry": f"{stem}:main", "name": name,
+            "try": ["uv", "run", "--script", str(out), "--help"]}
+
+
+def main(argv: list[str] | None = None) -> int:
+    app = App("fromargs", help="Create a Python command with typed inputs and JSON output.")
+    _ = app.command(init)
+    return app.run(argv)

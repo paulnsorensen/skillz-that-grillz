@@ -82,6 +82,22 @@ def test_the_bundled_pyz_help_exits_zero_with_usage(tmp_path: Path) -> None:
     assert "usage" in (result.stdout + result.stderr).lower() and "Traceback" not in result.stderr
 
 
+def test_the_bundled_fromargs_pyz_init_writes_a_runnable_command(tmp_path: Path) -> None:
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    if not bundle.is_file():
+        pytest.skip("bundle not built")
+    out, rows = tmp_path / "line_counts.py", tmp_path / "rows.txt"
+    made = subprocess.run([sys.executable, "-I", str(bundle), "init", str(out)], cwd=tmp_path,
+                          capture_output=True, text=True, check=False, timeout=60)
+    assert made.returncode == 0, made.stderr
+    assert json.loads(made.stdout)["entry"] == "line_counts:main"
+    _ = rows.write_text("brie\nedam\nbrie\n")
+    run = subprocess.run([sys.executable, "-I", str(out), str(rows)], cwd=tmp_path,
+                         capture_output=True, text=True, check=False, timeout=60)
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout) == [{"value": "brie", "count": 2}, {"value": "edam", "count": 1}]
+
+
 @pytest.fixture
 def source_archive(tmp_path: Path) -> Path:
     archive = tmp_path / "skillz-experiment.pyz"

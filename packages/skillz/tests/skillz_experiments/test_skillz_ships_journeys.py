@@ -186,6 +186,6 @@ def test_a_prose_journey_run_on_a_copy_with_a_wedge_toml_that_does_not_resolve_r
     target = _staged(tmp_path)
     _ = (target / "wedge.toml").write_text(config if config is not None else (SKILL / "wedge.toml").read_text())
     (target / "scripts").mkdir(exist_ok=True)
-    for name in ("skillz-experiment", "inspect-skill", "wedge", "agent-session-analytics"):
+    for name in ("skillz-experiment", "inspect-skill", "fromargs", "wedge", "agent-session-analytics"):
         _ = (target / f"scripts/{name}.pyz").write_bytes(b"PK\x05\x06" + bytes(18))
     assert _stops(target, tmp_path, capsys, "prose") == ("cases-unapproved", "budget-unapproved")
