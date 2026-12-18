@@ -95,6 +95,26 @@ def _mise_shim(name: str, body: str, monkeypatch: pytest.MonkeyPatch) -> Path:
     return shim
 
 
+@pytest.mark.parametrize("name", ["claude", "codex"])
+def test_mise_finds_the_install_through_a_linked_parent(
+        name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shim = _mise_shim(name, f'echo "{sys.executable}"', monkeypatch)
+    link = tmp_path / "linked data"
+    link.symlink_to(shim.parent.parent, target_is_directory=True)
+    monkeypatch.setenv("PATH", str(link / "shims"))
+    assert Configuration.single(name, "test").roles["task"].command == (sys.executable,)
+
+
+def test_configured_codex_does_not_select_a_file_beside_the_config(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = tmp_path / "roles.json"
+    _ = config.write_text('{"schema_version":1,"adapter":"codex"}')
+    (tmp_path / "codex").symlink_to(sys.executable)
+    monkeypatch.setenv("PATH", str(tmp_path / "missing"))
+    with pytest.raises(CodedError, match="not on PATH"):
+        _ = Configuration.load(config, "test")
+
+
 def test_mise_with_a_missing_interpreter_fails_as_a_host_check(monkeypatch: pytest.MonkeyPatch) -> None:
     shim = _mise_shim("claude", "exit 0", monkeypatch)
     _ = shim.resolve().write_text("#!/missing/mise-interpreter\n")
@@ -113,15 +133,23 @@ def test_claude_mise_shim_uses_the_install_for_version_and_private_inventory(
     assert cli.with_name("claude.log").is_file() and cli.with_name("claude.inventory.log").is_file()
 
 
+@pytest.mark.parametrize("configured", [False, True])
 def test_codex_mise_shim_still_rejects_an_old_installed_version(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool) -> None:
     cli = tmp_path / "codex"
     _ = cli.write_text("#!/bin/sh\necho 'codex-cli 0.100.0'\n")
     cli.chmod(0o755)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     _ = (tmp_path / "auth.json").write_text('{"tokens":{"id_token":"test"}}')
     _ = _mise_shim("codex", f'echo "{cli}"', monkeypatch)
-    report = _doctor.doctor("codex")
+    if configured:
+        config = tmp_path / "roles.json"
+        _ = config.write_text('{"schema_version":1,"adapter":"codex"}')
+        selection = Configuration.load(config, "test")
+        monkeypatch.setenv("PATH", str(tmp_path / "missing"))
+        report = _doctor.host_report(selection.host_selections())
+    else:
+        report = _doctor.doctor("codex")
     assert not report["ok"] and report["live_calls"] == 0
     assert "unsupported Codex version 'codex-cli 0.100.0'" in str(rows(report)["codex-preflight"]["detail"])
 

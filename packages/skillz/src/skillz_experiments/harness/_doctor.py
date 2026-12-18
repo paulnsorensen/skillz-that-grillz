@@ -12,7 +12,7 @@ def doctor(harness: str, executable: str | None = None) -> dict[str, object]:
 
     `ok` is False when any check fails. Checks that need a model call report `needs-live`.
     The `credential` row names the credential kind of the harness: a subscription login, an API key,
-    an unverified macOS Keychain login, or missing. `executable` names the Claude executable of a configured role.
+    an unverified macOS Keychain login, or missing. `executable` names the CLI selected for a configured role.
     """
     checks = adapter_class(harness).host_checks(executable)
     return {"ok": not any(check.status == "fail" for check in checks), "harness": harness,

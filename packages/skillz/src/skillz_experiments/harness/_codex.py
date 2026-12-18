@@ -184,10 +184,9 @@ class Codex:
 
     @classmethod
     def host_checks(cls, executable: str | None = None) -> list[Check]:
-        """Check the Codex host with the same preflight that a run starts with. A Codex run takes no executable."""
-        del executable
+        """Check the configured Codex install. A standalone doctor finds it on PATH."""
         try:
-            transport = Codex("doctor", Budget(1, 120, 0), lambda: None)
+            transport = Codex("doctor", Budget(1, 120, 0), lambda: None, executable)
         except (CodedError, OSError, RuntimeError) as error:
             return [failed("codex", error, CODEX_FIX), credential_row(credential_kind(host_home()))]
         try:

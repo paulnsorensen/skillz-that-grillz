@@ -16,7 +16,7 @@ def installed_cli(name: str, executable: str) -> str:
     home = Path.home()
     data = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "mise"
     shims = Path(os.environ.get("MISE_DATA_DIR", data)) / "shims"
-    if path.parent != shims or (mise := path.resolve()).name != "mise":
+    if path.parent.resolve() != shims.resolve() or (mise := path.resolve()).name != "mise":
         return executable
 
     # Ask the shim's own manager about its host install, never a candidate's project configuration.

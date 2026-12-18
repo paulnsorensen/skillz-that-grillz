@@ -134,14 +134,9 @@ class Configuration:
         """Return the options that size a run: those of the task role. A role of another adapter has the defaults."""
         return self.roles["task"].options
 
-    def host_selections(self) -> list[tuple[str, str | None]]:
-        """Return the distinct `(adapter, executable)` pairs of the built-in roles. A command role relies on its sandbox probe.
-
-        A Claude role names its own executable. A Codex role runs `codex` from PATH.
-        """
-        pairs = {(role.adapter, role.command[0] if role.adapter == "claude" else None)
-                 for role in self.roles.values() if role.adapter in BUILTIN_ADAPTERS}
-        return sorted(pairs, key=lambda pair: (pair[0], pair[1] or ""))
+    def host_selections(self) -> list[tuple[str, str]]:
+        """Check the same executables the built-in roles will launch. Command roles rely on their sandbox probe."""
+        return sorted({(role.adapter, role.command[0]) for role in self.roles.values() if role.adapter in BUILTIN_ADAPTERS})
 
     def check_read_roots(self, out: Path | None) -> None:
         """Resolve the sandbox read roots of every role against `out`. Raise when a root is unusable."""

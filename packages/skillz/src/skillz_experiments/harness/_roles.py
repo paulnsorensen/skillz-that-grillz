@@ -201,7 +201,9 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
 def parse_role(value: dict[str, object], model: str, root: Path, *, path_only: bool = False) -> Role:
     parsed = parse_role_offline(value, root)
     selected_model = parsed.model if parsed.model is not None else string(model, "role model")
-    command = _command(list(parsed.command), root, path_only=path_only and parsed.adapter != "command")
+    # Codex has no command setting. Never infer an install from a file beside the role configuration.
+    requires_path = parsed.adapter == "codex" or (path_only and parsed.adapter != "command")
+    command = _command(list(parsed.command), root, path_only=requires_path)
     if parsed.adapter in BUILTIN_ADAPTERS:
         command = (installed_cli(parsed.adapter, command[0]),)
     return Role(parsed.adapter, selected_model, command, parsed.identity, parsed.options)
