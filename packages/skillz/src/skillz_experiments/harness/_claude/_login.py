@@ -183,17 +183,15 @@ class ClaudeLogin:
                 restored = self.credential.restore(directory / CREDENTIALS)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
-        path = self.credential.path
         if state == "rotated":
-            raise CodedError("credential-rotated", f"another process replaced the Claude login file {path} during the run; "
-                             + "the run used the current file")
+            raise CodedError("credential-rotated", "another process replaced the Claude login file during the run")
         if restored:
-            raise CodedError("credential-refreshed", f"Claude Code refreshed the login during the run; the runner copied "
-                             + f"it back to {path}")
+            raise CodedError("credential-refreshed", "the runner restored the login refreshed by Claude Code")
         if state != "held":
-            raise CodedError("credential-changed", f"the Claude login file {path} changed during the run; "
-                             + "the Claude login link moved, or the runner could not restore a refreshed login. "
-                             + "Log in again with `claude`, then start a new run")
+            reason = ("refresh-not-restored: the runner could not safely restore the replacement Claude login file"
+                      if state == "refreshed" else
+                      "login-unverified: the runner could not verify the Claude login link or its target")
+            raise CodedError("credential-changed", f"{reason}. Log in again with `claude` before the next run")
 
 
 def keychain_environment() -> dict[str, str]:

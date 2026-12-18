@@ -160,9 +160,13 @@ When the real file is unchanged at close, the runner copies the refreshed login 
 The close then records the warning `credential-refreshed`, and the run stays resumable.
 If another process replaced the real file with a login file during the run, the link still resolves to it.
 The close records the warning `credential-rotated`, and the run stays resumable.
-In every other case, the run stops with the code `credential-changed`. Log in again, then start a new run.
+If a run fails and close reports `credential-changed`, the run cannot resume.
+The `close_failure.message` in `run.json` starts with `login-unverified` when the runner could not verify the link or its target.
+It starts with `refresh-not-restored` when a file replaced the link and the runner could not safely restore it.
+Neither identifies what caused the earlier failure. Do not infer a cause from an older message.
+Log in again with `claude`, then start a new run in a new directory.
 The runner never copies a refreshed login file over a real file that also changed.
-A run that completes records the warning code as `close_warning` in the summary.
+A completed run keeps its result and records the warning code as `close_warning` in the summary.
 A run that fails records the code as `close_failure` in `run.json` and in a note on the error.
 On macOS, the login lives in the Keychain, so there is no file to link.
 The runner uses your real config directory. You do not need a token or an API key.
