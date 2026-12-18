@@ -46,6 +46,7 @@ python echo_values.py brie --copies 2 --full
 The first call to the helper prints `["brie"]` and a note on stderr. The second prints two values.
 Omit `--limit` for complete results. A limit affects only a top-level sequence.
 Use an existing directory and a snake_case Python filename.
+`init` rejects names that hide Python or fromargs dependencies. Use `attrs_report.py`, not `attrs.py`.
 The input file may contain standard library or fromargs imports, then one undecorated, synchronous function.
 Annotate each parameter and the return type. Reserve `app`, `main` and `fromargs` for the wrapper.
 The generator checks the syntax without running the input. Review it before execution, including defaults and imports.

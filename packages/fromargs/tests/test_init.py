@@ -88,6 +88,26 @@ def test_bad_arguments(tmp_path: Path, args: list[str], monkeypatch: pytest.Monk
     assert json.loads(capsys.readouterr().err)["exit_code"] == 2 and not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("module", [
+    "attr", "attrs", "cyclopts", "docstring_parser", "markdown_it", "mdurl", "pygments", "rich", "rich_rst",
+])
+def test_init_rejects_runtime_modules(tmp_path: Path, module: str, capsys: pytest.CaptureFixture[str]) -> None:
+    out = tmp_path / f"{module}.py"
+    assert main(["init", str(out)]) == 2
+    report = capsys.readouterr()
+    assert json.loads(report.err)["exit_code"] == 2 and not report.out and not out.exists()
+
+
+def test_similar_name_runs_with_normal_imports(tmp_path: Path) -> None:
+    out = tmp_path / "attrs_report.py"
+    assert main(["init", str(out)]) == 0
+    # Isolated mode (-I) hides collisions by removing the script directory from sys.path.
+    run = subprocess.run([sys.executable, str(out), "--help"], cwd=tmp_path.parent,
+                         capture_output=True, text=True, timeout=15)
+    assert run.returncode == 0, run.stderr
+    assert "attrs-report" in run.stdout
+
+
 def test_missing_input_and_output_parent(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "missing" / "tool.py"
     for args in ([str(out)], [str(tmp_path / "tool.py"), "--handler", str(out)]):

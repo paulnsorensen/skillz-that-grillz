@@ -44,6 +44,12 @@ if __name__ == "__main__":
 '''
 _MAX_BYTES = 256 * 1024
 _DEFAULT_OUT = Path("helper.py")
+# Use import names, not distribution names. The CLI and the archive must agree
+# even for modules loaded only when the generated helper renders help.
+_RUNTIME_MODULES = frozenset({
+    "attr", "attrs", "cyclopts", "docstring_parser", "fromargs", "markdown_it",
+    "mdurl", "pygments", "rich", "rich_rst",
+})
 
 
 def _handler(path: Path) -> str:
@@ -104,7 +110,7 @@ def init(out: Path = _DEFAULT_OUT, *, handler: Path | None = None, limit: int | 
     """
     stem = out.stem
     if (not re.fullmatch(r"[a-z][a-z0-9_]*\.py", out.name) or keyword.iskeyword(stem)
-            or stem in sys.stdlib_module_names or stem in {"fromargs", "cyclopts"}):
+            or stem in sys.stdlib_module_names or stem in _RUNTIME_MODULES):
         raise CliError("use a snake_case.py filename that does not shadow a library or Python keyword")
     if limit is not None and limit < 1:
         raise CliError("--limit must be at least 1")
