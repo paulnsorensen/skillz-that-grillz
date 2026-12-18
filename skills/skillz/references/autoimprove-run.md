@@ -88,6 +88,15 @@ Show saturated families, `criteria_flags`, `zero_cases`, and calls, seconds, and
 Claim no improvement. The report exposes scored cases to its human reader. The automated proposer does not see holdout cases, scores, or reasons.
 
 For a reviewed run, read `passes.trials` and `passes.next`. Check required behavior on each attempt, not the average.
+Report both counts in `development_reliability`: `passed_trials` out of `trials`, and `passed_every_trial` out of `cases`.
+Give `trials_per_case` (two), `failed_trials`, `incomplete_trials` and `incomplete_cases`. Keep incomplete evidence in the denominators.
+If an older `report.json` has no `development_reliability`, tally the stored pairs in `passes.trials`.
+Count `pass` out of all attempts and cases with two passes out of all cases.
+Count `fail` as a failed trial and `unknown` as an incomplete trial. Count any case with an `unknown` as incomplete.
+Use only the stored pairs. Do not rerun the baseline or rewrite the report.
+A pass and a failure count as one successful trial but no case passing twice.
+For a journey, check the required handoffs and end state on the same attempt. Do not combine successes from different attempts.
+These counts describe training and validation only. They do not confirm an improvement.
 
 - `check-evidence`: resolve missing or inconsistent grades or receipts. On `development-unresolved`, check provider charges. Never automatically retry an unanswered attempt.
 - `repair-or-search-quality`: inspect the failed cases. Fix a known rule directly or request a quality search for an unknown fix.
