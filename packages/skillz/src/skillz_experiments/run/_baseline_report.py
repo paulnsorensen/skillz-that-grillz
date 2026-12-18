@@ -69,6 +69,8 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         "seconds_by_role": record.get("seconds_by_role"),
         "usage_by_role": usage_by_role(record),
     } | _diagnostics(measured, seed)
+    if "passes" in record:
+        report["passes"] = record["passes"]
     # Project the same two observations. A development check must never open the mixed-split report.
     development: dict[str, dict[str, object]] = {}
     for case in cases:
