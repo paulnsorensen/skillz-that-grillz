@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS
-from skillz_experiments._cases import Case, CodedError
+from skillz_experiments._cases import Case, CodedError, digest, mapping
 from skillz_experiments.gate import close
 from skillz_experiments.run._outcomes import failed_outcome
 from skillz_experiments.run._plan import repeat_indices
@@ -25,6 +25,12 @@ def score_seed_slots(state: RunState, slots: Sequence[tuple[Case, str, int | Non
 
     def score(slot: tuple[Case, str, int | None]) -> None:
         case, arm, repeat = slot
+        if "reviewed_plan" in state.record:
+            # A provider can charge before it returns. Save intent before dispatch, not only on success.
+            with state.lock:
+                started = mapping(state.record.setdefault("development_started", {}))
+                started[digest((arm, case.identifier, repeat))] = case.identifier
+                state.checkpoint()
         try:
             _ = state.evaluate_case(seed, case, arm, holdout=case.split == "holdout", repeat=repeat)
         except CodedError:

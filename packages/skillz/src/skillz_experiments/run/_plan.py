@@ -114,15 +114,15 @@ def candidate_metric(validation_runs: int) -> int:
 
 def _plan(train: int, validation: int, holdout: int, per_evaluation: int, repeats: int, sandbox_seconds: int = 0,
           journey: bool = False, holdout_costs: Sequence[int] | None = None, cap: int = 0,
-          preflight: int = PREFLIGHT_CALLS) -> Plan:
+          preflight: int = PREFLIGHT_CALLS, *, deferred: bool = False) -> Plan:
     """Size the search and reserve the gate, retries, and replay after the baseline measured the seed.
 
-    The call and time estimates exclude the seed validation pass, the train headroom, and the baseline slots
-    that the gate reuses. `preflight` is still one allowance for adapters that cannot reuse a recorded live pass.
+    A reviewed run has no holdout credit. Ordinary runs reuse up to two baseline repeats per case.
+    Keep a preflight allowance for adapters that cannot reuse a recorded live pass.
     """
     max_calls, max_seconds = ceilings(journey, cap)
     costs = list(holdout_costs) if holdout_costs is not None else [per_evaluation] * holdout
-    gate_repeats = 2 * repeats - min(repeats, 2)
+    gate_repeats = 2 * repeats - (0 if deferred else min(repeats, 2))
     holdout_evaluations = holdout * (gate_repeats + 1) + 2 * HOLDOUT_RETRIES_PER_ARM
     retry_calls = 2 * HOLDOUT_RETRIES_PER_ARM * (max(costs) if costs else per_evaluation)
     holdout_pass = sum(costs)
@@ -174,7 +174,7 @@ def _plan(train: int, validation: int, holdout: int, per_evaluation: int, repeat
 
 
 def size_plan(contract: Contract, cases: Sequence[Case], repeats: int, options: ClaudeOptions, cap: int = 0,
-              preflight: int = PREFLIGHT_CALLS) -> Plan:
+              preflight: int = PREFLIGHT_CALLS, *, deferred: bool = False) -> Plan:
     """Size search from per-case costs. Charge each metric call at the mean cost of the searched cases."""
     split = {name: [case_calls(contract, case) for case in cases if case.split == name]
              for name in cast(tuple[str, ...], get_args(Split))}
@@ -182,7 +182,7 @@ def size_plan(contract: Contract, cases: Sequence[Case], repeats: int, options: 
     per_evaluation = max(1, math.ceil(sum(searched) / len(searched))) if searched else 1
     return _plan(len(split["train"]), len(split["validation"]), len(split["holdout"]), per_evaluation, repeats,
                  command_seconds(contract, cases, options), journey=any(case.journey is not None for case in cases),
-                 holdout_costs=split["holdout"], cap=cap, preflight=preflight)
+                 holdout_costs=split["holdout"], cap=cap, preflight=preflight, deferred=deferred)
 
 
 def editable_files(files: Mapping[str, str], contract: Contract, edit: Edit, frozen: Collection[str] = (),

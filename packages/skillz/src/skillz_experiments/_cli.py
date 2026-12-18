@@ -91,10 +91,10 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
                 min_token_saving: float | None = None, min_coverage: float | None = None,
                 max_quality_loss: float | None = None, history: bool | None = None,
                 kind: list[str] | None = None, val_policy: Literal["full", "subset"] | None = None,
-                record_evidence: bool = False, nominate_on: str | None = None,
+                record_evidence: bool = False, nominate_on: str | None = None, reviewed_plan: str | None = None,
                 search: bool = False, objective: Literal["quality", "journey-progress", "tokens", "quality-then-tokens"] | None = None) -> dict[str, object]:
-    """Measure a baseline. --record-evidence saves private judge inputs. --nominate-on tests a required journey criterion.
-
+    """Measure the seed. --reviewed-plan HASH defers holdout. --record-evidence saves judge inputs.
+    --nominate-on tests a required journey criterion.
     Parameters
     ----------
     harness
@@ -130,7 +130,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     search
         Continue from the baseline into search, gate, and replay.
     objective
-        With --search: quality, journey-progress, tokens, or quality-then-tokens. The last is the default with min_token_saving. Repeat until approval.
+        Reviewed runs default to quality. Otherwise min_token_saving defaults to quality-then-tokens. Repeat until approval.
     kind
         Repeat to score only named kinds. Otherwise score task and evaluate journeys, or score all journey kinds if no task. Frozen on first run.
     """
@@ -140,8 +140,10 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     statistics = {name: value for name, value in flags.items() if value is not None}
     with _coded():
         from skillz_experiments.run import run
+        from skillz_experiments.proof import CaseProofs
         adapter, configuration = _run_harness(model, target, harness, harness_config, command, out, search)
         return run(target, out, model, adapter=cast(RunHarness, adapter), configuration=configuration, live=live, edit=edit,
+                   review=(reviewed_plan, CaseProofs.review_hash) if reviewed_plan is not None else None,
                    repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], objective=objective,
                    sandbox_seconds=sandbox_seconds, statistics=statistics or None, judge_model=judge_model, history=history,
@@ -217,13 +219,11 @@ def validate_command(*, target: Path, draft: Path | None = None, seed: int | Non
 def plan_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                  kind: list[str] | None = None, edit: Edit | None = None, repeats: int | None = None,
                  planning_call_cap: int | None = None, harness_config: Path | None = None,
-                 sandbox_seconds: int | None = None) -> dict[str, object]:
-    """Preview a free run without case or budget approval. Exit 1 for error findings."""
+                 sandbox_seconds: int | None = None, multi_pass: bool = False) -> dict[str, object]:
+    """Preview a free run. --multi-pass checks trusted controls and prices development separately from confirmation."""
     from skillz_experiments._validate import validate as check_target
-    return _checked(check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats,
-                                 planning_call_cap=planning_call_cap, harness_config=harness_config,
-                                 sandbox_seconds=sandbox_seconds))
-
+    return _checked(check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats, multi_pass=multi_pass,
+                                 planning_call_cap=planning_call_cap, harness_config=harness_config, sandbox_seconds=sandbox_seconds))
 
 @app.command(name="schema")
 def schema_command(name: SchemaName) -> None:
