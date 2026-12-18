@@ -9,7 +9,8 @@ The `publish fromargs` workflow reads the section for the tagged version.
 It uses that section as the GitHub release notes.
 To release, move the `Unreleased` entries into a new version section with the date.
 Then set the same version in `packages/fromargs/pyproject.toml`.
-When the minor version changes, also bump the `fromargs` range in the root `pyproject.toml` and `packages/skillz/pyproject.toml`.
+When the minor version changes, also bump the `fromargs` range in the root `pyproject.toml`, `packages/skillz/pyproject.toml`,
+and the `_HEADER` dependency line in `packages/fromargs/src/fromargs/_cli.py`.
 Then relock, and push a `fromargs-v<version>` tag after the release commit merges.
 
 ## [Unreleased]

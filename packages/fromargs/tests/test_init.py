@@ -2,13 +2,39 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
+from importlib.metadata import packages_distributions, requires, version
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
-from fromargs._cli import main
+from fromargs._cli import _HEADER, _RUNTIME_MODULES, main  # pyright: ignore[reportPrivateUsage]
+
+
+def _runtime_closure() -> set[str]:
+    """Import names of fromargs and every runtime dependency this interpreter installs."""
+    # An editable workspace install does not report its own top-level module.
+    modules: dict[str, set[str]] = {"fromargs": {"fromargs"}}
+    for module, dists in packages_distributions().items():
+        for dist in dists:
+            modules.setdefault(canonicalize_name(dist), set()).add(module)
+    seen: set[str] = set()
+    pending = ["fromargs"]
+    while pending:
+        if (dist := canonicalize_name(pending.pop())) in seen:
+            continue
+        seen.add(dist)
+        for line in requires(dist) or []:
+            req = Requirement(line)
+            if req.marker is None or req.marker.evaluate({"extra": ""}):
+                pending.append(req.name)
+    return {module for dist in seen for module in modules.get(dist, set()) if module.isidentifier()}
 
 
 def _run(script: Path, *argv: str) -> subprocess.CompletedProcess[str]:
@@ -20,7 +46,9 @@ def test_init_is_ready_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     monkeypatch.chdir(tmp_path)
     assert main(["init"]) == 0
     report = capsys.readouterr()
-    assert json.loads(report.out)["entry"] == "helper:main" and not report.err
+    assert json.loads(report.out) == {"source": "helper.py", "entry": "helper:main", "name": "helper",
+                                      "try": ["uv", "run", "--script", "helper.py", "--help"]}
+    assert not report.err
     path = tmp_path / "helper.py"
     original = path.read_bytes()
     rows = tmp_path / "rows.txt"
@@ -58,19 +86,66 @@ def selected(key: str, *, marker: Path = Path({str(marker)!r}).touch()) -> list[
     assert full.returncode == 0 and json.loads(full.stdout) == ["shipping", "shipping"] and not full.stderr
 
 
-@pytest.mark.parametrize("bad", [
-    "def broken(", "def f(x): return x", "async def f() -> int: return 1",
-    "print('unexpected')\ndef f() -> int: return 1", "@decorator\ndef f() -> int: return 1",
-    "def f(*, full: bool) -> bool: return full", "def f(json: str) -> str: return json",
-    "# /// script\ndef f() -> int: return 1", "def f() -> int: return 1\ndef g() -> int: return 2",
-    "from absent_dependency import box\ndef f() -> int: return box()", "def main() -> int: return 1",
+@pytest.mark.parametrize(("bad", "reason"), [
+    ("def broken(", "never closed"), ("async def f() -> int: return 1", "one undecorated def"),
+    ("@decorator\ndef f() -> int: return 1", "one undecorated def"),
+    ("print('unexpected')\ndef f() -> int: return 1", "only imports"),
+    ("def f() -> int: return 1\ndef g() -> int: return 2", "only imports"),
+    ("from . import sibling\ndef f() -> int: return 1", "only imports"),
+    ("# /// script\ndef f() -> int: return 1", "inline script metadata"),
+    ("# notes\n# ///\nimport json\ndef f() -> int: return 1", "inline script metadata"),
+    ("import fromargs._cli as fromargs\ndef f() -> int: return 1", "reserves app"),
+    ("from absent_dependency import box\ndef f() -> int: return box()", "standard library"),
+    ("import absent_dependency\ndef f() -> int: return 1", "standard library"),
 ])
-def test_bad_handler_never_creates_a_file(tmp_path: Path, bad: str, capsys: pytest.CaptureFixture[str]) -> None:
+def test_bad_handler_shape_never_creates_a_file(tmp_path: Path, bad: str, reason: str,
+                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    _assert_rejected(tmp_path, bad, reason, capsys)
+
+
+@pytest.mark.parametrize(("bad", "reason"), [
+    ("def f(x) -> int: return 1", "annotate"), ("def f(x: int): return x", "annotate"),
+    ("def f(*rows: int) -> int: return 1", "annotate"), ("def f(**rows: int) -> int: return 1", "annotate"),
+    ("def f(*, full: bool) -> bool: return full", "reserves --json"),
+    ("def f(json: str) -> str: return json", "reserves --json"),
+    ("def main() -> int: return 1", "reserves app"), ("def app() -> int: return 1", "reserves app"),
+    ("def fromargs() -> int: return 1", "reserves app"),
+    ("from os import getcwd as app\ndef f() -> str: return app()", "reserves app"),
+    ("from unittest import main\ndef f() -> int: return 1", "reserves app"),
+    ("import json as fromargs\ndef f() -> int: return 1", "reserves app"),
+])
+def test_bad_handler_signature_never_creates_a_file(tmp_path: Path, bad: str, reason: str,
+                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    _assert_rejected(tmp_path, bad, reason, capsys)
+
+
+def _assert_rejected(tmp_path: Path, bad: str, reason: str, capsys: pytest.CaptureFixture[str]) -> None:
     handler, out = tmp_path / "src.py", tmp_path / "tool.py"
     _ = handler.write_text(bad)
     assert main(["init", "--handler", str(handler), "--out", str(out)]) == 3
     report = capsys.readouterr()
     assert json.loads(report.err)["exit_code"] == 3 and not report.out and not out.exists()
+    assert reason in report.err, report.err
+
+
+_ECHO = b"def echo(value: str) -> str:\n    return value\n"
+# Pad a trailing comment so the whole file is exactly the 256 KiB limit.
+_AT_LIMIT = _ECHO + b"#" + b"x" * (256 * 1024 - len(_ECHO) - 2) + b"\n"
+
+
+@pytest.mark.parametrize("source", [
+    b"import json\n# section\x0c\nimport os\n" + _ECHO,
+    "import json\n# page \u2028 break\nimport os\n".encode() + _ECHO,
+    _ECHO + b"# /// trailing note\n",
+    b"\xef\xbb\xbfimport fromargs\n" + _ECHO,
+    _AT_LIMIT,
+], ids=["form-feed", "line-separator", "comment-like-metadata", "bom", "exact-size-limit"])
+def test_valid_handler_variants_run(tmp_path: Path, source: bytes, capsys: pytest.CaptureFixture[str]) -> None:
+    handler, out = tmp_path / "src.py", tmp_path / "echo_value.py"
+    _ = handler.write_bytes(source)
+    assert main(["init", str(out), "--handler", str(handler)]) == 0, capsys.readouterr().err
+    run = _run(out, "brie")
+    assert run.returncode == 0 and json.loads(run.stdout) == "brie", run.stderr
 
 
 @pytest.mark.parametrize("data", [b"#" * (256 * 1024 + 1), b"\xff"], ids=["oversize", "encoding"])
@@ -88,9 +163,20 @@ def test_bad_arguments(tmp_path: Path, args: list[str], monkeypatch: pytest.Monk
     assert json.loads(capsys.readouterr().err)["exit_code"] == 2 and not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("module", [
-    "attr", "attrs", "cyclopts", "docstring_parser", "markdown_it", "mdurl", "pygments", "rich", "rich_rst",
-])
+def test_runtime_modules_match_the_installed_dependency_closure() -> None:
+    assert _runtime_closure() == _RUNTIME_MODULES
+
+
+def test_header_pin_admits_the_installed_minor_only() -> None:
+    match = re.search(r'"fromargs(?P<spec>[^"]+)"', _HEADER)
+    assert match is not None
+    spec, current = SpecifierSet(match["spec"]), Version(version("fromargs"))
+    assert current in spec
+    assert Version(f"{current.major}.{current.minor + 1}.0") not in spec
+    assert Version(f"{current.major}.{current.minor}.0") in spec
+
+
+@pytest.mark.parametrize("module", sorted(_runtime_closure() - {"fromargs"}))
 def test_init_rejects_runtime_modules(tmp_path: Path, module: str, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / f"{module}.py"
     assert main(["init", str(out)]) == 2

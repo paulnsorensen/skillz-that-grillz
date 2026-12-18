@@ -209,7 +209,7 @@ def test_empty_setting_builds_no_bytecode_trees(built_archives: tuple[Path, Path
 def test_skillz_archives_stay_below_github_warning_size() -> None:
     root = Path(__file__).resolve().parents[4]
     scripts = root / "skills" / "skillz" / "scripts"
-    for name in ("skillz-experiment", "inspect-skill", "wedge", "agent-session-analytics"):
+    for name in ("skillz-experiment", "inspect-skill", "fromargs", "wedge", "agent-session-analytics"):
         archive = scripts / f"{name}.pyz"
         assert archive.is_file(), archive
         assert archive.stat().st_size < 50_000_000, (name, archive.stat().st_size)

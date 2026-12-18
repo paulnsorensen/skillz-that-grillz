@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import io
 import keyword
 import re
 import sys
@@ -50,6 +51,22 @@ _RUNTIME_MODULES = frozenset({
     "attr", "attrs", "cyclopts", "docstring_parser", "fromargs", "markdown_it",
     "mdurl", "pygments", "rich", "rich_rst",
 })
+_RESERVED = frozenset({"app", "fromargs", "main"})
+# PEP 723 opens a block with `# /// TYPE` and closes it with `# ///`, each on its own line.
+_METADATA = re.compile(r"^# ///( [a-zA-Z0-9-]+)?\r?$", re.MULTILINE)
+
+
+def _bound(statement: ast.Import | ast.ImportFrom) -> set[str]:
+    """Return the names an import binds, except the `fromargs` package itself."""
+    if isinstance(statement, ast.ImportFrom):
+        return {alias.asname or alias.name for alias in statement.names}
+    names: set[str] = set()
+    for alias in statement.names:
+        name = alias.asname or alias.name.split(".")[0]
+        # `import fromargs`, `import fromargs.sub` and `import fromargs as fromargs` bind the package.
+        if name != "fromargs" or (alias.asname and alias.name != "fromargs"):
+            names.add(name)
+    return names
 
 
 def _handler(path: Path) -> str:
@@ -64,14 +81,13 @@ def _handler(path: Path) -> str:
 
 def _render(source: str, name: str, limit: int | None) -> str:
     """Keep import order and comments. Validate the shape, not the behavior."""
-    if re.search(r"^# ///", source, re.MULTILINE):
+    if _METADATA.search(source):
         raise ValueError("remove inline script metadata from --handler")
     body = ast.parse(source).body
     if not body or not isinstance(fn := body[-1], ast.FunctionDef) or fn.decorator_list:
         raise ValueError("expected imports followed by one undecorated def")
-    if fn.name in {"app", "fromargs", "main"}:
-        raise ValueError("the generated command reserves app, fromargs and main")
     imports: set[str] = set()
+    bound = {fn.name}
     for statement in body[:-1]:
         if isinstance(statement, ast.Import):
             imports.update(alias.name.split(".")[0] for alias in statement.names)
@@ -79,6 +95,9 @@ def _render(source: str, name: str, limit: int | None) -> str:
             imports.add(statement.module.split(".")[0])
         else:
             raise ValueError("only imports may precede the handler")
+        bound |= _bound(statement)
+    if bound & _RESERVED:
+        raise ValueError("the generated command reserves app, fromargs and main")
     if unknown := imports - sys.stdlib_module_names - {"fromargs"}:
         raise ValueError(f"only standard library and fromargs imports are supported: {sorted(unknown)}")
     args = fn.args
@@ -87,7 +106,8 @@ def _render(source: str, name: str, limit: int | None) -> str:
         raise ValueError("annotate each parameter and the return type; use no *args or **kwargs")
     if any(p.arg in {"json", "full"} for p in params):
         raise ValueError("fromargs reserves --json and --full")
-    lines = source.splitlines(keepends=True)
+    # Split only where the tokenizer ends a line, so ast line numbers index this list.
+    lines = io.StringIO(source, newline="").readlines()
     prefix = "".join(lines[:fn.lineno - 1]).rstrip()
     handler = "".join(lines[fn.lineno - 1:]).rstrip()
     if "import fromargs" not in prefix.splitlines():

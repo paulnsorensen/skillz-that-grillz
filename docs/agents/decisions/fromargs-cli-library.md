@@ -65,7 +65,7 @@ These records explain the design of `fromargs`, an independent Python distributi
 - **Decision:** The installed `fromargs init` command and the archive that skillz bundles share one entry point. Keep the five library exports unchanged. Write one new script with a typed default handler. Accept a starter or a source file. Validate the syntax without importing the file. Leave dependencies, caller edits and packaging to the author.
 - **Consequences:** A generated script can run without a project through its inline dependency metadata. It still needs review and behavior tests. A list preview is optional; default to complete output for transfers between skills.
 
-_Source: .cheese/age/fromargs-cli-library.md:18-31, the Cure fixes, and the 2026-09-26 release-lane decision · Updated: 2026-09-26_
+_Source: .cheese/age/fromargs-cli-library.md:18-31, the Cure fixes, the 2026-09-26 release-lane decision, and PR #823 for ADR-007 (`packages/fromargs/src/fromargs/_cli.py`, `packages/fromargs/tests/test_init.py`) · Updated: 2026-12-18_
 
 [^1]: packages/fromargs/src/fromargs/_argv.py:27-38; packages/fromargs/tests/test_argv.py:33-49
 [^2]: packages/fromargs/src/fromargs/_run.py:121-135
