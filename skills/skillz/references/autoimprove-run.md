@@ -49,6 +49,9 @@ Show `preview.development` (two trials per training and validation case) separat
 Check how many candidates the second budget buys before recommending it. Neither amount is approved.
 Stop if `preview.review_hash` is absent. Repair the examples and repeat the offline plan.
 Set `REVIEW` to that hash after review. Keep it on every call through baseline approval. This is not the case hash.
+The review binds the resolved executable and any directly invoked absolute Python script.
+Relative paths in the command, Python script, or executable lookup must stay within the proof directory.
+The review does not bind imports, modules run with `-m`, or other files the grader opens.
 
 ```bash
 python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --reviewed-plan "$REVIEW"
@@ -177,8 +180,8 @@ For offline recalculation with `/skillz test`, ask for permission to retain priv
 Keep quality and token approvals separate. A reviewed run defaults to quality and rejects `quality-then-tokens`.
 
 1. Meet the required behavior. When a search is needed, use `--objective quality`.
-2. If the reviewed baseline already meets the requirements twice and records usage, request `--search --objective tokens` in the **same** directory. This needs `min_token_saving`.
-3. After a quality patch, check `claims.apply` and ask for permission to apply it. The target changed. Use a new directory, review again and measure that version before asking for token search. Use fresh confirmation cases if the earlier ones informed the edit.
+2. If the reviewed baseline meets the requirements twice and records usage, request `--search --objective tokens` in the **same** directory only if no search was approved there. This needs `min_token_saving`.
+3. After an approved quality search, check `claims.apply` if there is a patch. Ask for permission and apply the patch only if approved. Then measure the target in a new reviewed directory, even if there was no patch. Use fresh confirmation cases if the earlier ones informed the edit.
 
 For the ordinary, unreviewed two-pass procedure, the second pass starts in a new directory:
 
@@ -189,7 +192,6 @@ python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$O
 ```
 
 Do not pass `--edit prose` to the token pass. It permits Markdown edits only.
-Only in the ordinary procedure, when the first pass writes no patch, start the token pass from the unchanged target in a new run directory.
 The token objective skips `cases-too-easy`. Keep the `claims.apply` and user-approval checks for any patch that exists.
 Check `preview.edit.resolved` and `preview.editable_files` in the plan. Even `prose+cli` can expose only a package marker.
 Before spending, inspect `preview.offload`. Its `sites` point to at most five possible fixed steps in editable Markdown.

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import cast
 
 from skillz_experiments._cases import loads_untrusted
+from skillz_experiments._records import command_executable
 from skillz_experiments._runtime import kill_group
 
 STDOUT_LIMIT = 64 * 1024
@@ -23,22 +24,14 @@ class ProofExecutionError(ValueError):
     """A grader invocation did not produce a valid score."""
 
 
-def _executable(word: str, workspace: Path, path: str) -> str:
-    if "/" in word:
-        candidate = Path(word)
-        return str(candidate if candidate.is_absolute() else workspace / candidate)
-    for part in path.split(os.pathsep):
-        base = Path(part) if part else workspace
-        candidate = base / word if base.is_absolute() else workspace / base / word
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    raise ProofExecutionError(f"grader executable {word!r} was not found on PATH")
 
 def score(workspace: Path, argv: tuple[str, ...], path: str) -> float:
     """Run resolved argv, then require a finite numeric score from valid JSON."""
     if not argv:
         raise ProofExecutionError("grader has no executable argv")
-    executable = _executable(argv[0], workspace, path)
+    executable = command_executable(argv[0], path, workspace)
+    if executable is None:
+        raise ProofExecutionError(f"grader executable {argv[0]!r} was not found on PATH")
     environment = {"PATH": path, "HOME": str(workspace / "home"), "TMPDIR": str(workspace / "tmp"),
                    "LC_ALL": "C.UTF-8"}
     try:

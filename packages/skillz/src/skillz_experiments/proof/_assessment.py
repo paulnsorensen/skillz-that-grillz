@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import Literal, cast
 
 from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import MET_LEVEL, Case, Split, case_criteria, loads_untrusted, mapping, string
-from skillz_experiments._contract import Contract
+from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Split, case_criteria, loads_untrusted, mapping, string
+from skillz_experiments._contract import LOCATION, Contract
 from skillz_experiments._intake import DraftCase, IntakeCase, load_draft
-from skillz_experiments._records import DEVELOPMENT, approval_digest, development_key, proof_problem, read_text
+from skillz_experiments._records import (
+    DEVELOPMENT, approval_digest, development_key, grader_fingerprint, proof_problem, read_text,
+)
 from skillz_experiments.proof._fixtures import fixture_files
 from skillz_experiments.proof._git_forms import git_form_findings
 from skillz_experiments.proof._probe import ProofDigests, fixture_digests, probe_case_proofs, selected_kinds
@@ -147,8 +149,20 @@ def _previous_journey_scores(value: object, case: Case | None) -> list[dict[str,
     return observations
 
 
-def _review_digest(contract: Contract, cases: Sequence[IntakeCase], controls: Mapping[str, ProofDigests]) -> str:
+def _command_fingerprint(contract: Contract, cases: Sequence[IntakeCase]) -> str | None:
+    return grader_fingerprint({case.kind: contract.grader(case.kind).argv for case in cases
+                               if case.scored and contract.grader(case.kind).argv})
+
+
+def _review_finding(error: CodedError) -> dict[str, object]:
+    return {"code": error.code, "severity": "error", "file": LOCATION, "pointer": "", "message": str(error),
+            "fix": "restore the checked grader or repeat plan --multi-pass"}
+
+
+def _review_digest(contract: Contract, cases: Sequence[IntakeCase], controls: Mapping[str, ProofDigests],
+                   graders: str | None) -> str:
     return approval_digest({"contract": contract.identity, "examples": controls,
+                            **({"graders": graders} if graders is not None else {}),
                             "cases": [case.data() | {"proof": case.proof} for case in cases]})
 
 
@@ -160,9 +174,10 @@ class CaseProofs:
     contract: Contract | None
     chosen: Sequence[str] | None
     _checked: dict[str, ProofDigests] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _checked_graders: list[str | None] = field(default_factory=list, init=False, repr=False, compare=False)
 
     @staticmethod
-    def review_hash(target: Path, contract: Contract, cases: Sequence[IntakeCase]) -> str:
+    def review_hash(target: Path, contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:
         """Bind the reviewed split, grader and examples. Rechecking the digest never executes a command."""
         controls: dict[str, ProofDigests] = {}
         for case in cases:
@@ -174,7 +189,8 @@ class CaseProofs:
             controls[case.identifier] = {
                 side: fixture_digests(fixture_files(target, string(path, side), case.journey is not None))
                 for side, path in refs.items()}
-        return _review_digest(contract, cases, controls)
+        graders = _command_fingerprint(contract, cases)
+        return _review_digest(contract, cases, controls, graders), graders
 
     def review(self, planned: Sequence[IntakeCase] | None, preview: dict[str, object] | None,
                findings: list[dict[str, object]]) -> None:
@@ -191,19 +207,33 @@ class CaseProofs:
         controls = {name: self._checked.get(name, {}) for name in commands}
         if all(sides.keys() == {"pass", "fail"} for sides in controls.values()) and not any(
                 item["severity"] == "error" for item in findings):
-            preview["review_hash"] = _review_digest(self.contract, planned, controls)
+            try:
+                graders = _command_fingerprint(self.contract, planned)
+                if self._checked_graders != [graders]:
+                    raise CodedError("review-changed", "command grader changed during proof checks; repeat plan --multi-pass")
+            except CodedError as error:
+                findings.append(_review_finding(error))
+            else:
+                preview["review_hash"] = _review_digest(self.contract, planned, controls, graders)
 
     def validate(self, drafted: Sequence[DraftCase] | None, seeded: Sequence[Mapping[str, object]] | None,
-                 origins: Mapping[str, tuple[str, str]], draft: bool) -> list[dict[str, object]]:
+                 origins: Mapping[str, tuple[str, str]], draft: bool, *, multi_pass: bool = False) -> list[dict[str, object]]:
         """Check unselected seed metadata, then run the selected draft proofs for validate."""
         self._checked.clear()
+        self._checked_graders.clear()
         scored = drafted or []
+        graders = self.contract.kinds if self.contract is not None else {}
+        selected = selected_kinds(self.contract, self.chosen, scored)
+        if multi_pass:
+            try:
+                self._checked_graders.append(grader_fingerprint({
+                    kind: graders[kind].argv for kind in dict.fromkeys(selected.values()) if graders[kind].argv}))
+            except CodedError as error:
+                return [_review_finding(error)]
         known = set[str]() if draft else {case.identifier for case in scored}
         unscored = [DraftCase(str(case["id"]), str(case["id"]), str(case["kind"]), "", "skill", {}, None,
                               proof=case.get("proof", {}), proof_origin=origins.get(str(case["id"])))
                     for case in seeded or [] if str(case["id"]) not in known]
-        graders = self.contract.kinds if self.contract is not None else {}
-        selected = selected_kinds(self.contract, self.chosen, scored)
         findings = probe_case_proofs(self.target, unscored, {}, {})
         findings.extend(git_form_findings(scored))
         findings.extend(warning for case in scored if case.identifier in selected for warning in _fixture_warnings(case))

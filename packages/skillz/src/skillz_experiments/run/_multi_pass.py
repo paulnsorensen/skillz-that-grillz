@@ -13,7 +13,7 @@ from skillz_experiments.run._record_fields import judged_levels
 from skillz_experiments.run._stop import Stop
 
 # The app supplies the proof reader. The runner never invokes an author command to verify a review.
-Review = tuple[str, Callable[[Path, Contract, Sequence[IntakeCase]], str]]
+Review = tuple[str, Callable[[Path, Contract, Sequence[IntakeCase]], tuple[str, str | None]]]
 
 
 def reviewed_inputs(review: Review | None, target: Path, contract: Contract,
@@ -21,10 +21,11 @@ def reviewed_inputs(review: Review | None, target: Path, contract: Contract,
     if review is None:
         return {}
     expected, fingerprint = review
-    if fingerprint(target, contract, cases) != expected:
-        raise CodedError("review-changed", "the cases, split, contract or examples differ from the reviewed plan; "
+    actual, graders = fingerprint(target, contract, cases)
+    if actual != expected:
+        raise CodedError("review-changed", "the cases, split, contract, graders or examples differ from the reviewed plan; "
                          + "repeat plan --multi-pass and review the controls again")
-    return {"reviewed_plan": expected}
+    return {"reviewed_plan": expected, **({"reviewed_graders": graders} if graders is not None else {})}
 
 
 def objective_for(record: Mapping[str, object], review: Review | None, given: str | None, search: bool) -> str | None:
