@@ -17,6 +17,7 @@ from skillz_experiments._budget import Budget
 from skillz_experiments.harness._claude import OPTION_FIELDS, ClaudeCode, ClaudeLogin, ClaudeOptions
 from skillz_experiments.harness._codex import CODEX_IDENTITY, Codex
 from skillz_experiments.harness._command import Command
+from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._transport import Transport
 
 HarnessName = str
@@ -153,7 +154,7 @@ class Role:
                files: Mapping[str, str] | None = None) -> Transport:
         if self.adapter == "claude":
             return ClaudeCode(self.model, budget, checkpoint, Path(self.command[0]), out, login, self.options, surface, files)
-        return (Codex(self.model, budget, checkpoint) if self.adapter == "codex"
+        return (Codex(self.model, budget, checkpoint, self.command[0]) if self.adapter == "codex"
                 else Command(self.command, self.model, budget, checkpoint))
 
 
@@ -201,4 +202,6 @@ def parse_role(value: dict[str, object], model: str, root: Path, *, path_only: b
     parsed = parse_role_offline(value, root)
     selected_model = parsed.model if parsed.model is not None else string(model, "role model")
     command = _command(list(parsed.command), root, path_only=path_only and parsed.adapter != "command")
+    if parsed.adapter in BUILTIN_ADAPTERS:
+        command = (installed_cli(parsed.adapter, command[0]),)
     return Role(parsed.adapter, selected_model, command, parsed.identity, parsed.options)

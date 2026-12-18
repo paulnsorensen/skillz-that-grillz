@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -13,10 +14,11 @@ from typing import cast
 import pytest
 
 from skillz_experiments.run import _run
-from skillz_experiments.harness import _codex, _doctor
+from skillz_experiments.harness import Configuration, _codex, _doctor
 from skillz_experiments.harness._claude import _sandbox, _transport
 from skillz_experiments.harness._claude._transport import ClaudeCode
 from skillz_experiments._cli import main
+from skillz_experiments._budget import Budget
 from skillz_experiments._cases import CodedError
 from skillz_experiments.run import Stop, run
 
@@ -65,6 +67,102 @@ def test_a_ready_host_passes_with_no_model_call(host_bin: Callable[[str], Path])
               for line in executable.with_name("claude.log").read_text().splitlines()]
     assert logged == [["--version"]]
     assert executable.with_name("claude.inventory.log").exists()
+
+
+def test_a_claude_alias_outside_mise_is_not_reinterpreted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    alias = tmp_path / "claude"
+    alias.symlink_to(sys.executable)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert Configuration.single("claude", "test").roles["task"].command == (str(alias),)
+
+
+def _mise_shim(name: str, body: str, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Mise selects a tool at the host boundary, not in the CLI's private HOME."""
+    data = Path.home() / "mise data"
+    shim = data / "shims" / name
+    shim.parent.mkdir(parents=True)
+    mise = data / "mise"
+    _ = mise.write_text(f"""#!/bin/sh
+[ "$1 $2" = "which {name}" ] && [ "$PWD" = "$HOME" ] || exit 2
+[ "$MISE_OFFLINE" = 1 ] && [ "$MISE_AUTO_INSTALL" = 0 ] && [ -z "$MODEL_SECRET" ] || exit 3
+{body}
+""")
+    mise.chmod(0o755)
+    shim.symlink_to(mise)
+    monkeypatch.setenv("MISE_DATA_DIR", str(data))
+    monkeypatch.setenv("MODEL_SECRET", "do-not-pass")
+    monkeypatch.setenv("PATH", f"{shim.parent}:{os.environ['PATH']}")
+    return shim
+
+
+def test_mise_with_a_missing_interpreter_fails_as_a_host_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    shim = _mise_shim("claude", "exit 0", monkeypatch)
+    _ = shim.resolve().write_text("#!/missing/mise-interpreter\n")
+    report = _doctor.doctor("claude")
+    assert not report["ok"] and report["live_calls"] == 0
+    assert "mise which claude" in str(rows(report)["claude"]["detail"])
+
+
+def test_claude_mise_shim_uses_the_install_for_version_and_private_inventory(
+        host_bin: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = host_bin("ok")
+    shim = _mise_shim("claude", f'echo "{cli}"', monkeypatch)
+    report = _doctor.doctor("claude", str(shim))
+    assert report["ok"] is True and report["live_calls"] == 0
+    assert rows(report)["skill-inventory"]["status"] == "pass"
+    assert cli.with_name("claude.log").is_file() and cli.with_name("claude.inventory.log").is_file()
+
+
+def test_codex_mise_shim_still_rejects_an_old_installed_version(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = tmp_path / "codex"
+    _ = cli.write_text("#!/bin/sh\necho 'codex-cli 0.100.0'\n")
+    cli.chmod(0o755)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    _ = (tmp_path / "auth.json").write_text('{"tokens":{"id_token":"test"}}')
+    _ = _mise_shim("codex", f'echo "{cli}"', monkeypatch)
+    report = _doctor.doctor("codex")
+    assert not report["ok"] and report["live_calls"] == 0
+    assert "unsupported Codex version 'codex-cli 0.100.0'" in str(rows(report)["codex-preflight"]["detail"])
+
+
+@pytest.mark.parametrize("name", ["claude", "codex"])
+def test_mise_role_fingerprints_and_launches_the_same_install(
+        name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = tmp_path / name
+    _ = cli.write_text("#!/bin/sh\nexit 0\n")
+    cli.chmod(0o755)
+    shim = _mise_shim(name, f'echo "{cli}"', monkeypatch)
+    assert Configuration.command([name], "test").roles["task"].command == (str(shim),)
+    config = Configuration.single(name, "test")
+    role = config.roles["task"]
+    assert role.command == (str(cli),)
+    before = role.fingerprint()
+    _ = cli.write_text("#!/bin/sh\nexit 1\n")
+    assert role.fingerprint() != before
+    with pytest.raises(ValueError, match="outside the candidate"):
+        config.check_boundary(tmp_path)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    transport = role.create(Budget(1, 120, 0), lambda: None)
+    try:
+        assert isinstance(transport, (ClaudeCode, _codex.Codex)) and transport.executable == cli
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize(("name", "body"), [
+    ("claude", "echo relative"), ("claude", "echo /bin/sh; echo /bin/false"),
+    ("claude", "echo /bin/sh; exit 1"), ("codex", "echo /absent-cli"),
+    ("codex", 'echo "$MISE_DATA_DIR/shims/codex"'), ("codex", "echo /bin"),
+])
+def test_broken_mise_lookup_stops_without_a_fallback(
+        name: str, body: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    _ = _mise_shim(name, body, monkeypatch)
+    with pytest.raises(CodedError, match=f"mise which {name}"):
+        _ = Configuration.single(name, "test")
+    report = _doctor.doctor(name)
+    assert not report["ok"] and report["live_calls"] == 0
+    assert f"mise which {name}" in str(rows(report)[name]["detail"])
 
 
 def _ordered(report: dict[str, object]) -> list[tuple[str, str]]:
