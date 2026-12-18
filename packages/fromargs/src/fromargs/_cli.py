@@ -51,7 +51,7 @@ _RUNTIME_MODULES = frozenset({
     "attr", "attrs", "cyclopts", "docstring_parser", "fromargs", "markdown_it",
     "mdurl", "pygments", "rich", "rich_rst",
 })
-_RESERVED = frozenset({"app", "fromargs", "main"})
+_RESERVED = frozenset({"app", "fromargs", "main", "__name__", "SystemExit"})
 # PEP 723 opens a block with `# /// TYPE` and closes it with `# ///`, each on its own line.
 _METADATA = re.compile(r"^# ///( [a-zA-Z0-9-]+)?\r?$", re.MULTILINE)
 
@@ -103,7 +103,7 @@ def _render(source: str, name: str, limit: int | None) -> str:
         bound |= names
         has_fromargs |= binds_fromargs
     if bound & _RESERVED:
-        raise ValueError("the generated command reserves app, fromargs and main")
+        raise ValueError("the generated command reserves app, fromargs, main, __name__ and SystemExit")
     if unknown := imports - sys.stdlib_module_names - {"fromargs"}:
         raise ValueError(f"only standard library and fromargs imports are supported: {sorted(unknown)}")
     args = fn.args

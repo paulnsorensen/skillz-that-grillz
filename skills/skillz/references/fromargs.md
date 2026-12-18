@@ -58,7 +58,10 @@ An unknown key exits 2. Invalid input exits 3. Test both. Repeat the success and
 Omit `--limit` for a handoff. Do not truncate evidence that the next skill needs.
 
 Use one undecorated synchronous function with typed parameters and a return type.
-Only standard library and fromargs imports may precede it. Reserve `app`, `main` and `fromargs` for the wrapper.
+Only standard library and fromargs imports may precede it.
+Do not use `app`, `fromargs`, `main`, `__name__`, or `SystemExit` as the handler name or bind them with imports,
+including `from` imports. The only exception is an import that binds the `fromargs` package to the name `fromargs`,
+such as `import fromargs`.
 Supply plain UTF-8 Python up to 256 KiB, without inline script metadata or variadic arguments.
 The generator checks syntax, not behavior. It never executes the input. Review the code before running it.
 Use the returned `entry` for packaging. Test through the final invocation from outside the skill directory.

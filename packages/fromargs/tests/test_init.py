@@ -119,6 +119,17 @@ def test_bad_handler_signature_never_creates_a_file(tmp_path: Path, bad: str, re
     _assert_rejected(tmp_path, bad, reason, capsys)
 
 
+@pytest.mark.parametrize("name", ["__name__", "SystemExit"])
+@pytest.mark.parametrize("handler", [
+    "def {name}() -> int: return 1",
+    "import json as {name}\ndef f() -> int: return 1",
+])
+def test_entry_point_name_collisions_never_create_a_file(
+    tmp_path: Path, name: str, handler: str, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _assert_rejected(tmp_path, handler.format(name=name), name, capsys)
+
+
 def _assert_rejected(tmp_path: Path, bad: str, reason: str, capsys: pytest.CaptureFixture[str]) -> None:
     handler, out = tmp_path / "src.py", tmp_path / "tool.py"
     _ = handler.write_text(bad)
