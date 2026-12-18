@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import cast
 
-from skillz_experiments._cases import MET_LEVEL, Case, case_criteria, mapping
+from skillz_experiments._cases import MET_LEVEL, Case, Criterion, case_criteria, mapping
+from skillz_experiments._graders import score_levels
 from skillz_experiments._records import conformance as required_result, required_progress
 
 # The phases in order. The phase of a record is one of them.
@@ -107,6 +108,23 @@ def _unit_grade(value: object) -> float | None:
     return float(cast(float, value)) if type(value) in (int, float) and 0 <= cast(float, value) <= 1 else None
 
 
+def judged_levels(criteria: tuple[Criterion, ...], item: dict[str, object]) -> dict[str, int] | None:
+    """Return levels only when a complete numeric judgment agrees with the rubric."""
+    if item.get("status") or item.get("gate_fault"):
+        return None
+    judge = _unit_grade(_grade(item, "judge"))
+    levels = criterion_levels(item)
+    if (judge is None or judge != _unit_grade(item.get("score"))
+            or not criteria or levels.keys() != {check.id for check in criteria}):
+        return None
+    return levels if judge == score_levels(criteria, levels) else None
+
+
+def _grade(item: dict[str, object], kind: str) -> object:
+    scores = item.get("scores")
+    return cast(dict[str, object], scores).get(kind) if isinstance(scores, dict) else None
+
+
 def journey_scores(case: Case, item: dict[str, object]) -> dict[str, object]:
     """Separate observed development grades from full journey conformance."""
     if case.journey is None or case.split not in ("train", "validation"):
@@ -115,18 +133,13 @@ def journey_scores(case: Case, item: dict[str, object]) -> dict[str, object]:
     levels = criterion_levels(item)
     required = {check.id: levels.get(check.id) for check in criteria if check.must}
     score = _unit_grade(item.get("score"))
-    scores = item.get("scores")
-    grades = cast(dict[str, object], scores) if isinstance(scores, dict) else {}
-    command = _unit_grade(grades.get("command"))
-    judge = _unit_grade(grades.get("judge"))
-    status = item.get("status")
+    command = _unit_grade(_grade(item, "command"))
     progress = None
     conformance = "unknown"
     if not item.get("gate_fault") and required:
         if command is not None and command < 1:
             conformance = "fail"
-        if (not status and command is not None and command > 0 and judge is not None and judge == score
-                and levels.keys() == {check.id for check in criteria}):
+        if command is not None and command > 0 and judged_levels(criteria, item) is not None:
             observed = [levels[name] for name in required]
             progress = required_progress(observed)
             if command == 1:
@@ -137,20 +150,14 @@ def journey_scores(case: Case, item: dict[str, object]) -> dict[str, object]:
 
 def journey_progress(case: Case, item: dict[str, object]) -> dict[str, object]:
     """Return a training diagnostic only for a complete journey judgment, including the optional grades."""
-    if case.split != "train" or case.journey is None or item.get("status") or item.get("gate_fault"):
+    if case.split != "train" or case.journey is None:
         return {}
-    scores = item.get("scores")
-    if not isinstance(scores, dict):
-        return {}
-    grades = cast(dict[str, object], scores)
-    command, judge = grades.get("command"), grades.get("judge")
-    if isinstance(command, bool) or not isinstance(command, (int, float)) or not 0 < command <= 1:
-        return {}
-    if type(judge) not in (int, float) or judge != item.get("score"):
+    command = _unit_grade(_grade(item, "command"))
+    if command is None or command == 0:
         return {}
     criteria = case_criteria(case.expected, case.identifier)
-    levels = criterion_levels(item)
-    if not criteria or levels.keys() != {check.id for check in criteria}:
+    levels = judged_levels(criteria, item)
+    if levels is None:
         return {}
     required = {check.id: levels[check.id] for check in criteria if check.must}
     if not required:

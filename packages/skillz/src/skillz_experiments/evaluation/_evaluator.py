@@ -14,7 +14,7 @@ from skillz_experiments.evaluation._scoring import executed, grade, usage, witne
 from skillz_experiments._budget import Budget
 from skillz_experiments._protocol import LEDGER_KEY
 from skillz_experiments._redact import redact
-from skillz_experiments.evaluation._evidence import judge_evidence
+from skillz_experiments.evaluation._evidence import judge_evidence, observe_decisions
 from skillz_experiments.evaluation._memo import Checker, CheckMemo
 from skillz_experiments.evaluation._trace import judge_trace
 
@@ -262,6 +262,8 @@ def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contr
             result["status"] = "gate-failed"
             return result
     if grader.type in ("judge", "hybrid", "journey"):
+        if not holdout and scores.get("command") == 1:
+            observe_decisions(case, journey)
         attachments: dict[str, bytes] | None = None
         if grader.capture:
             try:

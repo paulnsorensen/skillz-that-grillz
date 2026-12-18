@@ -187,7 +187,6 @@ def scaffold_command(*, target: Path) -> dict[str, object]:
     with _coded():
         return scaffold(target)
 
-
 def _checked(report: dict[str, object]) -> dict[str, object]:
     if not report["ok"]:
         print(json.dumps(report))
@@ -200,12 +199,13 @@ def test_command(*, target: Path, draft: Path, case: str | None = None, baseline
     """Assess a draft or regrade one saved observation offline. Only --check-proofs runs trusted local graders."""
     from skillz_experiments._intake import intake_contract
     from skillz_experiments.proof import CaseProofs
-    from skillz_experiments.run import scored_kinds
+    from skillz_experiments.run import plan, scored_kinds
     with _coded():
         contract = intake_contract(target)
-        return _checked(CaseProofs(target, contract, scored_kinds(contract, kind or ())).test(
-            draft, case, baseline, check_proofs, regrade))
-
+        kinds = scored_kinds(contract, kind or (), include_implicit_journeys=True)
+        def fingerprint(edit: Edit) -> object:
+            return plan(target, contract, None, edit=edit, include_target_hash=True).get("target_hash")
+        return _checked(CaseProofs(target, contract, kinds).test(draft, case, baseline, check_proofs, regrade, fingerprint=fingerprint))
 @app.command(name="validate")
 def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                      kind: list[str] | None = None, edit: Edit | None = None) -> dict[str, object]:

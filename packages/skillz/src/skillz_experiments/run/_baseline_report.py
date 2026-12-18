@@ -83,6 +83,8 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         development[name] = row
     index: dict[str, object] = {"version": 1, "run_id": record["run_id"], "seed_hash": seed,
                                 "contract_hash": record["contract_hash"], "cases": development}
+    if "target_hash" in record:
+        index.update(target_hash=record["target_hash"], target_edit=record["target_edit"])
     if any("observations" in row for row in development.values()):
         index["identity"] = recording_identity(record)
     write(out / DEVELOPMENT, index)

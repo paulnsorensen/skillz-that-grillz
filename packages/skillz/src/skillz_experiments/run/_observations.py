@@ -25,20 +25,25 @@ def recording_identity(record: Mapping[str, object]) -> dict[str, object]:
 @contextmanager
 def recording(out: Path, record: Mapping[str, object], case: Case, repeat: int | None,
               enabled: bool) -> Generator[dict[str, object]]:
-    """Save only approved seed evidence. Experimental selection also checks observed handoffs."""
-    retain = enabled and record.get("plan_mode") == "baseline"
+    """Check development handoffs without saving private evidence unless approved."""
+    baseline = record.get("plan_mode") == "baseline"
+    retain = enabled and baseline
     inspect = case.split == "validation" and isinstance(record.get("nominate_on"), str)
-    if case.journey is None or case.split == "holdout" or not (retain or inspect):
+    if case.journey is None or case.split == "holdout" or not (baseline or inspect):
         yield {}
         return
     attachment: dict[str, object] = {"observation": None} if retain else {}
     start = time.time_ns()
     identity = recording_identity(record)
 
-    def save(evidence: dict[str, object], transcript: object, steps: object) -> None:
-        decisions = decision_receipts(transcript, steps)
+    decisions: list[dict[str, object]] = []
+
+    def observe(transcript: object, steps: object) -> None:
+        decisions[:] = decision_receipts(transcript, steps)
         if decisions:
             attachment["decision_counts"] = dict(Counter(str(row["status"]) for row in decisions))
+
+    def save(evidence: dict[str, object], _transcript: object, _steps: object) -> None:
         if not retain or not all(isinstance(value, str) and value for value in identity.values()):
             return
         entry: dict[str, object] = {
@@ -59,5 +64,5 @@ def recording(out: Path, record: Mapping[str, object], case: Case, repeat: int |
             return
         attachment["observation"] = key
 
-    with evaluate.record_evidence(save, allow_grades_only=True):
+    with evaluate.record_evidence(save if retain else None, allow_grades_only=True, inspect_decisions=observe):
         yield attachment

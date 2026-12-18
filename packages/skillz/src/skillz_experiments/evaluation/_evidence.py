@@ -11,14 +11,17 @@ from skillz_experiments._redact import redact
 
 EvidenceSink = Callable[[dict[str, object], object, object], None]
 _JudgeSink = Callable[[str, dict[str, object], dict[str, int], float], None]
-_sink: ContextVar[tuple[EvidenceSink | None, bool]] = ContextVar("journey_evidence", default=(None, False))
+_DecisionSink = Callable[[object, object], None]
+_sink: ContextVar[tuple[EvidenceSink | None, bool, _DecisionSink | None]] = ContextVar(
+    "journey_evidence", default=(None, False, None))
 _LIMIT = 65_536
 
 
 @contextmanager
-def record_evidence(callback: EvidenceSink | None, *, allow_grades_only: bool = False) -> Generator[None]:
-    """If explicitly requested, omit unsafe or large judge input rather than losing the numeric grades."""
-    token = _sink.set((callback, allow_grades_only))
+def record_evidence(callback: EvidenceSink | None, *, allow_grades_only: bool = False,
+                    inspect_decisions: _DecisionSink | None = None) -> Generator[None]:
+    """Record eligible text evidence and optionally inspect decisions without retaining judge input."""
+    token = _sink.set((callback, allow_grades_only, inspect_decisions))
     try:
         yield
     finally:
@@ -32,8 +35,14 @@ def _safe_input(prompt: str, judge_input: dict[str, object]) -> bool:
     return len(encoded) <= _LIMIT and redact(prompt) == prompt and redact(encoded) == encoded
 
 
+def observe_decisions(case: Case, journey: dict[str, object] | None) -> None:
+    _, _, inspect = _sink.get()
+    if inspect is not None and case.split in ("train", "validation") and journey is not None:
+        inspect(journey["transcript"], journey["steps"])
+
+
 def judge_evidence(case: Case, journey: dict[str, object] | None) -> _JudgeSink | None:
-    callback, allow_grades_only = _sink.get()
+    callback, allow_grades_only, _ = _sink.get()
     if callback is None or case.split not in ("train", "validation") or journey is None:
         return None
 

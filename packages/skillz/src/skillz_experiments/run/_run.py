@@ -108,11 +108,11 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
             raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and the judge role cannot "
                              + f"show capture files to the judge; {run_with(supporting('capture'))}")
     journeys = set(contract.journey_kinds())
-    extra = [] if requested_kinds else [kind for kind in journeys if kind not in kinds]
+    evaluated = scored_kinds(contract, requested_kinds, include_implicit_journeys=True)
+    extra = [kind for kind in evaluated if kind not in kinds]
     plain = [kind for kind in kinds if kind not in journeys]
     drafted = load_draft(draft, contract.journey_kinds(), bool(plain))
     task_adapter = configuration.roles["task"].adapter if configuration is not None else adapter
-    evaluated = {*kinds, *extra}
     if not Configuration.supports_conversation(task_adapter) and any(case.journey is not None and case.kind in evaluated for case in drafted):
         retry = "; or pass --kind task" if "task" in contract.kinds and "task" not in journeys else ""
         raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
@@ -150,9 +150,8 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         raise Stop(error.code, str(error), details | {"approve": "call run with --approve-budget CALLS"}) from None
     freeze(out / "cases.json", cases, split_seed, expected, resolved.data())
     mode, wedge, skeleton, seed_candidate = free.mode, free.wedge, free.skeleton, free.seed
-    offered = wedge.capable is not None
     wedge, layers = settle(wedge, out / "site")
-    if offered and wedge.capable is None:
+    if free.wedge.capable is not None and wedge.capable is None:
         files = skeleton.files | wedge.sources
         frozen = skeleton.frozen | wedge.frozen
         mode, wedge, seed_candidate, fell_back = seed_or_prose(target, skeleton, contract, edit, mode, wedge, files, frozen)
@@ -170,6 +169,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "edit": mode, "repeats": repeats, "split_seed": split_seed, "cases_hash": expected,
         "target_root": str(target.resolve()), "dataset_hash": digest(read(out / "cases.json")),
         "seed_hash": seed_candidate.identity, "seed": seed_candidate.files, "editable": list(seed_candidate.editable),
+        "target_hash": free.target_hash, "target_edit": free.mode,
         "seed_frozen": seed_frozen, "own_targets": owned,
         "contract": contract.data(), "contract_hash": contract.identity, "contract_source": contract.source,
         "estimate": shown, "engine_hash": engine_hash(), "statistics": resolved.data(),

@@ -16,7 +16,7 @@ from skillz_experiments._contract import load_contract
 from skillz_experiments._intake import load_draft
 from skillz_experiments._records import DEVELOPMENT, read, write
 from skillz_experiments.run._baseline_report import write_baseline_report
-from skillz_experiments.run._record_fields import journey_scores
+from skillz_experiments.run._record_fields import journey_progress, journey_scores
 
 _EXPECTED = {"must": ["Preserve the handoff."], "criteria": [
     {"id": "handoff", "text": "THE agent SHALL preserve the handoff.", "must": True},
@@ -52,6 +52,18 @@ def test_invalid_or_incomplete_evidence_never_becomes_a_pass(changes: dict[str, 
     assert journey_scores(replace(case, journey=None), item) == {}
     optional = replace(case, expected={"criteria": [{"id": "optional", "text": "THE agent SHALL use prose."}]})
     assert journey_scores(optional, item)["conformance"] == "unknown"
+
+
+def test_history_and_training_require_the_numeric_grades_to_match_the_rubric() -> None:
+    case = Case("j", "f", "train", "Plan.", {}, _EXPECTED, "draft", True, kind="journey", journey=Journey("Plan."))
+    forged = _observed((4, 4, 4, 1), 1.0)
+    assert journey_scores(case, forged)["required_progress"] is None
+    assert journey_scores(case, forged)["conformance"] == "unknown"
+    assert journey_progress(case, forged) == {}
+    zero = _observed((1, 1, 1, 1), 0.0)
+    assert journey_scores(case, zero)["required_progress"] == 0.0
+    assert journey_scores(case, zero)["conformance"] == "fail"
+    assert journey_progress(case, zero)["required_progress"] == 0.0
 
 
 def test_baseline_history_reports_each_original_repeat_without_claiming_new_behavior(

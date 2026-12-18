@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import shlex
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import MET_LEVEL, Case, Split, case_criteria, loads_untrusted, mapping, string
@@ -17,6 +17,8 @@ from skillz_experiments._records import DEVELOPMENT, development_key, read_text
 from skillz_experiments.proof._git_forms import git_form_findings
 from skillz_experiments.proof._probe import probe_case_proofs, selected_kinds
 from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation
+
+_TargetFingerprint = Callable[[Literal["prose", "prose+cli"]], object]
 
 
 def _config_redirect(line: str) -> bool:
@@ -62,7 +64,7 @@ class _Baseline:
     index: dict[str, object]
 
     @classmethod
-    def load(cls, root: Path, target: Path, contract: Contract) -> _Baseline:
+    def load(cls, root: Path, target: Path, contract: Contract, fingerprint: _TargetFingerprint) -> _Baseline:
         # This projection is the only allowed source. Older mixed-split reports are not a fallback.
         data = mapping(loads_untrusted(read_text(root, DEVELOPMENT, 8_000_000)))
         if type(data.get("version")) is not int or data["version"] != 1:
@@ -78,7 +80,7 @@ class _Baseline:
         changed = None
         if data.get("contract_hash") != contract.identity:
             changed = "contract-changed"
-        elif data.get("seed_hash") != Candidate.capture(target, [], contract).identity:
+        elif not _same_target(data, target, contract, fingerprint):
             changed = "skill-or-companion-changed"
         return cls(string(data.get("run_id"), "run_id"), rows, changed, root, data)
 
@@ -88,15 +90,18 @@ class _Baseline:
         draft = Case(case.identifier, case.family, split, case.request, case.files, case.expected,
                      case.source, provider_approved=False, kind=kind, journey=case.journey, regression=case.regression)
         reason = self.changed
-        if row.get("key") != development_key(draft):
+        matches = row.get("key") == development_key(draft)
+        if not matches:
             reason = "case-changed"
+        scores = (_previous_journey_scores(row["journey_scores"], draft if matches else None)
+                  if "journey_scores" in row else None)
         if reason:
             if regrade is not None:
                 raise ValueError(f"cannot regrade: {reason}")
             return {"split": split, "status": reason}
         result: dict[str, object] = {"split": split, "status": "recorded", "previous_scores": row["scores"]}
-        if draft.journey is not None and "journey_scores" in row:
-            result["previous_journey_scores"] = _previous_journey_scores(row["journey_scores"], draft)
+        if draft.journey is not None and scores is not None:
+            result["previous_journey_scores"] = scores
         if "observations" in row:
             result["observations"] = observation_keys(row)
         if regrade is not None:
@@ -104,21 +109,32 @@ class _Baseline:
         return result
 
 
-def _previous_journey_scores(value: object, case: Case) -> list[dict[str, object]]:
-    """Read only compact observations for this draft's required criteria."""
+def _same_target(data: dict[str, object], target: Path, contract: Contract, fingerprint: _TargetFingerprint) -> bool:
+    if "target_hash" not in data:
+        return data.get("seed_hash") == Candidate.capture(target, [], contract).identity
+    edit = data.get("target_edit")
+    if edit not in ("prose", "prose+cli"):
+        raise ValueError("invalid baseline target edit mode")
+    return string(data["target_hash"], "target_hash") == fingerprint(edit)
+
+
+def _previous_journey_scores(value: object, case: Case | None) -> list[dict[str, object]]:
+    """Read compact observations and compare criterion names only for a matching journey."""
     if not isinstance(value, list):
         raise ValueError("expected two journey score observations")
     pair = cast(list[object], value)
     if len(pair) != 2:
         raise ValueError("expected two journey score observations")
-    names = {check.id for check in case_criteria(case.expected, case.identifier) if check.must}
+    names = ({check.id for check in case_criteria(case.expected, case.identifier) if check.must}
+             if case is not None and case.journey is not None else None)
     observations = [mapping(item) for item in pair]
     for row in observations:
         if row.keys() != {"required_levels", "required_progress", "conformance", "strict_score"}:
             raise ValueError("unexpected journey score fields")
         levels = mapping(row["required_levels"])
-        if levels.keys() != names or any(level is not None and (type(level) is not int or not 1 <= level <= MET_LEVEL)
-                                         for level in levels.values()):
+        if (names is not None and levels.keys() != names) or any(
+                level is not None and (type(level) is not int or not 1 <= level <= MET_LEVEL)
+                for level in levels.values()):
             raise ValueError("invalid required journey levels")
         for key in ("required_progress", "strict_score"):
             grade = row[key]
@@ -153,7 +169,7 @@ class CaseProofs:
         return findings + probe_case_proofs(self.target, scored, graders, selected)
 
     def test(self, draft: Path, case_id: str | None, baseline: Path | None, execute: bool,
-             regrade: Path | None = None) -> dict[str, object]:
+             regrade: Path | None = None, *, fingerprint: _TargetFingerprint) -> dict[str, object]:
         """Explicit authoring names one case. With a baseline, use its fixed development membership."""
         if regrade is not None and (case_id is None or baseline is None or execute):
             raise ValueError("--regrade requires --case and --baseline without --check-proofs")
@@ -161,7 +177,7 @@ class CaseProofs:
             raise ValueError("name one development --case or supply a --baseline directory")
         if self.contract is None or self.chosen is None:
             raise ValueError("test requires a valid contract and scored kinds")
-        prior = _Baseline.load(baseline, self.target, self.contract) if baseline is not None else None
+        prior = _Baseline.load(baseline, self.target, self.contract, fingerprint) if baseline is not None else None
         journeys = self.contract.journey_kinds()
         cases = load_draft(draft, journeys, any(kind not in journeys for kind in self.chosen))
         selected = selected_kinds(self.contract, self.chosen, cases)
@@ -170,6 +186,8 @@ class CaseProofs:
         if not visible:
             raise ValueError("no selected development case; check --case, --kind and --baseline")
         rows: dict[str, dict[str, object]] = {}
+        histories = ({case.identifier: prior.history(case, selected[case.identifier], regrade) for case in visible}
+                     if prior else {})
         counts: dict[str, Counter[str]] = {}
         findings: list[dict[str, object]] = []
         for case in visible:
@@ -192,7 +210,7 @@ class CaseProofs:
                 status = "unsupported"
             elif missing:
                 status = "incomplete"
-            history = prior.history(case, kind, regrade) if prior else {"status": "not-recorded"}
+            history = histories.get(name, {"status": "not-recorded"})
             rows[name] = {"kind": kind, "controls": status, "missing": missing, "baseline": history,
                           "behavior": "not-tested", "requires_judge": self.contract.judged(kind)}
         ok = not any(p["severity"] == "error" for p in findings)

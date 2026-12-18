@@ -40,13 +40,14 @@ def _journey(contract: Contract, kinds: Sequence[str]) -> bool | None:
 
 
 def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *, edit: Edit | None = None,
-         repeats: int | None = None, planning_call_cap: int | None = None,
+         repeats: int | None = None, planning_call_cap: int | None = None, include_target_hash: bool = False,
          options: ClaudeOptions | None = None, kinds: Sequence[str] = (),
          harness: object = None) -> dict[str, object]:
     """Return free planning facts. The app owns diagnostics and draft validation.
 
     Without `cases`, the scored `kinds` decide the ceiling. A mixed or unknown selection leaves it unresolved.
     `harness` is the role identity of the configured roles. It sizes the preflight like a live run; None keeps the default.
+    Set `include_target_hash` to include the read-only fingerprint for development history.
     """
     warnings: list[str] = []
     options = ClaudeOptions() if options is None else options
@@ -79,6 +80,8 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         preview["unavailable"] = {"edit": code, "editable_files": code, "estimate": code}
         preview["_failure"] = {"code": code, "message": str(error), "file": STAGE_FILES[stage[-1]]}
         return preview
+    if include_target_hash:
+        preview["target_hash"] = free.target_hash
     notes = ReflectionNotes.size(free.seed, free.mode, offer_prose=edit is not None, emit=False)
     preview["edit"] = {"requested": edit, "resolved": free.mode,
                        "fallback_reason": warnings[0] if warnings else None}
