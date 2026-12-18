@@ -12,6 +12,7 @@ from typing import Literal, Protocol, cast, final, get_args
 
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS
 from skillz_experiments._cases import CodedError
+from skillz_experiments.search._journey_progress import JourneyProgress
 from skillz_experiments.search._phases import (
     PhasedAcceptance, PhaseSwitch, Proposal, State, perfect_minibatch, switch_reason)
 from skillz_experiments.search._policy import FixedSubset
@@ -90,7 +91,7 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
            workers: int = MAX_CONCURRENT_CALLS, stalled: Callable[[], bool] | None = None,
            spent: Callable[[], bool] | None = None, cheaper: Cheaper | None = None,
            validation_repeats: int = 1, val_policy: str = "full", val_subset: tuple[int, ...] = (),
-           phases: PhaseSwitch | None = None,
+           phases: PhaseSwitch | None = None, journey_progress: bool = False,
            phase_progress: Callable[[], tuple[int, int]] | None = None) -> StopReason:
     """Run one GEPA search over `seed`, which holds only the editable components.
 
@@ -100,7 +101,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
     costs 0. A result whose feedback holds `rejected` makes no live call and costs 0 too. GEPA skips reflection when the parent scores perfectly on
     the minibatch. `skip_limit` consecutive iterations without a new evaluation end the search.
     `cheaper` is set for the token objective. Then GEPA reflects on a perfect minibatch too, and a child whose minibatch
-    score sum equals its parent's enters the pool when `cheaper` returns true. Else a child must score a higher sum.
+    score sum equals its parent's enters the pool when `cheaper` returns true. Otherwise a child needs a higher sum,
+    except that `journey_progress` breaks exact training ties on improved required levels of failed journeys.
     `phases` needs `cheaper`. It runs a quality phase first, which accepts only a higher minibatch score sum and skips
     a minibatch of correct tasks, then a token phase with the `cheaper` tie. The quality phase ends at a stall, after
     `skip_limit` idle iterations, or at half of the live search capacity after finalist reserves:
@@ -121,6 +123,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
         raise ValueError("search needs at least one metric call")
     if phases is not None and cheaper is None:
         raise ValueError("search phases need the token objective")
+    if journey_progress and cheaper is not None:
+        raise ValueError("journey progress cannot be combined with the token objective")
     if validation_repeats < 1:
         raise ValueError("search needs at least one run per validation case")
     if val_policy not in ("full", "subset") or (val_policy == "subset" and not val_subset):
@@ -230,7 +234,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
                                 val_evaluation_policy=("full_eval" if val_policy == "full" else
                                                        FixedSubset(val_subset)),
                                 frontier_type="hybrid",
-                                acceptance_criterion=("strict_improvement" if cheaper is None
+                                acceptance_criterion=(JourneyProgress() if journey_progress
+                                                      else "strict_improvement" if cheaper is None
                                                       else CheaperTie(cheaper, train) if phases is None
                                                       else PhasedAcceptance(phases, CheaperTie(cheaper, train)))),
         reflection=api.ReflectionConfig(custom_candidate_proposer=guarded, reflection_lm=None,

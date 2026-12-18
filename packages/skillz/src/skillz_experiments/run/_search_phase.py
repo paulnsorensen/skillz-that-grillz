@@ -19,21 +19,17 @@ from skillz_experiments.run._outcomes import (
     case_ids, fault_reason, failed_outcome, is_failed, mean_tokens, reflection_fault, repeat_feedback, search_fault,
 )
 from skillz_experiments.run._phase_record import PhaseRecord
-from skillz_experiments.run._record_fields import field, int_field, recorded_rejections
+from skillz_experiments.run._record_fields import field, int_field, journey_progress, recorded_rejections
 from skillz_experiments.run._reflections import ReflectionLog
 from skillz_experiments.run._state import RunState
 from skillz_experiments.run._token_objective import TokenObjective, prompt_feedback
-from skillz_experiments.search import FOCUS_REASON, HYPOTHESIS, NOTES, Denylist, Edit, Progress
-from skillz_experiments.search import accept as accept_proposal
-from skillz_experiments.search import attempts as build_attempts
-from skillz_experiments.search import check as check_leakage
-from skillz_experiments.search import focus as focus_component
-from skillz_experiments.search import faulted_reflection, focus_advice, is_reflection, search_allowance
-from skillz_experiments.search import journal as build_journal
-from skillz_experiments.search import notes as accept_notes
-from skillz_experiments.search import protected as protected_cases
-from skillz_experiments.search import rejected as rejected_memory
-from skillz_experiments.search import request as reflection_request
+from skillz_experiments.search import (
+    FOCUS_REASON, HYPOTHESIS, NOTES, Denylist, Edit, Progress, accept as accept_proposal,
+    attempts as build_attempts, check as check_leakage, faulted_reflection, focus as focus_component,
+    focus_advice, is_reflection, journal as build_journal, notes as accept_notes,
+    protected as protected_cases, rejected as rejected_memory, request as reflection_request,
+    search_allowance,
+)
 
 LEAKAGE_REJECTED = "candidate-leakage-rejected"
 
@@ -208,7 +204,11 @@ class SearchPhase:
         results = [self._run(candidate, case, repeat) for repeat in repeat_indices(case.split)]
         if state.record.get("val_policy", "full") != "subset":
             Leaderboard(state).keep_if_best(candidate, case)
-        return self.tokens.result(case, *repeat_feedback(results, case, self._denylist.harness, candidate), results)
+        score, feedback = repeat_feedback(results, case, self._denylist.harness, candidate)
+        # Use the same outcome on replay, not the most recent verdict for this case.
+        if state.record.get("objective") == "journey-progress":
+            feedback.update(journey_progress(case, results[0]))
+        return self.tokens.result(case, score, feedback, results)
 
     def _run(self, candidate: Candidate, case: Case, repeat: int | None) -> dict[str, object]:
         """Return the recorded outcome of one run, else score it live. A provider failure records a failed outcome."""

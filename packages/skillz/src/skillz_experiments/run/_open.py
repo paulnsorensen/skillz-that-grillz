@@ -160,6 +160,8 @@ def freeze_compatibility(record: dict[str, object], cases: list[Case], contract:
         "validation_policy": field(record, "validation_policy"), "val_policy": field(record, "val_policy"),
         "split_digest": digest(splits), "scoring_digest": scoring_digest(files("skillz_experiments")),
         "leakage_digest": leakage_digest(files("skillz_experiments"))}
+    if "nominate_on" in record:
+        fields["nominate_on"] = record["nominate_on"]
     record["compatibility"] = {"fingerprint": digest(fields), "fields": fields}
 
 

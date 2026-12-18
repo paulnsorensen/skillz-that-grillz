@@ -30,7 +30,7 @@ def test_a_fresh_token_search_without_min_token_saving_stops_before_the_approval
     given = {"live": True, "approve_cases": case_hash, "approve_budget": calls, "factory": state.factory}
     refusals = (("--objective tokens needs min_token_saving", {"search": True, "objective": "tokens"}),
                 ("--objective applies only to a --search call", {"objective": "quality"}),
-                ("--objective must be quality, tokens, or quality-then-tokens", {"search": True, "objective": "cost"}))
+                ("--objective must be quality, journey-progress, tokens, or quality-then-tokens", {"search": True, "objective": "cost"}))
     for message, flags in refusals:
         with pytest.raises(ValueError, match=message):
             _ = run(target, out, MODEL, **given, **flags)  # pyright: ignore[reportArgumentType]

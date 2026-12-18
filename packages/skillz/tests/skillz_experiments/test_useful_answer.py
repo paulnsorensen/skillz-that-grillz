@@ -157,6 +157,7 @@ def test_the_baseline_report_lists_only_unmet_criteria_with_redacted_and_cut_rea
         "v1": [{"score": 0.5, "criteria": verdicts}, {"score": 1.0}]}
     headroom: dict[str, object] = {"families": {"fam": {"split": "validation", "mean": 0.75}}, "warnings": [], "unscorable": []}
     record: dict[str, object] = {"exposed": ["v1"], "calls": 2, "retries": 0, "budget": {"maximum": 9},
+                                 "run_id": "redaction-check", "contract_hash": "grading-contract",
                                  "estimate": {"calls": 8, "seconds": 60}, "calls_by_role": {"task": 2},
                                  "seconds_by_role": {}, "outcomes": []}
     report = write_baseline_report(tmp_path, record, [case], measured, "seed", headroom)
@@ -166,6 +167,9 @@ def test_the_baseline_report_lists_only_unmet_criteria_with_redacted_and_cut_rea
     assert unmet[0]["miss"]["level"] == 2 and SECRET not in reason
     assert len(reason) == FIELD_LIMIT and reason.endswith("[truncated]")
     assert read(tmp_path / REPORT_NAME) == json.loads(json.dumps(report))
+    development = read(tmp_path / "development.json")
+    assert development["run_id"] == "redaction-check" and development["contract_hash"] == "grading-contract"
+    assert "reason" not in json.dumps(development) and SECRET not in json.dumps(development)
     assert report["search"] == "not-run" and report["export"] == "unavailable"
 
 

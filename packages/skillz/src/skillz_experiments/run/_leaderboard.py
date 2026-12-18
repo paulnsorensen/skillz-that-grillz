@@ -9,6 +9,7 @@ from skillz_experiments._candidate import Candidate, candidate_files
 from skillz_experiments._cases import Case
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.gate import Verdict, holdout_deltas, verdict
+from skillz_experiments.run._nomination import nomination
 from skillz_experiments.run._outcomes import mean_tokens
 from skillz_experiments.run._record_fields import text_field
 from skillz_experiments.run._state import RunState
@@ -47,17 +48,16 @@ class Leaderboard:
     def keep_if_best(self, candidate: Candidate, case: Case) -> None:
         """Compare a challenger with the incumbent once both complete every validation repeat. The record stays small.
 
-        The comparison is the holdout gate rule: `holdout_deltas` pairs the scored repeats per case, then `verdict`
-        applies the 2-SE rule with the repeat noise floor, the floors, the family rule, and the token rule of the run.
-        Each comparison joins `search.comparisons`. The challenger becomes the incumbent on `promote` or
-        `promote-cheaper`, and `best_validated` keeps its files and that comparison. A pair is compared once.
+        Report the normal holdout rule for every pair. An experimental nomination instead compares
+        each challenger to the fixed seed and ranks eligible repairs by strict validation mean.
         """
         state = self._state
         if case.split != "validation" or candidate.identity == state.seed.identity:
             return
         with state.lock:
             validation = self.validation_ids()
-            incumbent = self.best_identity()
+            target = state.record.get("nominate_on")
+            incumbent = state.seed.identity if isinstance(target, str) else self.best_identity()
             challenger = candidate.identity
             if challenger == incumbent or not all(validation_complete(state.outcomes, identity, validation, VALIDATION_REPEATS)
                                                   for identity in (challenger, incumbent)):
@@ -68,9 +68,19 @@ class Leaderboard:
             result = self._compare(incumbent, challenger, validation)
             comparison: dict[str, object] = {"challenger": challenger, "incumbent": incumbent, "verdict": result.verdict,
                                              "delta": result.delta, "se": result.se, "reasons": list(result.reasons)}
-            comparisons.append(comparison)
-            if result.verdict in REPLACES:
+            replace = result.verdict in REPLACES
+            mean = None
+            if replace or isinstance(target, str):
                 mean = complete_means(state.outcomes, set(validation), VALIDATION_REPEATS).get(challenger)
+            if isinstance(target, str):
+                decision = nomination(state.cases_for("validation"), state.outcomes, target, incumbent, challenger)
+                comparison["nomination"] = decision
+                kept = self._kept()
+                replace = (decision["eligible"] is True and result.verdict != "reject" and mean is not None
+                           and (kept is None or mean > unit_score(kept["mean"])))
+                decision["selected"] = replace
+            comparisons.append(comparison)
+            if replace:
                 state.record["best_validated"] = {"identity": challenger, "mean": mean, "comparison": comparison,
                                                   "files": {name: candidate.files[name] for name in state.seed.editable}}
             state.checkpoint()

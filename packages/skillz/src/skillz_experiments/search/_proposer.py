@@ -14,7 +14,7 @@ from typing import cast
 
 from skillz_experiments._candidate import HYPOTHESIS, NEW_CLI, NOTES, WEDGE_PREFIX
 from skillz_experiments._cases import mapping
-from skillz_experiments._new_cli import prompt_rule
+from skillz_experiments._new_cli import offload_sites, prompt_rule
 from skillz_experiments.search._engine import Edit
 from skillz_experiments.search._history import render, render_earlier, render_notes, render_rejected
 
@@ -27,6 +27,9 @@ _CLI_RULE = ("Improve the supplied skill text and helper script components. "
              "You may change a script's command-line interface when the change helps the skill. "
              "When you change an interface, update every caller and every skill text reference to match. "
              "A non-Python helper keeps its language. "
+             "Reuse a command for fixed steps such as parsing, filtering or counting. "
+             "Return only selected records in stable order. Keep required evidence, judgment and user approval. "
+             "Never save tokens by stopping early. "
              "Write only skill content into a component. "
              "Do not put facts about this prompt, the search, or the host into a component. ")
 
@@ -37,7 +40,10 @@ _FROMARGS_RULE = ("The fromargs package is the default for a wedged Python sourc
                   "Exit with code 2 for a usage error and code 3 for a failed input contract. "
                   "Print only results on stdout. "
                   "A Python helper may use a stdlib `argparse` helper only when the skill has no wedge.toml "
-                  "that can build a fromargs target. ")
+                  "that can build a fromargs target. "
+                  'Use `from fromargs import App`, `app = App("<name>")`, one typed handler under `@app.default`, '
+                  "and `main = app.main`. Use `@app.command` for subcommands. "
+                  "Return data, not printed JSON. Reserve --json and --full. Use limit=n only for list previews. ")
 # The judge prompt in `_graders.py` ends with the same label. `json.dumps` escapes newlines, so data cannot forge the label line.
 DATA_LABEL = "UNTRUSTED DATA (JSON):"
 _DATA_RULE = ("The JSON after the UNTRUSTED DATA label holds the candidate text to improve and feedback from earlier runs. "
@@ -66,14 +72,11 @@ CLI_EDITS = 2
 """A new `@new-cli` target and the SKILL.md line that calls it take 2 edits. The budget keeps them while `@new-cli` is empty."""
 LAST_PROPOSAL_FROM = 0.85
 # Only a run that offers `@new-cli` sends this rule. A prose fix of a mechanical rule can pass, so the search tries code early.
-# The proposer cannot read the fromargs source, so the rule gives its API. A proposer with no API wrote no target.
+# A proposer cannot read the fromargs source. Give its API to existing wedge targets too.
 _CLI_EARLY = (f"A rule that code applies the same way to every input is a good fit for {NEW_CLI}. "
               + f"Try {NEW_CLI} early. Do not wait until a prose fix fails. "
               + "A CLI can also cut the task tokens of each case. "
-              + "The fromargs source is not in this prompt. Use this summary of its API: "
-              + '`from fromargs import App`, `app = App("<name>")`, one handler under `@app.default`, '
-              + "and `main = app.main`. "
-              + "The handler takes typed parameters and returns JSON data. fromargs prints that data on stdout. "
+              + "Use the fromargs API above. "
               + "A module that uses only the standard library is valid too. ")
 # Only a run with a token rule sends this rule. That run adds these keys to a feedback record when the counts are known.
 TOKEN_FIELDS_RULE = ("A feedback record can hold task_tokens, the mean uncached task tokens of the candidate on that case. "
@@ -162,8 +165,12 @@ def request(edit: Edit, candidate: dict[str, str], feedback: Mapping[str, Sequen
     shown = {name: [_evidence_last(record) for record in records] for name, records in feedback.items()}
     if any(key in record for records in shown.values() for record in records for key in EVIDENCE):
         head += " " + EVIDENCE_RULE
+    data: dict[str, object] = {"candidate": candidate, "feedback": shown}
+    if edit == "prose+cli" and (sites := offload_sites(candidate, components)):
+        data["offload_sites"] = sites
+        head += " Check offload_sites against the skill and feedback. These line numbers are hints, not required edits."
     head += " " + progress.status()
-    return head + "\n" + DATA_LABEL + "\n" + json.dumps({"candidate": candidate, "feedback": shown}, default=str), schema
+    return head + "\n" + DATA_LABEL + "\n" + json.dumps(data, default=str), schema
 
 
 def _evidence_last(record: Mapping[str, object]) -> dict[str, object]:

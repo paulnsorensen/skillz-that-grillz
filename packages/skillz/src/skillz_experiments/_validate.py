@@ -22,7 +22,7 @@ from skillz_experiments._intake import (
 from skillz_experiments._seed import (EVALS, JOURNEYS, SEED_LIMIT, check_coverage, fixture_error, fixture_misses,
                                       seed_cases, seed_family, seed_projection, seed_size)
 from skillz_experiments.harness import ClaudeOptions, Configuration
-from skillz_experiments.proof import validate_case_proofs
+from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import DEFAULT_SEED, frozen_targets, plan, resolve_statistics, scored_kinds
 from skillz_experiments.search import Edit
 
@@ -267,7 +267,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
     # Proof findings come after the preview: run ignores proof, so a proof error does not withhold the estimate.
-    findings.extend(validate_case_proofs(target, contract, chosen, drafted, seeded, origins, draft is not None))
+    findings.extend(CaseProofs(target, contract, chosen).validate(drafted, seeded, origins, draft is not None))
     if contract is not None:
         findings.extend(_gate_findings(target, journeys, drafted))
     used = None if seeded is None else seed_size(seeded)

@@ -8,13 +8,28 @@ import os
 import stat
 import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from skillz_experiments._cases import CodedError, Fixture, image_type, mapping, relative
+from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Fixture, image_type, mapping, relative
+
+DEVELOPMENT = "development.json"
 
 SCHEMA_VERSION = 6
+
+
+def required_progress(levels: Collection[int]) -> float:
+    return sum(level - 1 for level in levels) / ((MET_LEVEL - 1) * len(levels))
+
+
+def conformance(levels: Collection[int], decisions: Mapping[str, object]) -> str:
+    """A high rubric grade cannot excuse a contradictory or unobserved explicit handoff."""
+    if not levels:
+        return "unknown"
+    if min(levels) < MET_LEVEL or decisions.get("fail"):
+        return "fail"
+    return "unknown" if decisions.get("unknown") else "pass"
 
 
 def proof_problem(value: object) -> tuple[str, str] | None:
@@ -82,6 +97,16 @@ def approval_digest(value: object) -> str:
     for chunk in json.JSONEncoder(sort_keys=True).iterencode(value):
         result.update(chunk.encode())
     return result.hexdigest()
+
+
+def development_key(case: Case) -> str:
+    """Match a draft to the scored inputs, not to proof references or shared fixture names."""
+    return approval_digest({
+        "id": case.identifier, "family": case.family, "split": case.split, "kind": case.kind,
+        "source": case.provenance,
+        "request": case.request, "files": case.files, "expected": case.expected,
+        "journey": case.journey.data() if case.journey else None, "regression": case.regression,
+    })
 
 
 def write(path: Path, value: object) -> None:
