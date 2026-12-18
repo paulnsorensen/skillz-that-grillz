@@ -19,9 +19,9 @@ from skillz_experiments.run import Stop, run
 from skillz_experiments.run._baseline_report import development_reliability
 from skillz_experiments.run._headroom import score_seed_slots
 from skillz_experiments.run._multi_pass import development_pass
-from skillz_experiments.run._record_fields import record_outcomes
 from skillz_experiments.run._resume import frozen_statistics
 from skillz_experiments.run._session import Session
+from skillz_experiments.run._record_fields import record_outcomes
 from test_case_proof_cli import SCRIPT, proof_target
 from test_contract import echo_skill, set_contract
 from test_journey_kinds import RUBRIC_B, journey_kind, journeys, tasks
@@ -134,8 +134,12 @@ def test_review_needs_both_controls_and_binds_their_contents(tmp_path: Path, cap
     assert not (out / "run.json").exists()
 
 
-def _measure(target: Path, out: Path, state: Search, preview: dict[str, object],
-             *, live: bool = True) -> dict[str, object]:
+def _measure(target: Path, out: Path, state: Search, preview: dict[str, object]) -> dict[str, object]:
+    return _reviewed_baseline(target, out, state, preview, live=True)
+
+
+def _reviewed_baseline(target: Path, out: Path, state: Search, preview: dict[str, object],
+                       *, live: bool) -> dict[str, object]:
     review = str(preview["review_hash"]), CaseProofs.review_hash
     with pytest.raises(Stop) as approval:
         _ = run(target, out, MODEL, review=review, statistics=TOKENS, factory=state.factory)
@@ -156,7 +160,7 @@ def test_both_training_trials_decide_headroom_in_either_order(
     target, out, state, _, _ = start(
         tmp_path, make_target, write_draft, approvals, regression=lambda case: session_fault and str(case["id"]).endswith("-0"))
     with pytest.raises(Stop) as prepared:
-        _ = _measure(target, out, state, _preview(target, out, capsys), live=False)
+        _ = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=False)
     assert prepared.value.code == "live-required"
 
     # Checkpoint the low scores in a known slot, independent of worker scheduling.
