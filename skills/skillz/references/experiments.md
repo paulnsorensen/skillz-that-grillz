@@ -110,6 +110,7 @@ The run record and the `summary` hold `calls_by_role` (counts that sum to `calls
 A record from before the roles exists puts its earlier calls under `unattributed`.
 For a built-in Codex or Claude CLI linked to mise in its shims directory, the runner asks `mise which` from your home directory before isolation.
 It uses the installed executable for checks and runs. It does not install tools or select a project version.
+The harness configuration, the mise executable and the CLI it selects must all stay outside the skill under test.
 For a project-only version or another multicall shim, put the real CLI directory first on `PATH`.
 The `doctor` runs `claude --version` with the environment of the run, as `_executable_environment` builds it. The `claude` row fails when the executable is not on `PATH`. It also fails when `--version` exits nonzero or does not finish.
 A skill inventory call that exits nonzero with no control response stops the run with `host-not-ready`. This applies to every inventory call. Any other inventory failure, such as a response with no valid command list, stops with `preflight-leak`.

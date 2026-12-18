@@ -66,7 +66,7 @@ def _run_harness(model: str, target: Path, harness: RunHarness | None, harness_c
     if harness_config is None and harness != "command":
         return harness or "claude", None
     try:
-        configuration = (Configuration.load(harness_config, model) if harness_config is not None
+        configuration = (Configuration.load(harness_config, model, target=target) if harness_config is not None
                          else Configuration.command(cast(list[str], command), model))
         configuration.check_boundary(target)
     except (CodedError, ValueError, OSError):

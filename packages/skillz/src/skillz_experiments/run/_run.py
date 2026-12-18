@@ -73,7 +73,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     """Check the plan and both approvals, then write the prepared record without model calls."""
     draft = out / DRAFT_NAME
     if not draft.is_file():
-        hosts = [(adapter, None)] if resolve_harness else (configuration.host_selections() if configuration is not None else [])
+        hosts = [(adapter, Configuration.host_cli(adapter, target))] if resolve_harness else (configuration.host_selections() if configuration else [])
         report = host_report(hosts) if hosts else None
         if report is not None and not report["ok"]:
             raise Stop("host-not-ready", "fix each failed host check, then call run again; no model call ran", report)
@@ -124,7 +124,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         raise shortfall
     expected = case_hash(cases, split_seed, resolved.data())
     if resolve_harness or configuration is not None:
-        chosen = configuration if configuration is not None else Configuration.split(adapter, model, judge_model, options)
+        chosen = configuration or Configuration.split(adapter, model, judge_model, options, target=target)
         chosen.check_read_roots(out)
     scored = [case for case in cases if case.scored]
     check_objective_cases(picked, scored, nominate_on, val_policy)

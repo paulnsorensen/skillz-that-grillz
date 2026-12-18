@@ -105,6 +105,72 @@ def test_mise_finds_the_install_through_a_linked_parent(
     assert Configuration.single(name, "test").roles["task"].command == (sys.executable,)
 
 
+def test_a_candidate_judge_command_stops_before_looking_up_the_task_cli(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lookup = tmp_path / "lookup"
+    _ = _mise_shim("claude", f'echo checked > "{lookup}"\nexit 1', monkeypatch)
+    target = tmp_path / "skill"
+    target.mkdir()
+    judge = target / "judge"
+    _ = judge.write_text("#!/bin/sh\nexit 1\n")
+    judge.chmod(0o755)
+    config = tmp_path / "roles.json"
+    _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "claude",
+                                      "roles": {"judge": {"command": [str(judge)]}}}))
+    with pytest.raises(ValueError, match="outside the candidate"):
+        _ = Configuration.load(config, "test", target=target)
+    assert not lookup.exists()
+
+
+def test_a_fresh_run_keeps_the_doctor_report_when_the_cli_is_missing(
+        tmp_path: Path, make_target: Callable[..., Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    target = make_target(tmp_path / "source")
+    monkeypatch.setattr(_run, "host_report", _doctor.host_report)
+    monkeypatch.setenv("PATH", str(tmp_path / "missing"))
+    with pytest.raises(Stop) as stopped:
+        _ = run(target, tmp_path / "out", "test", live=False)
+    assert stopped.value.code == "host-not-ready"
+    assert rows(stopped.value.data)["claude"]["status"] == "fail"
+    assert stopped.value.data["live_calls"] == 0
+
+
+@pytest.mark.parametrize("name", ["claude", "codex"])
+@pytest.mark.parametrize(("entry", "inside"), [
+    ("configured", "manager"), ("configured", "config"), ("configured", "cli"),
+    ("builtin", "manager"), ("builtin", "cli"), ("draft", "manager"),
+])
+def test_run_checks_the_candidate_before_and_after_mise(
+        name: str, entry: str, inside: str, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(_run, "host_report", _doctor.host_report)
+    target = make_target(tmp_path / "source")
+    lookup, launch = tmp_path / "lookup", tmp_path / "launch"
+    cli = (target if inside == "cli" else tmp_path) / name
+    _ = cli.write_text(f'#!/bin/sh\necho launched > "{launch}"\nexit 1\n')
+    cli.chmod(0o755)
+    shim = _mise_shim(name, f'echo checked > "{lookup}"\necho "{cli}"', monkeypatch)
+    if inside == "manager":
+        manager = shim.resolve()
+        moved = manager.rename(target / "mise")
+        manager.symlink_to(moved)
+    out = tmp_path / "run"
+    args = ["--harness", name]
+    if entry == "configured":
+        config = (target if inside == "config" else tmp_path) / "roles.json"
+        _ = config.write_text(json.dumps({"schema_version": 1, "adapter": name}))
+        args = ["--harness-config", str(config)]
+    elif entry == "draft":
+        _ = write_draft(out)
+    code = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--no-live",
+                 "--edit", "prose", *args])
+    assert lookup.exists() is (inside == "cli")
+    assert not launch.exists()
+    assert code != 0 and "outside the candidate" in json.loads(capsys.readouterr().err)["error"]
+    assert not (out / "run.json").exists()
+    if entry == "configured":
+        assert not out.exists()
+
+
 def test_configured_codex_does_not_select_a_file_beside_the_config(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = tmp_path / "roles.json"

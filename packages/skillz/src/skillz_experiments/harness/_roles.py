@@ -10,14 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from skillz_experiments._cases import CodedError, digest, string
+from skillz_experiments._cases import CodedError, digest, mapping, string
 from skillz_experiments._contract import Surface
+from skillz_experiments._records import read
 from skillz_experiments.harness._capabilities import Capabilities, Feature, run_with
 from skillz_experiments._budget import Budget
 from skillz_experiments.harness._claude import OPTION_FIELDS, ClaudeCode, ClaudeLogin, ClaudeOptions
 from skillz_experiments.harness._codex import CODEX_IDENTITY, Codex
 from skillz_experiments.harness._command import Command
-from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._transport import Transport
 
 HarnessName = str
@@ -158,6 +158,19 @@ class Role:
                 else Command(self.command, self.model, budget, checkpoint))
 
 
+def role_values(path: Path | None) -> tuple[dict[str, dict[str, object]], Path]:
+    document = read(path) if path is not None else {"schema_version": 1}
+    if type(document.get("schema_version")) is not int or document["schema_version"] != 1:
+        raise ValueError("unsupported harness configuration version")
+    overrides = mapping(document.get("roles", {}))
+    if set(overrides) - {*ROLES, "simulator"}:
+        raise ValueError("unknown harness role")
+    defaults = {key: value for key, value in document.items() if key not in {"schema_version", "roles"}}
+    named = [*ROLES, *(["simulator"] if "simulator" in overrides else [])]
+    values = {name: defaults | mapping(overrides.get(name, {})) for name in named}
+    return values, path.resolve().parent if path is not None else Path.cwd()
+
+
 @dataclass(frozen=True)
 class OfflineRole:
     adapter: str
@@ -204,6 +217,4 @@ def parse_role(value: dict[str, object], model: str, root: Path, *, path_only: b
     # Codex has no command setting. Never infer an install from a file beside the role configuration.
     requires_path = parsed.adapter == "codex" or (path_only and parsed.adapter != "command")
     command = _command(list(parsed.command), root, path_only=requires_path)
-    if parsed.adapter in BUILTIN_ADAPTERS:
-        command = (installed_cli(parsed.adapter, command[0]),)
     return Role(parsed.adapter, selected_model, command, parsed.identity, parsed.options)
