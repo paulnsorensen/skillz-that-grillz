@@ -15,6 +15,7 @@ from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
 from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import Stop, run
+from skillz_experiments.run._baseline_report import development_reliability
 from skillz_experiments.run._multi_pass import development_pass
 from skillz_experiments.run._record_fields import record_outcomes
 from test_case_proof_cli import SCRIPT, proof_target
@@ -139,6 +140,41 @@ def _measure(target: Path, out: Path, state: Search, preview: dict[str, object])
                approve_cases=str(approval.value.data["case_hash"]), approve_budget=calls)
 
 
+@pytest.mark.ac("gh-821:AC-3")
+def test_reliability_does_not_pool_different_repeat_counts() -> None:
+    with pytest.raises(ValueError, match="two trials"):
+        _ = development_reliability({"one": ["pass"], "two": ["pass", "pass"]})
+
+
+@pytest.mark.ac("gh-821:AC-1")
+def test_equal_means_do_not_mean_equal_trial_counts(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: Capture) -> None:
+    target, out = make_target(tmp_path), tmp_path / "run"
+    _ = write_draft(out)
+    state = Search(target)
+    attempts: Counter[str] = Counter()
+
+    def score(_text: str, split: str, name: str) -> float:
+        with state.lock:
+            attempts[name] += 1
+            return float(attempts[name] == 1) if split == "train" else 0.5
+
+    state.case_score_of = score
+    result = _measure(target, out, state, _preview(target, out, capsys))
+    cases = mapping(result["cases"])
+    training = sum(mapping(row)["split"] == "train" for row in cases.values())
+    assert 0 < training < len(cases)
+    assert all(count == 2 for count in attempts.values())
+    expected = {"trials_per_case": 2, "cases": len(cases), "passed_every_trial": 0, "incomplete_cases": 0,
+                "trials": 2 * len(cases), "passed_trials": training, "failed_trials": 2 * len(cases) - training,
+                "incomplete_trials": 0}
+    assert result["development_reliability"] == read(out / "report.json")["development_reliability"] == expected
+    assert "development_reliability" not in read(out / "run.json")
+    assert run(target, out, MODEL, factory=state.factory) == result
+    assert state.search_calls == 2 * len(cases) and state.invokes == state.holdout_calls == 0
+
+
+@pytest.mark.ac("gh-821:AC-3")
 def test_reviewed_run_will_not_pay_twice_for_an_unresolved_attempt(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: Capture) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
@@ -148,6 +184,7 @@ def test_reviewed_run_will_not_pay_twice_for_an_unresolved_attempt(
     with pytest.raises(CodedError) as first:
         _ = _measure(target, out, state, _preview(target, out, capsys))
     assert first.value.code == "baseline-faulted"
+    assert not (out / "report.json").exists()
     assert state.search_calls == 12
     with pytest.raises(CodedError) as resumed:
         _ = run(target, out, MODEL, live=True, factory=state.factory)
@@ -208,6 +245,7 @@ def _receipt_proof(target: Path) -> dict[str, str]:
     return proof
 
 
+@pytest.mark.ac("gh-821:AC-2")
 def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
         tmp_path: Path, capsys: Capture) -> None:
     target, out = echo_skill(tmp_path), tmp_path / "run"
@@ -229,11 +267,17 @@ def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
     state.score_of = lambda _text, _split: 1.0
     state.extra = {"scores": {"command": 1, "judge": 1.0}, "criteria": {"must-0": {"level": 4}},
                    "task_usage": USAGE, "decision_counts": {"unknown": 1}}
-    passes = mapping(_measure(target, out, state, preview)["passes"])
+    baseline = _measure(target, out, state, preview)
+    passes = mapping(baseline["passes"])
     assert passes["next"] == "check-evidence"
     trials = mapping(passes["trials"])
     assert any(name.startswith("j") for name in trials) and any(name.startswith("t") for name in trials)
     assert all(pair == (["unknown"] * 2 if name.startswith("j") else ["pass"] * 2) for name, pair in trials.items())
+    unknown = sum(name.startswith("j") for name in trials)
+    passed = len(trials) - unknown
+    assert baseline["development_reliability"] == {
+        "trials_per_case": 2, "cases": len(trials), "passed_every_trial": passed, "incomplete_cases": unknown,
+        "trials": 2 * len(trials), "passed_trials": 2 * passed, "failed_trials": 0, "incomplete_trials": 2 * unknown}
     with pytest.raises(Stop) as blocked:
         _ = run(target, out, MODEL, search=True, objective="tokens", factory=state.factory)
     assert blocked.value.code == "development-incomplete"

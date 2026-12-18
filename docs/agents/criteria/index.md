@@ -181,6 +181,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-814](./gh-814.md) — gh-814: distinguish progress on required journey checks from acceptance
 - [gh-818](./gh-818.md) — gh-818: check a development case before a run
 - [gh-819](./gh-819.md) — gh-819: compare a draft with the original development trials
+- [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
 - [proposer-cli-early](./proposer-cli-early.md) — proposer-cli-early: the reflection prompt offers @new-cli early and keeps room for its two edits
