@@ -1,11 +1,10 @@
 """Answer draft questions without a split, budget, harness, or access to held-out results."""
 from __future__ import annotations
 
-import hashlib
 import shlex
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 from typing import Literal, cast
@@ -17,7 +16,7 @@ from skillz_experiments._intake import DraftCase, IntakeCase, load_draft
 from skillz_experiments._records import DEVELOPMENT, approval_digest, development_key, proof_problem, read_text
 from skillz_experiments.proof._fixtures import fixture_files
 from skillz_experiments.proof._git_forms import git_form_findings
-from skillz_experiments.proof._probe import probe_case_proofs, selected_kinds
+from skillz_experiments.proof._probe import ProofDigests, fixture_digests, probe_case_proofs, selected_kinds
 from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation
 
 _TargetFingerprint = Callable[[Literal["prose", "prose+cli"]], object]
@@ -148,6 +147,11 @@ def _previous_journey_scores(value: object, case: Case | None) -> list[dict[str,
     return observations
 
 
+def _review_digest(contract: Contract, cases: Sequence[IntakeCase], controls: Mapping[str, ProofDigests]) -> str:
+    return approval_digest({"contract": contract.identity, "examples": controls,
+                            "cases": [case.data() | {"proof": case.proof} for case in cases]})
+
+
 @dataclass(frozen=True)
 class CaseProofs:
     """Apply the runner's kind selection to either suite validation or a focused draft check."""
@@ -155,11 +159,12 @@ class CaseProofs:
     target: Path
     contract: Contract | None
     chosen: Sequence[str] | None
+    _checked: dict[str, ProofDigests] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @staticmethod
     def review_hash(target: Path, contract: Contract, cases: Sequence[IntakeCase]) -> str:
         """Bind the reviewed split, grader and examples. Rechecking the digest never executes a command."""
-        controls: dict[str, object] = {}
+        controls: dict[str, ProofDigests] = {}
         for case in cases:
             if not case.scored or not contract.grader(case.kind).argv:
                 continue
@@ -167,11 +172,9 @@ class CaseProofs:
             if proof_problem(refs) or set(refs) != {"pass", "fail"}:
                 raise ValueError(f"review needs both proof sides for {case.identifier}")
             controls[case.identifier] = {
-                side: {name: hashlib.sha256(data).hexdigest() for name, data in
-                       fixture_files(target, string(path, side), case.journey is not None).items()}
+                side: fixture_digests(fixture_files(target, string(path, side), case.journey is not None))
                 for side, path in refs.items()}
-        return approval_digest({"contract": contract.identity, "examples": controls,
-                                "cases": [case.data() | {"proof": case.proof} for case in cases]})
+        return _review_digest(contract, cases, controls)
 
     def review(self, planned: Sequence[IntakeCase] | None, preview: dict[str, object] | None,
                findings: list[dict[str, object]]) -> None:
@@ -185,12 +188,15 @@ class CaseProofs:
         for item in findings:
             if item["code"] == "case-proof-missing" and mapping(item["data"])["case_id"] in commands:
                 item["severity"] = "error"
-        if not any(item["severity"] == "error" for item in findings):
-            preview["review_hash"] = self.review_hash(self.target, self.contract, planned)
+        controls = {name: self._checked.get(name, {}) for name in commands}
+        if all(sides.keys() == {"pass", "fail"} for sides in controls.values()) and not any(
+                item["severity"] == "error" for item in findings):
+            preview["review_hash"] = _review_digest(self.contract, planned, controls)
 
     def validate(self, drafted: Sequence[DraftCase] | None, seeded: Sequence[Mapping[str, object]] | None,
                  origins: Mapping[str, tuple[str, str]], draft: bool) -> list[dict[str, object]]:
         """Check unselected seed metadata, then run the selected draft proofs for validate."""
+        self._checked.clear()
         scored = drafted or []
         known = set[str]() if draft else {case.identifier for case in scored}
         unscored = [DraftCase(str(case["id"]), str(case["id"]), str(case["kind"]), "", "skill", {}, None,
@@ -201,7 +207,7 @@ class CaseProofs:
         findings = probe_case_proofs(self.target, unscored, {}, {})
         findings.extend(git_form_findings(scored))
         findings.extend(warning for case in scored if case.identifier in selected for warning in _fixture_warnings(case))
-        return findings + probe_case_proofs(self.target, scored, graders, selected)
+        return findings + probe_case_proofs(self.target, scored, graders, selected, checked=self._checked)
 
     def test(self, draft: Path, case_id: str | None, baseline: Path | None, execute: bool,
              regrade: Path | None = None, *, fingerprint: _TargetFingerprint) -> dict[str, object]:

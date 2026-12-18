@@ -6,11 +6,10 @@ from pathlib import Path
 
 from skillz_experiments._cases import Case, CodedError, case_criteria, mapping
 from skillz_experiments._contract import Contract
-from skillz_experiments._graders import score_levels
 from skillz_experiments._intake import IntakeCase
 from skillz_experiments._records import conformance
 from skillz_experiments.evaluation import task_tokens
-from skillz_experiments.run._record_fields import criterion_levels
+from skillz_experiments.run._record_fields import judged_levels
 from skillz_experiments.run._stop import Stop
 
 # The app supplies the proof reader. The runner never invokes an author command to verify a review.
@@ -57,9 +56,8 @@ def _grade(case: Case, item: dict[str, object], contract: Contract) -> str:
     if not contract.judged(case.kind):
         return "pass" if item.get("score") == 1 else "fail"
     criteria = case_criteria(case.expected, case.identifier)
-    levels = criterion_levels(item)
-    if (levels.keys() != {check.id for check in criteria} or scores.get("judge") != item.get("score")
-            or score_levels(criteria, levels) != item.get("score")):
+    levels = judged_levels(criteria, item)
+    if levels is None:
         return "unknown"
     required = [levels[check.id] for check in criteria if check.must]
     return conformance(required or list(levels.values()), mapping(item.get("decision_counts", {})))

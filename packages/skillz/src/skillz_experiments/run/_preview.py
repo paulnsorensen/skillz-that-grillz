@@ -52,8 +52,9 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
     warnings: list[str] = []
     options = ClaudeOptions() if options is None else options
     scored = _eligible(cases) if cases is not None else []
+    visible = [case for case in scored if case.split != "holdout"] if multi_pass else []
     journey = any(case.journey is not None for case in scored) if cases is not None else _journey(contract, kinds)
-    cap = 0
+    cap = development_cap = 0
     cap_error: CodedError | None = None
     ceiling_calls: int | None = None
     ceiling_seconds: int | None = None
@@ -61,6 +62,8 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         try:
             cap = 0 if journey else raised_cap(planning_call_cap, scored, flag="--planning-call-cap")
             ceiling_calls, ceiling_seconds = ceilings(journey, cap)
+            if multi_pass and cases is not None:
+                development_cap = raised_cap(planning_call_cap, visible, flag="--planning-call-cap")
         except CodedError as error:
             cap_error = error
     inputs: dict[str, object] = {"repeats": DEFAULT_REPEATS if repeats is None else repeats,
@@ -107,9 +110,16 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
     count = sum(case.split == "holdout" for case in scored)
     preflight = preflight_calls(harness)
     if multi_pass:
-        visible = [case for case in scored if case.split != "holdout"]
-        baseline = baseline_plan(contract, visible, options, cap, preflight)
+        baseline = baseline_plan(contract, visible, options, development_cap, preflight)
         preview["development"] = plan_estimate(baseline, 2, 0) | {"trials": 2 * len(visible)}
+        sized = baseline.sized
+        max_calls, max_seconds = ceilings(sized.journey, sized.cap)
+        if sized.calls > max_calls or sized.seconds > max_seconds:
+            preview["unavailable"] = {"estimate": "budget-unapproved"}
+            preview["_failure"] = {"code": "budget-unapproved", "message":
+                                   f"development needs {sized.calls} calls and {sized.seconds} seconds; "
+                                   + f"the cap is {max_calls} calls and {max_seconds} seconds"}
+            return preview
     sizer = Sizer(contract, scored, options, cap, repeats is not None, count, notes, {}, preflight, deferred=multi_pass)
     try:
         sized = sizer.plan(DEFAULT_REPEATS if repeats is None else repeats)

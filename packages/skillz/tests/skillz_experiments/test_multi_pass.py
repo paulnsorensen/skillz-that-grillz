@@ -17,7 +17,7 @@ from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import Stop, run
 from skillz_experiments.run._multi_pass import development_pass
 from skillz_experiments.run._record_fields import record_outcomes
-from test_case_proof_cli import proof_target
+from test_case_proof_cli import SCRIPT, proof_target
 from test_contract import echo_skill, set_contract
 from test_journey_kinds import RUBRIC_B, journey_kind, journeys, tasks
 from test_run_search import MODEL, Search
@@ -172,14 +172,24 @@ def test_tokens_need_quality_and_usage_and_a_separate_budget(
     assert state.invokes > 0 and state.holdout_calls == 0
 
 
-def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
-        tmp_path: Path, capsys: Capture) -> None:
-    target, out = echo_skill(tmp_path), tmp_path / "run"
-    out.mkdir(mode=0o700)
+def _receipt_proof(target: Path) -> dict[str, str]:
     script = ("import json, pathlib\n"
               "event = json.loads(pathlib.Path('trace/events.jsonl').read_text())\n"
               "print(json.dumps({'score': int(event['received'])}))")
     set_contract(target, kinds={"task": {"grader": "exact-json"}, "journey": journey_kind(script, RUBRIC_B)})
+    proof = {side: f"evals/proofs/receipt/{side}" for side in ("pass", "fail")}
+    for side, folder in proof.items():
+        (target / folder / "trace").mkdir(parents=True)
+        (target / folder / "output").mkdir()
+        _ = (target / folder / "trace/events.jsonl").write_text(json.dumps({"received": side == "pass"}))
+    return proof
+
+
+def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
+        tmp_path: Path, capsys: Capture) -> None:
+    target, out = echo_skill(tmp_path), tmp_path / "run"
+    out.mkdir(mode=0o700)
+    proof = _receipt_proof(target)
     chain = journeys("journey", "j", families=6)
     draft = out / DRAFT_NAME
     write(draft, tasks(6) + chain)
@@ -187,11 +197,6 @@ def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
     assert "case-proof-missing" in str(missing) and "review_hash" not in mapping(missing["preview"])
     task_only = mapping(_plan(target, draft, capsys, "--kind", "task")["preview"])
     assert task_only["control_cases"] == 0 and task_only["manual_cases"] == 12 and "review_hash" in task_only
-    proof = {side: f"evals/proofs/receipt/{side}" for side in ("pass", "fail")}
-    for side, folder in proof.items():
-        (target / folder / "trace").mkdir(parents=True)
-        (target / folder / "output").mkdir()
-        _ = (target / folder / "trace/events.jsonl").write_text(json.dumps({"received": side == "pass"}))
     for case in chain:
         case["proof"] = proof
     write(draft, tasks(6) + chain)
@@ -236,6 +241,8 @@ def test_invalid_task_output_is_a_failed_trial_not_an_infrastructure_fault(tmp_p
     ({"scores": {"command": 0.5}}, "fail"),
     ({"criteria": {}}, "unknown"),
     ({"score": 0.9}, "unknown"),
+    ({"scores": {"command": 1, "judge": True}}, "unknown"),
+    ({"score": True}, "unknown"),
     ({"decision_counts": {"fail": 1}}, "fail"),
     ({"criteria": {"scope": {"level": 3}}, "scores": {"command": 1, "judge": 2 / 3}, "score": 2 / 3}, "fail"),
     ({}, "pass"),
@@ -251,3 +258,82 @@ def test_hybrid_uses_required_grades_and_receipts_on_each_attempt(
     assert report["trials"] == {"rewrite": ["pass", verdict]}
     if verdict == "pass":
         assert report["next"] == "development-complete"
+
+
+def test_review_binds_the_proofs_staged_before_the_grader_changes_them(tmp_path: Path, capsys: Capture) -> None:
+    target, draft = proof_target(tmp_path)
+    cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
+    original = target / "evals/proofs/a-0/pass/output/answer.txt"
+    _ = original.with_name("change-original").write_text("")
+    other = target / "evals/proofs/a-1/pass/output/answer.txt"
+    _ = other.write_text("pass")
+    for case in cases[2:]:
+        case["proof"] = cases[1]["proof"]
+    write(draft, cases)
+    executions = tmp_path / "executions"
+    gate = target / "evals/gates/check.py"
+    _ = gate.write_text(SCRIPT + f"with Path({str(executions)!r}).open('a') as log:\n"
+                        + "    log.write('scored\\n')\n"
+                        + "if Path('output/change-original').exists():\n"
+                        + f"    Path({str(original)!r}).write_text('bad')\n")
+    reviewed = mapping(_plan(target, draft, capsys)["preview"])
+    assert original.read_text() == "bad"
+    scored = executions.read_text().splitlines()
+    out = tmp_path / "run"
+    out.mkdir(mode=0o700)
+    write(out / DRAFT_NAME, cases)
+    with pytest.raises(CodedError) as refused:
+        _ = run(target, out, MODEL, review=(str(reviewed["review_hash"]), CaseProofs.review_hash))
+    assert refused.value.code == "review-changed"
+    assert executions.read_text().splitlines() == scored
+    assert not (out / "run.json").exists()
+
+
+@pytest.mark.parametrize(("families", "seconds", "fits"), [(55, None, False), (10, "600", False), (6, "600", True)])
+def test_review_checks_development_budget_before_search(tmp_path: Path, make_target: Maker, write_draft: Drafter,
+                                                      capsys: Capture, families: int, seconds: str | None,
+                                                      fits: bool) -> None:
+    if seconds is None:
+        target, out = make_target(tmp_path), tmp_path / "run"
+        _ = write_draft(out, families=families)
+        draft = out / DRAFT_NAME
+        args: tuple[str, ...] = ()
+    else:
+        target, draft = proof_target(tmp_path)
+        (target / "evals/evals.json").unlink()
+        cases = tasks(families)
+        for case in cases:
+            case["proof"] = {"pass": "evals/proofs/a-0/pass", "fail": "evals/proofs/a-0/fail"}
+        write(draft, cases)
+        args = ("--sandbox-seconds", seconds, "--repeats", "100")
+    report = _plan(target, draft, capsys, *args, success=fits)
+    preview = mapping(report["preview"])
+    assert ("review_hash" in preview) is fits
+    assert preview["estimate"] is None
+    development = mapping(preview["development"])
+    limits = mapping(preview["inputs"])
+    assert (int(str(development["calls"])) > int(str(limits["effective_ceiling_calls"]))) is (seconds is None)
+    assert (int(str(development["seconds"])) > int(str(limits["effective_ceiling_seconds"]))) is (
+        seconds is not None and not fits)
+    if not fits:
+        assert "budget-unapproved" in str(report["findings"])
+
+
+@pytest.mark.parametrize(("cap", "error"), [(None, "budget-unapproved"), ("400", None), ("1001", "budget-cap-exceeded")])
+def test_review_sizes_development_without_the_holdout_journey(
+        tmp_path: Path, capsys: Capture, cap: str | None, error: str | None) -> None:
+    target = echo_skill(tmp_path)
+    proof = _receipt_proof(target)
+    journey = journeys("journey", "j", families=1, size=1)[0] | {"family": "t2", "proof": proof}
+    draft = tmp_path / DRAFT_NAME
+    write(draft, tasks(75) + [journey])
+    args = () if cap is None else ("--planning-call-cap", cap)
+    report = _plan(target, draft, capsys, "--edit", "prose", *args, success=error is None)
+    preview = mapping(report["preview"])
+    assert ("review_hash" in preview) is (error is None)
+    assert mapping(preview["inputs"])["effective_ceiling_calls"] == 1000
+    if error is not None:
+        assert mapping(preview["unavailable"])["estimate"] == error
+    else:
+        assert mapping(preview["development"])["calls"] == 294
+        assert mapping(preview["estimate"])["calls"] == 1000
