@@ -95,6 +95,7 @@ class _Baseline:
             reason = "case-changed"
         scores = (_previous_journey_scores(row["journey_scores"], draft if matches else None)
                   if "journey_scores" in row else None)
+        observations = observation_keys(row) if "observations" in row else None
         if reason:
             if regrade is not None:
                 raise ValueError(f"cannot regrade: {reason}")
@@ -102,8 +103,8 @@ class _Baseline:
         result: dict[str, object] = {"split": split, "status": "recorded", "previous_scores": row["scores"]}
         if draft.journey is not None and scores is not None:
             result["previous_journey_scores"] = scores
-        if "observations" in row:
-            result["observations"] = observation_keys(row)
+        if observations is not None:
+            result["observations"] = observations
         if regrade is not None:
             result["regrade"] = score_observation(self.root, self.index, row, draft, regrade)
         return result

@@ -115,9 +115,19 @@ def test_mixed_history_checks_all_selected_rows_before_running_a_grader(tmp_path
     score = {"required_levels": {"receipt": 4}, "required_progress": 1, "conformance": "pass", "strict_score": 1}
     if mode != "proof-order":
         rows["send"]["journey_scores"] = [score, score]
-        write(tmp_path / DEVELOPMENT, index)
-        selected = mapping(check_draft(target, draft, *args, "--kind", "journey")["cases"])
-        assert mapping(mapping(selected["send"])["baseline"]) == {"split": "train", "status": mode}
+        key = "a" * 64
+        for observations in ([None, None], [key, None]):
+            rows["send"]["observations"] = observations
+            write(tmp_path / DEVELOPMENT, index)
+            selected = mapping(check_draft(target, draft, *args, "--kind", "journey")["cases"])
+            assert mapping(mapping(selected["send"])["baseline"]) == {"split": "train", "status": mode}
+        for malformed, error in (([None], "two development observation slots"), ([key, key], "duplicate observation key")):
+            rows["send"]["observations"] = malformed
+            write(tmp_path / DEVELOPMENT, index)
+            rejected = check_draft(target, draft, *args, "--check-proofs", "--kind", "task", "--kind", "journey", code=1)
+            assert not marker.exists()
+            assert error in str(rejected["error"])
+        del rows["send"]["observations"]
     invalid_grade = mode == "skill-or-companion-changed"
     rows["send"]["journey_scores"] = [score, score | {"strict_score": 2}] if invalid_grade else []
     write(tmp_path / DEVELOPMENT, index)
