@@ -42,8 +42,11 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
                 calls[identifier] = {"turn": turn, "tool": block.get("name"), "input": block.get("input"),
                                      "output": None, "error": None}
                 steps.append(calls[identifier])
-            elif kind == "tool_result" and isinstance(answered := block.get("tool_use_id"), str) and answered in calls:
-                calls[answered] |= {"output": _text(block.get("content")), "error": block.get("is_error") is True}
+            elif kind == "tool_result" and event.get("type") == "user":
+                answered = block.get("tool_use_id")
+                error = block.get("is_error", False)
+                if isinstance(answered, str) and answered in calls and isinstance(error, bool):
+                    calls[answered] |= {"output": _text(block.get("content")), "error": error}
     return steps
 
 

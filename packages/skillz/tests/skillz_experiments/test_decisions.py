@@ -2,11 +2,19 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
+from test_graders import JOURNEY_GATE, FakeJudge, SandboxedTask, journey_case, journey_contract
 
-from skillz_experiments.harness._steps import claude_steps
+from skillz_experiments._candidate import Candidate
+from skillz_experiments._cases import Case
+from skillz_experiments.evaluation import CheckMemo, evaluate
+from skillz_experiments.harness._steps import claude_steps, journey_steps
 from skillz_experiments.run._decisions import decision_receipts
+from skillz_experiments.run._observations import recording
+from skillz_experiments.run._record_fields import journey_scores
 
 _DECISION: dict[str, object] = {
     "decision_id": "sales-1",
@@ -104,6 +112,38 @@ def test_malformed_unrelated_denied_and_unanswered_calls_do_not_prove_delivery(
     receipt, = _report({"type": "result"}, *_skill(args=args, error=error))
     assert receipt["status"] == "unknown"
     assert receipt["delivery_turn"] is None
+
+
+@pytest.mark.parametrize(("role", "fields", "verdict"), [
+    pytest.param("assistant", {"is_error": False}, "unknown", id="self-reported"),
+    pytest.param("user", {"is_error": "true"}, "unknown", id="string"),
+    pytest.param("user", {"is_error": 0}, "unknown", id="integer"),
+    pytest.param("user", {"is_error": None}, "unknown", id="null"),
+    pytest.param("user", {"tool_use_id": "other"}, "unknown", id="wrong-call"),
+    pytest.param("user", {"is_error": False}, "pass", id="success"),
+    pytest.param("user", {}, "pass", id="omitted-flag"),
+])
+def test_handoff_requires_a_matching_user_result_even_with_full_grades(
+    tmp_path: Path, role: str, fields: dict[str, object], verdict: str,
+) -> None:
+    result = {"type": "tool_result", "tool_use_id": "skill-1", "content": "Skill loaded", **fields}
+    events = [{"type": "result"}, *_skill(error=None), {"type": role, "message": {"content": [result]}}]
+
+    class Handoff(SandboxedTask):
+        def converse(self, request: str, candidate: Candidate, case: Case, holdout: bool,
+                     simulate: object) -> dict[str, object]:
+            del simulate
+            return self.invoke(request, candidate, case, holdout=holdout) | {
+                "transcript": _TRANSCRIPT, "raw_events": events}
+
+    case, candidate = journey_case(tmp_path, journey_contract(JOURNEY_GATE))
+    case = replace(case, request=_TRANSCRIPT[0]["text"], expected={"criteria": [
+        {"id": "scope", "text": "THE handoff SHALL preserve the decision.", "must": True}]})
+    with recording(tmp_path, {"plan_mode": "baseline"}, case, 0, False) as observed:
+        row = evaluate(Handoff(), FakeJudge(4), candidate, case, checks=CheckMemo(), steps=journey_steps("claude"))
+    assert row["score"] == 1.0
+    assert journey_scores(case, row | observed)["conformance"] == verdict
+    assert observed == {"decision_counts": {verdict: 1}}
 
 
 def test_assistant_claims_are_not_user_approval_or_proof_of_transfer() -> None:
