@@ -19,7 +19,7 @@ from skillz_experiments._budget import (
 )
 from skillz_experiments._candidate import NEW_CLI, WEDGE_PREFIX
 from skillz_experiments._cases import Case, CodedError, Split
-from skillz_experiments._contract import Contract
+from skillz_experiments._contract import LOCATION, Contract
 from skillz_experiments._intake import IntakeCase
 from skillz_experiments.run._wedge_targets import TargetPlan, mcp_text, never_editable
 from skillz_experiments.harness import ClaudeOptions, Configuration
@@ -263,10 +263,8 @@ def scored_kinds(contract: Contract, requested: Sequence[str] = (), *,
                  include_implicit_journeys: bool = False) -> tuple[str, ...]:
     """Return the scored kinds: the `--kind` selection, else the contract default.
 
-    Stop on an undeclared kind and on an audit-graded kind: intake never reviews labels, so no case is eligible.
-    Stop when the selection names more than one kind without the journey grader: every draft task case takes one
-    grading kind, so a second such kind would never score as itself.
-    Include implicit journey kinds only when the caller opts in and --kind was omitted.
+    Intake cannot score undeclared or audit kinds. Each task case takes at most one non-journey kind.
+    Include implicit journey kinds only when the caller opts in and omits --kind.
     """
     chosen = tuple(dict.fromkeys(requested)) or _default_kinds(contract)
     plain = [kind for kind in chosen if kind in contract.kinds and kind not in contract.journey_kinds()]
@@ -275,6 +273,9 @@ def scored_kinds(contract: Contract, requested: Sequence[str] = (), *,
                          + "that does not use the journey grader")
     for kind in chosen:
         if kind not in contract.kinds:
+            if contract.source == "intake":
+                hint = " `scaffold --target SKILL` writes a draft for review." if kind == "journey" else ""
+                raise CodedError("contract-kinds", f"--kind {kind}: no {LOCATION}. The default scores only task.{hint}")
             raise CodedError("contract-kinds", f"--kind {kind} names no declared kind; "
                              + f"the contract declares {', '.join(sorted(contract.kinds))}")
         # Audit grading is internal and deferred: it will ship with activation grading for trigger and near-miss cases (`_intake.py`).
