@@ -14,6 +14,7 @@ from skillz_experiments.evaluation._scoring import executed, grade, usage, witne
 from skillz_experiments._budget import Budget
 from skillz_experiments._protocol import LEDGER_KEY
 from skillz_experiments._redact import redact
+from skillz_experiments.evaluation._evidence import judge_evidence, observe_decisions
 from skillz_experiments.evaluation._memo import Checker, CheckMemo
 from skillz_experiments.evaluation._trace import judge_trace
 
@@ -241,13 +242,7 @@ def _evaluate_audit(judge_transport: _Responder, case: Case, result: dict[str, o
 def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contract, case: Case, result: dict[str, object],
                      answer: dict[str, object], files: dict[str, str] | None, *, holdout: bool,
                      journey: dict[str, object] | None = None) -> dict[str, object]:
-    """Score a command, judge, hybrid, or journey kind. A failed hybrid or journey gate or a failed capture skips the judge.
-
-    A journey gate also sees the raw events in `trace/events.jsonl`, and its judge also sees the brief and the transcript.
-    A command score below 1 and a failed capture record their redacted failure text as `gate_diagnostic`.
-    A command score below 1 also records the stdout tail length of that text as `gate_stdout_chars`.
-    A gate that reaches the sandbox time limit or exits 0 with an invalid score also records `gate_fault`.
-    """
+    """Score a judged or command kind, with the raw journey trace available only to its command gate."""
     grader = rules.grader(case.kind)
     scores: dict[str, object] = {}
     result["scores"] = scores
@@ -267,6 +262,8 @@ def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contr
             result["status"] = "gate-failed"
             return result
     if grader.type in ("judge", "hybrid", "journey"):
+        if not holdout and scores.get("command") == 1:
+            observe_decisions(case, journey)
         attachments: dict[str, bytes] | None = None
         if grader.capture:
             try:
@@ -277,8 +274,11 @@ def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contr
                                "gate_diagnostic": redact(str(error))[-_graders.DIAGNOSTIC_LIMIT:]})
                 return result
             result["capture_files"] = sorted(attachments)
+        retain = (judge_evidence(case, journey) if not holdout and not grader.capture and scores.get("command") == 1
+                  else None)
         score, verdicts, judge = _graders.judge(judge_transport, grader, case, answer.get("result_json"), files,
-                                                attachments, holdout=holdout, journey=_judge_data(case, journey))
+                                                attachments, holdout=holdout, journey=_judge_data(case, journey),
+                                                retain=retain)
         scores["judge"] = result["score"] = score
         result["criteria"] = {name: {"level": verdict.level, "reason": verdict.reason, "met": verdict.level == MET_LEVEL}
                               for name, verdict in verdicts.items()}

@@ -259,12 +259,14 @@ def _default_kinds(contract: Contract) -> tuple[str, ...]:
                      + "name the scored kinds with `--kind KIND` (repeat the flag for more)")
 
 
-def scored_kinds(contract: Contract, requested: Sequence[str] = ()) -> tuple[str, ...]:
+def scored_kinds(contract: Contract, requested: Sequence[str] = (), *,
+                 include_implicit_journeys: bool = False) -> tuple[str, ...]:
     """Return the scored kinds: the `--kind` selection, else the contract default.
 
     Stop on an undeclared kind and on an audit-graded kind: intake never reviews labels, so no case is eligible.
     Stop when the selection names more than one kind without the journey grader: every draft task case takes one
     grading kind, so a second such kind would never score as itself.
+    Include implicit journey kinds only when the caller opts in and --kind was omitted.
     """
     chosen = tuple(dict.fromkeys(requested)) or _default_kinds(contract)
     plain = [kind for kind in chosen if kind in contract.kinds and kind not in contract.journey_kinds()]
@@ -279,6 +281,8 @@ def scored_kinds(contract: Contract, requested: Sequence[str] = ()) -> tuple[str
         if contract.kinds[kind].type == "audit":
             raise CodedError("contract-audit-unsupported", f"the scored kind {kind!r} uses the audit grader; "
                              + "run does not support audit-graded kinds yet")
+    if include_implicit_journeys and not requested:
+        return tuple(dict.fromkeys((*chosen, *contract.journey_kinds())))
     return chosen
 
 

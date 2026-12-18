@@ -163,6 +163,12 @@ class FreeEdit:
     skeleton: Candidate
     seed: Candidate
 
+    @property
+    def target_hash(self) -> str:
+        """Fingerprint the local inputs before settling dependencies or sealing the built seed."""
+        return Candidate(self.skeleton.files | self.wedge.sources, (),
+                         frozen=self.skeleton.frozen | self.wedge.frozen).identity
+
 
 def plan_edit(target: Path, contract: Contract, edit: Edit | None, warnings: list[str] | None = None,
               stage: list[str] | None = None, skeleton: Candidate | None = None) -> FreeEdit:

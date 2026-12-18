@@ -10,7 +10,7 @@ import pytest
 from skillz_experiments._cases import Fixture, Journey
 from skillz_experiments._intake import DraftCase
 from skillz_experiments.proof._git_forms import git_form_findings
-from test_case_proof_cli import _target, _validate  # pyright: ignore[reportPrivateUsage]
+from test_case_proof_cli import _validate, proof_target  # pyright: ignore[reportPrivateUsage]
 
 CODES = ("sandbox-git-config", "sandbox-git-hooks", "sandbox-git-add-all")
 FAILING = ("git init -q -b main\ngit config user.email fixture@example.com\n"
@@ -36,7 +36,7 @@ def _codes(case: DraftCase) -> list[str]:
 @pytest.mark.ac("gh-717:AC-4")
 @pytest.mark.ac("gh-717:AC-5")
 def test_packaged_validate_warns_with_a_remedy_and_keeps_the_contract_valid(tmp_path: Path) -> None:
-    target, draft = _target(tmp_path)
+    target, draft = proof_target(tmp_path)
     _ = (target / "evals/proofs/a-1/pass/output/answer.txt").write_text("pass\n")
     cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
     cast(dict[str, str], cases[3]["files"])["restore-repo.sh"] = FAILING

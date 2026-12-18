@@ -1,9 +1,9 @@
 ---
 name: skillz
 description: >
-  Add, improve, audit, wedge, or autoimprove a skill. Improve and audit also accept a
+  Add, improve, audit, test, wedge, or autoimprove a skill. Improve and audit also accept a
   sub-agent definition. The result runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts.
-  Use for /skillz <add|improve|audit|wedge|autoimprove>, "improve this skill",
+  Use for /skillz <add|improve|audit|test|wedge|autoimprove>, "improve this skill",
   "autoimprove this skill",
   "optimize this skill", "tighten this skill",
   "audit this agent", "new skill for X", "skill not triggering", "fix
@@ -12,7 +12,7 @@ description: >
   CLAUDE.md or system-prompt edits, or for code changes that a cheese
   pipeline skill owns.
 disable-model-invocation: true
-argument-hint: "<add|improve|audit|wedge|autoimprove> [<path>|<name>]"
+argument-hint: "<add|improve|audit|test|wedge|autoimprove> [<path>|<name>]"
 license: MIT
 metadata:
   author: paulnsorensen
@@ -21,7 +21,7 @@ metadata:
 
 # skillz
 
-Add, improve, audit, wedge, and autoimprove skills.
+Add, improve, audit, test, wedge, and autoimprove skills.
 Improve and audit also accept agent definitions.
 The product is a **predictable** definition: the same process on every run and on every harness.
 Every lens asks one question of each line: *does this make the run more predictable, or is it sediment?*
@@ -40,11 +40,13 @@ Ask for a target when the mode requires one.
 | `improve <path>` | `optimize`, `tighten` | a `SKILL.md` or agent file | yes, unless it reuses a current audit | the analytics cache; the target after approval | approved fixes + residual findings |
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
+| `test <path>` | none | a skill directory and a case draft | no | none by default; trusted local graders only on request | case checks and earlier development scores, not a new trial |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 
 `audit` never modifies the target. The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
 `references/analytics-ceremony.md` has the details. Skip Usage and the raw-log fallback write no cache.
 
+For `test`, follow `references/development-test.md` instead of the shared protocol. Never start `autoimprove` from `test`.
 For `autoimprove`, use `references/experiments.md` only for case authoring and technical details.
 Follow `references/autoimprove-run.md` for approvals, execution, and reports. It replaces the older run procedure and the shared audit protocol.
 Before you write or check `evals/evals.json`, `evals/journeys.json`, or `evals/autoimprove.json`, read `references/eval-formats.md`.
@@ -194,6 +196,7 @@ Follow `references/offload.md`; its steps are Find, Contract, Implement, Deliver
    Combine outstanding requests in one question. Wait for the answers before writing.
 4. Run Implement, Deliver, and Wire for each selected candidate.
    Read `references/fromargs.md` before writing a fromargs handler.
+   For one new command, use `python3 -I "$SKILLZ/scripts/fromargs.pyz" init OUT.py [--handler FILE.py]`.
    Read `references/wedge-packaging.md` before you wedge a CLI.
 5. Run the prose check on the target `SKILL.md`. Then run the repo's quality gate.
 6. Run the repo's deploy step when a sync distributes the target, as improve step 7 does.
@@ -251,9 +254,9 @@ Read on demand:
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
 - `references/offload.md` — `wedge` runs, or `improve` implements an approved offload.
-- `references/fromargs.md` — an offload writes a fromargs CLI.
+- `references/fromargs.md` — use `scripts/fromargs.pyz init` to start a Python command or wrap one typed function.
 - `references/wedge-packaging.md` — before an offload wedges a CLI; the builder is `scripts/wedge.pyz`.
-- `assets/records.py`, `assets/wedge.toml` — the CLI and manifest templates that an offload copies.
+- `assets/records.py`, `assets/wedge.toml` — a subcommand example and the packaging manifest template.
 - `evals/evals.json` — pressure scenarios; use them when you change the offload procedure.
 - `references/progressive-disclosure.md` — Information hierarchy fires.
 - `references/description-optimization.md` — Invocation fires.

@@ -1,6 +1,6 @@
 # Candidate Selection Strategies
 
-The GEPA team's guide on the `main` branch, verified 2026-12-03, describes how GEPA picks the parent of each proposal and how objective scores enter that choice.
+The GEPA team's guide, checked on `main` on 2026-12-03 and at version 0.1.4 on 2026-12-14, explains how GEPA chooses which candidate to edit next.[^1]
 Canonical source: [Candidate Selection Strategies](https://github.com/gepa-ai/gepa/blob/main/docs/docs/guides/candidate-selection.md)
 
 ## Objective scores in the Candidate Selection Strategies guide
@@ -19,8 +19,14 @@ For a few objectives, the guide suggests a custom `NonDominatedSelector` that ke
 
 ## Skillz relevance and limits of the candidate selection guide
 
-The guide is the `main` documentation, not a versioned page for GEPA 0.1.4. The installed 0.1.4 source agrees on the frontier types and the `"scores"` key.
-The guide describes parent selection only. Acceptance and the final candidate use the scalar score, as the DSPy GEPA overview states.
+The [GEPA 0.1.4 guide](https://github.com/gepa-ai/gepa/blob/v0.1.4/docs/docs/guides/candidate-selection.md) also describes the Pareto selector as a way to choose a parent for mutation.
+This is not a rule for accepting the proposed change or for shipping a patch.[^1]
+The installed 0.1.4 source agrees with the main guide on the frontier types and the `"scores"` key.
+In GEPA's own quality search, the scalar score governs acceptance and final ranking; that is distinct from parent selection.
+In skillz, [validation and the independent test](../research/choosing-an-optimizer-for-skillz-journeys.md) are separate decisions outside the parent selector.[^2]
 See [the multi-objective research page](../research/gepa-multi-objective-search.md) for the effect on the skillz token objective.
 
-_Source: https://github.com/gepa-ai/gepa/blob/main/docs/docs/guides/candidate-selection.md · Updated: 2026-12-03_
+[^1]: GEPA, [Candidate Selection Strategies, version 0.1.4](https://github.com/gepa-ai/gepa/blob/v0.1.4/docs/docs/guides/candidate-selection.md), introduction and built-in strategies.
+[^2]: `packages/skillz/src/skillz_experiments/search/_engine.py:223-243` and `packages/skillz/src/skillz_experiments/run/_leaderboard.py:47-104`.
+
+_Source: https://github.com/gepa-ai/gepa/blob/main/docs/docs/guides/candidate-selection.md and version 0.1.4 · Updated: 2026-12-14_

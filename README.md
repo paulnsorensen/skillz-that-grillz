@@ -45,6 +45,7 @@ your agent harness:
 /skillz audit skills/my-skill/SKILL.md       # report only; never edits the target
 /skillz improve skills/my-skill/SKILL.md     # shows every finding, then asks what to apply
 /skillz wedge skills/my-skill/SKILL.md       # move repeated work into a tested CLI
+/skillz test skills/my-skill                 # check a draft case without a model call
 /skillz autoimprove skills/my-skill          # compare candidate edits on paired holdouts
 ```
 
@@ -115,6 +116,7 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
 | `improve <path>` | Reuses or runs an audit, shows every finding, and applies only the ones that you approve. Also accepts `optimize` and `tighten`. |
 | `audit <path>` | Scores a skill or sub-agent file against the rubric and reports calibrated findings. It never modifies the target. |
 | `wedge <path>` | Finds fixed computation, writes a behavior contract for each candidate, and builds the ones that you select as `fromargs` CLIs. |
+| `test <path>` | [Checks a development case](skills/skillz/references/development-test.md) or compares it with recorded trials. No model call or search. |
 | `autoimprove <path>` | Compares candidate edits on paired holdouts through isolated harness runs. Exports a private patch. Also accepts `experiment`. |
 
 ## Requirements
@@ -135,7 +137,7 @@ No MCP server and no source checkout are needed.
 
 | Skill path | Command | Purpose |
 | --- | --- | --- |
-| `skills/skillz/SKILL.md` | `/skillz` | Add, improve, audit, wedge, or autoimprove a skill or sub-agent definition. It scores the target against 13 core lenses plus an optional Usage lens, so it runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts. |
+| `skills/skillz/SKILL.md` | `/skillz` | Add, improve, audit, test, wedge, or autoimprove a skill or sub-agent definition. It scores the target against 13 core lenses plus an optional Usage lens, so it runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts. |
 
 This repo no longer publishes other skills. See the [changelog](CHANGELOG.md#unreleased) for where they went.
 
