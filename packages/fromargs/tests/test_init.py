@@ -148,6 +148,28 @@ def test_valid_handler_variants_run(tmp_path: Path, source: bytes, capsys: pytes
     assert run.returncode == 0 and json.loads(run.stdout) == "brie", run.stderr
 
 
+@pytest.mark.parametrize(("prefix", "needs_import"), [
+    ("from __future__ import annotations\n# page\u2028import fromargs\n", True),
+    ("import fromargs as fa\n", True),
+    ("from fromargs import App\n", True),
+    ("import fromargs as fromargs\n", False),
+    ("import json, fromargs\n", False),
+    ("import fromargs._cli\n", False),
+], ids=["fake-import", "other-alias", "from-import", "package-alias", "combined", "submodule"])
+def test_generated_command_binds_fromargs(
+    tmp_path: Path, prefix: str, needs_import: bool, capsys: pytest.CaptureFixture[str],
+) -> None:
+    handler, out = tmp_path / "src.py", tmp_path / "echo_value.py"
+    _ = handler.write_bytes(prefix.encode() + _ECHO)
+    assert main(["init", str(out), "--handler", str(handler)]) == 0, capsys.readouterr().err
+    run = subprocess.run([sys.executable, str(out), "Ana"], cwd=tmp_path,
+                         capture_output=True, text=True, timeout=15)
+    assert run.returncode == 0 and json.loads(run.stdout) == "Ana", run.stderr
+    generated = out.read_text(encoding="utf-8")
+    assert prefix in generated
+    assert ("\nimport fromargs\n" in generated) == needs_import
+
+
 @pytest.mark.parametrize("data", [b"#" * (256 * 1024 + 1), b"\xff"], ids=["oversize", "encoding"])
 def test_invalid_source_bytes(tmp_path: Path, data: bytes, capsys: pytest.CaptureFixture[str]) -> None:
     handler, out = tmp_path / "src.py", tmp_path / "tool.py"

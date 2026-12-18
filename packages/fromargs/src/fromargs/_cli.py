@@ -56,17 +56,20 @@ _RESERVED = frozenset({"app", "fromargs", "main"})
 _METADATA = re.compile(r"^# ///( [a-zA-Z0-9-]+)?\r?$", re.MULTILINE)
 
 
-def _bound(statement: ast.Import | ast.ImportFrom) -> set[str]:
-    """Return the names an import binds, except the `fromargs` package itself."""
+def _bound(statement: ast.Import | ast.ImportFrom) -> tuple[set[str], bool]:
+    """Return other bound names and whether the import binds the fromargs package."""
     if isinstance(statement, ast.ImportFrom):
-        return {alias.asname or alias.name for alias in statement.names}
+        return {alias.asname or alias.name for alias in statement.names}, False
     names: set[str] = set()
+    binds_fromargs = False
     for alias in statement.names:
         name = alias.asname or alias.name.split(".")[0]
-        # `import fromargs`, `import fromargs.sub` and `import fromargs as fromargs` bind the package.
-        if name != "fromargs" or (alias.asname and alias.name != "fromargs"):
+        # A dotted import without an alias binds the top-level package.
+        if name == "fromargs" and (not alias.asname or alias.name == "fromargs"):
+            binds_fromargs = True
+        else:
             names.add(name)
-    return names
+    return names, binds_fromargs
 
 
 def _handler(path: Path) -> str:
@@ -88,6 +91,7 @@ def _render(source: str, name: str, limit: int | None) -> str:
         raise ValueError("expected imports followed by one undecorated def")
     imports: set[str] = set()
     bound = {fn.name}
+    has_fromargs = False
     for statement in body[:-1]:
         if isinstance(statement, ast.Import):
             imports.update(alias.name.split(".")[0] for alias in statement.names)
@@ -95,7 +99,9 @@ def _render(source: str, name: str, limit: int | None) -> str:
             imports.add(statement.module.split(".")[0])
         else:
             raise ValueError("only imports may precede the handler")
-        bound |= _bound(statement)
+        names, binds_fromargs = _bound(statement)
+        bound |= names
+        has_fromargs |= binds_fromargs
     if bound & _RESERVED:
         raise ValueError("the generated command reserves app, fromargs and main")
     if unknown := imports - sys.stdlib_module_names - {"fromargs"}:
@@ -110,7 +116,7 @@ def _render(source: str, name: str, limit: int | None) -> str:
     lines = io.StringIO(source, newline="").readlines()
     prefix = "".join(lines[:fn.lineno - 1]).rstrip()
     handler = "".join(lines[fn.lineno - 1:]).rstrip()
-    if "import fromargs" not in prefix.splitlines():
+    if not has_fromargs:
         prefix += "\nimport fromargs"
     decorator = "@app.default" if limit is None else f"@app.default(limit={limit})"
     return _HEADER + prefix.lstrip() + f'\n\napp = fromargs.App("{name}")\n\n\n{decorator}\n' + handler + "\n" + _ENTRY
