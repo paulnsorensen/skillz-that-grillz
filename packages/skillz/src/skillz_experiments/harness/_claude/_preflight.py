@@ -6,6 +6,7 @@ and `_check_memory`, and the public `late` and `inventory`.
 # pyright: reportImportCycles=false
 from __future__ import annotations
 
+import os
 import secrets
 import shutil
 import sys
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
 
 
 LISTENER_REACHED = "network isolation failed: the runner-owned listener accepted a connection from the Bash probe"
+_SOCAT_PATH_LIMIT = 108  # Bytes in a Linux Unix socket address, not characters.
 
 # The private file in the run directory that holds the tool transcript of a failed live preflight.
 PREFLIGHT_TRANSCRIPT = "preflight.events.json"
@@ -103,11 +105,25 @@ def _leak(reason: str | None) -> CodedError | None:
     return None if reason is None else preflight_leak(reason)
 
 
+def _check_bridge_paths(workspace: Path) -> None:
+    # Claude Code 2.1.352 puts both bridges in the child's TMPDIR with a 16-digit hex suffix.
+    # They start even when the runner's separate Unix socket probe is off.
+    for bridge in ("http", "socks"):
+        path = workspace / "tmp" / f"claude-{bridge}-0123456789abcdef.sock"
+        size = len(os.fsencode(path))
+        if size > _SOCAT_PATH_LIMIT:
+            raise SandboxUnavailable(
+                f"the {bridge.upper()} bridge socket path is {size} bytes; socat allows at most {_SOCAT_PATH_LIMIT} bytes",
+                "set TMPDIR to a shorter private directory made with `mktemp -d /var/tmp/skillz.XXXXXXXX` and retry")
+
+
 def probe_sandbox(claude: ClaudeCode, workspace: Path, sealed: Path) -> None:
-    """Run the free sandbox probe in `workspace`. Raise when a host tool is missing or the probe reports a leak."""
+    """Check the host tools and bridge paths, then run the free sandbox probe in `workspace`."""
     for name, found, fix in host_tools():
         if not found:
             raise SandboxUnavailable(f"{name} is missing, and the Claude Code sandbox needs it", fix)
+        if name == "socat":
+            _check_bridge_paths(workspace)
     with listening() as port:
         script = probe(workspace, sealed, Path(__file__).resolve(), port, link=LINK)
         try:
