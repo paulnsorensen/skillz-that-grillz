@@ -224,7 +224,8 @@ Normal run loading does not reject a case for malformed proof metadata.
 Both static checks inspect metadata only. They do not read proof trees or run graders.
 
 Each referenced directory may hold only an `output/` tree with UTF-8 text files.
-An empty `output/` tree is valid.
+An empty `output/` tree is valid. Proof checks and run grading both give the grader an empty `output/` directory when no output files remain.
+A task result that omits `output_files` is still an error for a command grader.
 A journey proof must also hold `trace/events.jsonl`; an empty trace is valid.
 An ordinary proof must not hold a `trace/` tree.
 No other fixture-root entry is valid.

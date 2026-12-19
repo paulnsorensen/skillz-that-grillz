@@ -83,6 +83,7 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         "seconds_by_role": record.get("seconds_by_role"),
         "usage_by_role": usage_by_role(record),
     } | _diagnostics(measured, seed)
+    trials: dict[str, list[str]] = {}
     if "passes" in record:
         report["passes"] = record["passes"]
         trials = cast(dict[str, list[str]], mapping(record["passes"])["trials"])
@@ -95,7 +96,13 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         name = case.identifier
         row: dict[str, object] = {"key": development_key(case), "split": case.split, "scores": scores[name]}
         if case.journey is not None:
-            row["journey_scores"] = [journey_scores(case, item) for item in measured[name]]
+            grades = [journey_scores(case, item) for item in measured[name]]
+            # A failed load ends a reviewed trial before grading. Missing grades cannot establish a pass.
+            if name in trials:
+                for grade, verdict in zip(grades, trials[name], strict=True):
+                    if verdict == "fail":
+                        grade["conformance"] = verdict
+            row["journey_scores"] = grades
             if any("observation" in item for item in measured[name]):
                 row["observations"] = [item.get("observation") for item in measured[name]]
         development[name] = row

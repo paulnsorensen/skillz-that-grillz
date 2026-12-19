@@ -14,6 +14,9 @@ Report missing sides by kind. A successful assessment is not a successful trial.
 Check setup before spending. `case-fixture-claude-config` flags a possible shell write to `$HOME/.config`, read-only on Claude Code for Linux.
 The check scans direct redirects in `.sh` and `.bash` inputs. It never runs them. Silence does not prove setup works.
 Verify the starting files and diff under the intended restrictions. Fix the fixture, not the sandbox.
+For a Git fixture, compare `git ls-files --stage` and `git status --porcelain --untracked-files=all` with the intended starting state.
+Include the installed skill directories in the rehearsal. A matching diff can still hide extra untracked files.
+In a disposable repository at the workspace root, use `.git/info/exclude` for `/.agents/` or `/.claude/` only when the runner owns the entire directory.
 
 ## Check the grader
 
