@@ -1,13 +1,14 @@
 """Read one named development observation. Never consult run.json or re-run a model."""
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from pathlib import Path
 from typing import cast
 
 from skillz_experiments import _graders
-from skillz_experiments._cases import Case, case_criteria, digest, loads_untrusted, mapping
+from skillz_experiments._cases import MET_LEVEL, Case, Criterion, case_criteria, digest, loads_untrusted, mapping
 from skillz_experiments._records import conformance, development_key, read_text, required_progress
 
 
@@ -23,6 +24,20 @@ def observation_keys(row: dict[str, object]) -> list[str | None]:
     if keys[0] and keys[0] == keys[1]:
         raise ValueError("duplicate observation key")
     return keys
+
+
+def within_score_bounds(criteria: tuple[Criterion, ...] | None, required: dict[str, int], score: float) -> bool:
+    """Bound a judged score without assuming the missing optional grades."""
+    if criteria is None:
+        # A changed case tells us nothing about the original number of optional criteria.
+        weakest = min(required.values())
+        if weakest <= 2:
+            return score == 0
+        return score > 0 and (score < 1 or weakest == MET_LEVEL)
+    low, high = (_graders.score_levels(criteria, {c.id: required.get(c.id, optional) for c in criteria})
+                 for optional in (1, MET_LEVEL))
+    # Python versions can round the sum differently. Keep the zero bound exact.
+    return low <= score <= high or math.isclose(score, low) or math.isclose(score, high)
 
 
 def _levels(given: dict[str, object], ids: tuple[str, ...]) -> dict[str, int]:

@@ -126,19 +126,57 @@ def test_inconsistent_journey_history_stops_before_proofs(tmp_path: Path, change
 
 
 @pytest.mark.ac("gh-819:AC-2")
-@pytest.mark.parametrize("graded", [False, True])
-def test_history_keeps_failures_and_unknowns_with_missing_or_full_grades(tmp_path: Path, graded: bool) -> None:
-    if graded:
+@pytest.mark.parametrize(("levels", "score", "forged", "changed"), [
+    ((4, 4, 4, 1), 0.75, 0.0, False),
+    ((4, 4, 4, 1), 0.75, 0.0, True),
+    ((1, 1, 1, 4), 0.0, 1.0, False),
+    ((1, 1, 1, 4), 0.0, 1.0, True),
+    ((4, 2, 4, 4), 0.0, 0.5, True),
+    ((4, 3, 4, 4), 11 / 12, 1.0, True),
+    ((4, 4, 4, 1), 0.75, 0.5, False),
+    ((4, 3, 4, 4), 11 / 12, 0.95, False),
+])
+def test_impossible_strict_score_stops_before_proofs(
+        tmp_path: Path, levels: tuple[int, ...], score: float, forged: float, changed: bool) -> None:
+    target, draft = _write_history(tmp_path, [_observed((4, 4, 4, 1), 0.75), _observed(levels, score)])
+    args = ("--baseline", str(tmp_path), "--case", "send")
+    if changed:
+        cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
+        expected = mapping(cases[0]["expected"])
+        # The current rubric no longer has the optional check that reduced the first score.
+        expected["criteria"] = cast(list[object], expected["criteria"])[:-1]
+        write(draft, cases)
+    result = check_draft(target, draft, *args)
+    history = mapping(mapping(mapping(result["cases"])["send"])["baseline"])
+    assert history["status"] == ("case-changed" if changed else "recorded")
+
+    data = read(tmp_path / DEVELOPMENT)
+    row = mapping(mapping(data["cases"])["send"])
+    trial = cast(list[dict[str, object]], row["journey_scores"])[1]
+    assert trial["required_progress"] is not None
+    cast(list[float], row["scores"])[1] = trial["strict_score"] = forged
+    write(tmp_path / DEVELOPMENT, data)
+    rejected = check_draft(target, draft, *args, "--check-proofs", code=1)
+    assert "strict_score" in str(rejected["error"])
+    assert not (tmp_path / "grader-ran").exists()
+
+
+@pytest.mark.ac("gh-819:AC-2")
+@pytest.mark.parametrize("evidence", ["missing", "gated", "judged"])
+def test_history_keeps_failures_and_unknowns_with_missing_or_full_grades(tmp_path: Path, evidence: str) -> None:
+    if evidence == "judged":
         observed = [_observed((4, 4, 4, 4), 1.0) | {"decision_counts": {verdict: 1}} for verdict in ("fail", "unknown")]
     else:
         failed: dict[str, object] = {"score": 0.0, "status": "gate-failed", "scores": {"command": 0}}
+        if evidence == "gated":
+            failed["criteria"] = _observed((4, 4, 4, 4), 1.0)["criteria"]
         observed = [failed, failed | {"gate_fault": "timeout"}]
     target, draft = _write_history(tmp_path, observed)
     result = check_draft(target, draft, "--baseline", str(tmp_path), "--check-proofs")
     history = mapping(mapping(mapping(result["cases"])["send"])["baseline"])
     pair = cast(list[dict[str, object]], history["previous_journey_scores"])
     assert [trial["conformance"] for trial in pair] == ["fail", "unknown"]
-    assert [trial["required_progress"] for trial in pair] == [1.0 if graded else None] * 2
+    assert [trial["required_progress"] for trial in pair] == [1.0 if evidence == "judged" else None] * 2
     assert (tmp_path / "grader-ran").is_file()
 
 

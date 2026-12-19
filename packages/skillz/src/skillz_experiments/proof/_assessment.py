@@ -20,7 +20,7 @@ from skillz_experiments._records import (
 from skillz_experiments.proof._fixtures import fixture_files
 from skillz_experiments.proof._git_forms import git_form_findings
 from skillz_experiments.proof._probe import ProofDigests, fixture_digests, probe_case_proofs, selected_kinds
-from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation
+from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation, within_score_bounds
 
 _TargetFingerprint = Callable[[Literal["prose", "prose+cli"]], object]
 
@@ -127,8 +127,9 @@ def _previous_journey_scores(baseline: dict[str, object], case: Case | None) -> 
     pair = baseline["journey_scores"]
     if not isinstance(pair, list) or len(cast(list[object], pair)) != 2:
         raise ValueError("expected two journey score observations")
-    names = ({check.id for check in case_criteria(case.expected, case.identifier) if check.must}
-             if case is not None and case.journey is not None else None)
+    criteria = (case_criteria(case.expected, case.identifier)
+                if case is not None and case.journey is not None else None)
+    names = {check.id for check in criteria if check.must} if criteria is not None else None
     observations = [mapping(item) for item in cast(list[object], pair)]
     for row, score in zip(observations, cast(list[float], baseline["scores"]), strict=True):
         if row.keys() != {"required_levels", "required_progress", "conformance", "strict_score"}:
@@ -142,9 +143,12 @@ def _previous_journey_scores(baseline: dict[str, object], case: Case | None) -> 
             raise ValueError("invalid journey strict_score: expected the baseline score for this trial")
         graded = [level for level in levels.values() if type(level) is int]
         progress = row["required_progress"]
-        if progress is not None and (type(progress) not in (int, float) or not graded
-                                     or len(graded) != len(levels) or progress != required_progress(graded)):
-            raise ValueError("invalid journey required_progress: expected progress from all required levels")
+        if progress is not None:
+            if (type(progress) not in (int, float) or not graded or len(graded) != len(levels)
+                    or progress != required_progress(graded)):
+                raise ValueError("invalid journey required_progress: expected progress from all required levels")
+            if not within_score_bounds(criteria, cast(dict[str, int], levels), score):
+                raise ValueError("invalid journey strict_score: inconsistent with required levels")
         if row["conformance"] not in ("pass", "fail", "unknown"):
             raise ValueError("invalid journey conformance")
         # A failed load can lack grades. Even full grades cannot prove that a handoff succeeded.
