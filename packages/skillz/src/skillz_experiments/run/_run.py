@@ -132,9 +132,9 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
                                   **({} if configuration is not None else {"claude_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
+        question = approval_question(cases, split_seed, contract, resolved.data())
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
-                   details | {"question": approval_question(cases, split_seed, contract, resolved.data()),
-                              "case_hash": expected, "seed": split_seed})
+                   details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected, "seed": split_seed})
     free = plan_edit(target, contract, edit, skeleton=skeleton)
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
