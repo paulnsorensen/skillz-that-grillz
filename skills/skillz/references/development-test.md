@@ -10,6 +10,8 @@ python3 "$SKILLZ/scripts/skillz-experiment.pyz" test --target "$TARGET" --draft 
 
 A one-case draft is enough. This checks draft structure and proof references, not the full split or suite coverage.
 The default does not read proof trees or run a grader. It does not invoke a model.
+With a draft contract, use only this single-case check. Report the `contract-unapproved` warning.
+Review and approve the contract before using `--check-proofs`, `--baseline`, `--regrade`, or starting a run.
 Report missing sides by kind. A successful assessment is not a successful trial.
 Check setup before spending. `case-fixture-claude-config` flags a possible shell write to `$HOME/.config`, read-only on Claude Code for Linux.
 The check scans direct redirects in `.sh` and `.bash` inputs. It never runs them. Silence does not prove setup works.
