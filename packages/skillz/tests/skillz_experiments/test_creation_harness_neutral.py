@@ -55,6 +55,17 @@ def _tree_roots() -> set[str]:
     return roots
 
 
+@pytest.mark.ac("gh-820:AC-1")
+@pytest.mark.ac("gh-820:AC-2")
+@pytest.mark.parametrize("arguments", ["", "test skills/cheese"])
+def test_portability_warning_survives_argument_substitution(arguments: str) -> None:
+    lines = _section(SKILL, "Shared protocol").splitlines()
+    (row,) = (line for line in lines if line.startswith("| **Portability** |"))
+    assert row.replace("$ARGUMENTS", arguments) == row
+    assert "host-specific argument variable" in row
+    assert "text after the skill name" in row
+
+
 @pytest.mark.ac("creation-harness-neutral:AC-1")
 def test_add_checks_a_name_collision_in_every_layout_tree_by_reference() -> None:
     section = _section(SKILL, "Mode: add")
