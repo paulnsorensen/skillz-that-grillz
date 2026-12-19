@@ -252,6 +252,39 @@ def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
     assert state.holdout_calls == state.invokes == 0
 
 
+@pytest.mark.parametrize(("outcome", "verdict"), [
+    ({"status": "activation-rejected", "loaded": False, "scores": {}}, "fail"),
+    ({"status": "gate-failed", "gate_fault": "timeout", "scores": {"command": 0}}, "unknown"),
+])
+def test_reviewed_history_distinguishes_a_failed_load_from_a_grader_fault(
+        tmp_path: Path, capsys: Capture, outcome: dict[str, object], verdict: str) -> None:
+    target, out = echo_skill(tmp_path), tmp_path / "run"
+    out.mkdir(mode=0o700)
+    proof = _receipt_proof(target)
+    draft = out / DRAFT_NAME
+    required = {"must": ["Show a short plan."], "criteria": [
+        {"id": "plan", "text": "THE agent SHALL show a short plan.", "must": True}]}
+    chain = [case | {"proof": proof, "expected": required} for case in journeys("journey", "j", families=6)]
+    write(draft, tasks(6) + chain)
+    state = Search(target)
+    state.extra = outcome | {"score": 0.0}
+    baseline = _measure(target, out, state, _preview(target, out, capsys))
+    trials = mapping(mapping(baseline["passes"])["trials"])
+    assert trials and all(pair == [verdict, verdict] for pair in trials.values())
+
+    assert main(["test", "--target", str(target), "--draft", str(draft), "--kind", "journey",
+                 "--baseline", str(out)]) == 0
+    result = mapping(loads_untrusted(capsys.readouterr().out))
+    rows = mapping(result["cases"])
+    assert rows and rows.keys() == {name for name in trials if name.startswith("j")}
+    assert result["live_calls"] == state.holdout_calls == 0
+    for row in rows.values():
+        history = mapping(mapping(row)["baseline"])
+        assert history["previous_journey_scores"] == [
+            {"conformance": verdict, "required_levels": {"plan": None}, "required_progress": None, "strict_score": 0.0}
+        ] * 2
+
+
 def test_plan_needs_a_draft_before_it_can_review_cases(tmp_path: Path, capsys: Capture) -> None:
     target, _ = proof_target(tmp_path)
     code = main(["plan", "--multi-pass", "--target", str(target)])
