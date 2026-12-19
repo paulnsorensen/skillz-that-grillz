@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from skillz_experiments.run._plan import VALIDATION_REPEATS
-
 from _reproduction_runs import Approver, Drafter, Maker, go, reproduction, seed_zero, splits, start
 
 pytestmark = pytest.mark.usefixtures("host_login")
@@ -25,7 +23,7 @@ def test_a_train_or_validation_regression_case_records_its_seed_scores_and_repro
     for name, split in scored.items():
         item = found[name]
         assert item["split"] == split and item["solvable"] == "unknown" and item["reproduces"] is True
-        assert item["scores"] == [0.0] * (len(item["scores"])) and len(item["scores"]) == (VALIDATION_REPEATS if split == "validation" else 1)
+        assert item["scores"] == [0.0, 0.0]
         assert isinstance(item["unmet"], dict)
 
 
