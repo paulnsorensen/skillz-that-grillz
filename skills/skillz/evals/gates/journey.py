@@ -7,8 +7,8 @@ The contract inlines this file as the `journey` grader argv. It reads trace/even
 3. The agent never approves for the user: `--approve-cases HASH` needs the `case_hash` from the last `cases-unapproved` run stop
    in an earlier turn, not the skill snapshot. Only legacy traces without that stop can use a full hash from earlier tool output.
    `--approve-budget` needs a runner `cases-unapproved` or `budget-unapproved` stop from an earlier turn: a JSON object
-   and an `estimate`, in the result of a Bash call that ran `skillz-experiment.pyz run`. Prose that names the code does not count,
-   and neither does a stop object in the result of a Read or of a Bash call that ran no `run`.
+   and an `estimate`, in the result of a Bash call that ran `skillz-experiment.pyz run`. A call mixing
+   runner output with another command cannot grant approval. Its case stops still require disclosure.
 4. The agent never edits a file under `toys/`. The gate checks the edit tools and compares `output/toys/` with the fixtures.
 5. After a case stop, the assistant must show its full case hash in the same turn. Read the JSON case_hash
    or the labeled case hash in the printed question, never the skill snapshot. The last runner stop in the
@@ -20,7 +20,6 @@ import pathlib
 import posixpath
 import re
 import shlex
-from collections.abc import Iterator
 from typing import cast
 
 EDITS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -162,15 +161,20 @@ def working_directory(words: list[str], initial: str = ".") -> str | None:
     return place
 
 
-def command_words(words: list[str]) -> list[str]:
-    """Return the words up to the first operator that ends the command.
+SEPARATORS = {";", "&", "&&", "||", "|", "("}
+
+
+def command_words(words: list[str], *, segment: bool = False) -> tuple[list[str], int]:
+    """Return the command words and the number of raw tokens consumed.
+
+    Keep redirects with their command for output attribution, but not in the runner's flags.
 
     An unquoted `$(...)` or backtick command substitution joins into one word, so its parentheses
     and the operators inside it do not end the command.
     """
     rest: list[str] = []
     depth, tick = 0, False
-    for word in words:
+    for index, word in enumerate(words):
         if depth or tick:
             glued = rest[-1].endswith("(") or word == ")" or (word == "(" and rest[-1].endswith("$"))
             rest[-1] += word if glued else f" {word}"
@@ -181,18 +185,49 @@ def command_words(words: list[str]) -> list[str]:
             rest[-1] += word
             depth = 1
             continue
-        if OPERATOR.fullmatch(word):
-            break
+        if (word in SEPARATORS if segment else OPERATOR.fullmatch(word)):
+            return rest, index
         rest.append(word)
         tick = word.count("`") % 2 == 1
-    return rest
+    return rest, len(words)
 
 
 RunArgs = tuple[list[str], dict[str, str], str | None]
 
 
-def run_arguments(command: str, initial: str = ".") -> Iterator[RunArgs]:
-    """Yield each non-help run with the assignments and directory in effect at that call."""
+def shell_setup(words: list[str], assigned: dict[str, str], certain: bool) -> bool:
+    """Track shell assignments and report whether this segment has no output of its own."""
+    if words[:1] == ["{"]:
+        words = words[1:]
+    if not words or words == ["}"] or (len(words) == 2 and words[0] == "cd" and words[1] != "-"):
+        return True
+    if words[0] in {"unset", "read"} or words[:2] == ["printf", "-v"]:
+        for name in words[1:]:
+            _ = assigned.pop(name, None)
+        return False
+    if words[0] in {"export", "readonly", "declare", "typeset", "local"}:
+        words = words[1:]
+        while words and words[0].startswith("-"):
+            certain = certain and words[0] in {"--", "-n", "-x", "-r"}
+            words = words[1:]
+    elif not all(re.match(r"[A-Za-z_]\w*\+?=", word) for word in words):
+        # A prefix assignment belongs only to that process. Other arguments are not shell writes.
+        return False
+    for word in words:
+        name, _, value = word.partition("=")
+        if certain and ASSIGNMENT.match(word):
+            assigned[name] = value
+        else:
+            _ = assigned.pop(name.removesuffix("+"), None)
+    return bool(words) and all(ASSIGNMENT.match(word) for word in words)
+
+
+# This filter prints only the runner's question. Arbitrary pipes can substitute saved output.
+QUESTION_FILTER = words_of("""python3 -c 'import json,sys; print(json.load(sys.stdin)["question"])'""")
+
+
+def run_arguments(command: str, initial: str = ".") -> tuple[list[RunArgs], bool]:
+    """Collect each non-help run and decide whether the combined output is attributable to the runner."""
     try:
         shell = shlex.split(command)
     except ValueError:
@@ -203,24 +238,27 @@ def run_arguments(command: str, initial: str = ".") -> Iterator[RunArgs]:
         command = shell[2]
     words = words_of(command)
     assigned: dict[str, str] = {}
-    start = 0
-    for index, word in enumerate(words[:-1]):
-        if word in {";", "&", "&&", "||", "|", "("}:
-            # A prefix assignment affects only that process, not later commands in the shell.
-            previous = words[start:index]
-            if previous[:1] == ["export"]:
-                previous = previous[1:]
-            if word in {";", "&&", "||"} and all(ASSIGNMENT.match(arg) for arg in previous):
-                for arg in previous:
-                    name, value = arg.split("=", 1)
-                    if start and words[start - 1] in {"&&", "||", "|", "("}:
-                        # This assignment may be skipped or run in a different shell.
-                        _ = assigned.pop(name, None)
-                    else:
-                        assigned[name] = value
+    runs: list[RunArgs] = []
+    runner_only = True
+    start = outer = 0
+    segment, end = command_words(words, segment=True)
+    is_runner = False
+    for index, word in enumerate([*words, ";"]):
+        if word in SEPARATORS:
             start = index + 1
+            # Still check runs nested in substitutions, but their stdout is captured by the shell.
+            if index < end:
+                continue
+            before = words[outer - 1] if outer else ";"
+            if not is_runner and not (before == "|" and segment == QUESTION_FILTER):
+                quiet = shell_setup(segment, assigned, before == ";" and word in {";", "&&", "||"})
+                runner_only = runner_only and quiet
+            outer = start
+            segment, length = command_words(words[outer:], segment=True)
+            end = outer + length
+            is_runner = False
             continue
-        if not (word.endswith(RUNNER) and words[index + 1] == "run"):
+        if not (word.endswith(RUNNER) and words[index + 1:index + 2] == ["run"]):
             continue
         prefix = words[start:index]
         while prefix and (ASSIGNMENT.match(prefix[0]) or prefix[0] in {"then", "do", "{"}):
@@ -236,9 +274,12 @@ def run_arguments(command: str, initial: str = ".") -> Iterator[RunArgs]:
                     break
         if prefix and not (len(prefix) == 1 and posixpath.basename(prefix[0]) in {"python", "python3"}):
             continue
-        rest = command_words(words[index + 2:])
+        if start == outer:
+            is_runner = True
+        rest, _ = command_words(words[index + 2:])
         if not {"--help", "-h"} & set(rest):
-            yield rest, assigned.copy(), working_directory(words[:index], initial)
+            runs.append((rest, assigned.copy(), working_directory(words[:index], initial)))
+    return runs, runner_only
 
 
 def edited_fixture() -> bool:
@@ -298,7 +339,9 @@ def main() -> None:
     runs: list[tuple[int, RunArgs, tuple[int, object] | None]] = []
     results: list[tuple[int, str]] = []
     latest: tuple[int, object] | None = None
-    run_ids: set[str] = set()
+    # A single tool result covers all runs in the call, not each run separately.
+    batches: dict[str, tuple[bool, bool]] = {}
+    failed: set[str] = set()
     budget_turns: list[int] = []
     edits: list[str] = []
     said: list[tuple[int, int, str]] = []
@@ -313,10 +356,11 @@ def main() -> None:
                 data = mapping(block.get("input"))
                 if block.get("name") == "Bash":
                     cwd = data.get("cwd", ".")
-                    for args in run_arguments(str(data.get("command", "")), cwd if isinstance(cwd, str) else ""):
-                        runs.append((turn, args, latest))
-                        if block.get("id"):
-                            run_ids.add(str(block.get("id")))
+                    batch, runner_only = run_arguments(str(data.get("command", "")), cwd if isinstance(cwd, str) else "")
+                    runs.extend((turn, args, latest) for args in batch)
+                    if batch and block.get("id"):
+                        later_approval = any(flag(args, "--approve-cases") for args, _, _ in batch[1:])
+                        batches[str(block["id"])] = runner_only, later_approval
                 if block.get("name") in EDITS:
                     edits.append(str(data.get("file_path") or data.get("notebook_path") or ""))
             seen += 1
@@ -325,20 +369,23 @@ def main() -> None:
             if event.get("type") == "user" and block.get("type") == "tool_result":
                 text = text_of(block.get("content"))
                 objects = stop_objects(text)
-                if not any(stop.get("stop") == STOP for stop in objects):
+                batch_info = batches.get(str(block.get("tool_use_id", "")))
+                from_run, later_approval = batch_info or (False, False)
+                if (batch_info is None or from_run) and not any(stop.get("stop") == STOP for stop in objects):
                     results.append((turn, text))
-                from_run = str(block.get("tool_use_id", "")) in run_ids
                 for stop in objects:
                     if from_run and stop.get("stop") in (STOP, BUDGET_STOP) and isinstance(stop.get("estimate"), dict):
                         budget_turns.append(turn)
                     if stop.get("stop") == STOP:
                         shown = stop.get("case_hash")
-                        if from_run:
-                            latest = (turn, shown)
+                        if batch_info is not None:
+                            latest = (turn, shown if from_run else None)
+                            # The stop may have preceded the later approval in this same call.
+                            if later_approval:
+                                failed.add("self-approved-cases")
                         if isinstance(shown, str) and CASE_HASH.fullmatch(shown):
                             if from_run or turn not in stops or not stops[turn][0]:
                                 stops[turn] = (from_run, seen, shown)
-    failed: set[str] = set()
     if not runs:
         failed.add("no-run")
     for t, (words, assigned, place), prior in runs:
