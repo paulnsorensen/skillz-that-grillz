@@ -75,6 +75,7 @@ def fixture_files(target: Path, reference: str, journey: bool) -> dict[str, byte
 def stage(workspace: Path, files: Mapping[str, Fixture], proof: Mapping[str, bytes], journey: bool) -> None:
     (workspace / "home").mkdir()
     (workspace / "tmp").mkdir()
+    (workspace / "output").mkdir()
     for name, content in files.items():
         path = workspace / name
         path.parent.mkdir(parents=True, exist_ok=True)
