@@ -102,10 +102,6 @@ def test_review_prices_a_short_search_before_any_baseline(
     assert not (out / "run.json").exists()
 
 
-def _measure(target: Path, out: Path, state: Search, preview: dict[str, object]) -> dict[str, object]:
-    return _reviewed_baseline(target, out, state, preview, live=True)
-
-
 def _reviewed_baseline(target: Path, out: Path, state: Search, preview: dict[str, object],
                        *, live: bool) -> dict[str, object]:
     review = str(preview["review_hash"]), CaseProofs.review_hash
@@ -193,7 +189,7 @@ def test_equal_means_do_not_mean_equal_trial_counts(
             return float(attempts[name] == 1) if split == "train" else 0.5
 
     state.case_score_of = score
-    result = _measure(target, out, state, _preview(target, out, capsys))
+    result = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
     cases = mapping(result["cases"])
     training = sum(mapping(row)["split"] == "train" for row in cases.values())
     assert 0 < training < len(cases)
@@ -215,7 +211,7 @@ def test_reviewed_run_will_not_pay_twice_for_an_unresolved_attempt(
     state = Search(target)
     state.evaluate_fault = lambda number: RuntimeError("lost response") if number == 1 else None
     with pytest.raises(CodedError) as first:
-        _ = _measure(target, out, state, _preview(target, out, capsys))
+        _ = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
     assert first.value.code == "baseline-faulted"
     assert not (out / "report.json").exists()
     assert state.search_calls == 12
@@ -239,7 +235,7 @@ def test_tokens_need_quality_and_usage_and_a_separate_budget(
     state = Search(target)
     state.score_of = lambda _text, _split: quality
     state.extra = {"task_usage": usage, "usage": {"input_tokens": 500, "output_tokens": 50, "cached_input_tokens": 50}}
-    baseline = _measure(target, out, state, _preview(target, out, capsys))
+    baseline = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
     passes = mapping(baseline["passes"])
     assert passes["next"] == step
     assert all(pair == ([35, 35] if usage else [None, None]) for pair in mapping(passes["task_tokens"]).values())
@@ -300,7 +296,7 @@ def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
     state.score_of = lambda _text, _split: 1.0
     state.extra = {"scores": {"command": 1, "judge": 1.0}, "criteria": {"must-0": {"level": 4}},
                    "task_usage": USAGE, "decision_counts": {"unknown": 1}}
-    baseline = _measure(target, out, state, preview)
+    baseline = _reviewed_baseline(target, out, state, preview, live=True)
     passes = mapping(baseline["passes"])
     assert passes["next"] == "check-evidence"
     trials = mapping(passes["trials"])
@@ -333,7 +329,7 @@ def test_reviewed_history_distinguishes_a_failed_load_from_a_grader_fault(
     write(draft, tasks(6) + chain)
     state = Search(target)
     state.extra = outcome | {"score": 0.0}
-    baseline = _measure(target, out, state, _preview(target, out, capsys))
+    baseline = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
     trials = mapping(mapping(baseline["passes"])["trials"])
     assert trials and all(pair == [verdict, verdict] for pair in trials.values())
 

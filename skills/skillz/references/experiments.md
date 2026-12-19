@@ -15,7 +15,9 @@ It needs no source checkout or runtime package installation.
 - **Run**: one resumable `run` directory that holds the cases, one search, and one holdout gate.
   The baseline scores the seed twice on every train and validation case. Both attempts count for warnings, regression state, and the family means used to check for room to improve.
   Quality search stops with `cases-too-easy` if any train or validation family averages 0.9 or more after excluding protected regression cases.
-  A `--search --objective tokens` call skips this stop, not the check for unscorable cases. A contract `min_token_saving` alone does not skip the stop.
+  An ordinary search defaults to `quality-then-tokens` when `min_token_saving` is set. Otherwise it defaults to `quality`.
+  A reviewed search defaults to `quality` and requires separate quality and token passes.
+  Both `tokens` and `quality-then-tokens` skip the saturation stop. Neither skips the check for unscorable cases.
   The search scores each candidate twice on each validation case, and GEPA gets the mean of the scored repeats.
   A failed repeat still counts as run. A case with no scored repeat has no score.
   `run.json` records `validation_policy: {"repeats": 2}`. A resume with another policy, or none, stops with `validation-policy-differs`.
@@ -522,7 +524,7 @@ Give each family one trap:
 - A change in the middle of the flow, such as a new constraint from the user.
 
 Quality search stops with `cases-too-easy` if any train or validation family averages 0.9 or more after excluding floor cases.
-The token objective skips this stop. Another family can fail while one family saturates.
+Both `tokens` and `quality-then-tokens` skip this stop. Another family can fail while one family saturates.
 Read `baseline.saturated_families` for the decision. The report's `family_means` include floor cases.
 Each entry in `baseline.cases` shows both scores and unmet criteria. `baseline.calls` counts calls spent, not the approved ceiling.
 A resume returns the same stop and data with no model call. Report the baseline. Do not call `export`.
@@ -659,8 +661,9 @@ Both minibatch task token means must be known, and the child mean must be lower 
 The child mean must also be at most `(1 - min_token_saving)` times the parent mean. A saving at the threshold counts.
 A smaller saving rejects the tie, and the child gets no validation pass. Token use varies between runs, so this margin keeps noise from deciding a tie.
 A child with a higher minibatch score sum enters with no token check.
-With the default `--objective quality`, the search skips a perfect minibatch, and a child must score a higher sum.
-A token field alone does not change the search. `--objective tokens` needs `min_token_saving`.
+With `--objective quality`, the search skips a perfect minibatch, and a child must score a higher sum.
+An ordinary search with `min_token_saving` defaults to `quality-then-tokens`. If the seed is already saturated, it starts in the token phase.
+A reviewed search defaults to quality only. `--objective tokens` needs `min_token_saving`.
 
 ### Incumbent
 
@@ -1133,7 +1136,7 @@ The object accepts these fields:
 - `family_budget`: the regression budget of every holdout family. The default is `null`, which turns the family rule off.
 - `family_budgets`: an object that maps a family name to its own budget. It overrides `family_budget` for that family. A flag cannot set it.
 - `max_token_increase_per_gain`: the largest token change that one unit of score gain can buy. The default is `null`, which turns this check off.
-- `min_token_saving`: the smallest token saving, as a share of the baseline task tokens, that can promote a winner with a mean delta of at least 0. The default is `null`, which turns `promote-cheaper` off. `--search --objective tokens` needs this field. Only that objective skips the `cases-too-easy` stop, because a cheaper winner expects solved cases.
+- `min_token_saving`: the smallest token saving, as a share of the baseline task tokens, that can promote a winner with a mean delta of at least 0. The default is `null`, which turns `promote-cheaper` off. Both token objectives need this field. Only ordinary searches allow `quality-then-tokens`.
 - `min_coverage`: the least share of planned holdout cases that must be scored on both arms, from 0 to 1. The default is 0.6. Below it the verdict is `inconclusive` with reason `low-coverage`. 0 turns the rule off.
 - `max_quality_loss`: the largest plausible quality loss, as a score per case, that `promote-cheaper` accepts. The verdict needs `delta - 2·SE_loss >= -max_quality_loss`. The default is `null`, which turns `promote-cheaper` off.
 
