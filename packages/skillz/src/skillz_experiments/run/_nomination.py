@@ -12,6 +12,24 @@ from skillz_experiments.run._record_fields import criterion_levels, journey_scor
 from skillz_experiments.search import scored_runs
 
 
+def nomination_preview(visible: Sequence[Case]) -> dict[str, object]:
+    """Count independent families per required ID, without consulting scores or holdouts."""
+    families: dict[str, dict[str, set[str]]] = {}
+    missing = 0
+    for case in visible:
+        criteria = case_criteria(case.expected, case.identifier) if case.journey is not None else ()
+        required = [criterion.id for criterion in criteria if criterion.must]
+        if case.split == "validation" and not required:
+            missing += 1
+        for name in required:
+            by_split = families.setdefault(name, {"train": set(), "validation": set()})
+            by_split[case.split].add(case.family)
+    counts = {name: {split: len(group) for split, group in families[name].items()} for name in sorted(families)}
+    covered = [name for name, sizes in counts.items()
+               if not missing and sizes["train"] and sizes["validation"] >= 2]
+    return {"required_families": counts, "validation_without_required": missing, "covered_ids": covered}
+
+
 def _requires(case: Case | IntakeCase, target: str) -> bool:
     return case.journey is not None and any(
         c.must and c.id == target for c in case_criteria(case.expected, case.identifier))
