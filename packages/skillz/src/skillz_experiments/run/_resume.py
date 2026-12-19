@@ -70,10 +70,31 @@ def require_private(out: Path) -> None:
                          + "use a private directory from `mktemp -d`")
 
 
+def _login_stop(record: dict[str, object]) -> Stop:
+    """Use only known reason tags. Older close messages can contain a private login path."""
+    match record.get("close_failure"):
+        case {"code": "credential-changed", "message": str(text)} if text.startswith("refresh-not-restored: "):
+            reason = "The runner could not safely restore the replacement Claude login file."
+        case {"code": "credential-changed", "message": str(text)} if text.startswith("login-unverified: "):
+            reason = "The runner could not verify the Claude login link or its target."
+        case _:
+            reason = "The reason for the Claude login change is unknown."
+    calls = record.get("calls")
+    spent = "Recorded call count unavailable"
+    if type(calls) is int and calls >= 0:
+        spent = f"{calls} recorded call" if calls == 1 else f"{calls} recorded calls"
+    return Stop("run-terminated", f"The run stopped with credential-changed. {spent}. {reason} "
+                + "This interrupted run is diagnostic only.",
+                {"next": "Check provider charges. Log in again with `claude`, then start a new run in a new directory",
+                 "failure_code": "credential-changed"})
+
+
 def refuse_terminated(record: dict[str, object]) -> None:
     """Stop when the run record has a terminal code."""
     stopped = record.get("failure_code")
     if stop_kind(stopped) == "terminal":
+        if stopped == "credential-changed":
+            raise _login_stop(record)
         raise Stop("run-terminated", f"the run stopped with {stopped}; start a new run directory",
                    {"next": "start a new run in a new directory", "failure_code": stopped})
 
