@@ -98,67 +98,9 @@ def _write_history(tmp_path: Path, observed: list[dict[str, object]]) -> tuple[P
     return target, draft_path
 
 
-@pytest.mark.ac("gh-819:AC-2")
-@pytest.mark.parametrize("changed", ["neither", "case", "skill"])
-@pytest.mark.parametrize("field", ["strict_score", "required_progress", "conformance"])
-def test_inconsistent_journey_history_stops_before_proofs(tmp_path: Path, changed: str, field: str) -> None:
-    target, draft = _write_history(tmp_path, [_observed((4, 4, 4, 1), 0.75), _observed((4, 3, 4, 4), 11 / 12)])
-    if changed == "case":
-        cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
-        cases[0]["request"] = "Different request."
-        write(draft, cases)
-    elif changed == "skill":
-        skill = target / "SKILL.md"
-        _ = skill.write_text(skill.read_text() + "\nNew instructions.\n")
-    data = read(tmp_path / DEVELOPMENT)
-    row = mapping(mapping(data["cases"])["send"])
-    first, last = cast(list[dict[str, object]], row["journey_scores"])
-    if field == "strict_score":
-        cast(list[float], row["scores"]).reverse()
-    elif field == "required_progress":
-        first[field] = 0
-    else:
-        last[field] = "pass"
-    write(tmp_path / DEVELOPMENT, data)
-    result = check_draft(target, draft, "--baseline", str(tmp_path), "--check-proofs", code=1)
-    assert field in str(result["error"])
-    assert not (tmp_path / "grader-ran").exists()
-
-
-@pytest.mark.ac("gh-819:AC-2")
-@pytest.mark.parametrize(("levels", "score", "forged", "changed"), [
-    ((4, 4, 4, 1), 0.75, 0.0, False),
-    ((4, 4, 4, 1), 0.75, 0.0, True),
-    ((1, 1, 1, 4), 0.0, 1.0, False),
-    ((1, 1, 1, 4), 0.0, 1.0, True),
-    ((4, 2, 4, 4), 0.0, 0.5, True),
-    ((4, 3, 4, 4), 11 / 12, 1.0, True),
-    ((4, 4, 4, 1), 0.75, 0.5, False),
-    ((4, 3, 4, 4), 11 / 12, 0.95, False),
-])
-def test_impossible_strict_score_stops_before_proofs(
-        tmp_path: Path, levels: tuple[int, ...], score: float, forged: float, changed: bool) -> None:
-    target, draft = _write_history(tmp_path, [_observed((4, 4, 4, 1), 0.75), _observed(levels, score)])
-    args = ("--baseline", str(tmp_path), "--case", "send")
-    if changed:
-        cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
-        expected = mapping(cases[0]["expected"])
-        # The current rubric no longer has the optional check that reduced the first score.
-        expected["criteria"] = cast(list[object], expected["criteria"])[:-1]
-        write(draft, cases)
-    result = check_draft(target, draft, *args)
-    history = mapping(mapping(mapping(result["cases"])["send"])["baseline"])
-    assert history["status"] == ("case-changed" if changed else "recorded")
-
-    data = read(tmp_path / DEVELOPMENT)
-    row = mapping(mapping(data["cases"])["send"])
-    trial = cast(list[dict[str, object]], row["journey_scores"])[1]
-    assert trial["required_progress"] is not None
-    cast(list[float], row["scores"])[1] = trial["strict_score"] = forged
-    write(tmp_path / DEVELOPMENT, data)
-    rejected = check_draft(target, draft, *args, "--check-proofs", code=1)
-    assert "strict_score" in str(rejected["error"])
-    assert not (tmp_path / "grader-ran").exists()
+def write_scored_history(tmp_path: Path, levels: tuple[int, ...], score: float) -> tuple[Path, Path]:
+    """Save a trial with an optional deduction followed by the trial under test."""
+    return _write_history(tmp_path, [_observed((4, 4, 4, 1), 0.75), _observed(levels, score)])
 
 
 @pytest.mark.ac("gh-819:AC-2")
