@@ -18,35 +18,60 @@ Renderer = Callable[[list[dict[str, object]]], list[Step]]
 _SKIPPED_ITEMS = frozenset({"userMessage", "reasoning"})
 
 
-def _text(content: object) -> str:
-    """Join the text of a Claude tool result. Claude Code sends it as a string or as a list of text blocks."""
-    return content if isinstance(content, str) else "\n".join(
-        str(block.get("text", "")) for block in blocks(content) if block.get("type") == "text")
+def _text(content: object) -> str | None:
+    """Keep empty acknowledgements distinct from malformed tool results."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return None
+    lines: list[str] = []
+    for block in cast(list[object], content):
+        match block:
+            case {"type": "text", "text": str(text)}:
+                lines.append(text)
+            case {"type": "image"}:
+                continue
+            case _:
+                return None
+    return "\n".join(lines)
 
 
 def claude_steps(events: list[dict[str, object]]) -> list[Step]:
     """Return the assistant messages and tool calls of a Claude stream. Each `result` event ends a turn."""
     steps: list[Step] = []
     calls: dict[str, Step] = {}
+    # Defer completion: a second call or result for the same ID makes the pair ambiguous.
+    results: dict[str, dict[str, object] | None] = {}
     turn = 1
     for event in events:
-        if event.get("type") == "result":
+        actor = event.get("type")
+        if actor == "result":
             turn += 1
             continue
-        message = event.get("message")
-        for block in blocks(cast(dict[str, object], message).get("content") if isinstance(message, dict) else None):
+        message = mapping(event.get("message")) if isinstance(event.get("message"), dict) else {}
+        role = actor if message.get("role", actor) == actor else None
+        for block in blocks(message.get("content")):
             kind, identifier = block.get("type"), block.get("id")
-            if kind == "text" and event.get("type") == "assistant" and isinstance(block.get("text"), str):
+            if kind == "text" and actor == "assistant" and isinstance(block.get("text"), str):
                 steps.append({"turn": turn, "text": block["text"]})
-            elif kind == "tool_use" and isinstance(identifier, str):
-                calls[identifier] = {"turn": turn, "tool": block.get("name"), "input": block.get("input"),
-                                     "output": None, "error": None}
-                steps.append(calls[identifier])
-            elif kind == "tool_result" and event.get("type") == "user":
-                answered = block.get("tool_use_id")
-                error = block.get("is_error", False)
-                if isinstance(answered, str) and answered in calls and isinstance(error, bool):
-                    calls[answered] |= {"output": _text(block.get("content")), "error": error}
+            elif kind == "tool_use" and isinstance(identifier, str) and identifier.strip():
+                if role != "assistant" or identifier in calls:
+                    results[identifier] = None
+                if role == "assistant":
+                    calls[identifier] = {"turn": turn, "tool": block.get("name"), "input": block.get("input"),
+                                         "output": None, "error": None}
+                    steps.append(calls[identifier])
+            elif kind == "tool_result" and isinstance(answered := block.get("tool_use_id"), str):
+                unique = role == "user" and answered in calls and answered not in results
+                results[answered] = block if unique else None
+    for identifier, call in calls.items():
+        result = results.get(identifier)
+        if result is None:
+            continue
+        error = result.get("is_error", False)
+        output = _text(result.get("content"))
+        if isinstance(error, bool) and output is not None:
+            call.update(output=output, error=error)
     return steps
 
 

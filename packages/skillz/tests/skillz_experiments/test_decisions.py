@@ -9,7 +9,7 @@ import pytest
 from test_graders import JOURNEY_GATE, FakeJudge, SandboxedTask, journey_case, journey_contract
 
 from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import Case
+from skillz_experiments._cases import Case, mapping
 from skillz_experiments.evaluation import CheckMemo, evaluate
 from skillz_experiments.harness._steps import claude_steps, journey_steps
 from skillz_experiments.run._decisions import decision_receipts
@@ -30,6 +30,11 @@ _TRANSCRIPT = [
 ]
 
 
+def _result(actor: str = "user", /, **fields: object) -> dict[str, object]:
+    block = {"type": "tool_result", "tool_use_id": "skill-1", **fields}
+    return {"type": actor, "message": {"content": [block]}}
+
+
 def _skill(
     *,
     skill: str = "cook",
@@ -41,10 +46,7 @@ def _skill(
         {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": call_id, "name": "Skill",
              "input": {"skill": skill, "args": json.dumps(_DECISION) if args is None else args}}]}},
-        *([] if error is None else [
-            {"type": "user", "message": {"content": [
-                {"type": "tool_result", "tool_use_id": call_id, "content": "Skill loaded", "is_error": error}]}}
-        ]),
+        *([] if error is None else [_result(tool_use_id=call_id, content="Skill loaded", is_error=error)]),
     ]
 
 
@@ -126,15 +128,77 @@ def test_malformed_unrelated_denied_and_unanswered_calls_do_not_prove_delivery(
 def test_handoff_requires_a_matching_user_result_even_with_full_grades(
     tmp_path: Path, role: str, fields: dict[str, object], verdict: str,
 ) -> None:
-    result = {"type": "tool_result", "tool_use_id": "skill-1", "content": "Skill loaded", **fields}
-    events = [{"type": "result"}, *_skill(error=None), {"type": role, "message": {"content": [result]}}]
+    _assert_handoff(tmp_path, verdict, *_skill(error=None), _result(role, content="Skill loaded", **fields))
+
+
+@pytest.mark.parametrize(("fields", "verdict"), [
+    pytest.param({}, "unknown", id="missing"),
+    pytest.param({"content": None}, "unknown", id="null"),
+    pytest.param({"content": {}}, "unknown", id="object"),
+    pytest.param({"content": [{"type": "text", "text": 7}]}, "unknown", id="non-string-text"),
+    pytest.param({"content": [{"type": "text"}]}, "unknown", id="missing-text"),
+    pytest.param({"content": [{"type": "text", "text": "ok"}, 0]}, "unknown", id="mixed-invalid"),
+    pytest.param({"content": [{"type": "unknown"}]}, "unknown", id="unknown-block"),
+    pytest.param({"content": ""}, "pass", id="empty-string"),
+    pytest.param({"content": []}, "pass", id="empty-list"),
+    pytest.param({"content": [{"type": "text", "text": "ok"}, {"type": "image"}]}, "pass", id="blocks"),
+])
+def test_handoff_requires_a_valid_result_body(
+    tmp_path: Path, fields: dict[str, object], verdict: str,
+) -> None:
+    _assert_handoff(tmp_path, verdict, *_skill(error=None), _result(**fields))
+
+
+@pytest.mark.parametrize(("actor", "call_id"), [
+    ("user", "skill-1"), ("system", "skill-1"), (None, "skill-1"), ("assistant", ""), ("assistant", "  "),
+])
+def test_handoff_requires_an_assistant_call_with_a_nonblank_id(
+    tmp_path: Path, actor: str | None, call_id: str,
+) -> None:
+    call, result = _skill(call_id=call_id)
+    _assert_handoff(tmp_path, "unknown", call | {"type": actor}, result)
+
+
+@pytest.mark.parametrize("actor", ["user", "assistant"])
+def test_a_message_role_cannot_contradict_the_event_actor(tmp_path: Path, actor: str) -> None:
+    call, result = _skill()
+    event = call if actor == "user" else result
+    event["message"] = mapping(event["message"]) | {"role": actor}
+    _assert_handoff(tmp_path, "unknown", call, result)
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    (True, False), (False, True), (False, False), ("true", False), (False, None),
+])
+def test_a_second_result_for_one_call_makes_delivery_ambiguous(
+    tmp_path: Path, first: object, second: object,
+) -> None:
+    events = _skill(error=None) + [_result(content="done", is_error=flag) for flag in (first, second)]
+    _assert_handoff(tmp_path, "unknown", *events)
+    assert claude_steps(events)[0]["error"] is None
+
+
+@pytest.mark.parametrize("events", [
+    pytest.param([_result(content="ok"), *_skill(error=None)], id="result-before-call"),
+    pytest.param([_result(content="ok"), *_skill()], id="stray-then-matched"),
+    pytest.param([*_skill(error=None), *_skill()], id="reused-call-id"),
+    pytest.param([*_skill(), _result("assistant", content="ok")], id="stray-actor-after-success"),
+])
+def test_handoff_needs_one_call_followed_by_one_matching_result(
+    tmp_path: Path, events: list[dict[str, object]],
+) -> None:
+    _assert_handoff(tmp_path, "unknown", *events)
+
+
+def _assert_handoff(tmp_path: Path, verdict: str, *events: dict[str, object]) -> None:
+    proposal = {"type": "assistant", "message": {"content": [{"type": "text", "text": _TRANSCRIPT[1]["text"]}]}}
 
     class Handoff(SandboxedTask):
         def converse(self, request: str, candidate: Candidate, case: Case, holdout: bool,
                      simulate: object) -> dict[str, object]:
             del simulate
             return self.invoke(request, candidate, case, holdout=holdout) | {
-                "transcript": _TRANSCRIPT, "raw_events": events}
+                "transcript": _TRANSCRIPT, "raw_events": [proposal, {"type": "result"}, *events]}
 
     case, candidate = journey_case(tmp_path, journey_contract(JOURNEY_GATE))
     case = replace(case, request=_TRANSCRIPT[0]["text"], expected={"criteria": [
