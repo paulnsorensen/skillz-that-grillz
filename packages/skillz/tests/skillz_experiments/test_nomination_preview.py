@@ -18,8 +18,8 @@ from test_multi_pass_proofs import Capture, plan_multi_pass
 ARGS = ("--kind", "journey", "--seed", "20261006", "--edit", "prose")
 
 
-def _preview(target: Path, draft: Path, capsys: Capture) -> dict[str, object]:
-    report = plan_multi_pass(target, draft, capsys, *ARGS, success=False)
+def _preview(target: Path, draft: Path, capsys: Capture, *args: str) -> dict[str, object]:
+    report = plan_multi_pass(target, draft, capsys, *ARGS, *args, success=False)
     assert "case-proof-missing" in str(report)
     preview = mapping(report["preview"])
     assert "review_hash" not in preview
@@ -78,6 +78,27 @@ def test_optional_only_validation_cases_prevent_nomination(
     assert result["validation_without_required"] == 2
     assert result["required_families"] == {
         name: {"train": 2, "validation": 2} for name in ("handoff", "routing", "consent")}
+    assert result["covered_ids"] == []
+
+
+@pytest.mark.ac("gh-811:AC-2")
+def test_scored_validation_tasks_prevent_nomination(
+    tmp_path: Path, make_target: Callable[..., Path], capsys: Capture,
+) -> None:
+    target = make_target(tmp_path)
+    task_and_journey(target)
+    draft = tmp_path / DRAFT_NAME
+    # Pair one journey and one task in each family, regardless of the split.
+    cases = journeys("journey", "j", families=7, size=1)
+    paired_tasks = tasks(7)[::2]
+    for case, task in zip(cases, paired_tasks, strict=True):
+        case["expected"] = journey_expected()
+        task["family"] = case["family"]
+    write(draft, cases + paired_tasks)
+    result = mapping(_preview(target, draft, capsys, "--kind", "task")["nomination"])
+    assert result["required_families"] == {
+        name: {"train": 2, "validation": 2} for name in ("handoff", "routing", "consent")}
+    assert result["validation_without_required"] == 2
     assert result["covered_ids"] == []
 
 

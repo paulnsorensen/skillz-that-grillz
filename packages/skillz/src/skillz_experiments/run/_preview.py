@@ -111,11 +111,11 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
     count = sum(case.split == "holdout" for case in scored)
     preflight = preflight_calls(harness)
     if multi_pass:
-        if any(case.journey is not None for case in visible):
-            preview["nomination"] = nomination_preview(visible)
         baseline = baseline_plan(contract, visible, options, development_cap, preflight)
         preview["development"] = plan_estimate(baseline, 2, 0) | {"trials": 2 * len(visible)}
         sized = baseline.sized
+        if sized.journey:
+            preview["nomination"] = nomination_preview(visible)
         max_calls, max_seconds = ceilings(sized.journey, sized.cap)
         if sized.calls > max_calls or sized.seconds > max_seconds:
             preview["unavailable"] = {"estimate": "budget-unapproved"}
