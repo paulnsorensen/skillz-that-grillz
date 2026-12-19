@@ -5,7 +5,6 @@ import json
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
-from typing import cast
 
 import pytest
 
@@ -18,25 +17,16 @@ from skillz_experiments.run import Stop, run
 from skillz_experiments.run._baseline_report import development_reliability
 from skillz_experiments.run._multi_pass import development_pass
 from skillz_experiments.run._record_fields import record_outcomes
-from test_case_proof_cli import SCRIPT, proof_target
+from test_case_proof_cli import proof_target
 from test_contract import echo_skill, set_contract
 from test_journey_kinds import RUBRIC_B, journey_kind, journeys, tasks
+from test_multi_pass_proofs import Capture, plan_multi_pass as _plan
 from test_run_search import MODEL, Search
 from test_search_objective import TOKENS
 
 pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
 Maker = Callable[..., Path]
 Drafter = Callable[..., list[str]]
-Capture = pytest.CaptureFixture[str]
-
-
-def _plan(target: Path, draft: Path, capture: Capture, *args: str, success: bool = True) -> dict[str, object]:
-    code = main(["plan", "--multi-pass", "--target", str(target), "--draft", str(draft), *args])
-    result = capture.readouterr()
-    assert code == (0 if success else 1), result.err or result.out
-    report = mapping(loads_untrusted(result.out))
-    assert report["ok"] is success
-    return report
 
 
 def _preview(target: Path, out: Path, capture: Capture) -> dict[str, object]:
@@ -105,28 +95,6 @@ def test_review_prices_a_short_search_before_any_baseline(
     assert mapping(blocked["search"]) == {"status": "budget-unapproved", "minimum_candidates": 6,
                                            "smallest_approval": None}
     assert blocked["estimate"] is None and blocked["development"] == preview["development"]
-    assert not (out / "run.json").exists()
-
-
-def test_review_needs_both_controls_and_binds_their_contents(tmp_path: Path, capsys: Capture) -> None:
-    target, draft = proof_target(tmp_path)
-    missing = _plan(target, draft, capsys, success=False)
-    assert "case-proof-missing" in str(missing) and "review_hash" not in mapping(missing["preview"])
-    cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
-    for case in cases:
-        case["proof"] = cases[0]["proof"]
-    write(draft, cases)
-    reviewed = mapping(_plan(target, draft, capsys)["preview"])
-    changed = target / "evals/proofs/a-0/fail/output/answer.txt"
-    _ = changed.write_text("pass")
-    broken = _plan(target, draft, capsys, success=False)
-    assert "case-proof-score-mismatch" in str(broken) and "review_hash" not in mapping(broken["preview"])
-    out = tmp_path / "run"
-    out.mkdir(mode=0o700)
-    write(out / DRAFT_NAME, cases)
-    with pytest.raises(CodedError, match="review") as refused:
-        _ = run(target, out, MODEL, review=(str(reviewed["review_hash"]), CaseProofs.review_hash))
-    assert refused.value.code == "review-changed"
     assert not (out / "run.json").exists()
 
 
@@ -325,35 +293,6 @@ def test_hybrid_uses_required_grades_and_receipts_on_each_attempt(
     assert report["trials"] == {"rewrite": ["pass", verdict]}
     if verdict == "pass":
         assert report["next"] == "development-complete"
-
-
-def test_review_binds_the_proofs_staged_before_the_grader_changes_them(tmp_path: Path, capsys: Capture) -> None:
-    target, draft = proof_target(tmp_path)
-    cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
-    original = target / "evals/proofs/a-0/pass/output/answer.txt"
-    _ = original.with_name("change-original").write_text("")
-    other = target / "evals/proofs/a-1/pass/output/answer.txt"
-    _ = other.write_text("pass")
-    for case in cases[2:]:
-        case["proof"] = cases[1]["proof"]
-    write(draft, cases)
-    executions = tmp_path / "executions"
-    gate = target / "evals/gates/check.py"
-    _ = gate.write_text(SCRIPT + f"with Path({str(executions)!r}).open('a') as log:\n"
-                        + "    log.write('scored\\n')\n"
-                        + "if Path('output/change-original').exists():\n"
-                        + f"    Path({str(original)!r}).write_text('bad')\n")
-    reviewed = mapping(_plan(target, draft, capsys)["preview"])
-    assert original.read_text() == "bad"
-    scored = executions.read_text().splitlines()
-    out = tmp_path / "run"
-    out.mkdir(mode=0o700)
-    write(out / DRAFT_NAME, cases)
-    with pytest.raises(CodedError) as refused:
-        _ = run(target, out, MODEL, review=(str(reviewed["review_hash"]), CaseProofs.review_hash))
-    assert refused.value.code == "review-changed"
-    assert executions.read_text().splitlines() == scored
-    assert not (out / "run.json").exists()
 
 
 @pytest.mark.parametrize(("families", "seconds", "fits"), [(55, None, False), (10, "600", False), (6, "600", True)])
