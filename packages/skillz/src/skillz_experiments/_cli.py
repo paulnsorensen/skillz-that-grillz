@@ -197,16 +197,12 @@ def _checked(report: dict[str, object]) -> dict[str, object]:
 @app.command(name="test")
 def test_command(*, target: Path, draft: Path, case: str | None = None, baseline: Path | None = None,
                  kind: list[str] | None = None, check_proofs: bool = False, regrade: Path | None = None) -> dict[str, object]:
-    """Assess a draft or regrade one saved observation offline. Only --check-proofs runs trusted local graders."""
-    from skillz_experiments._intake import intake_contract
-    from skillz_experiments.proof import CaseProofs
-    from skillz_experiments.run import plan, scored_kinds
+    """Inspect one draft case offline. Grading proofs or using saved observations requires an approved contract."""
+    from skillz_experiments._validate import assess
     with _coded():
-        contract = intake_contract(target)
-        kinds = scored_kinds(contract, kind or (), include_implicit_journeys=True)
-        def fingerprint(edit: Edit) -> object:
-            return plan(target, contract, None, edit=edit, include_target_hash=True).get("target_hash")
-        return _checked(CaseProofs(target, contract, kinds).test(draft, case, baseline, check_proofs, regrade, fingerprint=fingerprint))
+        return _checked(assess(target, draft, case, kind or (), baseline, check_proofs, regrade))
+
+
 @app.command(name="validate")
 def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                      kind: list[str] | None = None, edit: Edit | None = None) -> dict[str, object]:
