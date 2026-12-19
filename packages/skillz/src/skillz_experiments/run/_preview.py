@@ -12,6 +12,7 @@ from skillz_experiments._intake import IntakeCase
 from skillz_experiments._new_cli import offload_sites
 from skillz_experiments.harness import ClaudeOptions
 from skillz_experiments.run._edit_plan import ReflectionNotes, plan_edit
+from skillz_experiments.run._nomination import nomination_preview
 from skillz_experiments.run._plan import MINIMUM_CANDIDATES, plan_estimate, preflight_calls
 from skillz_experiments.run._run import DEFAULT_REPEATS
 from skillz_experiments.run._sizing import Sizer, baseline_plan, raised_cap
@@ -113,6 +114,8 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         baseline = baseline_plan(contract, visible, options, development_cap, preflight)
         preview["development"] = plan_estimate(baseline, 2, 0) | {"trials": 2 * len(visible)}
         sized = baseline.sized
+        if sized.journey:
+            preview["nomination"] = nomination_preview(visible)
         max_calls, max_seconds = ceilings(sized.journey, sized.cap)
         if sized.calls > max_calls or sized.seconds > max_seconds:
             preview["unavailable"] = {"estimate": "budget-unapproved"}

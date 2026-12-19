@@ -256,3 +256,6 @@
 - 2026-12-16 · 25e2da949fda2d95 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Replay 55 training decisions and separate gains over the parent from gains over the validation leader.
 - 2026-12-16 · journey-margin-replay · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Check whether a required repair can clear the margin before spending on validation.
 
+
+- 2026-12-19 · e57eb72a9441b382 · merged · research/regression-tests-for-multi-skill-journeys.md · Distinguish required ID coverage in the offline plan from behavior and confirmation.
+
