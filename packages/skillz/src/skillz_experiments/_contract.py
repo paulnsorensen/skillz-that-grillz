@@ -177,11 +177,7 @@ _LEGACY_SKILLZ = Contract(
 
 
 def resolve(contract: Contract | None) -> Contract:
-    """Return the contract, or the legacy skillz contract when a caller declares none.
-
-    The evaluators and `load_cases` use this fallback when a caller passes no contract.
-    `run` never takes it: it uses the target's contract or the intake contract.
-    """
+    """Evaluators and load_cases can fall back to legacy skillz. Run uses the target or intake contract."""
     return _LEGACY_SKILLZ if contract is None else contract
 
 
@@ -360,11 +356,15 @@ def parse(value: object, source: str) -> Contract:
     return contract
 
 
-def load_contract(target: Path) -> Contract:
-    """Load `<target>/evals/autoimprove.json`. Fail closed when it is not a bounded regular file."""
+def read_contract(target: Path) -> object:
+    """Read the bounded contract file without running or approving anything."""
     path = target / LOCATION
     if not os.path.lexists(path):
         raise CodedError("contract-missing", f"no autoimprove contract: create {path}")
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_000_000:
         raise CodedError("contract-unreadable", f"{path} must be a bounded regular file, not a symlink or directory")
-    return parse(expand_gates(cast(object, json.loads(path.read_text(encoding="utf-8"))), target), "skill")
+    return cast(object, json.loads(path.read_text(encoding="utf-8")))
+
+
+def load_contract(target: Path) -> Contract:
+    return parse(expand_gates(read_contract(target), target), "skill")

@@ -248,7 +248,8 @@ class CaseProofs:
         return findings + probe_case_proofs(self.target, scored, graders, selected, checked=self._checked)
 
     def test(self, draft: Path, case_id: str | None, baseline: Path | None, execute: bool,
-             regrade: Path | None = None, *, fingerprint: _TargetFingerprint) -> dict[str, object]:
+             regrade: Path | None = None, *, fingerprint: _TargetFingerprint,
+             warnings: Sequence[dict[str, object]] = ()) -> dict[str, object]:
         """Explicit authoring names one case. With a baseline, use its fixed development membership."""
         if regrade is not None and (case_id is None or baseline is None or execute):
             raise ValueError("--regrade requires --case and --baseline without --check-proofs")
@@ -268,7 +269,7 @@ class CaseProofs:
         histories = ({case.identifier: prior.history(case, selected[case.identifier], regrade) for case in visible}
                      if prior else {})
         counts: dict[str, Counter[str]] = {}
-        findings: list[dict[str, object]] = []
+        findings = list(warnings)
         for case in visible:
             name = case.identifier
             kind = selected[name]
