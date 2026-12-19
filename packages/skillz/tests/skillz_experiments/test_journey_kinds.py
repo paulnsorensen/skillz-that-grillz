@@ -220,6 +220,30 @@ def test_a_journey_only_contract_with_a_task_case_in_the_draft_freezes_and_loads
     assert {case.kind for case in loaded} == {"journey"} and len(loaded) == 15
 
 
+@pytest.mark.parametrize("kind", ["journey", "review"])
+def test_missing_contract_explains_the_task_default(tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str) -> None:
+    target = tmp_path / "example"
+    target.mkdir()
+    _ = (target / "SKILL.md").write_text("---\nname: example\n---\nPlan the work.\n")
+    draft = tmp_path / "cases.draft.json"
+    _ = draft.write_text(json.dumps(journeys(kind, "j", 1, 1)))
+    assert main(["test", "--target", str(target), "--draft", str(draft), "--kind", kind, "--case", "j0-0"]) == 1
+    error = cast(dict[str, str], json.loads(capsys.readouterr().err))
+    assert error["code"] == "contract-kinds"
+    assert f"--kind {kind}" in error["error"] and "no evals/autoimprove.json" in error["error"]
+    assert "scores only task" in error["error"]
+    assert ("scaffold --target" in error["error"]) == (kind == "journey")
+    assert not (target / "evals").exists()
+
+
+def test_explicit_task_contract_still_reports_its_declared_kind(tmp_path: Path) -> None:
+    target = echo_skill(tmp_path)
+    set_contract(target, kinds={"task": {"grader": "exact-json"}})
+    with pytest.raises(CodedError, match="the contract declares task") as error:
+        _ = scored_kinds(load_contract(target), ["journey"])
+    assert error.value.code == "contract-kinds"
+
+
 def test_the_default_kinds_follow_the_contract_and_a_bad_selection_stops(tmp_path: Path) -> None:
     target = echo_skill(tmp_path)
     task_and_journey(target)
