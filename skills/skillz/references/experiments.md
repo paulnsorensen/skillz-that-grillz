@@ -364,6 +364,17 @@ Each case has these fields:
   This keeps runtime files and a `git config --global` identity out of fixture commits.
   Codex excludes only these directories. Claude also excludes the sandbox placeholders below.
   The exclude file is global: its patterns also apply in a repository that a fixture creates in a subdirectory.
+  The runner puts the skill in `.agents/skills/`. Claude Code also gets a copy in `.claude/skills/`.
+  Staging fixture paths by name keeps the skill out of the commit, but Git still reports it as untracked.
+  For a new Git repository at the workspace root, add this to the fixture after `git init` only if both directories belong to the runner:
+
+  ```bash
+  mkdir -p .git/info
+  printf '/.agents/\n/.claude/\n' >> .git/info/exclude
+  ```
+
+  For a harness that stages only `.agents/`, omit `/.claude/`. The leading slashes leave nested directories visible.
+  Check that an unrelated new source file still appears in `git status`.
   A fixture that rebuilds a Git repository under the Claude Code sandbox has these limits:
   - Claude Code binds `/dev/null` over the workspace root names `.gitconfig`, `.gitmodules`, `.bashrc`, `.bash_profile`, `.zshrc`, `.zprofile`, `.profile`, `.ripgreprc`, `.vscode`, `.idea`, and `.mcp.json`.
     `git add -A` fails on a device entry. The runner lists these names in the global Git exclude file of the task `HOME`, so `git add -A` skips them.
