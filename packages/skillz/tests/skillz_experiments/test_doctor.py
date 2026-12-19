@@ -6,6 +6,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
@@ -17,6 +18,7 @@ from skillz_experiments.harness import _codex, _doctor
 from skillz_experiments.harness._claude import _sandbox, _transport
 from skillz_experiments.harness._claude._transport import ClaudeCode
 from skillz_experiments._cli import main
+from skillz_experiments._budget import Budget
 from skillz_experiments._cases import CodedError
 from skillz_experiments.run import Stop, run
 
@@ -394,3 +396,62 @@ def test_a_broken_claude_shim_fails_the_claude_row_through_the_run_executable_an
     assert first["argv"] == ["--version"]
     assert environment["PATH"].startswith(f"{executable.parent}:")
     assert environment["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "0" and environment["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] == "1"
+
+
+@pytest.fixture
+def claude_with_socat(host_bin: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch) -> Path:
+    executable = host_bin("ok")
+    executable.with_name("socat").symlink_to("bwrap")
+    monkeypatch.setattr(_sandbox, "SANDBOX_HELPERS", ("socat",))
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(_transport, "nested_userns_blocked", lambda: False)
+    return executable
+
+
+@pytest.mark.ac("skillz-pragmatic-autoimprove:AC-4")
+def test_a_long_bridge_path_stops_before_either_call_and_a_short_path_keeps_both(
+        claude_with_socat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    budget = Budget(2, 120, 0)
+    transport = ClaudeCode("m", budget, lambda: None, claude_with_socat)
+    try:
+        with tempfile.TemporaryDirectory(prefix="", dir="/var/tmp") as short:
+            long = Path(short) / ("x" * 20)
+            long.mkdir(mode=0o700)
+            monkeypatch.setattr(tempfile, "tempdir", str(long))
+            with pytest.raises(CodedError, match="HTTP.*112 bytes.*108") as caught:
+                _ = transport.preflight()
+            assert caught.value.code == "sandbox-unavailable"
+            assert budget.calls == 0 and not claude_with_socat.with_name("claude.log").exists()
+
+            monkeypatch.setattr(tempfile, "tempdir", short)
+            result = transport.preflight()
+            assert result["isolation"] == "passed" and result["live_calls"] == budget.calls == 2
+    finally:
+        transport.close()
+
+
+@pytest.mark.ac("skillz-pragmatic-autoimprove:AC-4")
+@pytest.mark.parametrize(("platform", "prefix", "failure"), [
+    ("linux", "x" * 21, "HTTP bridge socket path is 112 bytes"),
+    ("linux", "x" * 16, None),  # SOCKS fits at exactly 108 bytes.
+    ("linux", "x" * 15 + "é", "SOCKS bridge socket path is 109 bytes"),
+    ("darwin", "x" * 21, None),  # The macOS sandbox does not need socat.
+])
+def test_doctor_checks_bridge_paths_in_bytes(
+        claude_with_socat: Path, monkeypatch: pytest.MonkeyPatch, platform: str, prefix: str, failure: str | None) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
+    with tempfile.TemporaryDirectory(prefix=prefix, dir="/var/tmp") as root:
+        monkeypatch.setattr(tempfile, "tempdir", root)
+        report = _doctor.doctor("claude")
+    checks = rows(report)
+    assert report["live_calls"] == 0 and checks["skill-inventory"]["status"] == "pass"
+    assert checks["live-isolation"]["status"] == "needs-live"
+    probe = checks["sandbox-probe"]
+    if failure is None:
+        assert report["ok"] is True and probe["status"] == "pass"
+    else:
+        assert report["ok"] is False and probe["status"] == "fail"
+        assert failure in str(probe["detail"]) and "108" in str(probe["detail"])
+        assert "TMPDIR" in str(probe["fix"]) and "shorter private" in str(probe["fix"])
+    logged = claude_with_socat.with_name("claude.log").read_text()
+    assert cast(dict[str, object], json.loads(logged))["argv"] == ["--version"]
