@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -13,8 +14,10 @@ from typing import cast
 
 import pytest
 
+from in_process_claude import in_process_claude
+from skillz_experiments._records import read, write
 from skillz_experiments.run import _run
-from skillz_experiments.harness import _codex, _doctor
+from skillz_experiments.harness import Configuration, _codex, _doctor
 from skillz_experiments.harness._claude import _sandbox, _transport
 from skillz_experiments.harness._claude._transport import ClaudeCode
 from skillz_experiments._cli import main
@@ -68,6 +71,321 @@ def test_a_ready_host_passes_with_no_model_call(host_bin: Callable[[str], Path])
     assert logged == [["--version"]]
     assert executable.with_name("claude.inventory.log").exists()
 
+
+def test_a_claude_alias_outside_mise_is_not_reinterpreted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    alias = tmp_path / "claude"
+    alias.symlink_to(sys.executable)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert Configuration.single("claude", "test").roles["task"].command == (str(alias),)
+
+
+def _mise_shim(name: str, body: str, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Mise selects a tool at the host boundary, not in the CLI's private HOME."""
+    data = Path.home() / "mise data"
+    shim = data / "shims" / name
+    shim.parent.mkdir(parents=True)
+    mise = data / "mise"
+    _ = mise.write_text(f"""#!/bin/sh
+[ "$1 $2" = "which {name}" ] && [ "$PWD" = "$HOME" ] || exit 2
+[ "$MISE_OFFLINE" = 1 ] && [ "$MISE_AUTO_INSTALL" = 0 ] && [ -z "$MODEL_SECRET" ] || exit 3
+{body}
+""")
+    mise.chmod(0o755)
+    shim.symlink_to(mise)
+    monkeypatch.setenv("MISE_DATA_DIR", str(data))
+    monkeypatch.setenv("MODEL_SECRET", "do-not-pass")
+    monkeypatch.setenv("PATH", f"{shim.parent}:{os.environ['PATH']}")
+    return shim
+
+
+@pytest.mark.parametrize("name", ["claude", "codex"])
+def test_mise_finds_the_install_through_a_linked_parent(
+        name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shim = _mise_shim(name, f'echo "{sys.executable}"', monkeypatch)
+    link = tmp_path / "linked data"
+    link.symlink_to(shim.parent.parent, target_is_directory=True)
+    monkeypatch.setenv("PATH", str(link / "shims"))
+    assert Configuration.single(name, "test", target=tmp_path / "candidate").roles["task"].command == (sys.executable,)
+
+
+def test_a_candidate_judge_command_stops_before_looking_up_the_task_cli(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lookup = tmp_path / "lookup"
+    _ = _mise_shim("claude", f'echo checked > "{lookup}"\nexit 1', monkeypatch)
+    target = tmp_path / "skill"
+    target.mkdir()
+    judge = target / "judge"
+    _ = judge.write_text("#!/bin/sh\nexit 1\n")
+    judge.chmod(0o755)
+    config = tmp_path / "roles.json"
+    _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "claude",
+                                      "roles": {"judge": {"command": [str(judge)]}}}))
+    with pytest.raises(ValueError, match="outside the candidate"):
+        _ = Configuration.load(config, "test", target=target)
+    assert not lookup.exists()
+
+
+def test_a_fresh_run_keeps_the_doctor_report_when_the_cli_is_missing(
+        tmp_path: Path, make_target: Callable[..., Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    target = make_target(tmp_path / "source")
+    monkeypatch.setattr(_run, "host_report", _doctor.host_report)
+    monkeypatch.setenv("PATH", str(tmp_path / "missing"))
+    with pytest.raises(Stop) as stopped:
+        _ = run(target, tmp_path / "out", "test", live=False)
+    assert stopped.value.code == "host-not-ready"
+    assert rows(stopped.value.data)["claude"]["status"] == "fail"
+    assert stopped.value.data["live_calls"] == 0
+
+
+@pytest.mark.parametrize("name", ["claude", "codex"])
+@pytest.mark.parametrize(("entry", "inside"), [
+    ("configured", "manager"), ("configured", "config"), ("configured", "cli"),
+    ("builtin", "manager"), ("builtin", "cli"), ("draft", "manager"),
+])
+def test_run_checks_the_candidate_before_and_after_mise(
+        name: str, entry: str, inside: str, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(_run, "host_report", _doctor.host_report)
+    target = make_target(tmp_path / "source")
+    lookup, launch = tmp_path / "lookup", tmp_path / "launch"
+    cli = (target if inside == "cli" else tmp_path) / name
+    _ = cli.write_text(f'#!/bin/sh\necho launched > "{launch}"\nexit 1\n')
+    cli.chmod(0o755)
+    shim = _mise_shim(name, f'echo checked > "{lookup}"\necho "{cli}"', monkeypatch)
+    if inside == "manager":
+        manager = shim.resolve()
+        moved = manager.rename(target / "mise")
+        manager.symlink_to(moved)
+    out = tmp_path / "run"
+    args = ["--harness", name]
+    if entry == "configured":
+        config = (target if inside == "config" else tmp_path) / "roles.json"
+        _ = config.write_text(json.dumps({"schema_version": 1, "adapter": name}))
+        args = ["--harness-config", str(config)]
+    elif entry == "draft":
+        _ = write_draft(out)
+    code = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--no-live",
+                 "--edit", "prose", *args])
+    assert lookup.exists() is (inside == "cli")
+    assert not launch.exists()
+    assert code != 0 and "outside the candidate" in json.loads(capsys.readouterr().err)["error"]
+    assert not (out / "run.json").exists()
+    if entry == "configured":
+        assert not out.exists()
+
+
+def test_configured_codex_does_not_select_a_file_beside_the_config(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = tmp_path / "roles.json"
+    _ = config.write_text('{"schema_version":1,"adapter":"codex"}')
+    (tmp_path / "codex").symlink_to(sys.executable)
+    monkeypatch.setenv("PATH", str(tmp_path / "missing"))
+    with pytest.raises(CodedError, match="not on PATH"):
+        _ = Configuration.load(config, "test")
+
+
+def test_mise_with_a_missing_interpreter_fails_as_a_host_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    shim = _mise_shim("claude", "exit 0", monkeypatch)
+    _ = shim.resolve().write_text("#!/missing/mise-interpreter\n")
+    report = _doctor.doctor("claude")
+    assert not report["ok"] and report["live_calls"] == 0
+    assert "mise which claude" in str(rows(report)["claude"]["detail"])
+
+
+def test_claude_mise_shim_uses_the_install_for_version_and_private_inventory(
+        host_bin: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = host_bin("ok")
+    shim = _mise_shim("claude", f'echo "{cli}"', monkeypatch)
+    report = _doctor.doctor("claude", str(shim))
+    assert report["ok"] is True and report["live_calls"] == 0
+    assert rows(report)["skill-inventory"]["status"] == "pass"
+    assert cli.with_name("claude.log").is_file() and cli.with_name("claude.inventory.log").is_file()
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_codex_mise_shim_still_rejects_an_old_installed_version(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool) -> None:
+    cli = tmp_path / "codex"
+    _ = cli.write_text("#!/bin/sh\necho 'codex-cli 0.100.0'\n")
+    cli.chmod(0o755)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    _ = (tmp_path / "auth.json").write_text('{"tokens":{"id_token":"test"}}')
+    _ = _mise_shim("codex", f'echo "{cli}"', monkeypatch)
+    if configured:
+        config = tmp_path / "roles.json"
+        _ = config.write_text('{"schema_version":1,"adapter":"codex"}')
+        selection = Configuration.load(config, "test", target=tmp_path / "candidate")
+        monkeypatch.setenv("PATH", str(tmp_path / "missing"))
+        report = _doctor.host_report(selection.host_selections())
+    else:
+        report = _doctor.doctor("codex")
+    assert not report["ok"] and report["live_calls"] == 0
+    assert "unsupported Codex version 'codex-cli 0.100.0'" in str(rows(report)["codex-preflight"]["detail"])
+
+
+@pytest.mark.parametrize("name", ["claude", "codex"])
+def test_mise_role_fingerprints_and_launches_the_same_install(
+        name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = tmp_path / name
+    _ = cli.write_text("#!/bin/sh\nexit 0\n")
+    cli.chmod(0o755)
+    shim = _mise_shim(name, f'echo "{cli}"', monkeypatch)
+    assert Configuration.command([name], "test").roles["task"].command == (str(shim),)
+    config = Configuration.single(name, "test", target=tmp_path / "candidate")
+    role = config.roles["task"]
+    assert role.command == (str(cli),)
+    before = role.fingerprint()
+    _ = cli.write_text("#!/bin/sh\nexit 1\n")
+    assert role.fingerprint() != before
+    with pytest.raises(ValueError, match="outside the candidate"):
+        config.check_boundary(tmp_path)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    transport = role.create(Budget(1, 120, 0), lambda: None)
+    try:
+        assert isinstance(transport, (ClaudeCode, _codex.Codex)) and transport.executable == cli
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize(("name", "body"), [
+    ("claude", "echo relative"), ("claude", "echo /bin/sh; echo /bin/false"),
+    ("claude", "echo /bin/sh; exit 1"), ("codex", "echo /absent-cli"),
+    ("codex", 'echo "$MISE_DATA_DIR/shims/codex"'), ("codex", "echo /bin"),
+])
+def test_broken_mise_lookup_stops_without_a_fallback(
+        name: str, body: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _ = _mise_shim(name, body, monkeypatch)
+    with pytest.raises(CodedError, match=f"mise which {name}"):
+        _ = Configuration.single(name, "test", target=tmp_path / "candidate")
+    report = _doctor.doctor(name)
+    assert not report["ok"] and report["live_calls"] == 0
+    assert f"mise which {name}" in str(rows(report)[name]["detail"])
+
+
+@pytest.mark.parametrize("name", ["claude", "codex"])
+@pytest.mark.parametrize("source", ["single", "file"])
+def test_python_run_checks_every_launcher_before_mise(
+        name: str, source: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        make_target: Callable[..., Path]) -> None:
+    target = make_target(tmp_path / "source")
+    lookup = tmp_path / "lookup"
+    shim = _mise_shim(name, f'echo checked > "{lookup}"\necho "{sys.executable}"', monkeypatch)
+    manager = shim.resolve()
+    moved = manager.rename(target / "mise")
+    manager.symlink_to(moved)
+    roles = tmp_path / "roles.json"
+    _ = roles.write_text(json.dumps({"schema_version": 1, "adapter": name}))
+    config = Configuration.single(name, "test") if source == "single" else Configuration.load(roles, "test")
+    assert not lookup.exists()
+    with pytest.raises(ValueError, match="outside the candidate"):
+        _ = run(target, tmp_path / "out", "test", configuration=config)
+    assert not lookup.exists()
+
+
+@pytest.mark.parametrize("name", ["claude", "codex"])
+def test_uninstalled_mise_cli_reports_a_free_host_failure(
+        name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path],
+        write_draft: Callable[..., list[str]]) -> None:
+    target, out = make_target(tmp_path / "source"), tmp_path / "out"
+    monkeypatch.setattr(_run, "host_report", _doctor.host_report)
+    lookup = tmp_path / "lookup"
+    _ = _mise_shim(name, f'echo checked >> "{lookup}"\nexit 1', monkeypatch)
+    for attempt in (1, 2):
+        if attempt == 2:
+            _ = write_draft(out)
+        with pytest.raises(Stop) as stopped:
+            _ = run(target, out, "test", adapter=name)
+        report = stopped.value.data
+        assert stopped.value.code == "host-not-ready" and report["live_calls"] == 0
+        failure = rows(report)[name]
+        assert failure["status"] == "fail" and f"mise which {name}" in str(failure["detail"]) and failure["fix"]
+        assert lookup.read_text().splitlines() == ["checked"] * attempt
+        assert not (out / "run.json").exists()
+
+
+@pytest.mark.usefixtures("host_bin", "claude_in_process", "headroom_off")
+def test_standalone_preflight_tracks_the_install_not_the_shim(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    cli = in_process_claude(tmp_path)
+    monkeypatch.setenv("PATH", f"{cli.parent}{os.pathsep}{os.environ['PATH']}")
+    args = ["self-test", "--preflight-only", "--model", "local-test"]
+    assert main(args) == 0
+    expected = cast(dict[str, object], json.loads(capsys.readouterr().out))["reuse_keys"]
+    lookup = tmp_path / "lookup"
+    _ = _mise_shim("claude", f'echo checked >> "{lookup}"\necho "{cli}"', monkeypatch)
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["reuse_keys"] == expected
+    assert lookup.read_text().splitlines() == ["checked"]
+
+
+def test_an_interrupted_run_reports_the_stop_without_mise(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path],
+        write_draft: Callable[..., list[str]], approvals: Callable[..., tuple[str, int]],
+        capsys: pytest.CaptureFixture[str]) -> None:
+    target = make_target(tmp_path / "source")
+    out = tmp_path / "run"
+    _ = write_draft(out)
+    roles = tmp_path / "roles.json"
+    _ = roles.write_text('{"schema_version":1,"adapter":"claude"}')
+    config = Configuration.load(roles, "local-test")
+    case_hash, calls = approvals(target, out, configuration=config)
+    with pytest.raises(Stop) as prepared:
+        _ = run(target, out, "local-test", adapter="config", configuration=config, edit="prose",
+                approve_cases=case_hash, approve_budget=calls)
+    assert prepared.value.code == "live-required"
+    path = out / "run.json"
+    write(path, read(path) | {"failure_code": "credential-changed"})
+    lookup = tmp_path / "lookup"
+    _ = _mise_shim("claude", f'echo checked > "{lookup}"\nexit 1', monkeypatch)
+    for config_path in (roles, tmp_path / "missing.json"):
+        code = main(["run", "--target", str(target), "--out", str(out), "--model", "local-test",
+                     "--harness-config", str(config_path), "--no-live"])
+        assert code != 0 and json.loads(capsys.readouterr().err)["code"] == "run-terminated"
+    assert not lookup.exists()
+
+
+def test_identity_hashes_one_cli_once_but_rechecks_its_contents(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = tmp_path / "claude"
+    _ = cli.write_text("#!/bin/sh\nexit 0\n")
+    cli.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    config = Configuration.split("claude", "task", "judge")
+    reads: list[Path] = []
+    original = Path.read_bytes
+
+    def measured(path: Path) -> bytes:
+        reads.append(path)
+        return original(path)
+
+    monkeypatch.setattr(Path, "read_bytes", measured)
+    before = config.identity()
+    _ = cli.write_text("#!/bin/sh\nexit 1\n")
+    assert config.identity() != before and reads == [cli, cli]
+
+
+@pytest.mark.usefixtures("host_bin", "claude_in_process", "headroom_off")
+def test_a_fresh_session_uses_the_checked_install_and_summary_needs_no_cli(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable[..., Path],
+        write_draft: Callable[..., list[str]], approvals: Callable[..., tuple[str, int]],
+        capsys: pytest.CaptureFixture[str]) -> None:
+    cli = in_process_claude(tmp_path)
+    target, out = make_target(tmp_path / "source"), tmp_path / "out"
+    _ = write_draft(out)
+    lookup = tmp_path / "lookup"
+    _ = _mise_shim("claude", f'echo checked >> "{lookup}"\necho "{cli}"', monkeypatch)
+    case_hash, calls = approvals(target, out)
+    before = lookup.read_text()
+    baseline = run(target, out, "local-test", approve_cases=case_hash, approve_budget=calls, live=True)
+    assert baseline["search"] == "not-run"
+    assert lookup.read_text() == before + "checked\n"
+    assert read(out / "run.json")["adapter"] == "claude"
+    roles = tmp_path / "roles.json"
+    _ = roles.write_text('{"schema_version":1,"adapter":"claude"}')
+    code = main(["run", "--target", str(target), "--out", str(out), "--model", "local-test",
+                 "--harness-config", str(roles), "--no-live"])
+    assert code == 0 and json.loads(capsys.readouterr().out)["search"] == "not-run"
+    assert lookup.read_text() == before + "checked\n"
 
 def _ordered(report: dict[str, object]) -> list[tuple[str, str]]:
     return [(cast(str, row["check"]), cast(str, row["status"])) for row in cast(list[dict[str, object]], report["checks"])]
@@ -298,7 +616,8 @@ def test_a_failed_host_check_stops_a_fresh_run_before_cases_missing(
               "live_calls": 0}
     asked: list[str] = []
 
-    def failing(selections: Sequence[tuple[str, str | None]]) -> dict[str, object]:
+    def failing(selections: Sequence[tuple[str, str | None]], *, target: Path) -> dict[str, object]:
+        assert target.is_dir()
         asked.extend(harness for harness, _ in selections)
         return report
     monkeypatch.setattr(_run, "host_report", failing)

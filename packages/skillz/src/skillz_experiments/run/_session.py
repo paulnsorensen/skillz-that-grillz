@@ -47,8 +47,8 @@ class Session:
             raise Stop("run-record-tampered", "the recorded phase is unknown; create a new run", {})
         self.outcomes = record_outcomes(self.record)
         options = ClaudeOptions.parse(mapping(self.record.get("claude_options", {})))
-        configuration = supplied if supplied is not None else (
-            Configuration.split(adapter, model, judge_flag(self.record), options) if factory is None else None)
+        configuration = supplied if supplied is not None or factory is not None else Configuration.split(
+            adapter, model, judge_flag(self.record), options, target=Path(text_field(self.record, "target_root")))
         self.sizing = options if configuration is None else configuration.sizing_options()
         self.contract, imported = frozen_inputs(self.record, out, configuration)
         self.cases = [case for case in imported if case.eligible]

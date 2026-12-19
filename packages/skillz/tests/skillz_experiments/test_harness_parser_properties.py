@@ -176,7 +176,7 @@ def test_claude_options_return_valid_options_or_raise_only_value_error_on_an_arb
 
 @pytest.fixture(scope="module")
 def root(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Return a configuration directory that holds a `codex` executable, so a Codex role resolves without Codex on PATH."""
+    """Provide a known executable for role parsing, independent of the host's Codex install."""
     folder = tmp_path_factory.mktemp("roles")
     codex = folder / "codex"
     _ = codex.write_text("#!/bin/sh\n")
@@ -233,7 +233,9 @@ def test_parse_role_refuses_a_field_that_the_adapter_does_not_take(case: tuple[s
         _ = parse_role(value | {field: given_value}, "m", Path("/nonexistent-root"))
 
 
-def test_parse_role_accepts_a_valid_codex_role(root: Path) -> None:
+def test_parse_role_accepts_a_valid_codex_role(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", str(root))
+
     @given(st.booleans(), MODELS, st.none() | MODELS)
     def check(named: bool, default: str, model: str | None) -> None:
         value: dict[str, object] = {"adapter": "codex"} if named else {}
@@ -243,7 +245,7 @@ def test_parse_role_accepts_a_valid_codex_role(root: Path) -> None:
         role = parse_role(value, default, root)
 
         assert (role.adapter, role.model, role.identity, role.options) == ("codex", model or default, CODEX_IDENTITY, ClaudeOptions())
-        assert len(role.command) == 1 and Path(role.command[0]).is_absolute() and Path(role.command[0]).name == "codex"
+        assert role.command == (str(root / "codex"),)
 
     check()
 
