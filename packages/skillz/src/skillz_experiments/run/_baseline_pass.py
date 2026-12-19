@@ -59,16 +59,10 @@ def check_development(record: dict[str, object], contract: Contract, cases: Sequ
 def _headroom(state: RunState, cases: Sequence[Case],
               measured: dict[str, list[dict[str, object]]]) -> dict[str, object]:
     search_cases = [case for case in cases if case.split != "holdout"]
-    search_items: dict[tuple[object, object, object], dict[str, object]] = {}
-    reproduction: dict[str, dict[str, object]] = {}
-    for case in cases:
-        items = measured[case.identifier]
-        reused = [item for item in items if item["arm"] == "search"]
-        for item in reused:
-            search_items[case.split, case.identifier, item.get("repeat")] = item
-        if case.regression:
-            reproduction[case.identifier] = reproduction_entry(case, items if case.split == "holdout" else reused)
-    return seed_headroom(search_cases, search_items, reproduction, state.statistics.min_token_saving is not None)
+    # The optimizer reuses only one training slot. Baseline checks need both observations.
+    reproduction = {case.identifier: reproduction_entry(case, measured[case.identifier])
+                    for case in cases if case.regression}
+    return seed_headroom(search_cases, measured, reproduction, state.statistics.min_token_saving is not None)
 
 
 def measure_baseline(state: RunState) -> dict[str, object]:

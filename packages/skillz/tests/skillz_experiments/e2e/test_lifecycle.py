@@ -94,6 +94,7 @@ def _await_event(out: Path, pid: int) -> None:
 @pytest.mark.ac("gh-756:AC-14")
 @pytest.mark.ac("gh-756:AC-17")
 @pytest.mark.ac("gh-756:AC-18")
+@pytest.mark.ac("gh-808:AC-3")
 @pytest.mark.parametrize("pipesize", [
     pytest.param(-1, id="default-pipes"),
     pytest.param(4096, id="small-pipes", marks=pytest.mark.skipif(
