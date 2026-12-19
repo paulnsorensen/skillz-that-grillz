@@ -48,6 +48,7 @@ python3 "$RUNNER" plan --multi-pass --target "$TARGET" --draft "$OUT/cases.draft
 Show `preview.development` (two trials per training and validation case) separately from `preview.estimate` (optional search and confirmation).
 Neither amount is approved. If `preview.search.status` is not `sized`, show the stop and the minimum candidate count.
 A null `smallest_approval` means a larger budget alone cannot fix it under the ceiling.
+For journeys, check `preview.nomination` before proposing `--nominate-on` (see Experimental nomination below).
 Ask whether a development-only measurement is useful before spending. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Repair the examples and repeat the offline plan.
 Set `REVIEW` to that hash after review. Keep it on every call through baseline approval. This is not the case hash.
@@ -181,6 +182,12 @@ For an experiment, name a single required criterion with `--search --nominate-on
 Use the same ID for the same behavior across different scenarios, not for unrelated checks.
 Pass the option from the draft check through search approval. Use full validation and `quality` or `journey-progress`.
 For offline recalculation with `/skillz test`, ask for permission to retain private judge inputs before adding `--record-evidence` to baseline measurement.
+
+In `plan --multi-pass`, `preview.nomination.required_families` counts distinct training and validation families per required ID.
+It excludes holdouts. A zero means the ID is not required on that side.
+`validation_without_required` counts validation cases without a required journey criterion, including tasks.
+`covered_ids` lists IDs that meet the family and validation requirements below, not observed failures or approved targets.
+An empty list rules out nomination, not ordinary search.
 
 - The target must occur in training and at least two validation families. Every validation case must be a journey with required criteria.
 - Before search, the baseline must miss the target on both attempts of a case in each of at least two families.

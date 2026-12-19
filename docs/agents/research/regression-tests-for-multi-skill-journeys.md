@@ -73,6 +73,13 @@ The six archived easy-cheese searches had only one validation family each. None 
 This is a reason to change the split before spending, not evidence that all 36 edits were bad.
 The unchanged release comparison still uses independent holdout data. See [ADR-049](../decisions/skillz-autoimprove.md#adr-049-separate-journey-evidence-nomination-and-release--status-experimental).
 
+### Does the split cover a required journey criterion for `--nominate-on`?
+
+Before paying for a baseline, run `plan --multi-pass` with a draft. Check `preview.nomination.required_families` for that criterion ID.
+Two siblings in one validation family count once. Holdouts do not count.
+`covered_ids` lists IDs required in training and at least two validation families, but only if every validation case has a required journey criterion.
+An empty list rules out `--nominate-on`, not ordinary search. Check that each shared ID tests the same decision.
+
 | Change | What evidence can carry forward? |
 | --- | --- |
 | Unchanged approved continuation | Use the original observation once. Run only missing authorized trials. |
@@ -155,4 +162,4 @@ Two passes are a useful screen, not a reliability guarantee.[^8]
 [^10]: Offline controls on 2026-12-16 using [easy-cheese #918](https://github.com/paulnsorensen/easy-cheese/pull/918) at `d002f9b3`, `skills/age/evals/chains.json` and `scripts/stage_chain_suite.py`. Use one fixed report per case. Compare the scripted decision to `findings parse-selection` and Cure's `findings render-brief`. With the same corrected files, vary the selection in a scripted tool trace. The original gate let all 12 wrong selections through. A local proof-only check separated all 12 pairs. No agent or judge ran. See `run/_wedge_fit.py` and `run/_edit_plan.py` for the two edit limits.
 [^11]: One task-only observation of `chain-age-safe-1` on 2026-12-16 with only Cure as a companion. See the [suite](https://github.com/paulnsorensen/easy-cheese/pull/918) at `d002f9b3`, `restore-repo.sh:7` in each Age case and the [Git sandbox restrictions](../criteria/gh-703.md). Offline, compare each original setup with writable config against the same script with read-only config and a copy using `git -c user.name=… -c user.email=… commit`. The 34 fixture tests passed in both working variants.
 
-_Source: Journey search and validation research, offline case and baseline checks, sources above and owner direction · Updated: 2026-12-16_
+_Source: Journey search and validation research, offline case and baseline checks, sources above, owner direction and `packages/skillz/src/skillz_experiments/run/_nomination.py:15` · Updated: 2026-12-19_
