@@ -4,6 +4,7 @@ import contextlib
 import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import cast, final
 
@@ -18,7 +19,7 @@ from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
 from skillz_experiments.harness._capabilities import run_with
 from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES, Role, capabilities, command_paths,
-                                               parse_role, parse_role_offline, role_values, runs_claude_preflight,
+                                               file_digest, parse_role, parse_role_offline, role_values, runs_claude_preflight,
                                                supporting, surface_hint, unsupported_surface)
 from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._transport import Transport
@@ -48,7 +49,7 @@ class Configuration:
             raise CodedError("usage", f"the harness configuration names no valid model for role {', '.join(blank)}; "
                              + "set a nonempty model for each role in the file, or remove invalid model entries and pass --model")
         roles = {name: parse_role(value, model or "", root) for name, value in values.items()}
-        return cls(roles, path.resolve() if path is not None else None)._installed(target)
+        return cls(roles, path.resolve() if path is not None else None).for_target(target)
 
     @classmethod
     def sizing_options_from_file(cls, path: Path, *, require_conversation: bool = False,
@@ -83,7 +84,7 @@ class Configuration:
             raise ValueError("harness must be claude or codex")
         role = parse_role({"adapter": adapter, **({} if options is None else options.data())}, model, Path.cwd(),
                           path_only=True)
-        return cls({name: role for name in ROLES})._installed(target)
+        return cls({name: role for name in ROLES}).for_target(target)
 
     @classmethod
     def command(cls, argv: list[str], model: str) -> Configuration:
@@ -108,17 +109,21 @@ class Configuration:
         judge = replace(configuration.roles["judge"], model=string(judge_model, "role model"))
         return cls(configuration.roles | {"judge": judge})
 
-    def _installed(self, target: Path | None) -> Configuration:
-        """Check all role paths before executing a shim's manager. Check its result before use."""
-        if target is not None:
-            self.check_boundary(target)
+    def for_target(self, target: Path | None) -> Configuration:
+        """Without a candidate, keep the launcher inert. Check every role before running a manager."""
+        if target is None:
+            return self
+        self.check_boundary(target)
+        installed = self.installed()
+        installed.check_boundary(target)
+        return installed
+
+    def installed(self) -> Configuration:
+        """Resolve once per launcher before a standalone preflight or after checking the candidate boundary."""
         commands = {(adapter, path): (installed_cli(adapter, path),) for adapter, path in self.host_selections()}
         roles = {name: replace(role, command=commands[role.adapter, role.command[0]])
                  if role.adapter in BUILTIN_ADAPTERS else role for name, role in self.roles.items()}
-        installed = replace(self, roles=roles)
-        if target is not None:
-            installed.check_boundary(target)
-        return installed
+        return replace(self, roles=roles)
 
     def check_boundary(self, target: Path) -> None:
         paths = [Path(argument) for role in self.roles.values() for argument in command_paths(role.command)]
@@ -128,7 +133,8 @@ class Configuration:
             raise ValueError("harness configuration and commands must stay outside the candidate")
 
     def identity(self) -> dict[str, object]:
-        return {name: {"adapter": role.adapter, "model": role.model, "fingerprint": role.fingerprint()}
+        hash_file = cache(file_digest)  # Share only within this check. A resume must read the files again.
+        return {name: {"adapter": role.adapter, "model": role.model, "fingerprint": role.fingerprint(hash_file)}
                 for name, role in self.roles.items()}
 
     def sizing_options(self) -> ClaudeOptions:

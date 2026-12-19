@@ -4,8 +4,22 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from typing import final
 
 from skillz_experiments._cases import CodedError
+from skillz_experiments.harness._check import failed
+
+
+@final
+class MissingInstall(CodedError):
+    """A launcher exists, but its manager could not supply the requested program."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__("harness-missing", f"`mise which {name}` did not find an installed executable; "
+                         + f"fix: configure {name} in your home mise settings or put its install directory first on PATH")
+        row = failed(name, self, f"put the installed {name} CLI on PATH")
+        self.report: dict[str, object] = {"ok": False, "harness": name, "checks": [row.data()], "live_calls": 0}
+        self.details = self.report
 
 
 def installed_cli(name: str, executable: str) -> str:
@@ -33,5 +47,4 @@ def installed_cli(name: str, executable: str) -> str:
                 return str(cli)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         pass
-    raise CodedError("harness-missing", f"`mise which {name}` did not find an installed executable; "
-                     + f"fix: configure {name} in your home mise settings or put its install directory first on PATH")
+    raise MissingInstall(name)

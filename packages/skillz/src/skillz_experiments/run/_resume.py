@@ -12,7 +12,7 @@ from typing import TextIO, cast
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments.gate import DEFAULT_STATISTICS, Statistics
-from skillz_experiments.harness import CONFIGURED_SELECTIONS, NONO_REMOVED, ClaudeOptions, stop_kind
+from skillz_experiments.harness import CONFIGURED_SELECTIONS, NONO_REMOVED, ClaudeOptions, Configuration, stop_kind
 from skillz_experiments.run._baseline import baseline_finished, too_easy_stop
 from skillz_experiments.run._record_fields import judge_flag, text_field
 from skillz_experiments.run._signals import unscorable_stop
@@ -21,6 +21,20 @@ from skillz_experiments.run._stop import Stop
 from skillz_experiments.search import Edit
 
 _OPTION_FLAGS = (("--effort", "effort"), ("--sandbox-read", "sandbox_read"), ("--sandbox-seconds", "sandbox_seconds"))
+
+
+def host_not_ready(report: dict[str, object]) -> Stop:
+    return Stop("host-not-ready", "fix each failed host check, then call run again; no model call ran", report)
+
+
+def select_install(configuration: Configuration, target: Path) -> Configuration:
+    """Keep a failed manager lookup as a free host check, even when a draft is already present."""
+    try:
+        return configuration.for_target(target)
+    except CodedError as error:
+        if error.code != "harness-missing" or error.details is None:
+            raise
+        raise host_not_ready(dict(error.details)) from None
 
 
 def resolve_statistics(contract: Contract, given: Mapping[str, float]) -> Statistics:
@@ -37,6 +51,21 @@ def resolve_statistics(contract: Contract, given: Mapping[str, float]) -> Statis
 
 def statistics_flag(name: str) -> str:
     return "--" + name.replace("_", "-")
+
+
+def check_statistics_flags(statistics: Mapping[str, float] | None) -> dict[str, float]:
+    """Check each statistics flag of the caller and return the accepted values."""
+    accepted: dict[str, float] = {}
+    for name, value in (statistics or {}).items():
+        if name not in Statistics.flags():
+            allowed = ", ".join(statistics_flag(flag) for flag in Statistics.flags())
+            raise ValueError(f"unknown statistics flag: {name}; allowed: {allowed}")
+        try:
+            checked = Statistics.declared({name: value})[name]
+        except ValueError as error:
+            raise ValueError(f"{statistics_flag(name)} {str(error).removeprefix(f'statistics {name} ')}") from None
+        accepted[name] = cast(float, checked)
+    return accepted
 
 
 def frozen_statistics(record: dict[str, object]) -> Statistics:

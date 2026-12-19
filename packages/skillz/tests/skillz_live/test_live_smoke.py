@@ -681,7 +681,8 @@ def test_every_scenario_with_a_record_check_has_its_own_pass_rule() -> None:
 def test_each_scenario_splits_its_draft_and_its_baseline_cap_equals_the_dry_estimate(
         name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """Run the dry path offline. A stub host report and stub `claude` and `codex` paths stand in for the host checks only."""
-    def ready(selections: list[tuple[str, str | None]]) -> dict[str, object]:
+    def ready(selections: list[tuple[str, str | None]], *, target: Path | None = None) -> dict[str, object]:
+        del target
         return {"ok": True, "harness": "+".join(harness for harness, _ in selections), "checks": [], "live_calls": 0}
     found = shutil.which
     stubs = {"claude": "/usr/bin/claude", "codex": "/usr/bin/codex"}

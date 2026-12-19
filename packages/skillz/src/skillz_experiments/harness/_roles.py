@@ -36,9 +36,16 @@ CONFIGURED_SELECTIONS = frozenset({COMMAND_SELECTION, CONFIG_SELECTION})
 """The run-level labels of a harness selection that carries a configuration instead of a built-in adapter name."""
 
 
-def configured_selection(harness: str | None) -> str:
-    """Return the run-level label of a configured selection: `command` for `--harness command`, else `config`."""
-    return COMMAND_SELECTION if harness == COMMAND_SELECTION else CONFIG_SELECTION
+def configured_selection(harness: str | None, config: Path | None, command: list[str] | None) -> str:
+    """Check mutually exclusive CLI options and return their run label without resolving any program."""
+    if config is not None:
+        if harness is not None or command is not None:
+            raise CodedError("usage", "--harness-config cannot combine with --harness or --command")
+        return CONFIG_SELECTION
+    if (command is not None) != (harness == COMMAND_SELECTION):
+        message = "--command requires --harness command" if command is not None else "--harness command requires --command ARGV..."
+        raise CodedError("usage", message)
+    return harness or "claude"
 
 
 def check_selection(adapter: str, configured: bool) -> None:
@@ -132,6 +139,10 @@ def _command(value: object, root: Path, *, path_only: bool = False, offline: boo
     return tuple(parts)
 
 
+def file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 @dataclass(frozen=True)
 class Role:
     adapter: str
@@ -140,10 +151,13 @@ class Role:
     identity: str
     options: ClaudeOptions = ClaudeOptions()
 
-    def fingerprint(self) -> str:
+    def fingerprint(self, hash_file: Callable[[Path], str] = file_digest) -> str:
         # Unlike Path.is_file, os.path.isfile is False for a name that is too long.
-        files = {part: (str(Path(part).resolve()), hashlib.sha256(Path(part).read_bytes()).hexdigest())
-                 for part in command_paths(self.command) if os.path.isfile(part)}
+        files: dict[str, tuple[str, str]] = {}
+        for part in command_paths(self.command):
+            if os.path.isfile(part):
+                path = Path(part).resolve()
+                files[part] = str(path), hash_file(path)
         options = self.options.data()
         return digest({"adapter": self.adapter, "model": self.model, "command": self.command,
                        "identity": self.identity, "files": files}
