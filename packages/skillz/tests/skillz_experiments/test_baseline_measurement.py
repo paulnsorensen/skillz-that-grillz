@@ -101,6 +101,7 @@ class MeasurementProvider(FakeRunProvider):
                 "task_usage": {"input_tokens": 10}, "judge_usage": {"output_tokens": 3}}
 
 
+@pytest.mark.ac("gh-808:AC-3")
 @pytest.mark.usefixtures("host_login")
 @pytest.mark.parametrize(("saving", "train_score", "verdict"), [(None, 1.0, "too-easy"), (0.1, 1.0, "too-easy"),
                                                                (None, 0.5, "ok")])
@@ -176,6 +177,8 @@ def test_measurement_resumes_only_missing_slots_and_reports_all_splits(
     assert arm_scores(rows, "baseline") == {case.identifier: [float(case.family != zero_family)] * 2 for case in holdout}
 
     block = mapping(record["headroom"])
+    assert set(mapping(block["cases"])) == {case.identifier for split in ("train", "validation")
+                                            for case in session.cases_for(split)}
     regressions = mapping(block["reproduction"])
     assert set(regressions) == {case.identifier for split in slots_by_split
                                 for case in session.cases_for(split) if case.regression}
@@ -250,6 +253,7 @@ def test_the_report_applies_the_search_too_easy_rule_to_train_families(
     assert mapping(report["saturated_families"])["train"] == []
 
 
+@pytest.mark.ac("gh-808:AC-2")
 @pytest.mark.ac("gh-756:AC-6")
 @pytest.mark.usefixtures("host_login")
 def test_the_report_means_cover_both_measured_repeats_and_saturation_follows_the_search_rule(
@@ -274,13 +278,15 @@ def test_the_report_means_cover_both_measured_repeats_and_saturation_follows_the
     headroom = mapping(read(out / "run.json")["headroom"])
     train = {name: mapping(entry) for name, entry in mapping(headroom["families"]).items()
              if mapping(entry)["split"] == "train"}
-    assert train and {entry["mean"] for entry in train.values()} <= {0.0, 1.0}
+    assert train and all(entry["cases"] == 1 and entry["mean"] == 0.5 for entry in train.values())
+    warnings = cast(list[str], headroom["warnings"])
+    assert any("2 of 4 train cases have headroom" in text for text in warnings)
+    assert not any("suspect-zero:" in text and "(train," in text for text in warnings)
     cases = {name: mapping(entry) for name, entry in mapping(report["cases"]).items()}
     assert all(sorted(cast(list[float], entry["scores"])) == [0.0, 1.0]
                for name, entry in cases.items() if entry["split"] == "train" and not name.endswith("-0"))
     assert mapping(report["family_means"])["train"] == {name: pytest.approx(0.75) for name in train}
-    assert mapping(report["saturated_families"])["train"] == sorted(
-        name for name, entry in train.items() if entry["mean"] == 1.0)
+    assert mapping(report["saturated_families"])["train"] == []
 
 
 @pytest.mark.ac("gh-756:AC-4")

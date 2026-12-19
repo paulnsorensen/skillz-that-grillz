@@ -85,6 +85,9 @@ Use `/skillz test` to check a draft edit against `$OUT/development.json` without
 
 Report the family means for the measured splits, the two scores for each case, and the reasons for unmet criteria.
 Show saturated families, `criteria_flags`, `zero_cases`, and calls, seconds, and tokens by role.
+The search checks use both original attempts for each training and validation case. A 0 and a 1 in either order give neither an all-zero warning nor a perfect score.
+A regression with those scores is `partial`. Only regressions that score 1 twice stay out of the search check as protected cases. The report means still include them.
+Quality search stops if any remaining training or validation family averages 0.90 or higher.
 Claim no improvement. The report exposes scored cases to its human reader. The automated proposer does not see holdout cases, scores, or reasons.
 
 For a reviewed run, read `passes.trials` and `passes.next`. Check required behavior on each attempt, not the average.
@@ -104,7 +107,7 @@ These counts describe training and validation only. They do not confirm an impro
 - `check-task-usage`: missing or zero usage cannot establish savings.
 - `review-offload`: check for a deterministic step before seeking a token budget. See **Improve in two passes**.
 
-Search reuses the saved baseline. If the seed wins, no reviewed holdout runs.
+Search reuses one saved training result per case and both validation results. If the seed wins, no reviewed holdout runs.
 Otherwise both versions run on the reserved cases before replay. Never reuse exposed results as independent confirmation.
 
 ## Search only on request

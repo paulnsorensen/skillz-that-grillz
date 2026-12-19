@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from _reproduction_runs import Approver, start
 from skillz_experiments._cases import Case, CodedError, loads_untrusted, mapping
 from skillz_experiments._cli import main
 from skillz_experiments._intake import DRAFT_NAME
@@ -15,7 +16,10 @@ from skillz_experiments._records import read, write
 from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import Stop, run
 from skillz_experiments.run._baseline_report import development_reliability
+from skillz_experiments.run._headroom import score_seed_slots
 from skillz_experiments.run._multi_pass import development_pass
+from skillz_experiments.run._resume import frozen_statistics
+from skillz_experiments.run._session import Session
 from skillz_experiments.run._record_fields import record_outcomes
 from test_case_proof_cli import proof_target
 from test_contract import echo_skill, set_contract
@@ -98,14 +102,71 @@ def test_review_prices_a_short_search_before_any_baseline(
     assert not (out / "run.json").exists()
 
 
-def _measure(target: Path, out: Path, state: Search, preview: dict[str, object]) -> dict[str, object]:
+def _reviewed_baseline(target: Path, out: Path, state: Search, preview: dict[str, object],
+                       *, live: bool) -> dict[str, object]:
     review = str(preview["review_hash"]), CaseProofs.review_hash
     with pytest.raises(Stop) as approval:
         _ = run(target, out, MODEL, review=review, statistics=TOKENS, factory=state.factory)
     assert approval.value.code == "cases-unapproved"
     calls = int(str(mapping(approval.value.data["estimate"])["calls"]))
-    return run(target, out, MODEL, live=True, review=review, statistics=TOKENS, factory=state.factory,
+    return run(target, out, MODEL, live=live, review=review, statistics=TOKENS, factory=state.factory,
                approve_cases=str(approval.value.data["case_hash"]), approve_budget=calls)
+
+
+@pytest.mark.ac("gh-808:AC-1")
+@pytest.mark.ac("gh-808:AC-2")
+@pytest.mark.ac("gh-808:AC-3")
+@pytest.mark.parametrize("session_fault", [False, True])
+@pytest.mark.parametrize(("arm", "repeat"), [("search", None), ("baseline", 1)])
+def test_both_training_trials_decide_headroom_in_either_order(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver, capsys: Capture,
+        arm: str, repeat: int | None, session_fault: bool) -> None:
+    target, out, state, _, _ = start(
+        tmp_path, make_target, write_draft, approvals, regression=lambda case: session_fault and str(case["id"]).endswith("-0"))
+    with pytest.raises(Stop) as prepared:
+        _ = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=False)
+    assert prepared.value.code == "live-required"
+
+    # Checkpoint the low scores in a known slot, independent of worker scheduling.
+    session = Session(out, MODEL, "claude", state.factory, None, statistics=frozen_statistics(read(out / "run.json")))
+    session.preflight()
+    train = session.cases_for("train")
+    state.case_score_of = lambda _text, _split, name: 0.0 if name.endswith("-0") else 11 / 12
+    for case in train:
+        state.extra = {"status": "activation-rejected"} if case.regression else {}
+        score_seed_slots(session, [(case, arm, repeat)])
+    session.provider.close()
+    state.extra = {}
+    state.case_score_of = lambda _text, split, _name: 1.0 if split == "train" else 0.5
+    report = run(target, out, MODEL, live=True, factory=state.factory)
+    record = read(out / "run.json")
+    headroom = mapping(record["headroom"])
+    assert read(out / "report.json") == report
+    assert mapping(report["family_means"])["train"] == {case.family: pytest.approx(35 / 48) for case in train}
+    assert mapping(report["saturated_families"])["train"] == []
+    assert headroom["verdict"] == "ok"
+    assert headroom["warnings"] == report["warnings"] == []
+    assert headroom["unscorable"] == report["unscorable"] == []
+    for case in train:
+        family = mapping(mapping(headroom["families"])[case.family])
+        assert family["cases"] == 2 and family["mean"] == pytest.approx(35 / 48)
+        entry = mapping(mapping(headroom["cases"])[case.identifier])
+        assert entry["mark"] is None and entry["scores"] == mapping(mapping(report["cases"])[case.identifier])["scores"]
+        if case.regression:
+            regression = mapping(mapping(headroom["reproduction"])[case.identifier])
+            assert regression["scores"] == ([0, 1] if arm == "search" else [1, 0])
+            assert regression["state"] == "partial" and regression["reproduces"] is False
+
+    assert run(target, out, MODEL, factory=state.factory) == report
+    for objective, code in (("quality", "budget-unapproved"), ("tokens", "tokens-not-ready")):
+        with pytest.raises(Stop) as stopped:
+            _ = run(target, out, MODEL, search=True, objective=objective, factory=state.factory)
+        assert stopped.value.code == code
+    assert "suspect-zero" not in capsys.readouterr().err
+    assert read(out / "run.json")["headroom"] == headroom
+    assert Counter((row["split"], row["arm"]) for row in record_outcomes(record)) == {
+        ("train", "search"): 4, ("train", "baseline"): 4, ("validation", "search"): 4}
+    assert state.search_calls == 12 and state.invokes == state.holdout_calls == 0
 
 
 @pytest.mark.ac("gh-821:AC-3")
@@ -128,7 +189,7 @@ def test_equal_means_do_not_mean_equal_trial_counts(
             return float(attempts[name] == 1) if split == "train" else 0.5
 
     state.case_score_of = score
-    result = _measure(target, out, state, _preview(target, out, capsys))
+    result = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
     cases = mapping(result["cases"])
     training = sum(mapping(row)["split"] == "train" for row in cases.values())
     assert 0 < training < len(cases)
@@ -150,7 +211,7 @@ def test_reviewed_run_will_not_pay_twice_for_an_unresolved_attempt(
     state = Search(target)
     state.evaluate_fault = lambda number: RuntimeError("lost response") if number == 1 else None
     with pytest.raises(CodedError) as first:
-        _ = _measure(target, out, state, _preview(target, out, capsys))
+        _ = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
     assert first.value.code == "baseline-faulted"
     assert not (out / "report.json").exists()
     assert state.search_calls == 12
@@ -174,7 +235,7 @@ def test_tokens_need_quality_and_usage_and_a_separate_budget(
     state = Search(target)
     state.score_of = lambda _text, _split: quality
     state.extra = {"task_usage": usage, "usage": {"input_tokens": 500, "output_tokens": 50, "cached_input_tokens": 50}}
-    baseline = _measure(target, out, state, _preview(target, out, capsys))
+    baseline = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
     passes = mapping(baseline["passes"])
     assert passes["next"] == step
     assert all(pair == ([35, 35] if usage else [None, None]) for pair in mapping(passes["task_tokens"]).values())
@@ -235,7 +296,7 @@ def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
     state.score_of = lambda _text, _split: 1.0
     state.extra = {"scores": {"command": 1, "judge": 1.0}, "criteria": {"must-0": {"level": 4}},
                    "task_usage": USAGE, "decision_counts": {"unknown": 1}}
-    baseline = _measure(target, out, state, preview)
+    baseline = _reviewed_baseline(target, out, state, preview, live=True)
     passes = mapping(baseline["passes"])
     assert passes["next"] == "check-evidence"
     trials = mapping(passes["trials"])
@@ -268,7 +329,7 @@ def test_reviewed_history_distinguishes_a_failed_load_from_a_grader_fault(
     write(draft, tasks(6) + chain)
     state = Search(target)
     state.extra = outcome | {"score": 0.0}
-    baseline = _measure(target, out, state, _preview(target, out, capsys))
+    baseline = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
     trials = mapping(mapping(baseline["passes"])["trials"])
     assert trials and all(pair == [verdict, verdict] for pair in trials.values())
 
