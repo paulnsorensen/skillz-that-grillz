@@ -54,13 +54,18 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
             kind, identifier = block.get("type"), block.get("id")
             if kind == "text" and actor == "assistant" and isinstance(block.get("text"), str):
                 steps.append({"turn": turn, "text": block["text"]})
-            elif kind == "tool_use" and isinstance(identifier, str) and identifier.strip():
+            elif kind == "tool_use":
+                step: Step = {"turn": turn, "tool": block.get("name"), "input": block.get("input"),
+                              "output": None, "error": None}
+                if role == "assistant":
+                    steps.append(step)
+                # Calls without usable IDs remain visible but can never take a result.
+                if not isinstance(identifier, str) or not identifier.strip():
+                    continue
                 if role != "assistant" or identifier in calls:
                     results[identifier] = None
-                if role == "assistant":
-                    calls[identifier] = {"turn": turn, "tool": block.get("name"), "input": block.get("input"),
-                                         "output": None, "error": None}
-                    steps.append(calls[identifier])
+                else:
+                    calls[identifier] = step
             elif kind == "tool_result" and isinstance(answered := block.get("tool_use_id"), str):
                 unique = role == "user" and answered in calls and answered not in results
                 results[answered] = block if unique else None

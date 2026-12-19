@@ -40,12 +40,14 @@ def _skill(
     skill: str = "cook",
     args: str | None = None,
     error: bool | None = False,
-    call_id: str = "skill-1",
+    call_id: object = "skill-1",
 ) -> list[dict[str, object]]:
+    call: dict[str, object] = {"type": "tool_use", "name": "Skill",
+                               "input": {"skill": skill, "args": json.dumps(_DECISION) if args is None else args}}
+    if call_id is not None:
+        call["id"] = call_id
     return [
-        {"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "id": call_id, "name": "Skill",
-             "input": {"skill": skill, "args": json.dumps(_DECISION) if args is None else args}}]}},
+        {"type": "assistant", "message": {"content": [call]}},
         *([] if error is None else [_result(tool_use_id=call_id, content="Skill loaded", is_error=error)]),
     ]
 
@@ -150,10 +152,11 @@ def test_handoff_requires_a_valid_result_body(
 
 
 @pytest.mark.parametrize(("actor", "call_id"), [
-    ("user", "skill-1"), ("system", "skill-1"), (None, "skill-1"), ("assistant", ""), ("assistant", "  "),
+    ("user", "skill-1"), ("system", "skill-1"), (None, "skill-1"),
+    ("assistant", ""), ("assistant", "  "), ("assistant", None), ("assistant", 7),
 ])
 def test_handoff_requires_an_assistant_call_with_a_nonblank_id(
-    tmp_path: Path, actor: str | None, call_id: str,
+    tmp_path: Path, actor: str | None, call_id: object,
 ) -> None:
     call, result = _skill(call_id=call_id)
     _assert_handoff(tmp_path, "unknown", call | {"type": actor}, result)
@@ -245,8 +248,15 @@ def test_repeated_user_decision_id_is_ambiguous() -> None:
     assert receipt["reason"] == "ambiguous_user_decision"
 
 
-def test_an_unfinished_related_call_after_a_good_call_leaves_incomplete_evidence() -> None:
-    receipt, = _report({"type": "result"}, *_skill(), *_skill(error=None, call_id="skill-2"))
+@pytest.mark.parametrize("call_id", [
+    pytest.param("skill-2", id="unanswered"),
+    pytest.param("", id="empty"),
+    pytest.param(" ", id="whitespace"),
+    pytest.param(None, id="missing"),
+    pytest.param(7, id="non-string"),
+])
+def test_an_unfinished_related_call_after_a_good_call_leaves_incomplete_evidence(call_id: object) -> None:
+    receipt, = _report({"type": "result"}, *_skill(), *_skill(error=None, call_id=call_id))
     assert receipt["status"] == "unknown"
     assert receipt["reason"] == "incomplete"
     assert receipt["delivery_turn"] == 2
