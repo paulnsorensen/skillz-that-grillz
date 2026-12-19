@@ -43,9 +43,8 @@ def _item(score: float, *, fault: str | None = None, status: str | None = None) 
     return item
 
 
-def _found(case: Case, *items: dict[str, object]) -> dict[tuple[object, object, object], Mapping[str, object]]:
-    repeats = [None] if case.split == "train" else [0, 1]
-    return {(case.split, case.identifier, repeat): item for repeat, item in zip(repeats, items, strict=True)}
+def _found(case: Case, *items: dict[str, object]) -> dict[str, tuple[Mapping[str, object], ...]]:
+    return {case.identifier: items}
 
 
 @pytest.mark.ac("gh-656:AC-1")
@@ -59,8 +58,8 @@ def test_the_headroom_block_records_each_case_with_its_repeat_scores_status_and_
     recorded = cast(dict[str, dict[str, Any]], _headroom(out)["cases"])  # pyright: ignore[reportExplicitAny]
     frozen = {str(case["id"]): case for case in _cases(out, "train", "validation")}
     assert set(recorded) == set(frozen)
+    repeats = 2
     for name, entry in recorded.items():
-        repeats = 1 if frozen[name]["split"] == "train" else 2
         assert entry["split"] == frozen[name]["split"] and entry["family"] == frozen[name]["family"]
         assert len(entry["scores"]) == len(entry["status"]) == len(entry["gate_fault"]) == repeats  # pyright: ignore[reportAny]
         assert entry["status"] == ["gate-failed"] * repeats and entry["gate_fault"] == [None] * repeats
@@ -135,10 +134,13 @@ def test_a_seed_that_scores_0_without_a_setup_fault_warns_and_the_run_continues(
     assert all(f"skillz-experiment: warning: {text}" in printed for text in stored)
 
 
+@pytest.mark.ac("gh-808:AC-1")
 @pytest.mark.ac("gh-656:AC-3")
 @pytest.mark.parametrize("second", [_item(0.0), _item(0.0, fault="timeout")])
-def test_one_repeat_without_a_setup_fault_makes_the_zero_a_warning_that_names_the_fault(second: dict[str, object]) -> None:
-    case = _case("v", "validation")
+@pytest.mark.parametrize("split", ["train", "validation"])
+def test_one_repeat_without_a_setup_fault_makes_the_zero_a_warning_that_names_the_fault(
+        second: dict[str, object], split: str) -> None:
+    case = _case("v", split)
     signals = seed_signals([case], _found(case, _item(0.0, fault="timeout"), second), {}, set(), True)
     warned = second == _item(0.0)
     assert (signals["unscorable"] == []) is warned and bool(signals["warnings"]) is warned

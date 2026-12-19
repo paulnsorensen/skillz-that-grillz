@@ -14,12 +14,13 @@ from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Split, case_c
 from skillz_experiments._contract import LOCATION, Contract
 from skillz_experiments._intake import DraftCase, IntakeCase, load_draft
 from skillz_experiments._records import (
-    DEVELOPMENT, approval_digest, development_key, grader_fingerprint, proof_problem, read_text,
+    DEVELOPMENT, approval_digest, conformance, development_key, grader_fingerprint, proof_problem,
+    read_text, required_progress,
 )
 from skillz_experiments.proof._fixtures import fixture_files
 from skillz_experiments.proof._git_forms import git_form_findings
 from skillz_experiments.proof._probe import ProofDigests, fixture_digests, probe_case_proofs, selected_kinds
-from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation
+from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation, within_score_bounds
 
 _TargetFingerprint = Callable[[Literal["prose", "prose+cli"]], object]
 
@@ -96,8 +97,7 @@ class _Baseline:
         matches = row.get("key") == development_key(draft)
         if not matches:
             reason = "case-changed"
-        scores = (_previous_journey_scores(row["journey_scores"], draft if matches else None)
-                  if "journey_scores" in row else None)
+        scores = _previous_journey_scores(row, draft if matches else None) if "journey_scores" in row else None
         observations = observation_keys(row) if "observations" in row else None
         if reason:
             if regrade is not None:
@@ -122,17 +122,16 @@ def _same_target(data: dict[str, object], target: Path, contract: Contract, fing
     return string(data["target_hash"], "target_hash") == fingerprint(edit)
 
 
-def _previous_journey_scores(value: object, case: Case | None) -> list[dict[str, object]]:
-    """Read compact observations and compare criterion names only for a matching journey."""
-    if not isinstance(value, list):
+def _previous_journey_scores(baseline: dict[str, object], case: Case | None) -> list[dict[str, object]]:
+    """Check each trial against its own history, even if the draft rubric changed."""
+    pair = baseline["journey_scores"]
+    if not isinstance(pair, list) or len(cast(list[object], pair)) != 2:
         raise ValueError("expected two journey score observations")
-    pair = cast(list[object], value)
-    if len(pair) != 2:
-        raise ValueError("expected two journey score observations")
-    names = ({check.id for check in case_criteria(case.expected, case.identifier) if check.must}
-             if case is not None and case.journey is not None else None)
-    observations = [mapping(item) for item in pair]
-    for row in observations:
+    criteria = (case_criteria(case.expected, case.identifier)
+                if case is not None and case.journey is not None else None)
+    names = {check.id for check in criteria if check.must} if criteria is not None else None
+    observations = [mapping(item) for item in cast(list[object], pair)]
+    for row, score in zip(observations, cast(list[float], baseline["scores"]), strict=True):
         if row.keys() != {"required_levels", "required_progress", "conformance", "strict_score"}:
             raise ValueError("unexpected journey score fields")
         levels = mapping(row["required_levels"])
@@ -140,12 +139,21 @@ def _previous_journey_scores(value: object, case: Case | None) -> list[dict[str,
                 level is not None and (type(level) is not int or not 1 <= level <= MET_LEVEL)
                 for level in levels.values()):
             raise ValueError("invalid required journey levels")
-        for key in ("required_progress", "strict_score"):
-            grade = row[key]
-            if grade is not None and (type(grade) not in (int, float) or not 0 <= cast(float, grade) <= 1):
-                raise ValueError(f"invalid journey {key}")
+        if type(row["strict_score"]) not in (int, float) or row["strict_score"] != score:
+            raise ValueError("invalid journey strict_score: expected the baseline score for this trial")
+        graded = [level for level in levels.values() if type(level) is int]
+        progress = row["required_progress"]
+        if progress is not None:
+            if (type(progress) not in (int, float) or not graded or len(graded) != len(levels)
+                    or progress != required_progress(graded)):
+                raise ValueError("invalid journey required_progress: expected progress from all required levels")
+            if not within_score_bounds(criteria, cast(dict[str, int], levels), score):
+                raise ValueError("invalid journey strict_score: inconsistent with required levels")
         if row["conformance"] not in ("pass", "fail", "unknown"):
             raise ValueError("invalid journey conformance")
+        # A failed load can lack grades. Even full grades cannot prove that a handoff succeeded.
+        if row["conformance"] == "pass" and (progress is None or conformance(graded, {}) != "pass"):
+            raise ValueError("invalid journey conformance: a pass requires full marks on all required criteria")
     return observations
 
 
