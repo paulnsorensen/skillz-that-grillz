@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Literal, cast
@@ -12,7 +12,7 @@ import fromargs
 from skillz_experiments._cases import CodedError
 from skillz_experiments.gate import CHEAPER_SCENARIOS, POWER_EFFECTS, simulate as simulate_gate, simulate_cheaper, simulate_power
 from skillz_experiments._schemas import SchemaName, render as render_schema
-from skillz_experiments._records import read
+from skillz_experiments._records import open_record
 from skillz_experiments._budget import Budget
 from skillz_experiments.search import Edit
 from skillz_experiments.harness import Configuration, Effort, configured_selection, doctor, stop_kind
@@ -55,28 +55,27 @@ def _coded() -> Generator[None]:
 app = fromargs.App("skillz-experiment", help="Local, bounded skill experiments. No automatic installation.")
 
 
-def _run_harness(model: str, target: Path, harness: RunHarness | None, harness_config: Path | None,
-                 command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | None]:
-    """Resolve the harness options. A summary does not need the harness."""
-    if harness_config is not None and (harness is not None or command is not None):
-        raise CodedError("usage", "--harness-config cannot combine with --harness or --command")
-    if (command is not None) != (harness == "command"):
-        message = "--command requires --harness command" if command is not None else "--harness command requires --command ARGV..."
-        raise CodedError("usage", message)
-    if harness_config is None and harness != "command":
-        return harness or "claude", None
+def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | None,
+                 command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | Callable[[], Configuration] | None]:
+    """Parse the selection without running a manager. A saved report needs no installation."""
+    adapter = configured_selection(harness, harness_config, command)
+    if harness_config is None and command is None:
+        return adapter, None
+    def load() -> Configuration:
+        return (Configuration.load(harness_config, model) if harness_config is not None
+                else Configuration.command(cast(list[str], command), model))
+
     try:
-        configuration = (Configuration.load(harness_config, model) if harness_config is not None
-                         else Configuration.command(cast(list[str], command), model))
-        configuration.check_boundary(target)
-    except (CodedError, ValueError, OSError):
+        return adapter, load()
+    except (ValueError, OSError):
         from skillz_experiments.run import summary
+        # If there is work under the run lock, retry the same selection, never a default.
         with suppress(OSError, ValueError):
-            report = summary(read(out / "run.json"))
-            if report["phase"] == "complete" or (not search and report["baseline_finished"] is True):
-                return "claude", None
+            record = open_record(out / "run.json")
+            report = summary(record)
+            if report["phase"] == "complete" or (not search and report["baseline_finished"]) or stop_kind(record.get("failure_code")) == "terminal":
+                return adapter, load
         raise
-    return configured_selection(harness), configuration
 
 
 @app.command(name="run")
@@ -141,7 +140,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     with _coded():
         from skillz_experiments.run import run
         from skillz_experiments.proof import CaseProofs
-        adapter, configuration = _run_harness(model, target, harness, harness_config, command, out, search)
+        adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
         return run(target, out, model, adapter=cast(RunHarness, adapter), configuration=configuration, live=live, edit=edit,
                    review=(reviewed_plan, CaseProofs.review_hash) if reviewed_plan is not None else None,
                    repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
@@ -286,7 +285,7 @@ def self_test(*, model: str | None = None, preflight_only: bool = False, simulat
             raise CodedError("usage", "--preflight-only needs models for task, reflection, judge; pass --model or a --harness-config with each model")
         configuration = (Configuration.load(harness_config, model) if harness_config is not None
                          else Configuration.single("claude", cast(str, model)))
-        adapter = configuration.create(model or "", Budget(max_invocations, max_seconds, reserve=0), lambda: None)
+        adapter = configuration.installed().create(model or "", Budget(max_invocations, max_seconds, reserve=0), lambda: None)
         warning: str | None = None
         try:
             result = adapter.preflight()
