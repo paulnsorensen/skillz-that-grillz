@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -25,16 +26,23 @@ def _login(token: str) -> str:
 def _close(host_login: Path, monkeypatch: pytest.MonkeyPatch, change: str) -> CodedError:
     monkeypatch.setattr(sys, "platform", "linux")
     _ = host_login.write_text(_login("synthetic-original"))
+    if change == "in-place":
+        os.utime(host_login, (1, 1))  # Keep the writes distinct even on a coarse file system.
     login = ClaudeLogin()
     link = login.config_dir / host_login.name
     if change != "rotation":
         link.unlink()
-    if change in ("refresh", "collision"):
+    if change in ("refresh", "collision", "in-place"):
         _ = link.write_text(_login("synthetic-refresh"))
     if change in ("rotation", "collision"):
         replacement = host_login.with_name("replacement")
         _ = replacement.write_text(_login("synthetic-newer"))
         _ = replacement.replace(host_login)
+    if change == "in-place":
+        before = host_login.stat()
+        _ = host_login.write_text(_login("synthetic-newlogin"))
+        after = host_login.stat()
+        assert (after.st_dev, after.st_ino, after.st_size) == (before.st_dev, before.st_ino, before.st_size)
     with pytest.raises(CodedError) as caught:
         login.close()
     assert not login.config_dir.exists()
@@ -48,6 +56,7 @@ def _close(host_login: Path, monkeypatch: pytest.MonkeyPatch, change: str) -> Co
     ("refresh", "credential-refreshed", "refresh"),
     ("missing", "credential-changed", "original"),
     ("collision", "credential-changed", "newer"),
+    ("in-place", "credential-changed", "newlogin"),
 ])
 def test_close_reports_only_the_disposition(host_login: Path, monkeypatch: pytest.MonkeyPatch,
                                             change: str, code: str, kept: str) -> None:
@@ -59,7 +68,7 @@ def test_close_reports_only_the_disposition(host_login: Path, monkeypatch: pytes
 
 
 @pytest.mark.ac("gh-815:AC-2")
-@pytest.mark.parametrize(("change", "reason"), [("missing", "verify"), ("collision", "restore")])
+@pytest.mark.parametrize(("change", "reason"), [("missing", "verify"), ("collision", "restore"), ("in-place", "restore")])
 def test_interrupted_run_reports_the_login_stop_without_retrying(
         tmp_path: Path, host_login: Path, monkeypatch: pytest.MonkeyPatch, change: str, reason: str,
         make_target: Callable[..., Path], write_draft: Callable[..., list[str]],

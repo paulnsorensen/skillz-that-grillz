@@ -63,10 +63,9 @@ def _signed_in(document: dict[str, object], keys: set[str] | None = None) -> boo
 
 @dataclass(frozen=True)
 class _Credential:
-    """The identity of the linked login file: its resolved path and its device and inode numbers."""
+    """The linked login file and its metadata at the start of the run."""
     path: Path
-    device: int
-    inode: int
+    original: os.stat_result
 
     @classmethod
     def find(cls) -> _Credential:
@@ -76,24 +75,26 @@ class _Credential:
             info = target.stat()
         except OSError:
             raise CodedError("login-missing", f"no Claude login at {source}; {LOGIN_HINT}") from None
-        if not target.is_file():
+        if not stat.S_ISREG(info.st_mode):
             raise CodedError("login-missing", f"no Claude login at {source}; {LOGIN_HINT}")
-        return cls(target, info.st_dev, info.st_ino)
+        return cls(target, info)
 
     def _matches(self, info: os.stat_result) -> bool:
-        return stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == (self.device, self.inode)
+        return stat.S_ISREG(info.st_mode) and os.path.samestat(self.original, info)
 
     def unchanged(self) -> bool:
-        """Check that the real login path still holds this regular file, by device and inode."""
+        """For a restore, also reject in-place writes to the original file."""
         try:
-            return self._matches(self.path.lstat())
+            current = self.path.lstat()
+            return (self._matches(current) and current.st_size == self.original.st_size
+                    and current.st_mtime_ns == self.original.st_mtime_ns and current.st_ctime_ns == self.original.st_ctime_ns)
         except OSError:
             return False
 
     def state(self, link: Path) -> CredentialState:
         """Classify the config-directory entry `link` when the run closes.
 
-        `held`: a symlink to this file, unchanged. `rotated`: a symlink to the login path, where another
+        `held`: a symlink to this same file, including writes through the link. `rotated`: a symlink to the login path, where another
         process put a new login file that has the login shape. `refreshed`: Claude Code replaced the symlink
         with a regular file. `lost`: any other state, including a new real file that is not a login.
         """
@@ -116,7 +117,7 @@ class _Credential:
 
         The source must be a regular JSON-object file of at most `CREDENTIAL_LIMIT` bytes, opened without
         following a symlink. It must hold the login shape and the top-level keys of the real file. The copy
-        happens only while the real file appears unchanged, so it never overwrites a newer login.
+        checks the real file before reading it and again just before replacing it.
         Any `OSError` also returns False.
         """
         try:
