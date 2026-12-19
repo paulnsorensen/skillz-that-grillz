@@ -25,8 +25,8 @@ from skillz_experiments.harness._codex_events import parse_events
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo, CheckResult, Reply, Transcript, answer_schema, evaluate, helper_failure, usage
 from skillz_experiments._budget import Budget, BudgetExhausted
-from skillz_experiments._runtime import (SANDBOX_SECONDS, halve_call_slots, model_call, process, reset_call_slots,
-                                         sandboxed)
+from skillz_experiments._runtime import SANDBOX_SECONDS, halve_call_slots, model_call, process, reset_call_slots, sandboxed
+from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._check import API_KEY, MISSING_CREDENTIAL, SUBSCRIPTION_LOGIN, Check, credential_row, failed
 from skillz_experiments.harness._git import prepare_codex_git
 from skillz_experiments.harness._isolation import listening, private_task_tmpdir, probe, task_tmpdir
@@ -162,11 +162,11 @@ class Codex:
         surface_tools=frozenset({"Write", "Edit", "MultiEdit"}), capture=False, conversation=True, steps="codex", run_options=False)
     role: str = "task"
 
-    def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None]) -> None:
-        executable = shutil.which("codex")
+    def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], binary: str | None = None) -> None:
+        executable = shutil.which("codex") if binary is None else binary
         if executable is None:
             raise RuntimeError("Codex is unavailable")
-        self.executable = Path(executable).resolve()
+        self.executable = Path(installed_cli("codex", executable)).resolve()
         self.model = string(model, "explicit model")
         self.budget = budget
         self.checkpoint = checkpoint
@@ -184,11 +184,10 @@ class Codex:
 
     @classmethod
     def host_checks(cls, executable: str | None = None) -> list[Check]:
-        """Check the Codex host with the same preflight that a run starts with. A Codex run takes no executable."""
-        del executable
+        """Check the configured Codex install. A standalone doctor finds it on PATH."""
         try:
-            transport = Codex("doctor", Budget(1, 120, 0), lambda: None)
-        except (OSError, RuntimeError) as error:
+            transport = Codex("doctor", Budget(1, 120, 0), lambda: None, executable)
+        except (CodedError, OSError, RuntimeError) as error:
             return [failed("codex", error, CODEX_FIX), credential_row(credential_kind(host_home()))]
         try:
             _ = transport.preflight()

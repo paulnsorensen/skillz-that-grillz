@@ -21,13 +21,9 @@ from skillz_experiments._budget import Budget, BudgetExhausted
 from skillz_experiments._runtime import live, model_call, process, sandboxed
 from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._check import (
-    Check,
-    credential_row,
-    failed,
-    MISSING_CREDENTIAL,
-    SUBSCRIPTION_LOGIN,
-    UNVERIFIED_CREDENTIAL,
+    Check, credential_row, failed, MISSING_CREDENTIAL, SUBSCRIPTION_LOGIN, UNVERIFIED_CREDENTIAL,
 )
+from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._claude._capture import take_stderr
 from skillz_experiments.harness._claude._constants import (
     AUTH_FAILED,
@@ -117,7 +113,7 @@ class ClaudeCode:
         found = shutil.which("claude") if executable is None else str(executable)
         if found is None:
             raise RuntimeError("Claude Code is unavailable")
-        self.executable = Path(found).absolute()
+        self.executable = Path(installed_cli("claude", found)).absolute()
         self.model = string(model, "explicit model")
         self.budget = budget
         self.checkpoint = checkpoint
@@ -639,6 +635,10 @@ def _claude_checks(named: str | None = None) -> list[Check]:
         return [Check("claude", "fail", f"the `{named or 'claude'}` executable is not on PATH",
                       "install Claude Code, then run `claude` once and log in"),
                 credential_row(login_credential_kind())]
+    try:
+        executable = installed_cli("claude", executable)
+    except CodedError as error:
+        return [failed("claude", error, LOGIN_HINT), credential_row(login_credential_kind())]
     tools = _tool_checks()
     checks = [_version(executable), *tools]
     if sys.platform != "darwin":

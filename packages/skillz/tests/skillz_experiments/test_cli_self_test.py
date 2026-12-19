@@ -40,6 +40,9 @@ def _configuration(adapter: _Adapter, chosen: list[str] | None = None) -> type:
             picks.append(f"single {adapter_name} {model}")
             return cls()
 
+        def installed(self) -> Configuration:
+            return self
+
         def create(self, *args: object) -> _Adapter:
             del args
             return adapter
