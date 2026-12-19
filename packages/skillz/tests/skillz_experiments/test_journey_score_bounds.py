@@ -9,8 +9,10 @@ import pytest
 from test_development_check import check_draft
 from test_journey_score_roles import write_scored_history
 
-from skillz_experiments._cases import mapping
+from skillz_experiments._cases import Criterion, mapping
+from skillz_experiments._graders import score_levels
 from skillz_experiments._records import DEVELOPMENT, read, write
+from skillz_experiments.proof._regrade import within_score_bounds
 
 
 def assert_impossible_score_rejected(
@@ -37,8 +39,23 @@ def assert_impossible_score_rejected(
     ((1, 1, 1, 4), 0.0, 1.0),
     ((4, 4, 4, 1), 0.75, 0.5),
     ((4, 3, 4, 4), 11 / 12, 0.95),
+    ((4, 4, 4, 2), 5 / 6, 0.8),
+    ((4, 4, 4, 3), 11 / 12, 0.9),
 ])
 def test_impossible_strict_score_stops_before_proofs(
         tmp_path: Path, levels: tuple[int, ...], score: float, forged: float) -> None:
     target, draft = write_scored_history(tmp_path, levels, score)
     assert_impossible_score_rejected(tmp_path, target, draft, forged, status="recorded")
+
+
+@pytest.mark.ac("gh-819:AC-2")
+def test_optional_grades_allow_rounding_but_not_fractional_points() -> None:
+    criteria = (Criterion("handoff", "THE agent SHALL hand off.", must=True),
+                Criterion("tone", "THE agent SHALL be polite."),
+                Criterion("brevity", "THE agent SHALL be concise."))
+    required = {"handoff": 4}
+    # The grader's mean can scale back to 6.999999999999999 points instead of 7.
+    score = score_levels(criteria, required | {"tone": 3, "brevity": 3})
+    assert within_score_bounds(criteria, required, score)
+    assert not within_score_bounds(criteria, required, 0.8)
+    assert within_score_bounds(None, required, 0.8)

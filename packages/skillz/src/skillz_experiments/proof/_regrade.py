@@ -27,13 +27,17 @@ def observation_keys(row: dict[str, object]) -> list[str | None]:
 
 
 def within_score_bounds(criteria: tuple[Criterion, ...] | None, required: dict[str, int], score: float) -> bool:
-    """Bound a judged score without assuming the missing optional grades."""
+    """Check whether the required grades and any optional grades can yield this score."""
     if criteria is None:
         # A changed case tells us nothing about the original number of optional criteria.
         weakest = min(required.values())
         if weakest <= 2:
             return score == 0
         return score > 0 and (score < 1 or weakest == MET_LEVEL)
+    # Each criterion contributes whole points, even when the grader's mean rounds slightly.
+    points = score * ((MET_LEVEL - 1) * len(criteria))
+    if not math.isclose(points, round(points)):
+        return False
     low, high = (_graders.score_levels(criteria, {c.id: required.get(c.id, optional) for c in criteria})
                  for optional in (1, MET_LEVEL))
     # Python versions can round the sum differently. Keep the zero bound exact.
