@@ -165,15 +165,15 @@ def require_viewer(task: object, judge_transport: object) -> None:
 @contextmanager
 def _grading_workspace(case: Case, files: dict[str, str] | None, name: str,
                        trace: list[dict[str, object]] | None = None) -> Generator[Path]:
-    """Yield a fresh workspace with the case fixtures at the root and the task output under `output/`.
+    """Keep the original fixtures at the root and the final snapshot in output/, even when empty.
 
-    A journey passes its raw stream events as `trace`: they go to `trace/events.jsonl`, one JSON event per line.
-    """
+    Journeys also supply one raw event per line in trace/events.jsonl."""
     if files is None:
         raise ValueError(f"a {name} grader needs output_files in the task result")
     with tempfile.TemporaryDirectory(prefix="skillz-grade-") as directory:
         workspace = make_workspace(Path(directory) / "workspace")
         stage_task(workspace, None, case)
+        (workspace / OUTPUT_DIRECTORY).mkdir()
         for file_name, text in files.items():
             path = workspace / OUTPUT_DIRECTORY / relative(file_name)
             path.parent.mkdir(parents=True, exist_ok=True)
