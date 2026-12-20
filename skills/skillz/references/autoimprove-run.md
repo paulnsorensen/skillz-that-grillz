@@ -187,6 +187,8 @@ In `plan --multi-pass`, `preview.nomination.required_families` counts distinct t
 It excludes holdouts. A zero means the ID is not required on that side.
 `validation_without_required` counts validation cases without a required journey criterion, including tasks.
 `covered_ids` lists IDs that meet the family and validation requirements below, not observed failures or approved targets.
+`gaps` names, for each required ID that is not covered, one reason: `train-only`, `validation-only`, or `insufficient independent families` (one validation family).
+A gap is a count of families, not proof that a behavior is untested. An ID in a gap cannot be used with `--nominate-on`.
 An empty list rules out nomination, not ordinary search.
 
 - The target must occur in training and at least two validation families. Every validation case must be a journey with required criteria.
