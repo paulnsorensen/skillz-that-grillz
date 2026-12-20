@@ -63,10 +63,10 @@ class Session:
         freeze_compatibility(self.record, self.cases, self.contract, configuration)
         self.budget = open_budget(self.record, self.cases, self.contract, self.sizing)
         budget = mapping(field(self.record, "budget"))
-        self._prior_calls = int_field(budget, "prior_calls") if "prior_calls" in budget else 0
+        self._prior_calls, self._prior_check_retries = int_field(budget, "prior_calls", 0), int_field(self.record, "check_retries", 0)
         self.faults = FaultLatch(self.lock)
         self._search_cases = {case.identifier: case for case in self.cases if case.split != "holdout"}
-        self._checks = CheckMemo(int_field(self.record, "check_retries") if "check_retries" in self.record else 0)
+        self._checks = CheckMemo()
         self._searching = SearchPhase(self, edit=self.edit, search_cases=self._search_cases,
                                       built=lambda candidate: self._built(candidate))
         self.rebuilder = self._open_rebuilder()
@@ -103,7 +103,7 @@ class Session:
         with self.lock:
             spent = self.budget.snapshot()
             self.record["calls"] = self._prior_calls + spent.calls
-            self.record |= {"retries": spent.retries, "check_retries": self._checks.retries}
+            self.record |= {"retries": spent.retries, "check_retries": self._prior_check_retries + self._checks.retries}
             self.record["calls_by_role"] = dict(sorted(spent.calls_by_role.items()))
             self.record["seconds_by_role"] = {role: round(seconds, 3) for role, seconds in sorted(spent.seconds_by_role.items())}
             self.record["leakage_rejected"] = {rule: sorted(keys)

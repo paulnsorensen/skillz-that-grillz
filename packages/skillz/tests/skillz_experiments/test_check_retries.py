@@ -13,10 +13,9 @@ import pytest
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._records import read, write
 from skillz_experiments.evaluation import CheckMemo, CheckResult
-from skillz_experiments.run import run
+from skillz_experiments.run import run, summary
 from fake_provider import PASSED, search_approval
-from memo_fixtures import contract as _contract
-from test_check_timeouts import MODEL, TIMEOUT, Plan
+from test_check_timeouts import MODEL, TIMEOUT, Plan, _candidate, _Scripted  # pyright: ignore[reportPrivateUsage]
 
 pytestmark = pytest.mark.usefixtures("host_login", "headroom_off")
 
@@ -24,20 +23,6 @@ FAIL = CheckResult(False, "helper fixture 0 fails on stdout", "fail")
 Maker = Callable[..., Path]
 Drafter = Callable[..., list[str]]
 Approver = Callable[..., tuple[str, int]]
-
-
-@final
-class _Scripted:
-    """A checker that returns `results` in order and fails the test on a call past them."""
-
-    def __init__(self, *results: CheckResult) -> None:
-        self.results = list(results)
-        self.calls = 0
-
-    def check_candidate(self, candidate: Candidate) -> CheckResult:
-        del candidate
-        self.calls += 1
-        return self.results.pop(0)
 
 
 @final
@@ -55,18 +40,13 @@ class _FirstTimesOut:
         return TIMEOUT if first else PASSED
 
 
-def _candidate(text: str = "seed") -> Candidate:
-    return Candidate({"SKILL.md": text}, ("SKILL.md",), contract=_contract())
-
-
 @pytest.mark.ac("gh-375:AC-1")
-@pytest.mark.parametrize(("start", "results", "counted"), [
-    (0, (TIMEOUT, PASSED), 1), (0, (TIMEOUT, FAIL), 1), (0, (TIMEOUT, TIMEOUT), 0), (0, (PASSED,), 0),
-    (0, (FAIL,), 0), (3, (TIMEOUT, PASSED), 4), (3, (TIMEOUT, TIMEOUT), 3)])
+@pytest.mark.parametrize(("results", "counted"), [
+    ((TIMEOUT, PASSED), 1), ((TIMEOUT, FAIL), 1), ((TIMEOUT, TIMEOUT), 0), ((PASSED,), 0), ((FAIL,), 0)])
 def test_the_memo_counts_a_first_timeout_only_when_the_retry_absorbs_it(
-        start: int, results: tuple[CheckResult, ...], counted: int) -> None:
-    task, memo = _Scripted(*results), CheckMemo(start)
-    assert memo.retries == start
+        results: tuple[CheckResult, ...], counted: int) -> None:
+    task, memo = _Scripted(*results), CheckMemo()
+    assert memo.retries == 0
     final_result = memo.check(task, _candidate())
     assert memo.check(task, _candidate()) is final_result is results[-1]
     assert (memo.retries, task.calls) == (counted, len(results))
@@ -126,6 +106,7 @@ def test_a_resume_keeps_the_recorded_retries_and_adds_its_own(
     result = run(target, out, MODEL, live=True, search=True, approve_budget=budget, factory=plan.factory())
     record = read(out / "run.json")
     assert (result["phase"], record["check_retries"], plan.checks["seed"]) == ("complete", 2, 4)
+    assert summary(record)["check_retries"] == 2
     assert not any("rejection_kind" in row for row in _rows(out))
 
 

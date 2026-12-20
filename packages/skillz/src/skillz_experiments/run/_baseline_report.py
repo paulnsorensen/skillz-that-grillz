@@ -77,6 +77,7 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         "unscorable": headroom["unscorable"],
         "calls": int_field(record, "calls"),
         "retries": int_field(record, "retries"),
+        "check_retries": int_field(record, "check_retries", 0),
         "approved_calls": int_field(mapping(field(record, "budget")), "maximum"),
         "estimate": {key: estimate[key] for key in ("calls", "seconds")},
         "calls_by_role": record.get("calls_by_role"),

@@ -23,24 +23,22 @@ class CheckMemo:
     `check` call. The second result is final for the run, so a second timeout proves a real hang. No caller sees a first
     timeout. A resume starts a new memo, so the seed check and the holdout and replay arms check again. A recorded
     search outcome stays final for the run.
-    `retries` counts each first timeout that the retry absorbs, that is, whose second result is not a timeout. The
-    session writes it to the run record as `check_retries`, and a resume starts the new memo from that count.
+    `retries` counts each first timeout that the retry absorbs, that is, whose second result is not a timeout.
     Each identity has its own lock, so checks of different identities run at the same time. A short mutex guards the
     lock map and the retry count. A cached result needs no lock.
     """
 
-    def __init__(self, retries: int = 0) -> None:
+    def __init__(self) -> None:
         self._mutex = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
         self._results: dict[str, CheckResult] = {}
-        self._retries = retries
+        self._retries = 0
 
     @property
     def retries(self) -> int:
-        """Return the start count plus the first timeouts that a retry absorbed in this memo."""
+        """Return the first timeouts that a retry absorbed in this memo."""
         with self._mutex:
             return self._retries
-
     def check(self, task: Checker, candidate: Candidate) -> CheckResult:
         """Return the final contract check result of `candidate`. Check each identity at most twice per memo."""
         identity = candidate.identity
