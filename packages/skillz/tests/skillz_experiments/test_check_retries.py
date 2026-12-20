@@ -90,6 +90,7 @@ def test_a_seed_check_that_times_out_once_records_one_retry_and_no_outcome_row(
     _, retried = _baseline(tmp_path / "retried", make_target, write_draft, approvals, retried_plan)
     assert (clean_plan.checks["seed"], retried_plan.checks["seed"]) == (1, 2)
     assert (read(clean / "run.json")["check_retries"], read(retried / "run.json")["check_retries"]) == (0, 1)
+    assert (read(clean / "report.json")["check_retries"], read(retried / "report.json")["check_retries"]) == (0, 1)
     assert _rows(retried) == _rows(clean) and _rows(retried)
     assert not any("rejection_kind" in row or row.get("status") == "candidate-contract-rejected" for row in _rows(retried))
 
