@@ -168,7 +168,9 @@ def run_gate(state: RunState, built: Callable[[Candidate], Candidate]) -> None:
     if winner.identity == seed.identity:
         tie = gate_verdict({case.identifier: 0.0 for case in holdout}, thresholds=statistics, families=families)
         outcome = Verdict("inconclusive", 0.0, 0.0, tie.cases, ("winner-equals-baseline",), tie.skipped_families)
-        record["gate"] = {**outcome.data(), "repeats": repeats, **_score_retained_baseline(state, holdout, repeats)}
+        retained = ({"baseline_skipped": "no-challenger"} if "reviewed_plan" in record
+                    else _score_retained_baseline(state, holdout, repeats))
+        record["gate"] = {**outcome.data(), "repeats": repeats, **retained}
     else:
         _ = state.budget.remaining()
         rejected = next((item for item in outcomes if item.get("arm") == "baseline" and item.get("split") == "holdout"

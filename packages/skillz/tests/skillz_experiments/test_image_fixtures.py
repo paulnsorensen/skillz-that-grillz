@@ -152,10 +152,10 @@ def test_snapshot_outputs_drops_the_image_fixture_but_keeps_utf8_text_with_image
     assert outputs["answer.md"] == "GIF89a is the GIF header"
 
 
-def test_snapshot_outputs_keeps_the_universal_newline_reading_of_a_crlf_output(tmp_path: Path) -> None:
+def test_snapshot_outputs_preserves_crlf_in_a_text_file(tmp_path: Path) -> None:
     workspace = make_workspace(tmp_path / "task")
     _ = (workspace / "out.csv").write_bytes(b"a,b\r\n1,2\r\n")
-    assert snapshot_outputs(workspace)["out.csv"] == "a,b\n1,2\n"
+    assert snapshot_outputs(workspace)["out.csv"] == "a,b\r\n1,2\r\n"
 
 
 @pytest.mark.ac("gh-589:AC-2")

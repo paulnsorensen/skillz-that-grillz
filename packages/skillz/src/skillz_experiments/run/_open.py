@@ -16,7 +16,7 @@ from skillz_experiments._budget import APPROVED_CALLS, JOURNEY_CALLS, SECONDS_PE
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, Split, digest, load_cases, mapping
 from skillz_experiments._contract import RUBRIC_GRADERS, Contract, parse
-from skillz_experiments._records import read
+from skillz_experiments._records import grader_fingerprint, read
 from skillz_experiments.harness import ClaudeOptions, Configuration
 from skillz_experiments.run._plan import VALIDATION_REPEATS, plan_estimate, preflight_calls, size_plan
 from skillz_experiments.run._sizing import baseline_plan
@@ -99,7 +99,13 @@ def frozen_inputs(record: dict[str, object], out: Path, configuration: Configura
     path = out / "cases.json"
     if digest(read(path)) != text_field(record, "dataset_hash"):
         raise ValueError("dataset differs from the frozen record")
-    return contract, load_cases(path, contract.grader_types())
+    cases = load_cases(path, contract.grader_types())
+    if "reviewed_plan" in record:
+        graders = grader_fingerprint({case.kind: contract.grader(case.kind).argv for case in cases
+                                     if case.eligible and contract.grader(case.kind).argv})
+        if record.get("reviewed_graders") != graders:
+            raise CodedError("review-changed", "command grader differs from the reviewed plan; create a new reviewed run")
+    return contract, cases
 
 
 def freeze_identities(record: dict[str, object], seed: Candidate, model: str, configuration: Configuration | None,
@@ -160,6 +166,9 @@ def freeze_compatibility(record: dict[str, object], cases: list[Case], contract:
         "validation_policy": field(record, "validation_policy"), "val_policy": field(record, "val_policy"),
         "split_digest": digest(splits), "scoring_digest": scoring_digest(files("skillz_experiments")),
         "leakage_digest": leakage_digest(files("skillz_experiments"))}
+    for key in ("nominate_on", "reviewed_plan"):
+        if key in record:
+            fields[key] = record[key]
     record["compatibility"] = {"fingerprint": digest(fields), "fields": fields}
 
 
@@ -221,8 +230,12 @@ def verify_budget(record: dict[str, object], cases: list[Case], contract: Contra
     cap = _cap(budget)
     baseline = record.get("plan_mode") == "baseline"
     preflight = preflight_calls(record.get("harness"))
+    deferred = "reviewed_plan" in record
+    if baseline and deferred:
+        cases = [case for case in cases if case.split != "holdout"]
+        count["holdout"] = 0
     plan = (baseline_plan(contract, cases, sizing, cap, preflight) if baseline
-            else size_plan(contract, cases, repeats, sizing, cap, preflight))
+            else size_plan(contract, cases, repeats, sizing, cap, preflight, deferred=deferred))
     expected = plan_estimate(plan, 2 if baseline else repeats, count["holdout"])
     recorded = mapping(field(record, "estimate"))
     maximum = max(plan.sized.calls, 1)

@@ -1,10 +1,6 @@
-"""Check a skill's eval files offline without model or host checks or planner-controlled writes.
-
-Every stage runs on its own and reports its findings, so one report shows all the problems at once.
-"""
+"""Check skill eval files offline. Run independent checks to report all problems together."""
 from __future__ import annotations
 
-import json
 import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -12,7 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from skillz_experiments._cases import CodedError, journey_of, mapping, text_map
-from skillz_experiments._contract import LOCATION, Contract, load_contract, parse
+from skillz_experiments._contract import LOCATION, Contract, parse, read_contract
 from skillz_experiments._evals_format import TASK_FIXTURE
 from skillz_experiments._gate_files import expand_gates, probe_gates
 from skillz_experiments._intake import (
@@ -22,7 +18,7 @@ from skillz_experiments._intake import (
 from skillz_experiments._seed import (EVALS, JOURNEYS, SEED_LIMIT, check_coverage, fixture_error, fixture_misses,
                                       seed_cases, seed_family, seed_projection, seed_size)
 from skillz_experiments.harness import ClaudeOptions, Configuration
-from skillz_experiments.proof import validate_case_proofs
+from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import DEFAULT_SEED, frozen_targets, plan, resolve_statistics, scored_kinds
 from skillz_experiments.search import Edit
 
@@ -46,32 +42,30 @@ def _failure(error: Exception, file: str) -> Finding:
     return _finding("invalid", "error", file, str(error))
 
 
-def _contract(target: Path, findings: list[Finding]) -> tuple[Contract | None, str | None, str]:
-    """Return the contract, its declared status, and its source. A draft contract loads with a warning."""
-    path = target / LOCATION
-    if not os.path.lexists(path):
-        try:
-            return intake_contract(target), None, "intake"
-        except FAILURES as error:
-            findings.append(_failure(error, LOCATION))
-            return None, None, "intake"
-    try:
-        return load_contract(target), "approved", "skill"
-    except CodedError as error:
-        if error.code != "contract-unapproved":
-            findings.append(_failure(error, LOCATION))
-            return None, None, "skill"
-        findings.append(_finding(error.code, "warning", LOCATION, str(error), "set status to approved after review",
-                                 "/status"))
-    except FAILURES as error:
-        findings.append(_failure(error, LOCATION))
-        return None, None, "skill"
-    try:
-        raw = mapping(cast(object, json.loads(path.read_text(encoding="utf-8"))))
-        return parse(expand_gates({**raw, "status": "approved"}, target), "skill"), "draft", "skill"
-    except FAILURES as error:
-        findings.append(_failure(error, LOCATION))
-        return None, "draft", "skill"
+def _inspect_contract(target: Path, document: object, findings: list[Finding]) -> Contract:
+    """Check a draft against the same schema without granting permission to run it."""
+    raw = mapping(expand_gates(document, target))
+    if raw.get("status") == "draft":
+        findings.append(_finding("contract-unapproved", "warning", LOCATION, "contract has status draft; approve it before a run",
+                                 "set status to approved after review", "/status"))
+        raw = {**raw, "status": "approved"}
+    return parse(raw, "skill")
+
+
+def assess(target: Path, draft: Path, case: str | None, kinds: Sequence[str], baseline: Path | None,
+           check_proofs: bool, regrade: Path | None) -> dict[str, object]:
+    """Only a named static case may use an unapproved contract."""
+    static = case is not None and baseline is None and regrade is None and not check_proofs
+    findings: list[Finding] = []
+    contract = (_inspect_contract(target, read_contract(target), findings)
+                if static and os.path.lexists(target / LOCATION) else intake_contract(target))
+    chosen = scored_kinds(contract, kinds, include_implicit_journeys=True)
+
+    def fingerprint(edit: Edit) -> object:
+        return plan(target, contract, None, edit=edit, include_target_hash=True).get("target_hash")
+
+    return CaseProofs(target, contract, chosen).test(draft, case, baseline, check_proofs, regrade,
+                                                     fingerprint=fingerprint, warnings=findings)
 
 
 def _from_seed(seeded: Sequence[Mapping[str, object]], journeys: Sequence[str], findings: list[Finding],
@@ -126,12 +120,8 @@ def _criteria_findings(contract: Contract, cases: Sequence[IntakeCase], file: st
     return found
 
 
-def _gate_findings(target: Path, journeys: Sequence[str], drafted: Sequence[DraftCase] | None) -> list[Finding]:
+def _gate_findings(target: Path, raw: object, journeys: Sequence[str], drafted: Sequence[DraftCase] | None) -> list[Finding]:
     """Run each gate file of the contract on its fixtures and on a null trace; see `probe_gates`."""
-    path = target / LOCATION
-    if not os.path.lexists(path):
-        return []
-    raw = cast(object, json.loads(path.read_text(encoding="utf-8")))
     must = {case.kind for case in drafted or [] if case.kind in journeys and isinstance(case.expected, dict)
             and cast(dict[str, object], case.expected).get("must")}
     return [_finding(item.code, item.severity, item.gate, item.message, item.fix) for item in probe_gates(target, raw, must)]
@@ -140,17 +130,25 @@ def _gate_findings(target: Path, journeys: Sequence[str], drafted: Sequence[Draf
 def validate(target: Path, draft: Path | None = None, seed: int | None = None,
              kinds: Sequence[str] = (), edit: Edit | None = None, *, preview: bool = False,
              repeats: int | None = None, planning_call_cap: int | None = None,
-             harness_config: Path | None = None, sandbox_seconds: int | None = None) -> dict[str, object]:
+             harness_config: Path | None = None, sandbox_seconds: int | None = None, multi_pass: bool = False) -> dict[str, object]:
     """Report eval problems and the projected split. Trusted gate probes can write files."""
+    if multi_pass and draft is None:
+        raise ValueError("plan --multi-pass needs --draft to review the cases for this run")
     findings: list[Finding] = []
-    contract, status, source = _contract(target, findings)
-    if contract is None:
+    source = "skill" if os.path.lexists(target / LOCATION) else "intake"
+    document = None
+    try:
+        document = read_contract(target) if source == "skill" else None
+        contract = _inspect_contract(target, document, findings) if source == "skill" else intake_contract(target)
+        status = mapping(document)["status"] if document is not None else None
+    except FAILURES as error:
+        contract, status = None, "draft" if findings else None
+        findings.append(_failure(error, LOCATION))
         try:
             _ = frozen_targets(target, edit or "prose+cli")
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
     journeys = contract.journey_kinds() if contract is not None else ("journey",)
-
     chosen: tuple[str, ...] | None = None
     if contract is not None:
         try:
@@ -256,7 +254,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             unavailable_reason = "configuration-invalid"
         try:
             preview_data = plan(target, contract, planned if sizing_ready else None, edit=edit, repeats=repeats,
-                                planning_call_cap=planning_call_cap, options=options, kinds=evaluated, harness=roles)
+                                planning_call_cap=planning_call_cap, options=options, kinds=evaluated, harness=roles, multi_pass=multi_pass)
             if failure := preview_data.pop("_failure", None):
                 detail = cast(dict[str, str], failure)
                 findings.append(_finding(detail["code"], "error", detail.get("file", ""), detail["message"]))
@@ -267,9 +265,12 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
     # Proof findings come after the preview: run ignores proof, so a proof error does not withhold the estimate.
-    findings.extend(validate_case_proofs(target, contract, chosen, drafted, seeded, origins, draft is not None))
-    if contract is not None:
-        findings.extend(_gate_findings(target, journeys, drafted))
+    proofs = CaseProofs(target, contract, evaluated if multi_pass and chosen else chosen)
+    findings.extend(proofs.validate(drafted, seeded, origins, draft is not None, multi_pass=multi_pass))
+    if contract is not None and document is not None:
+        findings.extend(_gate_findings(target, document, journeys, drafted))
+    if multi_pass:
+        proofs.review(planned, preview_data, findings)
     used = None if seeded is None else seed_size(seeded)
     capacity = None if used is None else {"bytes": used, "limit": SEED_LIMIT, "remaining": SEED_LIMIT - used}
     if capacity is not None and capacity["remaining"] * 10 < SEED_LIMIT:

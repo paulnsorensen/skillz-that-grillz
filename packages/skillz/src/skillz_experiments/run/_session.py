@@ -1,5 +1,4 @@
-"""The per-run state machine: the run record, its lock, and the phases that the phase modules drive.
-"""
+"""The per-run state machine: the run record, its lock, and its phases."""
 from __future__ import annotations
 
 import threading
@@ -32,15 +31,14 @@ from skillz_experiments.run._state import Factory, HarnessName, Provider
 from skillz_experiments.run._stop import Stop, baseline_rejected, check_timeout, preflight_timeout
 from skillz_experiments.run._telemetry import Telemetry
 from skillz_experiments.run._unspent import ENGINE_TRIGGERS, budget_trigger, search_end, with_unspent
-from skillz_experiments.search import Edit, overshoot
-from skillz_experiments.search import journal as build_journal
-from skillz_experiments.search import search as pareto_search
-
+from skillz_experiments.run._observations import recording
+from skillz_experiments.search import Edit, journal as build_journal, overshoot, search as pareto_search
 
 @final
 class Session:
     def __init__(self, out: Path, model: str, adapter: HarnessName, factory: Factory | None,
-                 supplied: Configuration | None, *, statistics: Statistics) -> None:
+                 supplied: Configuration | None, *, statistics: Statistics, record_evidence: bool = False) -> None:
+        self._record_evidence = record_evidence
         self.out = out
         self.lock = threading.RLock()
         self.record = open_record(out / "run.json")
@@ -49,8 +47,8 @@ class Session:
             raise Stop("run-record-tampered", "the recorded phase is unknown; create a new run", {})
         self.outcomes = record_outcomes(self.record)
         options = ClaudeOptions.parse(mapping(self.record.get("claude_options", {})))
-        configuration = supplied if supplied is not None else (
-            Configuration.split(adapter, model, judge_flag(self.record), options) if factory is None else None)
+        configuration = supplied if supplied is not None or factory is not None else Configuration.split(
+            adapter, model, judge_flag(self.record), options, target=Path(text_field(self.record, "target_root")))
         self.sizing = options if configuration is None else configuration.sizing_options()
         self.contract, imported = frozen_inputs(self.record, out, configuration)
         self.cases = [case for case in imported if case.eligible]
@@ -155,7 +153,9 @@ class Session:
         """Score one case. The model call runs outside the lock; the record update runs inside it."""
         self.faults.raise_held()
         try:
-            result = self.telemetry.evaluate(self.provider, candidate, case, arm, holdout=holdout, checks=self._checks)
+            with recording(self.out, self.record, case, repeat, self._record_evidence and not holdout) as observation:
+                result = self.telemetry.evaluate(self.provider, candidate, case, arm, holdout=holdout, checks=self._checks)
+                result.update(observation)
         except CodedError as error:
             self.faults.latch(error)
             if arm == "search" and self.record.get("val_policy") == "subset" and not isinstance(error, BudgetExhausted):
@@ -246,7 +246,7 @@ class Session:
                 stopped = pareto_search({name: parent.files[name] for name in self.seed.editable}, self.edit,
                                         cast(list[object], train), cast(list[object], validation),
                                         self._evaluate_example, self._propose, metric_calls=allowance + reusable,
-                                        stalled=searching.stalled,
+                                        stalled=searching.stalled, journey_progress=self.record.get("objective") == "journey-progress",
                                         phase_progress=lambda: (searching.live_calls(), allowance if finalists is None else
                                                                 allowance - finalists.reserved() - overshoot(VALIDATION_REPEATS * len(validation))),
                                         cheaper=searching.cheaper if searching.tokens.enabled else None,

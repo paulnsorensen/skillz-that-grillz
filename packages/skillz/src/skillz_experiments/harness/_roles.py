@@ -10,8 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from skillz_experiments._cases import CodedError, digest, string
+from skillz_experiments._cases import CodedError, digest, mapping, string
 from skillz_experiments._contract import Surface
+from skillz_experiments._records import read
 from skillz_experiments.harness._capabilities import Capabilities, Feature, run_with
 from skillz_experiments._budget import Budget
 from skillz_experiments.harness._claude import OPTION_FIELDS, ClaudeCode, ClaudeLogin, ClaudeOptions
@@ -35,9 +36,16 @@ CONFIGURED_SELECTIONS = frozenset({COMMAND_SELECTION, CONFIG_SELECTION})
 """The run-level labels of a harness selection that carries a configuration instead of a built-in adapter name."""
 
 
-def configured_selection(harness: str | None) -> str:
-    """Return the run-level label of a configured selection: `command` for `--harness command`, else `config`."""
-    return COMMAND_SELECTION if harness == COMMAND_SELECTION else CONFIG_SELECTION
+def configured_selection(harness: str | None, config: Path | None, command: list[str] | None) -> str:
+    """Check mutually exclusive CLI options and return their run label without resolving any program."""
+    if config is not None:
+        if harness is not None or command is not None:
+            raise CodedError("usage", "--harness-config cannot combine with --harness or --command")
+        return CONFIG_SELECTION
+    if (command is not None) != (harness == COMMAND_SELECTION):
+        message = "--command requires --harness command" if command is not None else "--harness command requires --command ARGV..."
+        raise CodedError("usage", message)
+    return harness or "claude"
 
 
 def check_selection(adapter: str, configured: bool) -> None:
@@ -131,6 +139,10 @@ def _command(value: object, root: Path, *, path_only: bool = False, offline: boo
     return tuple(parts)
 
 
+def file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 @dataclass(frozen=True)
 class Role:
     adapter: str
@@ -139,10 +151,13 @@ class Role:
     identity: str
     options: ClaudeOptions = ClaudeOptions()
 
-    def fingerprint(self) -> str:
+    def fingerprint(self, hash_file: Callable[[Path], str] = file_digest) -> str:
         # Unlike Path.is_file, os.path.isfile is False for a name that is too long.
-        files = {part: (str(Path(part).resolve()), hashlib.sha256(Path(part).read_bytes()).hexdigest())
-                 for part in command_paths(self.command) if os.path.isfile(part)}
+        files: dict[str, tuple[str, str]] = {}
+        for part in command_paths(self.command):
+            if os.path.isfile(part):
+                path = Path(part).resolve()
+                files[part] = str(path), hash_file(path)
         options = self.options.data()
         return digest({"adapter": self.adapter, "model": self.model, "command": self.command,
                        "identity": self.identity, "files": files}
@@ -153,8 +168,21 @@ class Role:
                files: Mapping[str, str] | None = None) -> Transport:
         if self.adapter == "claude":
             return ClaudeCode(self.model, budget, checkpoint, Path(self.command[0]), out, login, self.options, surface, files)
-        return (Codex(self.model, budget, checkpoint) if self.adapter == "codex"
+        return (Codex(self.model, budget, checkpoint, self.command[0]) if self.adapter == "codex"
                 else Command(self.command, self.model, budget, checkpoint))
+
+
+def role_values(path: Path | None) -> tuple[dict[str, dict[str, object]], Path]:
+    document = read(path) if path is not None else {"schema_version": 1}
+    if type(document.get("schema_version")) is not int or document["schema_version"] != 1:
+        raise ValueError("unsupported harness configuration version")
+    overrides = mapping(document.get("roles", {}))
+    if set(overrides) - {*ROLES, "simulator"}:
+        raise ValueError("unknown harness role")
+    defaults = {key: value for key, value in document.items() if key not in {"schema_version", "roles"}}
+    named = [*ROLES, *(["simulator"] if "simulator" in overrides else [])]
+    values = {name: defaults | mapping(overrides.get(name, {})) for name in named}
+    return values, path.resolve().parent if path is not None else Path.cwd()
 
 
 @dataclass(frozen=True)
@@ -200,5 +228,7 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
 def parse_role(value: dict[str, object], model: str, root: Path, *, path_only: bool = False) -> Role:
     parsed = parse_role_offline(value, root)
     selected_model = parsed.model if parsed.model is not None else string(model, "role model")
-    command = _command(list(parsed.command), root, path_only=path_only and parsed.adapter != "command")
+    # Codex has no command setting. Never infer an install from a file beside the role configuration.
+    requires_path = parsed.adapter == "codex" or (path_only and parsed.adapter != "command")
+    command = _command(list(parsed.command), root, path_only=requires_path)
     return Role(parsed.adapter, selected_model, command, parsed.identity, parsed.options)

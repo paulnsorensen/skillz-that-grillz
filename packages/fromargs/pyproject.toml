@@ -19,6 +19,9 @@ classifiers = [
 ]
 dependencies = ["cyclopts>=5.3.1,<6"]
 
+[project.scripts]
+fromargs = "fromargs._cli:main"
+
 [project.urls]
 Homepage = "https://github.com/paulnsorensen/skillz-that-grillz/tree/main/packages/fromargs"
 Source = "https://github.com/paulnsorensen/skillz-that-grillz/tree/main/packages/fromargs"

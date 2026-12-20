@@ -5,16 +5,32 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import stat
 import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from skillz_experiments._cases import CodedError, Fixture, image_type, mapping, relative
+from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Fixture, image_type, mapping, relative
+
+DEVELOPMENT = "development.json"
 
 SCHEMA_VERSION = 6
+
+
+def required_progress(levels: Collection[int]) -> float:
+    return sum(level - 1 for level in levels) / ((MET_LEVEL - 1) * len(levels))
+
+
+def conformance(levels: Collection[int], decisions: Mapping[str, object]) -> str:
+    """A high rubric grade cannot excuse a contradictory or unobserved explicit handoff."""
+    if not levels:
+        return "unknown"
+    if min(levels) < MET_LEVEL or decisions.get("fail"):
+        return "fail"
+    return "unknown" if decisions.get("unknown") else "pass"
 
 
 def proof_problem(value: object) -> tuple[str, str] | None:
@@ -82,6 +98,87 @@ def approval_digest(value: object) -> str:
     for chunk in json.JSONEncoder(sort_keys=True).iterencode(value):
         result.update(chunk.encode())
     return result.hexdigest()
+
+
+def _external_path(path: Path) -> Path | None:
+    if path.is_absolute():
+        return path
+    if Path(os.path.normpath(path)).parts[:1] == ("..",):
+        raise ValueError("relative grader path leaves the proof directory")
+    return None
+
+
+def command_executable(word: str, path: str, workspace: Path | None = None) -> Path | None:
+    """Resolve like a proof command, without consulting the caller's working directory."""
+    if "/" in word:
+        return _external_path(Path(word)) if workspace is None else workspace / word
+    for part in path.split(os.pathsep):
+        base = Path(part)
+        if not base.is_absolute():
+            if workspace is None:
+                _ = _external_path(base)
+                continue
+            base = workspace / base
+        candidate = base / word
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def _script_argument(executable: Path, args: Sequence[str]) -> Path | None:
+    names = (executable, executable.resolve()) if executable.is_absolute() else (executable,)
+    if not any(re.fullmatch(r"python(?:[0-9]+(?:\.[0-9]+)?t?)?", name.name) for name in names):
+        return None
+    words = iter(args)
+    for word in words:
+        # In a short-option group, the first option that takes a value consumes the rest.
+        short = re.fullmatch(r"-(?!\Z)[bBdEiIOPqRsStuvx]*(?:([WXcm])(.*))?", word, re.DOTALL)
+        if short and short[1] in ("c", "m"):
+            return None
+        if word == "--check-hash-based-pycs" or (short and short[1] and not short[2]):
+            _ = next(words, None)
+        elif not (short or word.startswith("--check-hash-based-pycs=")):
+            return _external_path(Path(next(words, "") if word == "--" else word))
+    return None
+
+
+def _grader_file(path: Path) -> str:
+    resolved = path.resolve(strict=True)
+    if not resolved.is_file():
+        raise ValueError("grader input must be a regular file")
+    with os.fdopen(os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("grader input must be a regular file")
+        return approval_digest((str(resolved), hashlib.file_digest(stream, "sha256").hexdigest()))
+
+
+def grader_fingerprint(commands: Mapping[str, tuple[str, ...]]) -> str | None:
+    """Bind only external files that a proof invocation names as executable or script."""
+    if not commands:
+        return None
+    path = os.environ.get("PATH", os.defpath)
+    inputs: dict[str, tuple[str, ...]] = {}
+    for kind, argv in commands.items():
+        try:
+            executable = command_executable(argv[0], path)
+            if executable is not None and not os.access(executable, os.X_OK):
+                raise ValueError("grader executable cannot execute")
+            script = _script_argument(executable or Path(argv[0]), argv[1:])
+            if files := tuple(_grader_file(file) for file in (executable, script) if file is not None):
+                inputs[kind] = files
+        except (OSError, ValueError, RuntimeError):
+            raise CodedError("review-changed", f"cannot verify command grader for {kind}; repeat plan --multi-pass") from None
+    return approval_digest(inputs)
+
+
+def development_key(case: Case) -> str:
+    """Match a draft to the scored inputs, not to proof references or shared fixture names."""
+    return approval_digest({
+        "id": case.identifier, "family": case.family, "split": case.split, "kind": case.kind,
+        "source": case.provenance,
+        "request": case.request, "files": case.files, "expected": case.expected,
+        "journey": case.journey.data() if case.journey else None, "regression": case.regression,
+    })
 
 
 def write(path: Path, value: object) -> None:

@@ -13,9 +13,11 @@ It needs no source checkout or runtime package installation.
 ## Concepts
 
 - **Run**: one resumable `run` directory that holds the cases, one search, and one holdout gate.
-  Before the search, the run scores the seed once on every train case and twice on every validation case.
-  It stops with `cases-too-easy` when the seed already scores 0.9 or more on a family.
-  A `--search --objective tokens` call records these scores and does not stop. A contract `min_token_saving` alone does not skip the stop.
+  The baseline scores the seed twice on every train and validation case. Both attempts count for warnings, regression state, and the family means used to check for room to improve.
+  Quality search stops with `cases-too-easy` if any train or validation family averages 0.9 or more after excluding protected regression cases.
+  An ordinary search defaults to `quality-then-tokens` when `min_token_saving` is set. Otherwise it defaults to `quality`.
+  A reviewed search defaults to `quality` and requires separate quality and token passes.
+  Both `tokens` and `quality-then-tokens` skip the saturation stop. Neither skips the check for unscorable cases.
   The search scores each candidate twice on each validation case, and GEPA gets the mean of the scored repeats.
   A failed repeat still counts as run. A case with no scored repeat has no score.
   `run.json` records `validation_policy: {"repeats": 2}`. A resume with another policy, or none, stops with `validation-policy-differs`.
@@ -26,8 +28,7 @@ It needs no source checkout or runtime package installation.
 - **Approval**: the user's answer to one question. The runner binds each answer to a hash or to a call count.
 - **Budget**: the estimated calls and seconds. After approval, a run uses at most 200 calls and 7200 seconds. `--approve-budget N` raises that cap to N calls when N is above 200 and at most 1000. The seconds scale at the same rate and stay within 28800. The search never spends the reserve, and the finished run records it as `budget.unspent`.
   The search stops early enough to leave the holdout gate its estimated calls and time.
-  The estimate has a `headroom` line: one seed score on each train case.
-  The headroom pass also scores the seed twice on each validation case. The search reuses those scores, so they cost no new call.
+  Search reuses one baseline score per train case and both scores per validation case. It does not call the model again for these scores.
 - **Gate verdict**: `promote`, `promote-cheaper`, `inconclusive`, or `reject`. It compares baseline and winner on the holdout cases.
 - **Export**: the write-only step that saves the winner as a private patch and a redacted report.
 
@@ -108,7 +109,10 @@ A record that already exists stops the run with `reflection-record-exists`. A wr
 A call that the search deadline stops is a budget stop, not a timeout.
 The run record and the `summary` hold `calls_by_role` (counts that sum to `calls`) and `seconds_by_role` (wall seconds of `task`, `reflection`, `judge`, and `failed` calls).
 A record from before the roles exists puts its earlier calls under `unattributed`.
-Put the real Codex binary directory first on `PATH`, not a multicall version-manager shim.
+For a built-in Codex or Claude CLI linked to mise in its shims directory, the runner asks `mise which` from your home directory before isolation.
+It uses the installed executable for checks and runs. It does not install tools or select a project version.
+The harness configuration, the mise executable and the CLI it selects must all stay outside the skill under test.
+For a project-only version or another multicall shim, put the real CLI directory first on `PATH`.
 The `doctor` runs `claude --version` with the environment of the run, as `_executable_environment` builds it. The `claude` row fails when the executable is not on `PATH`. It also fails when `--version` exits nonzero or does not finish.
 A skill inventory call that exits nonzero with no control response stops the run with `host-not-ready`. This applies to every inventory call. Any other inventory failure, such as a response with no valid command list, stops with `preflight-leak`.
 The sandbox preflight probes the loopback addresses `127.0.0.1` and `localhost`. It also probes a direct name lookup and a non-loopback TCP address. The probe version is `NETWORK_PROBE` `loopback-dns-nonloopback-v3`. Domain and proxy policy beyond these probes stays unverified. Do not treat the preflight as proof of full network isolation.
@@ -183,7 +187,7 @@ Map each coded stop to its next step:
 | `cases-unapproved` | `question`, `case_hash`, `seed`, `statistics` | Ask question 2. Run again with `--approve-cases HASH`. Keep any threshold flag in the command. |
 | `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | Ask question 3. Run again with `--approve-budget CALLS`. Keep `--approve-cases HASH` and any threshold flag in the command. |
 | `cases-unscorable` | `next`, and `cases` (each case id, its split, its family, and the cause of the setup fault) | Report each case and its cause. Fix the setup (the gate, the activation, or the capture) in a new run directory. No search call ran. A resume of this run returns the same stop. |
-| `cases-too-easy` | `next`, and `baseline` with `headroom` (each family, its split, and its mean), `failing` (each seed outcome below 1 with its unmet criteria), `scored`, `unscored` (the holdout and pending cases), `spent`, `approved_calls`, `estimate`, `search`, `holdout_gate`, and `replay` as `not-run`, and `export` as `unavailable` | Report the baseline. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then ask question 2 again. No search call ran. A resume of this run returns the same stop. |
+| `cases-too-easy` | `baseline` with `family_means`, `saturated_families`, and both scores per case | Report the baseline. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then ask question 2 again. No search call ran. A resume of this run returns the same stop. |
 | `search-underpowered` | `expected_candidates`, `minimum_candidates` (6), `smallest_approval` (the smallest `--approve-budget` up to 1000 whose plan buys 6 candidates, or `null`), `estimate`, `next`, `statistics`, `objective`, `objective_warning` (only for the token objective with the prose edit mode), `search_warnings` (only when a search is weak) | Report `expected_candidates`. When `smallest_approval` is a number, ask for that search budget. Else lower `--repeats`, or draft fewer validation and holdout cases in a new run directory. No search call ran. The baseline report stays. |
 | `baseline-contract-rejected` | `next`, and optional `detail` | The original skill fails the contract check. Fix the skill or the contract, then start a new run directory. |
 | `baseline-check-timeout` | `next`, and optional `detail` | The contract check of the original skill reached the sandbox time limit twice, before the search or in the holdout gate. Find out why the helper fixture is slow. Then resume the run in the same directory. A resume retries the check. |
@@ -192,7 +196,7 @@ Map each coded stop to its next step:
 | `gate-budget-exhausted` | `next` | The holdout gate cannot finish within the approved calls. Start a new run directory. |
 | `live-required` | `next` | The run needs a model call and `--live` is missing. Run again with `--live`. |
 | `run-in-progress` | `next` | Another run holds the run directory. Wait for it to finish, then run again. |
-| `run-terminated` | `next`, `failure_code` | The run directory holds a stop from `isolation-failed` or `credential-changed`. Start a new run directory. |
+| `run-terminated` | `next`, `failure_code` | After `isolation-failed`, start a new run directory. After `credential-changed`, report the reason and recorded calls if known. The interrupted run is diagnostic only. Check provider charges and log in again before starting a new run directory. |
 | `run-record-tampered` | Only `stop` and `message` | The budget in `run.json` differs from the plan that the frozen cases give, the `phase` is unknown, or the `statistics` are malformed. A frozen file is changed or missing, a fixed file name is bad, an editable name is not a seed file, or the `layers` or `own_targets` record is malformed. Start a new run directory. |
 | `site-layer-drift` | `stop`, `message`, `next` | On resume, `uv.lock`, the dependency groups, or `wedge.toml` differ from the run record. A recorded layer that cannot be reused, or a recorded target that `wedge.toml` no longer lists, also causes it. Start a new run directory. |
 | `build-failed` | `stop`, `message`, `next` | At the holdout gate, the winner no longer builds. Start a new run directory. |
@@ -203,7 +207,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 |---|---|---|
 | `login-missing` | No Claude login file exists, or Claude Code rejects the login during the preflight (authentication failed). A Codex role finds no `tokens` and no `OPENAI_API_KEY` in `auth.json`. | Ask the user to run `claude` or `codex login` once. |
 | `sandbox-read-invalid` | A `--sandbox-read` root is missing, is a symlink, holds an unsafe character, overlaps a refused path, holds a socket entry, or is too large to check. The message names the root. | On a fresh run, give a valid resolved path. On a resume, restore the path or start a new `--out`. |
-| `credential-changed` | The login file moved, or the runner could not restore a refreshed login file. A run that already completed keeps its result and records a `close_warning` instead. The `close_warning` appears in the run summary JSON on stdout, not on stderr. | If the run completed and has a `close_warning`, export the result. Then log in again before the next run. Otherwise log in again and start a new run directory. |
+| `credential-changed` | The runner could not verify the Claude login link or its target, or could not safely restore a replacement file. A completed run keeps its result and reports a `close_warning` in the summary JSON on stdout, not stderr. | If the run completed with a `close_warning`, export the result. Log in again before the next run. Otherwise log in again and start a new run in a new directory. |
 | `clock-skew` | On resume, the wall clock is more than 5 seconds earlier than the run start. | Set the clock right, then run again. Otherwise start a new run directory. |
 | `sandbox-unavailable` | The Bash sandbox cannot start, or the temp directory path is too long for the Unix-socket probe. When the runner starts inside another sandbox (for example Claude Code's sandboxed Bash), `bwrap` cannot create a user namespace, and the fix says so. | Apply the fix in the message (for a long path, set `TMPDIR` to a short directory such as `/tmp`), then run again in the same directory. For the nested case, start the runner from a normal shell. Alternatively, add a `sandbox.excludedCommands` entry for the runner command. An AppArmor change does not help. The runner never weakens the sandbox, except one rule on a host that blocks the nested user namespace, which the live socket probe guards. |
 | `preflight-leak` | A user skill, plugin, agent, or MCP server loads, or a skill stays on after `skillOverrides` turns it off. A failed read, write, or sandbox probe also stops with this code. The Read tool returning a sealed file outside the workspace, or never being called, also stops the run. A preflight call with no tool call of its tool also stops the run; the message says that the model refused or skipped the check, and that this is not a confirmed leak. A `CLAUDE.md` or `CLAUDE.local.md` file in an ancestor of the workspace also stops the run. A `.git` entry in an ancestor of the workspace, such as `/tmp/.git`, also stops the run, because Claude Code takes that ancestor as the repository and its sandbox writes git protection entries into it. On macOS, a `CLAUDE.md` file or a `rules` directory with `.md` files in the config directory also stops the run, before any model call. The code also covers a skill inventory that times out, a Claude Code process that fails to run, and a stream with no init event; the message gives the exit code and a stderr excerpt. When the live preflight calls returned and a check then failed, the message also names `RUN/preflight.events.json`. | To find the cause of a failed probe, read `RUN/preflight.events.json` before you spend another live call. For a leak, move the named entry out of the config directory or the ancestor directory for the run, then run again. Remove a stray `.git` above the workspace only when no repository needs it; otherwise set `TMPDIR` to a directory without a `.git` ancestor. For a Read-tool leak, report the Claude Code version; no unsafe fallback exists. For a refused or skipped check, read the model reply in `RUN/preflight.events.json`, then run again. For a timeout, a failed process, or a missing init event, read the message, check that `claude` starts, then run again. |
@@ -365,6 +369,17 @@ Each case has these fields:
   This keeps runtime files and a `git config --global` identity out of fixture commits.
   Codex excludes only these directories. Claude also excludes the sandbox placeholders below.
   The exclude file is global: its patterns also apply in a repository that a fixture creates in a subdirectory.
+  The runner puts the skill in `.agents/skills/`. Claude Code also gets a copy in `.claude/skills/`.
+  Staging fixture paths by name keeps the skill out of the commit, but Git still reports it as untracked.
+  For a new Git repository at the workspace root, add this to the fixture after `git init` only if both directories belong to the runner:
+
+  ```bash
+  mkdir -p .git/info
+  printf '/.agents/\n/.claude/\n' >> .git/info/exclude
+  ```
+
+  For a harness that stages only `.agents/`, omit `/.claude/`. The leading slashes leave nested directories visible.
+  Check that an unrelated new source file still appears in `git status`.
   A fixture that rebuilds a Git repository under the Claude Code sandbox has these limits:
   - Claude Code binds `/dev/null` over the workspace root names `.gitconfig`, `.gitmodules`, `.bashrc`, `.bash_profile`, `.zshrc`, `.zprofile`, `.profile`, `.ripgreprc`, `.vscode`, `.idea`, and `.mcp.json`.
     `git add -A` fails on a device entry. The runner lists these names in the global Git exclude file of the task `HOME`, so `git add -A` skips them.
@@ -375,6 +390,10 @@ Each case has these fields:
     Do not write `home/.config/git/config`: Claude Code binds `home/.config` read-only. The forms `git -c user.name=... -c user.email=... commit` and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables also work.
   - A hook cannot go into `.git/hooks`. Keep the hook in a visible directory such as `githooks/`, make it executable with `chmod +x`, and set `core.hooksPath` with `git config --global`.
     Git skips a hook file that is not executable, and the runner writes fixture files without the execute bit.
+  - `validate` warns about these forms in a case that runs `git init`. It reads the request, the journey brief, and each text fixture, and it takes one line, or one Markdown code span, as one Bash command.
+    `sandbox-git-config` marks a `git config` write without `--global` or `--file` after the `git init` command; use `git config --global`.
+    `sandbox-git-hooks` marks a path into `.git/hooks`; use `core.hooksPath`. `sandbox-git-add-all` marks `git add -A`, `git add --all`, or `git add .`; stage each path by name.
+    Each finding is a warning, so `validate` still accepts the case. A form can still work, for example a `git config` in a script that runs once, in one Bash command, before the repository exists.
 - `expected`: the reference answer as JSON. A `task` case needs it.
   A scored case whose kind uses a `judge`, `hybrid`, or `journey` grader also needs `expected.criteria`. Draft them with the criteria drafting reference that `SKILL.md` lists.
 - `source`: `skill` for a case that you drafted from the skill, or `session` for one from past analytics.
@@ -508,11 +527,10 @@ Give each family one trap:
 - A wrong default that the agent must avoid.
 - A change in the middle of the flow, such as a new constraint from the user.
 
-The run stops with `cases-too-easy` when the seed already scores 0.9 or more on a family.
-A `--search --objective tokens` call does not stop, because a token-saving search expects saturated cases. The default quality objective stops.
-The stop data holds `baseline`: `search`, `holdout_gate`, and `replay` are `not-run`, and `export` is `unavailable`.
-`baseline.failing` lists each seed outcome below 1, with its family and the redacted reason of each unmet criterion. Another family can fail while one family saturates.
-`baseline.spent` holds the spent calls. `approved_calls` and `estimate` are the approved ceiling and the plan, not spending. `baseline.unscored` counts the holdout and pending cases that did not run.
+Quality search stops with `cases-too-easy` if any train or validation family averages 0.9 or more after excluding floor cases.
+Both `tokens` and `quality-then-tokens` skip this stop. Another family can fail while one family saturates.
+Read `baseline.saturated_families` for the decision. The report's `family_means` include floor cases.
+Each entry in `baseline.cases` shows both scores and unmet criteria. `baseline.calls` counts calls spent, not the approved ceiling.
 A resume returns the same stop and data with no model call. Report the baseline. Do not call `export`.
 When the user asks to optimize, draft harder cases for that family in a new run directory. Do not edit the stopped run directory.
 
@@ -531,15 +549,15 @@ A case that comes from a field failure takes `regression: true`. The field is va
 The headroom pass checks whether the seed reproduces the failure. It reproduces when the seed scores 0 on every scored repeat (fail-to-pass).
 The run records `headroom.reproduction.<id>` with the split, the seed scores, `reproduces`, `solvable: "unknown"`, and the unmet criteria. One seed run cannot show that a case is solvable.
 The record also holds `state`: `fail-to-pass` (the seed scores 0 on every scored repeat), `pass-to-pass` (it scores 1.0 on every scored repeat), or `partial` (any other scores).
-A `pass-to-pass` case is a floor case. It stays in the record as a regression floor, and it leaves its family mean and the `cases-too-easy` decision.
+A `pass-to-pass` case stays in the report as a regression floor. Only the `cases-too-easy` decision excludes it from its family mean.
 A `partial` case still has headroom, so it stays in its family mean and counts toward `cases-too-easy`.
-The seed scores each holdout regression case once under the `reproduce` arm. Search, the gate, the claims, and the baseline report never read it. The estimate shows these calls as `reproduce.calls`, and the approved total includes them.
-When one of these evaluations fails, the run stops with `holdout-faulted` before it records `headroom`. A resume scores only the failed cases.
+The ordinary baseline uses both measured holdout trials for holdout regression records. A reviewed baseline skips holdout. Neither trial reaches search or reflection.
 A holdout case keeps only the level of each unmet criterion, so no judge text about a holdout case reaches the record.
 The run summary holds the `headroom` block. Tell the user about each floor case: it does not reproduce the failure.
 The block also holds `headroom.cases.<id>`: the split, the family, the seed `scores`, and the `status` and `gate_fault` of each repeat.
 Each case has a `mark`: `saturated` when every repeat scores 1.0, and `suspect-zero` when every repeat scores 0. The block also holds `saturated` counts per family and per split, and `warnings`. A `fail-to-pass` regression case is never `suspect-zero`.
-A case that scores 0 on every repeat, each with a setup fault, stops the run with `cases-unscorable` before the search. A case that scores 0 with any repeat free of a setup fault only prints a `skillz-experiment: warning:` line. Outside a `min_token_saving` run, fewer than 2 train cases with headroom (a seed score below 1 on some repeat) also warns. Report each warning to the user.
+A case that scores 0 on both repeats, each with a setup fault, stops the run with `cases-unscorable` before search. One setup fault is not enough. A `suspect-zero` case with at least one fault-free repeat only warns.
+Outside a `min_token_saving` run, fewer than three train cases with headroom (a seed score below 1 on either repeat) also warns. Report each warning to the user.
 A single-step case can miss a failure that comes from a skipped step. To reproduce that failure, draft a journey that runs the whole skill.
 
 ## Read the gate verdict
@@ -647,8 +665,9 @@ Both minibatch task token means must be known, and the child mean must be lower 
 The child mean must also be at most `(1 - min_token_saving)` times the parent mean. A saving at the threshold counts.
 A smaller saving rejects the tie, and the child gets no validation pass. Token use varies between runs, so this margin keeps noise from deciding a tie.
 A child with a higher minibatch score sum enters with no token check.
-With the default `--objective quality`, the search skips a perfect minibatch, and a child must score a higher sum.
-A token field alone does not change the search. `--objective tokens` needs `min_token_saving`.
+With `--objective quality`, the search skips a perfect minibatch, and a child must score a higher sum.
+An ordinary search with `min_token_saving` defaults to `quality-then-tokens`. If the seed is already saturated, it starts in the token phase.
+A reviewed search defaults to quality only. `--objective tokens` needs `min_token_saving`.
 
 ### Incumbent
 
@@ -794,8 +813,11 @@ The runner offers `@new-cli` only when all of these conditions hold:
 When one condition fails, the run has no `@new-cli` component.
 When the run offers `@new-cli`, the reflection prompt says that it fits a rule that code applies the same way to every input.
 The prompt says to try `@new-cli` early, and not to wait until a prose fix fails. A CLI can also cut the task tokens of each case.
-The proposer cannot read the fromargs source, so the prompt gives a summary of its API: `App`, `@app.default`, and `main = app.main`.
-It also says that a module that uses only the standard library is valid.
+For editable wedge sources and `@new-cli`, the prompt gives the fromargs API: `App`, `@app.default` and `main = app.main`.
+For `@new-cli` it also permits a module that uses only the standard library.
+The free plan lists up to five `preview.offload.sites` from editable Markdown, the helper source paths and the new-target option.
+A `prose+cli` proposal receives these hints as untrusted data. It can reuse an existing command.
+No hint changes permissions, the score or the acceptance checks. The proposer returns source, not an `init` command.
 When no editable target uses the no-group layer and `uv` or the layer population fails, the run drops the component and continues.
 The run records the reason as `new_cli_dropped` in the own-targets record.
 
@@ -1118,7 +1140,7 @@ The object accepts these fields:
 - `family_budget`: the regression budget of every holdout family. The default is `null`, which turns the family rule off.
 - `family_budgets`: an object that maps a family name to its own budget. It overrides `family_budget` for that family. A flag cannot set it.
 - `max_token_increase_per_gain`: the largest token change that one unit of score gain can buy. The default is `null`, which turns this check off.
-- `min_token_saving`: the smallest token saving, as a share of the baseline task tokens, that can promote a winner with a mean delta of at least 0. The default is `null`, which turns `promote-cheaper` off. `--search --objective tokens` needs this field. Only that objective skips the `cases-too-easy` stop, because a cheaper winner expects solved cases.
+- `min_token_saving`: the smallest token saving, as a share of the baseline task tokens, that can promote a winner with a mean delta of at least 0. The default is `null`, which turns `promote-cheaper` off. Both token objectives need this field. Only ordinary searches allow `quality-then-tokens`.
 - `min_coverage`: the least share of planned holdout cases that must be scored on both arms, from 0 to 1. The default is 0.6. Below it the verdict is `inconclusive` with reason `low-coverage`. 0 turns the rule off.
 - `max_quality_loss`: the largest plausible quality loss, as a score per case, that `promote-cheaper` accepts. The verdict needs `delta - 2·SE_loss >= -max_quality_loss`. The default is `null`, which turns `promote-cheaper` off.
 

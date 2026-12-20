@@ -168,6 +168,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-702](./gh-702.md) — gh-702: a Claude surface file tool may write in the workspace only
 - [gh-703](./gh-703.md) — gh-703: a journey fixture can rebuild a Git repository under the Claude Code sandbox
 - [gh-707](./gh-707.md) — gh-707: self-test takes each role model from the role file
+- [gh-717](./gh-717.md) — gh-717: validate warns when a case uses a Git form that fails under the Claude Code sandbox
 - [gh-718](./gh-718.md) — gh-718: validate checks frozen targets before case approval
 - [gh-719](./gh-719.md) — gh-719: Codex fixture commits exclude runtime directories
 - [gh-721](./gh-721.md) — gh-721: run-matched edit validation
@@ -178,6 +179,10 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-757](./gh-757.md) — gh-757: the search objective and the candidate floor
 - [gh-770](./gh-770.md) — gh-770: the margin of the cheaper tie in a token search
 - [gh-771](./gh-771.md) — gh-771: warn about the editable share, saturated families, and a small case set before the search
+- [gh-814](./gh-814.md) — gh-814: distinguish progress on required journey checks from acceptance
+- [gh-818](./gh-818.md) — gh-818: check a development case before a run
+- [gh-819](./gh-819.md) — gh-819: compare a draft with the original development trials
+- [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
 - [proposer-cli-early](./proposer-cli-early.md) — proposer-cli-early: the reflection prompt offers @new-cli early and keeps room for its two edits

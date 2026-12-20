@@ -15,6 +15,11 @@ source = "../../packages/skillz/src/skillz_inspect"
 include = ["../../packages/fromargs/src/fromargs"]
 
 [[target]]
+name = "fromargs"
+entry = "fromargs._cli:main"
+source = "../../packages/fromargs/src/fromargs"
+
+[[target]]
 name = "wedge"
 entry = "wedge:main"
 source = "../../packages/wedge/src/wedge"

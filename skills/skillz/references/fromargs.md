@@ -1,12 +1,75 @@
 # The fromargs contract
 
 Read this before implementing or changing a command.
-Use the bundled template for executable syntax.
+Reuse a matching command first. Do not create a second parser for an existing helper.
+
+## Start a single command
+
+After approval, set `SKILLZ` to the directory containing this skill's `SKILL.md`.
+Pick one **new** output file in an existing directory. Use a snake_case name.
+The bundled command needs no install. With the new fromargs CLI installed, `fromargs init` does the same job.
+
+```bash
+python3 -I "$SKILLZ/scripts/fromargs.pyz" init "$SKILL_DIR/line_counts.py" --limit 20
+uv run --script "$SKILL_DIR/line_counts.py" --help
+uv run --script "$SKILL_DIR/line_counts.py" "$INPUT" --minimum 2 --full
+```
+
+The starter counts nonempty lines. It has **no subcommand**. Change the typed handler, not the parser.
+For a named subcommand such as `counts PATH`, use `@app.command` as in `assets/records.py` instead.
+`init` adds dependency metadata, a default command and a `main` entry point. It does not install or build anything.
+Running the script with uv can fetch dependencies. For an existing locked project, use the project invocation below.
+
+### Wrap a function you already wrote
+
+Save this as `pick.py`. Give it a small JSON object such as `{"ship":["threshold","boundary"],"other":["excluded"]}`.
+The caller supplies an explicitly approved key. The helper does not choose one.
+
+```python
+import json
+from pathlib import Path
+
+import fromargs
+
+
+def pick(path: Path, *, key: str) -> list[str]:
+    """Return all evidence for one selected key in input order."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("expected an object")
+        if key not in data:
+            raise fromargs.CliError("unknown key")
+        rows = data[key]
+        if not isinstance(rows, list) or not all(isinstance(row, str) for row in rows):
+            raise ValueError("expected a list of strings")
+    except (OSError, ValueError) as exc:
+        raise fromargs.contract_error(exc, context="cannot read evidence") from exc
+    return rows
+```
+
+```bash
+python3 -I "$SKILLZ/scripts/fromargs.pyz" init "$SKILL_DIR/selected.py" --handler pick.py
+uv run --script "$SKILL_DIR/selected.py" findings.json --key ship
+```
+
+Expect `["threshold","boundary"]`, never `"excluded"`. An empty evidence list returns `[]`.
+An unknown key exits 2. Invalid input exits 3. Test both. Repeat the success and compare the results.
+Omit `--limit` for a handoff. Do not truncate evidence that the next skill needs.
+
+Use one undecorated synchronous function with typed parameters and a return type.
+Only standard library and fromargs imports may precede it.
+Do not use `app`, `fromargs`, `main`, `__name__`, or `SystemExit` as the handler name or bind them with imports,
+including `from` imports. The only exception is an import that binds the `fromargs` package to the name `fromargs`,
+such as `import fromargs`.
+Supply plain UTF-8 Python up to 256 KiB, without inline script metadata or variadic arguments.
+The generator checks syntax, not behavior. It never executes the input. Review the code before running it.
+Use the returned `entry` for packaging. Test through the final invocation from outside the skill directory.
 
 ## Inputs and execution
 
 Create `fromargs.App("name", help="...")`.
-Register a typed handler with `@app.command` or `@app.command(limit=n)`.
+Use `@app.default` for one command. Register named subcommands with `@app.command` or `@app.command(limit=n)`.
 Use `app.run(argv)` to return an integer process status.
 A source entry point uses `raise SystemExit(main())`; `main()` returns `app.run()`.
 

@@ -219,3 +219,43 @@
 - 2026-12-12 · a51bab865542d207 · ingested · — · 3 claims
 - 2026-12-12 · pr804-review · merged · research/skill-behavior-specifications-for-evals.md · Correct train regression labels and record how the tag-counter grader handles nested notes and an unavailable runtime.
 
+
+- 2026-12-14 · 7daca3105316313a · new-page · sources/self-optimizing-multi-agent-systems-for-deep-research.md · Changing one role at a time and measuring a completed research report.
+- 2026-12-14 · 7daca3105316313a · new-page · sources/gbc-gradient-based-connections-for-optimizing-multi-agent-systems.md · Attributing dialogue failures across agents requires model gradients.
+- 2026-12-14 · 7daca3105316313a · new-page · sources/optimizing-instructions-and-demonstrations-for-multi-stage-language-model-programs.md · The original MIPRO uses a downstream score across modules.
+- 2026-12-14 · 7daca3105316313a · new-page · sources/task-schema-and-evaluation.md · Check the resulting state separately from required messages and actions.
+- 2026-12-14 · 7daca3105316313a · new-page · sources/benchmarking-task-takeover-across-agent-handoffs.md · Hold history fixed to isolate a handoff and test for shortcuts.
+- 2026-12-14 · 7daca3105316313a · skipped-near-duplicate · sources/demystifying-evals-for-ai-agents.md · Reused the existing reference-solution and repeated-trial evidence.
+- 2026-12-14 · 7daca3105316313a · skipped-near-duplicate · sources/gepa-releases.md · Reused the existing release-specific GEPA 0.1.4 record.
+- 2026-12-14 · 7daca3105316313a · merged · sources/gepa-candidate-selection.md · Checked the pinned selector against the existing guide and distinguished parent selection from shipment.
+- 2026-12-14 · 1fd6a5ec40ae5e2a · new-page · sources/miprov2-dspy.md · DSPy instruction proposals, demonstrations and combination search.
+- 2026-12-14 · f1ef3f117c7b77fc · new-page · sources/mipro-optimizer-v2-py.md · Automatic minibatches require more than 50 selected validation examples.
+- 2026-12-14 · 366616ac833af859 · new-page · sources/building-state-of-the-art-enterprise-agents-90x-cheaper-with-automated-prompt-optimization.md · Separate IE Bench search overhead from the cost of serving a model.
+- 2026-12-14 · 7daca3105316313a · new-page · research/choosing-an-optimizer-for-skillz-journeys.md · Compare direct edits and optimizer choices against the 36 validation decisions.
+- 2026-12-14 · 7daca3105316313a · new-page · research/regression-tests-for-multi-skill-journeys.md · Separate case grading, live behavior, compatible observations and full-chain reliability.
+- 2026-12-14 · 1fd6a5ec40ae5e2a · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Added the distinction between the MIPRO study and the MIPROv2 API.
+- 2026-12-14 · f1ef3f117c7b77fc · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Explained why two validation cases do not get automatic minibatching.
+- 2026-12-14 · 366616ac833af859 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Distinguish search costs and deployment costs in optimizer comparisons.
+- 2026-12-14 · 18a5c6feae5b6851 · merged · research/regression-tests-for-multi-skill-journeys.md · Record the requested low-cost regression path as design, not an implemented command or permission to spend.
+- 2026-12-14 · 18a5c6feae5b6851 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Record the agreed separation of nomination from approval and the limits on joint edits.
+
+
+- 2026-12-16 · d335a68a5663fa90 · new-page · sources/mas-promptbench-when-does-prompt-optimization-improve-multi-agent-llm-systems.md · Separate the two v1 search methods, shared system metric and Table 5 comparisons.
+- 2026-12-16 · d335a68a5663fa90 · conflict-flagged · sources/mas-promptbench-when-does-prompt-optimization-improve-multi-agent-llm-systems.md · Section 5 calls both updates sequential; Appendix A.4 describes joint MAS-MIPRO combinations.
+- 2026-12-16 · 3787623f00b52842 · new-page · sources/mas-promptbench.md · Keep the expanded workflow results and reversed communication trend distinct from v1.
+- 2026-12-16 · e671a139fe437fd7 · new-page · sources/overview-mas-promptbench-docs.md · Distinguish DSPy GEPA and MIPROv2, MAMUT-GEPA and methods that estimate role credit.
+- 2026-12-16 · 3787623f00b52842 · conflict-flagged · sources/mas-promptbench.md · The project lists TRUCE; the optimizer guide lists TAVO. Do not assume they are aliases.
+- 2026-12-16 · eeb27844a0c0f0c8 · new-page · sources/evaluation-protocol-mas-promptbench-docs.md · Record which rollouts count, how selection is locked and which code checks are partial.
+- 2026-12-16 · 69ce59bcdc8f7396 · new-page · sources/run-protocol.md · Distinguish the first training comparison from a full MIPRO trial with example collection.
+- 2026-12-16 · d335a68a5663fa90 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Distinguish a team score from evidence that one handoff caused a failure.
+- 2026-12-16 · 3787623f00b52842 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Compare the workflow-dependent gains without declaring a winner for skillz.
+- 2026-12-16 · e671a139fe437fd7 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Separate a joint search from permission to edit multiple skills.
+- 2026-12-16 · eeb27844a0c0f0c8 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Contrast binary benchmark scores and paired testing with the unchanged skillz acceptance rule.
+- 2026-12-16 · 69ce59bcdc8f7396 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Compare rollout costs at matched milestones rather than assuming equal spend.
+- 2026-12-16 · a42c4edf9d69d7ac · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Use the gh-814 controls to distinguish required progress in training from passing a journey.
+- 2026-12-16 · 25e2da949fda2d95 · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Replay 55 training decisions and separate gains over the parent from gains over the validation leader.
+- 2026-12-16 · journey-margin-replay · merged · research/choosing-an-optimizer-for-skillz-journeys.md · Check whether a required repair can clear the margin before spending on validation.
+
+
+- 2026-12-19 · e57eb72a9441b382 · merged · research/regression-tests-for-multi-skill-journeys.md · Distinguish required ID coverage in the offline plan from behavior and confirmation.
+

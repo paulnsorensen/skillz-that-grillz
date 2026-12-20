@@ -1,14 +1,13 @@
-"""Measure the seed and optionally run a search, holdout gate, and patch replay.
-A baseline report does not advance the search phase.
-"""
+"""Measure the seed and optionally run a search, holdout gate, and patch replay."""
 from __future__ import annotations
 
 import fcntl
 import time
 import uuid
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
+from functools import cache
 from pathlib import Path
 from typing import cast, get_args
 
@@ -31,27 +30,19 @@ from skillz_experiments._records import SCHEMA_VERSION, open_record, read, write
 from skillz_experiments._seed import SEED_NAME, check_draft, seed_cases, seed_document, seed_inferred, seed_projection, seed_summary
 from skillz_experiments.run._wedge_targets import seal, settle
 from skillz_experiments.gate import Statistics
-from skillz_experiments.harness import (ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report,
-                                        run_with, supporting)
+from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report, run_with, supporting
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
-from skillz_experiments.run._baseline_pass import measure_baseline
-from skillz_experiments.run._continuation import Objective, approve_search, close_provider, search_objective
+from skillz_experiments.run._baseline_pass import check_reservations, measure_baseline
+from skillz_experiments.run._continuation import Objective, approve_search, check_objective_cases, close_provider, search_objective
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
 from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
+from skillz_experiments.run._multi_pass import Review, objective_for, reviewed_inputs
 from skillz_experiments.run._plan import plan_estimate, preflight_calls, scored_kinds
 from skillz_experiments.run._sizing import baseline_plan, budget_data, raised_cap
 from skillz_experiments.run._resume import (
-    check_resume,
-    check_val_policy,
-    check_statistics,
-    frozen_statistics,
-    open_lock,
-    refuse_nono,
-    refuse_terminated,
-    require_private,
-    statistics_flag,
-    resolve_statistics,
+    check_resume, check_statistics, check_statistics_flags, check_val_policy, frozen_statistics,
+    host_not_ready, open_lock, refuse_nono, refuse_terminated, require_private, resolve_statistics, select_install,
 )
 from skillz_experiments.run._open import check_engine, engine_hash, validation_policy
 from skillz_experiments.run._ports import HistoryStore, Ports
@@ -62,8 +53,6 @@ from skillz_experiments.run._stop import Stop
 from skillz_experiments.search import Edit
 
 DEFAULT_SEED = 20261006
-
-
 DEFAULT_REPEATS = 3
 
 
@@ -72,17 +61,15 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
              options: ClaudeOptions, configuration: Configuration | None = None,
              statistics_given: Mapping[str, float] | None = None, judge_model: str | None,
              repeats_given: bool = True, history: bool = True, requested_kinds: Sequence[str] = (),
-             val_policy: str = "full", objective: str | None = None, search: bool = False) -> tuple[Statistics, Objective]:
-    """Run the two approvals and write the prepared record. No model call happens here.
-
-    Case approval covers statistics. A fresh built-in harness checks the host before case approval.
-    """
+             val_policy: str = "full", objective: str | None = None, search: bool = False,
+             nominate_on: str | None = None, review: Review | None = None) -> tuple[Statistics, Objective, Configuration | None]:
+    """Check the plan and both approvals, then write the prepared record without model calls."""
     draft = out / DRAFT_NAME
     if not draft.is_file():
-        hosts = [(adapter, None)] if resolve_harness else (configuration.host_selections() if configuration is not None else [])
-        report = host_report(hosts) if hosts else None
+        hosts = configuration.host_selections() if configuration else []
+        report = host_report([(adapter, None)], target=target) if resolve_harness else host_report(hosts) if hosts else None
         if report is not None and not report["ok"]:
-            raise Stop("host-not-ready", "fix each failed host check, then call run again; no model call ran", report)
+            raise host_not_ready(report)
         data: dict[str, object] = {"draft": str(draft), "facts": skill_facts(target)}
         seed_file = out / SEED_NAME
         # Remove an old seed first, so a skill that lost or broke its evals.json leaves no stale seed file.
@@ -101,7 +88,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     split_seed = DEFAULT_SEED if seed is None else seed
     contract = intake_contract(target)
     resolved = resolve_statistics(contract, statistics_given or {})
-    picked = search_objective({}, objective, search, resolved)
+    picked = search_objective({}, objective_for({}, review, objective, search), search, resolved, nominate_on)
     kinds = scored_kinds(contract, requested_kinds)
     captures = configuration.judge_captures() if configuration is not None else adapter in supporting("capture")
     for kind in kinds:
@@ -109,11 +96,11 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
             raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and the judge role cannot "
                              + f"show capture files to the judge; {run_with(supporting('capture'))}")
     journeys = set(contract.journey_kinds())
-    extra = [] if requested_kinds else [kind for kind in journeys if kind not in kinds]
+    evaluated = scored_kinds(contract, requested_kinds, include_implicit_journeys=True)
+    extra = [kind for kind in evaluated if kind not in kinds]
     plain = [kind for kind in kinds if kind not in journeys]
     drafted = load_draft(draft, contract.journey_kinds(), bool(plain))
     task_adapter = configuration.roles["task"].adapter if configuration is not None else adapter
-    evaluated = {*kinds, *extra}
     if not Configuration.supports_conversation(task_adapter) and any(case.journey is not None and case.kind in evaluated for case in drafted):
         retry = "; or pass --kind task" if "task" in contract.kinds and "task" not in journeys else ""
         raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
@@ -129,20 +116,25 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     if shortfall is not None:
         raise shortfall
     expected = case_hash(cases, split_seed, resolved.data())
-    if resolve_harness or configuration is not None:
-        chosen = configuration if configuration is not None else Configuration.split(adapter, model, judge_model, options)
+    chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
+    if chosen is not None:
         chosen.check_read_roots(out)
     scored = [case for case in cases if case.scored]
+    check_objective_cases(picked, scored, nominate_on, val_policy)
+    reviewed = reviewed_inputs(review, target, contract, cases)
+    if reviewed:
+        scored = [case for case in scored if case.split != "holdout"]
     sizing = options if configuration is None else configuration.sizing_options()
     cap = raised_cap(approve_budget if approve_cases == expected else None, scored)
     plan = baseline_plan(contract, scored, sizing, cap, preflight_calls(configuration.identity() if configuration else None))
     shown = plan_estimate(plan, 2, sum(case.split == "holdout" for case in scored))
-    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **({} if configuration is not None else {"claude_options": options.data()})}
+    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **reviewed,
+                                  **({} if configuration is not None else {"claude_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
+        question = approval_question(cases, split_seed, contract, resolved.data())
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
-                   details | {"question": approval_question(cases, split_seed, contract, resolved.data()),
-                              "case_hash": expected, "seed": split_seed})
+                   details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected, "seed": split_seed})
     free = plan_edit(target, contract, edit, skeleton=skeleton)
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
@@ -150,9 +142,8 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         raise Stop(error.code, str(error), details | {"approve": "call run with --approve-budget CALLS"}) from None
     freeze(out / "cases.json", cases, split_seed, expected, resolved.data())
     mode, wedge, skeleton, seed_candidate = free.mode, free.wedge, free.skeleton, free.seed
-    offered = wedge.capable is not None
     wedge, layers = settle(wedge, out / "site")
-    if offered and wedge.capable is None:
+    if free.wedge.capable is not None and wedge.capable is None:
         files = skeleton.files | wedge.sources
         frozen = skeleton.frozen | wedge.frozen
         mode, wedge, seed_candidate, fell_back = seed_or_prose(target, skeleton, contract, edit, mode, wedge, files, frozen)
@@ -162,7 +153,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     seed_frozen = store_frozen(seed_candidate, out / "frozen")
     write(out / "run.json", {
         "schema_version": SCHEMA_VERSION, "run_id": str(uuid.uuid4()), "history": history,
-        "phase": "prepared", "plan_mode": "baseline", "calls": 0, "retries": 0, "calls_by_role": {},
+        "phase": "prepared", "plan_mode": "baseline", **reviewed, "calls": 0, "retries": 0, "calls_by_role": {},
         "seconds_by_role": {}, "model": model, "adapter": adapter,
         "judge_model_flag": judge_model,
         **({"claude_options": options.data()} if resolve_harness else {}),
@@ -170,16 +161,17 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "edit": mode, "repeats": repeats, "split_seed": split_seed, "cases_hash": expected,
         "target_root": str(target.resolve()), "dataset_hash": digest(read(out / "cases.json")),
         "seed_hash": seed_candidate.identity, "seed": seed_candidate.files, "editable": list(seed_candidate.editable),
+        "target_hash": free.target_hash, "target_edit": free.mode,
         "seed_frozen": seed_frozen, "own_targets": owned,
         "contract": contract.data(), "contract_hash": contract.identity, "contract_source": contract.source,
         "estimate": shown, "engine_hash": engine_hash(), "statistics": resolved.data(),
         "validation_policy": validation_policy(), "val_policy": val_policy,
         "budget": budget_data(budget), "repeats_given": repeats_given, "offer_prose": edit is not None, "exposed": [],
         "outcomes": [], "started": time.time(), "started_monotonic": time.monotonic()})
-    return resolved, picked
+    return resolved, picked, chosen
 
 
-def _check_arguments(adapter: HarnessName, configuration: Configuration | None, factory: Factory | None,
+def _check_arguments(adapter: HarnessName, configuration: Configuration | Callable[[], Configuration] | None, factory: Factory | None,
                      edit: Edit | None, repeats: int | None,
                      values: Mapping[str, object]) -> tuple[ClaudeOptions, dict[str, object]]:
     """Check the run arguments before any work. Return the requested Claude options and the fields that the caller gave."""
@@ -196,21 +188,6 @@ def _check_arguments(adapter: HarnessName, configuration: Configuration | None, 
                          + "set them in the supplied configuration")
     requested = ClaudeOptions.parse(given)
     return requested, {field: getattr(requested, field) for field in given}
-
-
-def _check_statistics_flags(statistics: Mapping[str, float] | None) -> dict[str, float]:
-    """Check each statistics flag of the caller and return the accepted values."""
-    accepted: dict[str, float] = {}
-    for name, value in (statistics or {}).items():
-        if name not in Statistics.flags():
-            allowed = ", ".join(statistics_flag(flag) for flag in Statistics.flags())
-            raise ValueError(f"unknown statistics flag: {name}; allowed: {allowed}")
-        try:
-            checked = Statistics.declared({name: value})[name]
-        except ValueError as error:
-            raise ValueError(f"{statistics_flag(name)} {str(error).removeprefix(f'statistics {name} ')}") from None
-        accepted[name] = cast(float, checked)
-    return accepted
 
 
 def _record_history(session: Session, history: HistoryStore, loaded: Loaded) -> None:
@@ -295,14 +272,12 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         edit: Edit | None = None, repeats: int | None = None, seed: int | None = None,
         approve_cases: str | None = None, approve_budget: int | None = None,
         effort: str | None = None, sandbox_read: Sequence[str] | None = None, sandbox_seconds: int | None = None,
-        factory: Factory | None = None, configuration: Configuration | None = None,
-        statistics: Mapping[str, float] | None = None,
+        factory: Factory | None = None, configuration: Configuration | Callable[[], Configuration] | None = None,
+        statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
-        val_policy: str | None = None, search: bool = False, ports: Ports | None = None) -> dict[str, object]:
-    """Run or resume one autoimprove run. Each stop raises a `Stop` that carries the question data.
-
-    An explicit resume option must match its frozen value; `search_objective` rules `objective`. `ports` replaces adapters.
-    """
+        val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
+        review: Review | None = None) -> dict[str, object]:
+    """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters."""
     requested, given = _check_arguments(
         adapter, configuration, factory, edit, repeats,
         {"effort": effort, "sandbox_read": None if sandbox_read is None else tuple(sandbox_read),
@@ -313,10 +288,19 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         raise ValueError("--judge-model applies only to the built-in harness; set the judge model in the supplied configuration")
     if val_policy is not None and val_policy not in ("full", "subset"):
         raise ValueError("--val-policy must be full or subset")
-    statistics_given = _check_statistics_flags(statistics)
+    statistics_given = check_statistics_flags(statistics)
     if is_inside(out, target):
         raise CodedError("out-inside-target", f"{out} is inside the target skill directory; "
                          + "use a private directory outside the skill from `mktemp -d`")
+
+    @cache
+    def configured() -> Configuration | None:
+        supplied = configuration() if callable(configuration) else configuration
+        return select_install(supplied, target) if supplied is not None else None
+
+    # Reject unsafe commands before creating a new directory. Existing records take precedence.
+    if not out.exists():
+        _ = configured()
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     require_private(out)
     with open_lock(out) as lock:
@@ -332,7 +316,9 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                 refuse_nono(record)
             check_engine(record)
             refuse_terminated(record)
-            objective = search_objective(record, objective, search)
+            check_reservations(record)
+            selected = objective_for(record, review, objective, search)
+            objective = search_objective(record, selected, search, nominate_on=nominate_on)
             if complete or (finished and not search):
                 check_val_policy(record, val_policy)
                 if statistics_given:
@@ -342,19 +328,21 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
             check_statistics(statistics_given, frozen)
             check_resume(record, target, edit, repeats, seed, model, adapter, given, configuration is not None,
                          judge_model, history, val_policy)
+            chosen = configured()
             if finished:
-                approve_search(record, out, approve_budget, configuration, repeats, objective)
+                approve_search(record, out, approve_budget, chosen, repeats, objective, nominate_on)
         else:
-            frozen, objective = _prepare(target, out, model, adapter, edit, repeats or DEFAULT_REPEATS, seed,
+            frozen, objective, chosen = _prepare(target, out, model, adapter, edit, repeats or DEFAULT_REPEATS, seed,
                               approve_cases, approve_budget, resolve_harness=factory is None and configuration is None,
-                              options=requested, configuration=configuration, history=True if history is None else history,
+                              options=requested, configuration=configured(), history=True if history is None else history,
                               statistics_given=statistics_given, judge_model=judge_model, repeats_given=repeats is not None,
-                              requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy, objective=objective, search=search)
+                              requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy,
+                              objective=objective, search=search, nominate_on=nominate_on, review=review)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call run again with --live"})
-        session = Session(out, model, adapter, factory, configuration, statistics=frozen)
+        session = Session(out, model, adapter, factory, chosen, statistics=frozen, record_evidence=record_evidence)
         measuring = session.record.get("plan_mode") == "baseline"
         result = _drive(session, ports or Ports())
         if measuring and search:
-            approve_search(session.record, out, None, configuration, objective=objective)
+            approve_search(session.record, out, None, configured(), objective=objective, nominate_on=nominate_on)
         return result

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Literal, cast
@@ -10,11 +10,9 @@ from typing import Literal, cast
 import fromargs
 
 from skillz_experiments._cases import CodedError
-from skillz_experiments.gate import (
-    CHEAPER_SCENARIOS, POWER_EFFECTS, simulate as simulate_gate, simulate_cheaper, simulate_power,
-)
+from skillz_experiments.gate import CHEAPER_SCENARIOS, POWER_EFFECTS, simulate as simulate_gate, simulate_cheaper, simulate_power
 from skillz_experiments._schemas import SchemaName, render as render_schema
-from skillz_experiments._records import read
+from skillz_experiments._records import open_record
 from skillz_experiments._budget import Budget
 from skillz_experiments.search import Edit
 from skillz_experiments.harness import Configuration, Effort, configured_selection, doctor, stop_kind
@@ -57,34 +55,27 @@ def _coded() -> Generator[None]:
 app = fromargs.App("skillz-experiment", help="Local, bounded skill experiments. No automatic installation.")
 
 
-def _completed(out: Path, search: bool) -> bool:
-    from skillz_experiments.run import summary
-    with suppress(OSError, ValueError):
-        report = summary(read(out / "run.json"))
-        return report["phase"] == "complete" or (not search and report["baseline_finished"] is True)
-    return False
+def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | None,
+                 command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | Callable[[], Configuration] | None]:
+    """Parse the selection without running a manager. A saved report needs no installation."""
+    adapter = configured_selection(harness, harness_config, command)
+    if harness_config is None and command is None:
+        return adapter, None
+    def load() -> Configuration:
+        return (Configuration.load(harness_config, model) if harness_config is not None
+                else Configuration.command(cast(list[str], command), model))
 
-
-def _run_harness(model: str, target: Path, harness: RunHarness | None, harness_config: Path | None,
-                 command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | None]:
-    """Resolve the harness options. A summary does not need the harness."""
-    if harness_config is not None and (harness is not None or command is not None):
-        raise CodedError("usage", "--harness-config cannot combine with --harness or --command")
-    if command is not None and harness != "command":
-        raise CodedError("usage", "--command requires --harness command")
-    if harness == "command" and command is None:
-        raise CodedError("usage", "--harness command requires --command ARGV...")
-    if harness_config is None and harness != "command":
-        return harness or "claude", None
     try:
-        configuration = (Configuration.load(harness_config, model) if harness_config is not None
-                         else Configuration.command(cast(list[str], command), model))
-        configuration.check_boundary(target)
-    except (CodedError, ValueError, OSError):
-        if not _completed(out, search):
-            raise
-        return "claude", None
-    return configured_selection(harness), configuration
+        return adapter, load()
+    except (ValueError, OSError):
+        from skillz_experiments.run import summary
+        # If there is work under the run lock, retry the same selection, never a default.
+        with suppress(OSError, ValueError):
+            record = open_record(out / "run.json")
+            report = summary(record)
+            if report["phase"] == "complete" or (not search and report["baseline_finished"]) or stop_kind(record.get("failure_code")) == "terminal":
+                return adapter, load
+        raise
 
 
 @app.command(name="run")
@@ -99,9 +90,10 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
                 min_token_saving: float | None = None, min_coverage: float | None = None,
                 max_quality_loss: float | None = None, history: bool | None = None,
                 kind: list[str] | None = None, val_policy: Literal["full", "subset"] | None = None,
-                search: bool = False, objective: Literal["quality", "tokens", "quality-then-tokens"] | None = None) -> dict[str, object]:
-    """Measure the baseline, or continue into search with separate approval.
-
+                record_evidence: bool = False, nominate_on: str | None = None, reviewed_plan: str | None = None,
+                search: bool = False, objective: Literal["quality", "journey-progress", "tokens", "quality-then-tokens"] | None = None) -> dict[str, object]:
+    """Measure the seed. --reviewed-plan HASH defers holdout. --record-evidence saves judge inputs.
+    --nominate-on tests a required journey criterion.
     Parameters
     ----------
     harness
@@ -137,10 +129,9 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     search
         Continue from the baseline into search, gate, and replay.
     objective
-        With --search: quality, tokens, or quality-then-tokens. The last is the default with min_token_saving. Repeat it until the search approval.
+        Reviewed runs default to quality. Otherwise min_token_saving defaults to quality-then-tokens. Repeat until approval.
     kind
-        Contract kind to score. Repeat for more. Default: task drives the split and journey kinds are still evaluated, else all journey kinds.
-        With --kind, a drafted case of another kind stays out of the run. The first run freezes the choice.
+        Repeat to score only named kinds. Otherwise score task and evaluate journeys, or score all journey kinds if no task. Frozen on first run.
     """
     flags = {"min_gain": min_gain, "min_lower_bound": min_lower_bound, "family_budget": family_budget,
              "max_token_increase_per_gain": max_token_increase_per_gain, "min_token_saving": min_token_saving,
@@ -148,12 +139,14 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     statistics = {name: value for name, value in flags.items() if value is not None}
     with _coded():
         from skillz_experiments.run import run
-        adapter, configuration = _run_harness(model, target, harness, harness_config, command, out, search)
+        from skillz_experiments.proof import CaseProofs
+        adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
         return run(target, out, model, adapter=cast(RunHarness, adapter), configuration=configuration, live=live, edit=edit,
+                   review=(reviewed_plan, CaseProofs.review_hash) if reviewed_plan is not None else None,
                    repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], objective=objective,
                    sandbox_seconds=sandbox_seconds, statistics=statistics or None, judge_model=judge_model, history=history,
-                   kinds=kind or (), val_policy=val_policy, search=search)
+                   kinds=kind or (), val_policy=val_policy, search=search, record_evidence=record_evidence, nominate_on=nominate_on)
 
 
 @app.command(name="doctor")
@@ -195,35 +188,37 @@ def scaffold_command(*, target: Path) -> dict[str, object]:
     with _coded():
         return scaffold(target)
 
+def _checked(report: dict[str, object]) -> dict[str, object]:
+    if not report["ok"]:
+        print(json.dumps(report))
+        raise _Reported
+    return report
+
+@app.command(name="test")
+def test_command(*, target: Path, draft: Path, case: str | None = None, baseline: Path | None = None,
+                 kind: list[str] | None = None, check_proofs: bool = False, regrade: Path | None = None) -> dict[str, object]:
+    """Inspect one draft case offline. Grading proofs or using saved observations requires an approved contract."""
+    from skillz_experiments._validate import assess
+    with _coded():
+        return _checked(assess(target, draft, case, kind or (), baseline, check_proofs, regrade))
+
 
 @app.command(name="validate")
 def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                      kind: list[str] | None = None, edit: Edit | None = None) -> dict[str, object]:
     """Check target diagnostics and the run-matched free edit mode. Exit 1 for error findings."""
     from skillz_experiments._validate import validate as check_target
-
-    report = check_target(target, draft, seed, kind or (), edit)
-    if not report["ok"]:
-        print(json.dumps(report))
-        raise _Reported
-    return report
-
+    return _checked(check_target(target, draft, seed, kind or (), edit))
 
 @app.command(name="plan")
 def plan_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                  kind: list[str] | None = None, edit: Edit | None = None, repeats: int | None = None,
                  planning_call_cap: int | None = None, harness_config: Path | None = None,
-                 sandbox_seconds: int | None = None) -> dict[str, object]:
-    """Preview a free run without case or budget approval. Exit 1 for error findings."""
+                 sandbox_seconds: int | None = None, multi_pass: bool = False) -> dict[str, object]:
+    """Preview a free run. --multi-pass checks trusted controls and prices development separately from confirmation."""
     from skillz_experiments._validate import validate as check_target
-    report = check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats,
-                          planning_call_cap=planning_call_cap, harness_config=harness_config,
-                          sandbox_seconds=sandbox_seconds)
-    if not report["ok"]:
-        print(json.dumps(report))
-        raise _Reported
-    return report
-
+    return _checked(check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats, multi_pass=multi_pass,
+                                 planning_call_cap=planning_call_cap, harness_config=harness_config, sandbox_seconds=sandbox_seconds))
 
 @app.command(name="schema")
 def schema_command(name: SchemaName) -> None:
@@ -286,7 +281,7 @@ def self_test(*, model: str | None = None, preflight_only: bool = False, simulat
             raise CodedError("usage", "--preflight-only needs models for task, reflection, judge; pass --model or a --harness-config with each model")
         configuration = (Configuration.load(harness_config, model) if harness_config is not None
                          else Configuration.single("claude", cast(str, model)))
-        adapter = configuration.create(model or "", Budget(max_invocations, max_seconds, reserve=0), lambda: None)
+        adapter = configuration.installed().create(model or "", Budget(max_invocations, max_seconds, reserve=0), lambda: None)
         warning: str | None = None
         try:
             result = adapter.preflight()

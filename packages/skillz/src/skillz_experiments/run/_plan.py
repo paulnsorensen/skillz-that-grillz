@@ -19,7 +19,7 @@ from skillz_experiments._budget import (
 )
 from skillz_experiments._candidate import NEW_CLI, WEDGE_PREFIX
 from skillz_experiments._cases import Case, CodedError, Split
-from skillz_experiments._contract import Contract
+from skillz_experiments._contract import LOCATION, Contract
 from skillz_experiments._intake import IntakeCase
 from skillz_experiments.run._wedge_targets import TargetPlan, mcp_text, never_editable
 from skillz_experiments.harness import ClaudeOptions, Configuration
@@ -114,15 +114,15 @@ def candidate_metric(validation_runs: int) -> int:
 
 def _plan(train: int, validation: int, holdout: int, per_evaluation: int, repeats: int, sandbox_seconds: int = 0,
           journey: bool = False, holdout_costs: Sequence[int] | None = None, cap: int = 0,
-          preflight: int = PREFLIGHT_CALLS) -> Plan:
+          preflight: int = PREFLIGHT_CALLS, *, deferred: bool = False) -> Plan:
     """Size the search and reserve the gate, retries, and replay after the baseline measured the seed.
 
-    The call and time estimates exclude the seed validation pass, the train headroom, and the baseline slots
-    that the gate reuses. `preflight` is still one allowance for adapters that cannot reuse a recorded live pass.
+    A reviewed run has no holdout credit. Ordinary runs reuse up to two baseline repeats per case.
+    Keep a preflight allowance for adapters that cannot reuse a recorded live pass.
     """
     max_calls, max_seconds = ceilings(journey, cap)
     costs = list(holdout_costs) if holdout_costs is not None else [per_evaluation] * holdout
-    gate_repeats = 2 * repeats - min(repeats, 2)
+    gate_repeats = 2 * repeats - (0 if deferred else min(repeats, 2))
     holdout_evaluations = holdout * (gate_repeats + 1) + 2 * HOLDOUT_RETRIES_PER_ARM
     retry_calls = 2 * HOLDOUT_RETRIES_PER_ARM * (max(costs) if costs else per_evaluation)
     holdout_pass = sum(costs)
@@ -174,7 +174,7 @@ def _plan(train: int, validation: int, holdout: int, per_evaluation: int, repeat
 
 
 def size_plan(contract: Contract, cases: Sequence[Case], repeats: int, options: ClaudeOptions, cap: int = 0,
-              preflight: int = PREFLIGHT_CALLS) -> Plan:
+              preflight: int = PREFLIGHT_CALLS, *, deferred: bool = False) -> Plan:
     """Size search from per-case costs. Charge each metric call at the mean cost of the searched cases."""
     split = {name: [case_calls(contract, case) for case in cases if case.split == name]
              for name in cast(tuple[str, ...], get_args(Split))}
@@ -182,7 +182,7 @@ def size_plan(contract: Contract, cases: Sequence[Case], repeats: int, options: 
     per_evaluation = max(1, math.ceil(sum(searched) / len(searched))) if searched else 1
     return _plan(len(split["train"]), len(split["validation"]), len(split["holdout"]), per_evaluation, repeats,
                  command_seconds(contract, cases, options), journey=any(case.journey is not None for case in cases),
-                 holdout_costs=split["holdout"], cap=cap, preflight=preflight)
+                 holdout_costs=split["holdout"], cap=cap, preflight=preflight, deferred=deferred)
 
 
 def editable_files(files: Mapping[str, str], contract: Contract, edit: Edit, frozen: Collection[str] = (),
@@ -259,12 +259,12 @@ def _default_kinds(contract: Contract) -> tuple[str, ...]:
                      + "name the scored kinds with `--kind KIND` (repeat the flag for more)")
 
 
-def scored_kinds(contract: Contract, requested: Sequence[str] = ()) -> tuple[str, ...]:
+def scored_kinds(contract: Contract, requested: Sequence[str] = (), *,
+                 include_implicit_journeys: bool = False) -> tuple[str, ...]:
     """Return the scored kinds: the `--kind` selection, else the contract default.
 
-    Stop on an undeclared kind and on an audit-graded kind: intake never reviews labels, so no case is eligible.
-    Stop when the selection names more than one kind without the journey grader: every draft task case takes one
-    grading kind, so a second such kind would never score as itself.
+    Intake cannot score undeclared or audit kinds. Each task case takes at most one non-journey kind.
+    Include implicit journey kinds only when the caller opts in and omits --kind.
     """
     chosen = tuple(dict.fromkeys(requested)) or _default_kinds(contract)
     plain = [kind for kind in chosen if kind in contract.kinds and kind not in contract.journey_kinds()]
@@ -273,12 +273,17 @@ def scored_kinds(contract: Contract, requested: Sequence[str] = ()) -> tuple[str
                          + "that does not use the journey grader")
     for kind in chosen:
         if kind not in contract.kinds:
+            if contract.source == "intake":
+                hint = " `scaffold --target SKILL` writes a draft for review." if kind == "journey" else ""
+                raise CodedError("contract-kinds", f"--kind {kind}: no {LOCATION}. The default scores only task.{hint}")
             raise CodedError("contract-kinds", f"--kind {kind} names no declared kind; "
                              + f"the contract declares {', '.join(sorted(contract.kinds))}")
         # Audit grading is internal and deferred: it will ship with activation grading for trigger and near-miss cases (`_intake.py`).
         if contract.kinds[kind].type == "audit":
             raise CodedError("contract-audit-unsupported", f"the scored kind {kind!r} uses the audit grader; "
                              + "run does not support audit-graded kinds yet")
+    if include_implicit_journeys and not requested:
+        return tuple(dict.fromkeys((*chosen, *contract.journey_kinds())))
     return chosen
 
 

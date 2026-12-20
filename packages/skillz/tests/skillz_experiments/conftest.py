@@ -122,7 +122,8 @@ def host_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
     The doctor tests call `_doctor.doctor` directly.
     """
-    def ready(selections: Sequence[tuple[str, str | None]]) -> dict[str, object]:
+    def ready(selections: Sequence[tuple[str, str | None]], *, target: Path | None = None) -> dict[str, object]:
+        del target
         return {"ok": True, "harness": "+".join(harness for harness, _ in selections), "checks": [], "live_calls": 0}
     monkeypatch.setattr(_run, "host_report", ready)
 

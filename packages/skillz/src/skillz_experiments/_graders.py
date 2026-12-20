@@ -102,11 +102,11 @@ def _verdicts(answer: object, ids: tuple[str, ...]) -> dict[str, Verdict]:
     return verdicts
 
 
-def _score(criteria: tuple[Criterion, ...], verdicts: Mapping[str, Verdict]) -> float:
+def score_levels(criteria: tuple[Criterion, ...], levels: Mapping[str, int]) -> float:
     """Score 0 when a `must` criterion is at level 1 or 2; else the mean of (level - 1) / 3 over all criteria."""
-    if any(criterion.must and verdicts[criterion.id].level <= 2 for criterion in criteria):
+    if any(criterion.must and levels[criterion.id] <= 2 for criterion in criteria):
         return 0.0
-    return sum((verdicts[criterion.id].level - 1) / 3 for criterion in criteria) / len(criteria)
+    return sum((levels[criterion.id] - 1) / 3 for criterion in criteria) / len(criteria)
 
 
 class CaptureFailed(ValueError):
@@ -165,15 +165,15 @@ def require_viewer(task: object, judge_transport: object) -> None:
 @contextmanager
 def _grading_workspace(case: Case, files: dict[str, str] | None, name: str,
                        trace: list[dict[str, object]] | None = None) -> Generator[Path]:
-    """Yield a fresh workspace with the case fixtures at the root and the task output under `output/`.
+    """Keep the original fixtures at the root and the final snapshot in output/, even when empty.
 
-    A journey passes its raw stream events as `trace`: they go to `trace/events.jsonl`, one JSON event per line.
-    """
+    Journeys also supply one raw event per line in trace/events.jsonl."""
     if files is None:
         raise ValueError(f"a {name} grader needs output_files in the task result")
     with tempfile.TemporaryDirectory(prefix="skillz-grade-") as directory:
         workspace = make_workspace(Path(directory) / "workspace")
         stage_task(workspace, None, case)
+        (workspace / OUTPUT_DIRECTORY).mkdir()
         for file_name, text in files.items():
             path = workspace / OUTPUT_DIRECTORY / relative(file_name)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -284,12 +284,9 @@ def _command_score(code: int, stdout: str) -> tuple[float, bool]:
 
 
 def judge(transport: object, grader: Grader, case: Case, answer: object, files: dict[str, str] | None,
-          attachments: Mapping[str, bytes] | None = None, *, holdout: bool,
-          journey: Mapping[str, object] | None = None) -> tuple[float, dict[str, Verdict], dict[str, object]]:
-    """Grade one output on each criterion of the case with a separate judge invocation.
-
-    Return the score, the verdict per criterion id, and the judge result. A judge with attachments views them.
-    """
+          attachments: Mapping[str, bytes] | None = None, *, holdout: bool, journey: Mapping[str, object] | None = None,
+          retain: Callable[[str, dict[str, object], dict[str, int], float], None] | None = None,
+          ) -> tuple[float, dict[str, Verdict], dict[str, object]]:
     criteria = case_criteria(case.expected, case.identifier)
     ids = tuple(criterion.id for criterion in criteria)
     instruction = JUDGE_INSTRUCTION
@@ -310,12 +307,15 @@ def judge(transport: object, grader: Grader, case: Case, answer: object, files: 
     result = (cast(Viewer, transport).view(prompt, attachments, holdout=holdout, schema=schema) if attachments
               else cast(_Invoker, transport).invoke(prompt, holdout=holdout, schema=schema))
     verdicts = _verdicts(result.get("answer"), ids)
-    return _score(criteria, verdicts), verdicts, result
+    levels = {name: verdict.level for name, verdict in verdicts.items()}
+    score = score_levels(criteria, levels)
+    if retain is not None:
+        retain(prompt, schema, levels, score)
+    return score, verdicts, result
 
 
 def audit(transport: object, case: Case, findings: tuple[_audit.Finding, ...],
           *, holdout: bool) -> tuple[dict[str, object], dict[str, object]]:
-    """Score audit findings against reviewed labels. Return the metrics and the judge result."""
     if not isinstance(case.expected, Audit):
         raise ValueError("audit labels missing")
     result = cast(_Invoker, transport).invoke(_audit.prompt(case, findings), holdout=holdout, schema=_audit.JUDGE_SCHEMA)

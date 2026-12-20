@@ -1,24 +1,26 @@
 from __future__ import annotations
 
 import contextlib
+import shutil
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import cast, final
 
 from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import Case, CodedError, digest, mapping
+from skillz_experiments._cases import Case, CodedError, digest, mapping, string
 from skillz_experiments._contract import Surface
 from skillz_experiments.evaluation import CheckMemo, CheckResult, evaluate
-from skillz_experiments._records import read
 from skillz_experiments._budget import Budget
 from skillz_experiments.harness._claude import (NOTICE_CODES, TERMINAL_CODES, ClaudeLogin, ClaudeOptions,
                                               resolve_read_roots)
 from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
 from skillz_experiments.harness._capabilities import run_with
+from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES, Role, capabilities, command_paths,
-                                               parse_role, parse_role_offline, runs_claude_preflight, supporting,
-                                               surface_hint, unsupported_surface)
+                                               file_digest, parse_role, parse_role_offline, role_values, runs_claude_preflight,
+                                               supporting, surface_hint, unsupported_surface)
 from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._transport import Transport
 
@@ -38,34 +40,21 @@ class Configuration:
     source: Path | None = None
 
     @classmethod
-    def load(cls, path: Path | None, model: str | None) -> Configuration:
+    def load(cls, path: Path | None, model: str | None, *, target: Path | None = None) -> Configuration:
         """Read the role file at `path`. `model` is the model of each role that names none; with None, every role must name one."""
-        values, root = cls._role_values(path)
+        values, root = role_values(path)
         blank = [name for name, value in values.items()
                  if not isinstance(selected := value.get("model", model), str) or not selected.strip()]
         if blank:
             raise CodedError("usage", f"the harness configuration names no valid model for role {', '.join(blank)}; "
                              + "set a nonempty model for each role in the file, or remove invalid model entries and pass --model")
         roles = {name: parse_role(value, model or "", root) for name, value in values.items()}
-        return cls(roles, path.resolve() if path is not None else None)
-
-    @staticmethod
-    def _role_values(path: Path | None) -> tuple[dict[str, dict[str, object]], Path]:
-        document = read(path) if path is not None else {"schema_version": 1}
-        if type(document.get("schema_version")) is not int or document["schema_version"] != 1:
-            raise ValueError("unsupported harness configuration version")
-        overrides = mapping(document.get("roles", {}))
-        if set(overrides) - {*ROLES, "simulator"}:
-            raise ValueError("unknown harness role")
-        defaults = {key: value for key, value in document.items() if key not in {"schema_version", "roles"}}
-        named = [*ROLES, *(["simulator"] if "simulator" in overrides else [])]
-        values = {name: defaults | mapping(overrides.get(name, {})) for name in named}
-        return values, path.resolve().parent if path is not None else Path.cwd()
+        return cls(roles, path.resolve() if path is not None else None).for_target(target)
 
     @classmethod
     def sizing_options_from_file(cls, path: Path, *, require_conversation: bool = False,
                                  require_capture: bool = False) -> ClaudeOptions:
-        values, root = cls._role_values(path)
+        values, root = role_values(path)
         roles = {name: parse_role_offline(value, root) for name, value in values.items()}
         if require_conversation and not cls.supports_conversation(roles["task"].adapter):
             raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
@@ -79,11 +68,12 @@ class Configuration:
 
         `claude_preflight_calls` reads it, so an offline preview sizes the preflight like a live run.
         """
-        values, root = cls._role_values(path)
+        values, root = role_values(path)
         return {name: {"adapter": parse_role_offline(value, root).adapter} for name, value in values.items()}
 
     @classmethod
-    def single(cls, adapter: str, model: str, options: ClaudeOptions | None = None) -> Configuration:
+    def single(cls, adapter: str, model: str, options: ClaudeOptions | None = None, *,
+               target: Path | None = None) -> Configuration:
         """Return a configuration that runs every role on one headless harness: `claude` or `codex`.
 
         The simulator role is absent: a journey case then uses the judge role as its simulator.
@@ -94,7 +84,7 @@ class Configuration:
             raise ValueError("harness must be claude or codex")
         role = parse_role({"adapter": adapter, **({} if options is None else options.data())}, model, Path.cwd(),
                           path_only=True)
-        return cls({name: role for name in ROLES})
+        return cls({name: role for name in ROLES}).for_target(target)
 
     @classmethod
     def command(cls, argv: list[str], model: str) -> Configuration:
@@ -108,16 +98,32 @@ class Configuration:
 
     @classmethod
     def split(cls, adapter: str, model: str, judge_model: str | None,
-              options: ClaudeOptions | None = None) -> Configuration:
+              options: ClaudeOptions | None = None, *, target: Path | None = None) -> Configuration:
         """Return `single(...)`, with the judge role on `judge_model` when it names another model than `model`.
 
         The task and reflection roles keep `model`. Every role uses the same adapter.
         """
-        configuration = cls.single(adapter, model, options)
+        configuration = cls.single(adapter, model, options, target=target)
         if judge_model is None or judge_model == model:
             return configuration
-        judge = cls.single(adapter, judge_model, options).roles["judge"]
+        judge = replace(configuration.roles["judge"], model=string(judge_model, "role model"))
         return cls(configuration.roles | {"judge": judge})
+
+    def for_target(self, target: Path | None) -> Configuration:
+        """Without a candidate, keep the launcher inert. Check every role before running a manager."""
+        if target is None:
+            return self
+        self.check_boundary(target)
+        installed = self.installed()
+        installed.check_boundary(target)
+        return installed
+
+    def installed(self) -> Configuration:
+        """Resolve once per launcher before a standalone preflight or after checking the candidate boundary."""
+        commands = {(adapter, path): (installed_cli(adapter, path),) for adapter, path in self.host_selections()}
+        roles = {name: replace(role, command=commands[role.adapter, role.command[0]])
+                 if role.adapter in BUILTIN_ADAPTERS else role for name, role in self.roles.items()}
+        return replace(self, roles=roles)
 
     def check_boundary(self, target: Path) -> None:
         paths = [Path(argument) for role in self.roles.values() for argument in command_paths(role.command)]
@@ -127,21 +133,24 @@ class Configuration:
             raise ValueError("harness configuration and commands must stay outside the candidate")
 
     def identity(self) -> dict[str, object]:
-        return {name: {"adapter": role.adapter, "model": role.model, "fingerprint": role.fingerprint()}
+        hash_file = cache(file_digest)  # Share only within this check. A resume must read the files again.
+        return {name: {"adapter": role.adapter, "model": role.model, "fingerprint": role.fingerprint(hash_file)}
                 for name, role in self.roles.items()}
 
     def sizing_options(self) -> ClaudeOptions:
         """Return the options that size a run: those of the task role. A role of another adapter has the defaults."""
         return self.roles["task"].options
 
-    def host_selections(self) -> list[tuple[str, str | None]]:
-        """Return the distinct `(adapter, executable)` pairs of the built-in roles. A command role relies on its sandbox probe.
+    @classmethod
+    def host_cli(cls, adapter: str, target: Path) -> str | None:
+        """Check the launcher before the first host probe. Let the doctor report a missing CLI."""
+        if shutil.which(adapter) is None:
+            return None
+        return cls.single(adapter, "doctor", target=target).roles["task"].command[0]
 
-        A Claude role names its own executable. A Codex role runs `codex` from PATH.
-        """
-        pairs = {(role.adapter, role.command[0] if role.adapter == "claude" else None)
-                 for role in self.roles.values() if role.adapter in BUILTIN_ADAPTERS}
-        return sorted(pairs, key=lambda pair: (pair[0], pair[1] or ""))
+    def host_selections(self) -> list[tuple[str, str]]:
+        """Check the same executables the built-in roles will launch. Command roles rely on their sandbox probe."""
+        return sorted({(role.adapter, role.command[0]) for role in self.roles.values() if role.adapter in BUILTIN_ADAPTERS})
 
     def check_read_roots(self, out: Path | None) -> None:
         """Resolve the sandbox read roots of every role against `out`. Raise when a root is unusable."""

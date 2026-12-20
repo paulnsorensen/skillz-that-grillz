@@ -67,6 +67,10 @@ class Sizer:
     notes: ReflectionNotes
     shown: Mapping[str, object]
     preflight: int = PREFLIGHT_CALLS
+    deferred: bool = False
+
+    def _size(self, repeats: int, cap: int) -> Plan:
+        return size_plan(self.contract, self.cases, repeats, self.options, cap, self.preflight, deferred=self.deferred)
 
     def estimate(self, plan: Plan, repeats: int) -> dict[str, object]:
         """Return the shown estimate of `plan`: the `plan_estimate` that `verify_budget` checks, the expected candidates,
@@ -81,11 +85,11 @@ class Sizer:
         When an approval fits but none up to `JOURNEY_CALLS` buys `MINIMUM_CANDIDATES`, the stop is `search-underpowered`.
         """
         try:
-            return size_plan(self.contract, self.cases, repeats, self.options, self.cap, self.preflight)
+            return self._size(repeats, self.cap)
         except Stop as error:
             fitting = self._smallest(repeats)
             if fitting is not None and self._smallest(repeats, _buys_floor) is None:
-                plan = size_plan(self.contract, self.cases, repeats, self.options, fitting, self.preflight)
+                plan = self._size(repeats, fitting)
                 raise self._underpowered(plan, repeats, None) from None
             raise self.stop(str(error), {}, repeats, fitting=True) from None
 
@@ -100,7 +104,7 @@ class Sizer:
         smallest = (self._smallest(repeats, _buys_floor) or self._smallest(repeats)) if fitting else None
         if smallest is not None:
             text += f"; --approve-budget {smallest} is the smallest approved number that fits"
-            shown = self.estimate(size_plan(self.contract, self.cases, repeats, self.options, smallest, self.preflight), repeats)
+            shown = self.estimate(self._size(repeats, smallest), repeats)
             extra |= {"smallest_approval": smallest, "estimate": shown, "approve": "call run with --approve-budget CALLS",
                       **self.notes.warnings}
         if not self.repeats_given:
@@ -135,7 +139,7 @@ class Sizer:
         rows: list[dict[str, object]] = []
         for repeats in TABLE_REPEATS:
             try:
-                plan = size_plan(self.contract, self.cases, repeats, self.options, self.cap, self.preflight)
+                plan = self._size(repeats, self.cap)
             except Stop as error:
                 rows.append({"repeats": repeats, "fits": False, "stop": str(error)})
                 continue
@@ -145,7 +149,7 @@ class Sizer:
 
     def _fits(self, cap: int, repeats: int, enough: Callable[[Plan], bool]) -> bool:
         try:
-            plan = size_plan(self.contract, self.cases, repeats, self.options, cap, self.preflight)
+            plan = self._size(repeats, cap)
         except Stop:
             return False
         return enough(plan)
