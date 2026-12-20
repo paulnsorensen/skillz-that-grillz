@@ -102,6 +102,7 @@ def test_a_too_easy_stop_reports_the_failing_baseline_criteria_spent_calls_and_w
     assert cast(Json, record["budget"])["maximum"] == approved and record["retries"] == 0
     estimate = cast(Json, record["estimate"])
     assert baseline["calls"] == record["calls"] and baseline["retries"] == 0
+    assert baseline["check_retries"] == record["check_retries"] == 0
     assert baseline["approved_calls"] == approved
     assert baseline["estimate"] == {"calls": estimate["calls"], "seconds": estimate["seconds"]}
     assert baseline == read(out / "report.json")

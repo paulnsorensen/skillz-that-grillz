@@ -39,6 +39,7 @@ class CheckMemo:
         """Return the first timeouts that a retry absorbed in this memo."""
         with self._mutex:
             return self._retries
+
     def check(self, task: Checker, candidate: Candidate) -> CheckResult:
         """Return the final contract check result of `candidate`. Check each identity at most twice per memo."""
         identity = candidate.identity
