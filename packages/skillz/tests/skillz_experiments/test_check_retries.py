@@ -95,6 +95,21 @@ def test_a_seed_check_that_times_out_once_records_one_retry_and_no_outcome_row(
     assert not any("rejection_kind" in row or row.get("status") == "candidate-contract-rejected" for row in _rows(retried))
 
 
+@pytest.mark.ac("gh-375:AC-2")
+def test_a_resume_with_every_seed_slot_scored_reports_the_retry_of_its_seed_check(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
+    """A stop after the last seed slot leaves no evaluation that checkpoints the retry before the report is built."""
+    plan = Plan()
+    target, out = _baseline(tmp_path, make_target, write_draft, approvals, plan)
+    record = read(out / "run.json")
+    del record["headroom"]
+    write(out / "run.json", record)
+    plan.timeouts = {"seed": 1}
+    report = run(target, out, MODEL, live=True, factory=plan.factory())
+    assert (plan.checks["seed"], report["check_retries"]) == (3, 1)
+    assert (read(out / "run.json")["check_retries"], read(out / "report.json")["check_retries"]) == (1, 1)
+    assert len(_rows(out)) == len(cast(list[object], record["outcomes"]))
+
 @pytest.mark.ac("gh-375:AC-3")
 def test_a_resume_keeps_the_recorded_retries_and_adds_its_own(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:

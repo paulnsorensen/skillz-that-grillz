@@ -83,6 +83,8 @@ def measure_baseline(state: RunState) -> dict[str, object]:
         state.checkpoint()
         action = "check provider charges before retrying" if reviewed else "resume in the same run directory"
         raise CodedError("baseline-faulted", f"{missing} seed evaluations have no score; {action}")
+    # A resume with every slot scored writes no checkpoint after its seed check. The report reads the record's counts.
+    state.checkpoint()
     headroom = _headroom(state, cases, measured)
     if reviewed:
         state.record["passes"] = development_pass(state.contract, cases, measured, saving=state.statistics.min_token_saving)
