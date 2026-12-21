@@ -9,11 +9,12 @@ from typing import cast
 
 import pytest
 from typing_extensions import override
-from test_graders import FakeJudge, FakeTask, case_and_candidate, contract, harness
+from test_graders import FakeJudge, FakeTask, SandboxedTask, case_and_candidate, contract, harness
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case
 from skillz_experiments.evaluation import CheckMemo
+from skillz_experiments.evaluation._evidence import record_evidence
 from skillz_experiments.evaluation._trace import FIELD_CHARS, TRACE_CHARS, command_steps
 from skillz_experiments.harness._claude._events import event_trace
 from skillz_experiments.run._open import scoring_digest
@@ -77,7 +78,7 @@ def test_the_ordinary_judge_prompt_lists_each_command_with_its_exit_code_and_no_
     assert _trace(judge) == [{"command": "cat .agents/skills/echo-skill/SKILL.md", "exit_code": 0},
                              {"command": "git status", "exit_code": 1}, {"command": "sleep", "exit_code": None}]
     assert "PRINTED" not in judge.prompts[0]
-    assert "shell commands the task ran" in judge.prompts[0] and "their output, in order, by turn" not in judge.prompts[0]
+    assert "each shell command the task tried" in judge.prompts[0] and "their output, in order, by turn" not in judge.prompts[0]
 
 
 @pytest.mark.ac("gh-303:AC-1")
@@ -107,7 +108,7 @@ def test_a_long_command_and_a_long_list_stay_inside_the_journey_bounds(
 
 
 @pytest.mark.ac("gh-303:AC-1")
-def test_a_holdout_case_gets_the_same_trace_and_the_saved_row_keeps_none(
+def test_a_holdout_case_gets_the_same_trace_and_the_outcome_row_keeps_none(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     judge = FakeJudge(4)
     row = _judged(tmp_path, monkeypatch, Ran(_done("git status")), judge)
@@ -117,6 +118,20 @@ def test_a_holdout_case_gets_the_same_trace_and_the_saved_row_keeps_none(
     held = FakeJudge(4)
     _ = harness(monkeypatch, Ran(_done("git status")), held).evaluate(candidate, case, checks=CheckMemo(), holdout=True)
     assert _trace(held)[1] == {"command": "git status", "exit_code": 0}
+
+
+def test_recorded_evidence_keeps_no_judge_input_of_an_ordinary_case(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Gated(Ran, SandboxedTask):
+        """A task whose command gate passes, so the evaluator asks for the evidence sink."""
+
+    retained: list[object] = []
+    judge = FakeJudge(4)
+    with record_evidence(lambda payload, _transcript, _steps: retained.append(payload)):
+        row = _judged(tmp_path, monkeypatch, Gated(_done("git status")), judge, kind="rewrite")
+    assert cast(dict[str, object], row["scores"])["command"] == 1 and row["score"] == 1.0
+    assert _trace(judge)[1] == {"command": "git status", "exit_code": 0}
+    assert retained == []
 
 
 @pytest.mark.ac("gh-303:AC-2")
@@ -134,7 +149,6 @@ def test_command_steps_ignore_anything_but_a_completed_command_with_a_text_comma
         {"command": "ls", "exit_code": None}]
 
 
-@pytest.mark.ac("gh-303:AC-1")
 @pytest.mark.parametrize("name", ["_audit.py", "evaluation/_evaluator.py", "evaluation/_trace.py"])
 def test_an_edit_to_the_task_trace_code_changes_the_scoring_digest(tmp_path: Path, name: str) -> None:
     package = tmp_path / "skillz_experiments"

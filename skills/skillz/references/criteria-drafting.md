@@ -26,7 +26,7 @@ The runner stops with `case-criteria-invalid` when a `text` is not EARS or an `i
 ## Write criteria that the run can show
 
 The judge grades only what it sees. It sees the request, the case files, the final answer, the output files, and the reference.
-A judge of an ordinary case also sees the commands the task ran, each with its exit code and no output.
+A judge of an ordinary case also sees the commands the task tried, each with its exit code and no output. A non-zero exit code can mean that the command failed or that the harness refused it.
 A journey judge also sees the brief and the transcript.
 On the `claude` and `codex` harnesses, it also sees the task trace: the task's messages and tool calls with their output, by turn.
 A `command` harness journey has no trace.
