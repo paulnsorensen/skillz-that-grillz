@@ -183,6 +183,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-770](./gh-770.md) — gh-770: the margin of the cheaper tie in a token search
 - [gh-771](./gh-771.md) — gh-771: warn about the editable share, saturated families, and a small case set before the search
 - [gh-794](./gh-794.md) — Codex code-mode tool sites
+- [gh-798](./gh-798.md) — gh-798: raise the grader file-size limit to 64 MiB
 - [gh-808](./gh-808.md) — gh-808: use both baseline trials for search checks
 - [gh-811](./gh-811.md) — gh-811: preview required journey criteria across development families
 - [gh-814](./gh-814.md) — gh-814: distinguish progress on required journey checks from acceptance
