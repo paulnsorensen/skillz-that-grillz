@@ -172,6 +172,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-718](./gh-718.md) — gh-718: validate checks frozen targets before case approval
 - [gh-719](./gh-719.md) — gh-719: Codex fixture commits exclude runtime directories
 - [gh-721](./gh-721.md) — gh-721: run-matched edit validation
+- [gh-737](./gh-737.md) — gh-737: the stall rule judges the subset cases under --val-policy subset
 - [gh-740](./gh-740.md) — gh-740: recognize the exact built-in web-fetch agent
 - [gh-745](./gh-745.md) — gh-745: report seed capacity in validation
 - [gh-746](./gh-746.md) — gh-746: clarify task output-file instructions

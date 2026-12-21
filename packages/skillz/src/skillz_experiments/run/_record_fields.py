@@ -2,6 +2,7 @@
 """
 from __future__ import annotations
 
+import random
 from typing import cast
 
 from skillz_experiments._cases import MET_LEVEL, Case, Criterion, case_criteria, mapping
@@ -13,6 +14,12 @@ PHASES = ("prepared", "searched", "gated", "replayed", "complete")
 
 # The phases after the gate. A run in one of them makes no model call without a deadline check.
 POST_GATE_PHASES = ("gated", "replayed")
+
+
+def subset_indices(seed: int, count: int) -> tuple[int, ...]:
+    """Return the positions of the validation cases that `--val-policy subset` scores during search, in order."""
+    chosen = set(random.Random(seed).sample(range(count), (count + 1) // 2))
+    return tuple(index for index in range(count) if index in chosen)
 
 
 def differences(recorded: object, observed: object, name: str = "") -> list[str]:
