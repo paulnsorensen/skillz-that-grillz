@@ -377,6 +377,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Context:** Gate-wide fixtures test a gate path, not each authored case (#657).
 - **Decision:** Check proof per selected case. Preserve the legacy gate-wide probe. Keep #721/#297 separate.
 - **Consequences:** A shared gate can name the case with failed proof.
+- **Amendment 2026-12-21 (issue #798):** The proof process limits each file it writes to 64 MiB, up from 4 MiB, on every system. Apple's stock `python3` writes a cache file of about 4.68 MB in a fresh `TMPDIR`, and the kernel killed such a grader. The limit caps one file and never capped total disk use; no total-size check is added. The 20 s time limit and the 64 KiB stdout limit stay. The owner approved the change. The criteria are in `criteria/gh-798.md`.
 
 ### ADR-038: Case proof stays optional  [status: accepted]
 - **Context:** Existing cases have no proof references.

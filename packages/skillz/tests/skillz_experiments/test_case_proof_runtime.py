@@ -496,16 +496,35 @@ def test_proof_process_has_clean_environment_and_file_size_limit(
               "clean &= os.path.realpath(env['HOME']) == os.path.realpath(os.path.join(os.getcwd(),'home'))\n"
               "clean &= os.path.realpath(env['TMPDIR']) == os.path.realpath(os.path.join(os.getcwd(),'tmp'))\n"
               "limit = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
-              "clean &= limit == (4194304,4194304)\n"
-              "try:\n"
-              "  with open('too-large', 'wb') as stream: stream.write(b'x' * 4194305)\n"
-              "except OSError: pass\n"
-              "else: clean = False\n"
+              "clean &= limit == (67108864,67108864)\n"
               "print(json.dumps({'score': int(clean)}))\n")
     assert score(workspace, (sys.executable, "-I", "-c", script), os.defpath) == 1
     for name in ("AWS_SECRET_ACCESS_KEY", "PYTHONPATH"):
         leaked = script.replace("env = dict(os.environ)\n", f"env = dict(os.environ)\nenv[{name!r}] = 'hidden'\n")
         assert score(workspace, (sys.executable, "-I", "-c", leaked), os.defpath) == 0
+
+
+@pytest.mark.ac("gh-798:AC-1")
+def test_grader_may_write_a_file_up_to_64_mib(tmp_path: Path) -> None:
+    script = ("import json\n"
+              "with open('cache', 'wb') as stream:\n"
+              "  stream.seek(64 * 1024 * 1024 - 1)\n"
+              "  stream.write(b'x')\n"
+              "print(json.dumps({'score': 1}))\n")
+    assert score(tmp_path, (sys.executable, "-I", "-c", script), os.defpath) == 1
+
+
+@pytest.mark.ac("gh-798:AC-2")
+def test_grader_write_past_64_mib_stops_the_grader(tmp_path: Path) -> None:
+    script = ("import json, signal\n"
+              "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+              "try:\n"
+              "  with open('too-large', 'wb') as stream:\n"
+              "    stream.seek(64 * 1024 * 1024)\n"
+              "    stream.write(b'x')\n"
+              "except OSError: print(json.dumps({'score': 0}))\n"
+              "else: print(json.dumps({'score': 1}))\n")
+    assert score(tmp_path, (sys.executable, "-I", "-c", script), os.defpath) == 0
 
 
 @pytest.mark.ac("gh-657:AC-19")

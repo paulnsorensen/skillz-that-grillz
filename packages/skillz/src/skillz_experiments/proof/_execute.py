@@ -16,7 +16,7 @@ from skillz_experiments._records import command_executable
 from skillz_experiments._runtime import kill_group
 
 STDOUT_LIMIT = 64 * 1024
-FILE_LIMIT = 4 * 1024 * 1024
+FILE_LIMIT = 64 * 1024 * 1024
 TIME_LIMIT = 20
 
 
