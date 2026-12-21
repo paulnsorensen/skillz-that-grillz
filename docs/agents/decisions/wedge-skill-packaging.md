@@ -114,7 +114,7 @@ _Source: `packages/wedge/src/wedge/` and its tests · Updated: 2026-11-01 · Sup
 
 - **Amendment 2026-12-21 (owner ruling):** The close-linked-issues workflow test checks the format of the `astral-sh/setup-uv` pin, not its value: the right action name and a full 40-character lowercase hexadecimal commit hash. A tag, a short hash, or another action name still fails. Before this, each Dependabot bump of the action failed `gate (just ci)`, and a person had to open a replacement pull request (#829 was replaced by #861). Every other assertion of that test, including the `actions/checkout` pin, is unchanged.
 
-_Source: `.mergify.yml`, `.github/workflows/dependabot-automerge.yml`, and `.github/workflows/publish-dist.yml` · Updated: 2026-11-10 · Supersedes: 2026-11-10 direct-merge draft_
+_Source: `.mergify.yml`, `.github/workflows/dependabot-automerge.yml`, `.github/workflows/publish-dist.yml`, and `.github/scripts/test_close_linked_issues.py` · Updated: 2026-12-21 · Supersedes: 2026-11-10 direct-merge draft_
 
 [^automerge-policy]: `.mergify.yml`; `.github/workflows/dependabot-automerge.yml`; `.github/workflows/publish-dist.yml:9-17`.
 
