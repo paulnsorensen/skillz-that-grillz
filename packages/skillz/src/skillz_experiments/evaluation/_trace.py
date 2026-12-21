@@ -1,4 +1,4 @@
-"""Bound and redact the task steps that the journey judge sees as `trace`.
+"""Bound and redact the task steps that a judge sees as `trace`: journey steps, or the command steps of a task case.
 
 Each text value passes through `redact`. A text value longer than `FIELD_CHARS` keeps its head and its tail, because a
 command shows its result at the end. A nested value whose JSON is longer than `FIELD_CHARS` becomes that cut JSON text.
@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from typing import cast
 
+from skillz_experiments._cases import Case
 from skillz_experiments._redact import is_credential_key, redact
 
 FIELD_CHARS = 4_000
@@ -69,3 +70,32 @@ def judge_trace(steps: list[dict[str, object]]) -> list[dict[str, object]]:
         used += sizes[tail - 1]
         tail -= 1
     return [*kept[:head], {"omitted_steps": tail - head}, *kept[tail:]]
+
+
+def command_steps(events: object) -> list[dict[str, object]]:
+    """Return a `{"command", "exit_code"}` step for each completed command of an ordinary task, in order.
+
+    The steps hold no output, so every harness gives the judge the same shape. The skill-load commands stay in.
+    """
+    steps: list[dict[str, object]] = []
+    for event in cast(list[object], events) if isinstance(events, list) else []:
+        if not isinstance(event, dict) or cast(dict[str, object], event).get("type") != "item.completed":
+            continue
+        item = cast(dict[str, object], event).get("item")
+        if not isinstance(item, dict):
+            continue
+        fields = cast(dict[str, object], item)
+        code = fields.get("exit_code")
+        if fields.get("type") == "command_execution" and isinstance(fields.get("command"), str):
+            steps.append({"command": fields["command"], "exit_code": code if type(code) is int else None})
+    return steps
+
+
+def judge_data(case: Case, journey: dict[str, object] | None,
+               commands: list[dict[str, object]] | None) -> dict[str, object] | None:
+    """Return the extra judge data: the brief, transcript and trace of a journey, or the command trace of a task."""
+    if journey is None or case.journey is None:
+        return None if commands is None else {"trace": judge_trace(commands)}
+    data = {"brief": case.journey.brief, "transcript": journey["transcript"]}
+    rendered = journey.get("steps")
+    return data if rendered is None else data | {"trace": judge_trace(cast(list[dict[str, object]], rendered))}

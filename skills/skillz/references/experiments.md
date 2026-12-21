@@ -1341,6 +1341,14 @@ The runner redacts credentials in the trace. It keeps the first 1000 and the las
 Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`.
 The simulator never sees the trace. A `command` harness journey has no trace.
 
+The judge of an ordinary case (`judge` or `hybrid`, no journey) gets a `trace` field with the shell commands from available completed command records, in event order.
+The trace includes skill-load commands and lists only the command and its `exit_code`, not its output.
+A non-zero `exit_code` reports an error, which may include a refusal. A null `exit_code` means no usable status was recorded.
+Neither value alone distinguishes a failure from a refusal. A missing command does not prove that no attempt occurred, and a claim in the answer is not evidence.
+The list is redacted and bounded like a journey trace. A holdout case gets the same list.
+An `omitted_steps` entry counts records left out of the trace. It does not show which commands ran or did not run. A saved outcome does not keep the list.
+The command trace and its judge instruction change `scoring_digest`, so a saved run from an earlier engine is not comparable with a new one.
+
 The `simulator` role answers from the brief with `{reply, done}`.
 It uses the judge role unless the harness configuration sets it.
 It never sees `expected` or the rubric.
