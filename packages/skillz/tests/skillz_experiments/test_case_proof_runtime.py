@@ -481,6 +481,12 @@ def test_unsafe_fixture_entries_are_never_followed(tmp_path: Path, unsafe: str) 
         _ = fixture_files(tmp_path, reference, False)
 
 
+def _expected_grader_file_limit() -> int:
+    ceiling = 64 * 1024 * 1024
+    _, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    return ceiling if hard == resource.RLIM_INFINITY else min(ceiling, hard)
+
+
 @pytest.mark.ac("gh-657:AC-16")
 def test_proof_process_has_clean_environment_and_file_size_limit(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -490,6 +496,7 @@ def test_proof_process_has_clean_environment_and_file_size_limit(
     (workspace / "tmp").mkdir()
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "hidden")
     monkeypatch.setenv("PYTHONPATH", "hidden")
+    expected = _expected_grader_file_limit()
     script = ("import json,os,resource,sys\n"
               "env = dict(os.environ)\n"
               "injected = {'__CF_USER_TEXT_ENCODING'} if sys.platform == 'darwin' else set()\n"
@@ -497,7 +504,7 @@ def test_proof_process_has_clean_environment_and_file_size_limit(
               "clean &= os.path.realpath(env['HOME']) == os.path.realpath(os.path.join(os.getcwd(),'home'))\n"
               "clean &= os.path.realpath(env['TMPDIR']) == os.path.realpath(os.path.join(os.getcwd(),'tmp'))\n"
               "limit = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
-              "clean &= limit == (67108864,67108864)\n"
+              f"clean &= limit == ({expected}, {expected})\n"
               "print(json.dumps({'score': int(clean)}))\n")
     assert score(workspace, (sys.executable, "-I", "-c", script), os.defpath) == 1
     for name in ("AWS_SECRET_ACCESS_KEY", "PYTHONPATH"):
@@ -507,24 +514,28 @@ def test_proof_process_has_clean_environment_and_file_size_limit(
 
 @pytest.mark.ac("gh-798:AC-1")
 def test_grader_may_write_a_file_up_to_64_mib(tmp_path: Path) -> None:
+    limit = _expected_grader_file_limit()
     script = ("import json\n"
+              f"size = {limit}\n"
               "with open('cache', 'wb') as stream:\n"
-              "  stream.seek(64 * 1024 * 1024 - 1)\n"
-              "  stream.write(b'x')\n"
+              "  if size:\n"
+              "    stream.seek(size - 1)\n"
+              "    stream.write(b'x')\n"
               "print(json.dumps({'score': 1}))\n")
     assert score(tmp_path, (sys.executable, "-I", "-c", script), os.defpath) == 1
+    assert (tmp_path / "cache").stat().st_size == limit
 
 
 @pytest.mark.ac("gh-798:AC-2")
 def test_grader_write_past_64_mib_is_refused(tmp_path: Path) -> None:
-    script = ("import json\n"
-              "try:\n"
-              "  with open('too-large', 'wb') as stream:\n"
-              "    stream.seek(64 * 1024 * 1024)\n"
+    script = ("import errno, json\n"
+              "with open('too-large', 'wb', buffering=0) as stream:\n"
+              f"  stream.seek({_expected_grader_file_limit()})\n"
+              "  try:\n"
               "    stream.write(b'x')\n"
-              "except OSError: print(json.dumps({'score': 0}))\n"
-              "else: print(json.dumps({'score': 1}))\n")
-    assert score(tmp_path, (sys.executable, "-I", "-c", script), os.defpath) == 0
+              "  except OSError as error: print(json.dumps({'score': int(error.errno == errno.EFBIG)}))\n"
+              "  else: print(json.dumps({'score': 0}))\n")
+    assert score(tmp_path, (sys.executable, "-I", "-c", script), os.defpath) == 1
 
 
 @pytest.mark.parametrize(("hard_mib", "expected_mib"), [(4, 4), (128, 64)])
