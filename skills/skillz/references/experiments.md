@@ -189,7 +189,7 @@ Map each coded stop to its next step:
 | `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | Ask question 3. Run again with `--approve-budget CALLS`. Keep `--approve-cases HASH` and any threshold flag in the command. |
 | `cases-unscorable` | `next`, and `cases` (each case id, its split, its family, and the cause of the setup fault) | Report each case and its cause. Fix the setup (the gate, the activation, or the capture) in a new run directory. No search call ran. A resume of this run returns the same stop. |
 | `cases-too-easy` | `baseline` with `family_means`, `saturated_families`, `check_retries`, and both scores per case | Report the baseline. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then ask question 2 again. No search call ran. A resume of this run returns the same stop. |
-| `cases-gain-unreachable` | `next`, `attainable` (`state`, `max_gain`, `se_floor`, `required`, `cases`, `repeats`, `families` with each split, seed mean and remaining gain, `assumptions`) | Report each validation family with its seed mean and remaining gain, the best possible gain, twice the noise floor, and the assumptions. Do not call `export`. Do not choose a replacement seed from reserved (holdout) failures. When the user asks to optimize, add or harden validation cases in a new run directory. Then ask question 2 again. No search call ran. A resume returns the same stop. The check applies to plain quality searches only: the token objective, `min_token_saving`, and `--nominate-on` skip it. |
+| `cases-gain-unreachable` | `next`, `attainable` (`state`, `max_gain`, `se_floor`, `required`, `cases`, `repeats`, `families` with each split, seed mean and remaining gain, `assumptions`) | Report each validation family with its seed mean and remaining gain, the best possible gain, twice the noise floor, and the assumptions. Do not call `export`. Do not choose a replacement seed from reserved (holdout) failures. When the user asks to optimize, add or harden validation cases in a new run directory. Then ask question 2 again. No search call ran. A resume returns the same stop. The token objective and `--nominate-on` skip the stop. The run records no `attainable` entry when `min_token_saving` is set, when the baseline verdict is not `ok`, when there are fewer than 2 validation cases, or when a validation case does not have 2 scored seed repeats. |
 | `search-underpowered` | `expected_candidates`, `minimum_candidates` (6), `smallest_approval` (the smallest `--approve-budget` up to 1000 whose plan buys 6 candidates, or `null`), `estimate`, `next`, `statistics`, `objective`, `objective_warning` (only for the token objective with the prose edit mode), `search_warnings` (only when a search is weak) | Report `expected_candidates`. When `smallest_approval` is a number, ask for that search budget. Else lower `--repeats`, or draft fewer validation and holdout cases in a new run directory. No search call ran. The baseline report stays. |
 | `baseline-contract-rejected` | `next`, and optional `detail` | The original skill fails the contract check. Fix the skill or the contract, then start a new run directory. |
 | `baseline-check-timeout` | `next`, and optional `detail` | The contract check of the original skill reached the sandbox time limit twice, before the search or in the holdout gate. Find out why the helper fixture is slow. Then resume the run in the same directory. A resume retries the check. |
@@ -531,13 +531,25 @@ Give each family one trap:
 - A change in the middle of the flow, such as a new constraint from the user.
 
 Quality search stops with `cases-too-easy` if any train or validation family averages 0.9 or more after excluding floor cases.
-It stops with `cases-gain-unreachable` when even a perfect candidate cannot gain more than twice the standard error of the two seed validation repeats.
-When only the perfect candidate fails the full promotion rule, the run continues and `headroom.warnings` holds a `gain-uncertain` warning.
 Both `tokens` and `quality-then-tokens` skip this stop. Another family can fail while one family saturates.
 Read `baseline.saturated_families` for the decision. The report's `family_means` include floor cases.
 Each entry in `baseline.cases` shows both scores and unmet criteria. `baseline.calls` counts calls spent, not the approved ceiling.
 A resume returns the same stop and data with no model call. Report the baseline. Do not call `export`.
 When the user asks to optimize, draft harder cases for that family in a new run directory. Do not edit the stopped run directory.
+
+Quality search stops with `cases-gain-unreachable` when the seed validation repeats prove that no candidate can promote.
+The proof uses a perfect candidate, which scores 1.0 on every repeat. Its mean gain is the best possible gain.
+The standard error of the two seed repeats is the noise floor, because a challenger only adds variance.
+The gain is unreachable when it is at or below twice the noise floor plus `min_lower_bound`, or below `min_gain`.
+The gate compares only the cases that both arms score.
+Thus the proof must also hold for each smaller count of scored cases that `min_coverage` allows.
+`max_token_increase_per_gain` does not change the check, because that limit can only reject a promotion.
+When the proof fails but a perfect candidate that scores every case still fails the full promotion rule, the run continues.
+`headroom.attainable.state` is then `uncertain`, and `headroom.warnings` holds a `gain-uncertain` warning.
+The token objective and `--nominate-on` skip the `cases-gain-unreachable` stop.
+The run makes no gain check when `min_token_saving` is set or when the baseline verdict is not `ok`.
+It also makes none with fewer than 2 validation cases, or when a validation case lacks 2 scored seed repeats.
+A resume returns the same stop and data with no model call. Do not call `export`.
 
 When session analytics exists, mine past sessions for hard cases. Follow these steps:
 
