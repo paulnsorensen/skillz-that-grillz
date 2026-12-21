@@ -1,6 +1,7 @@
 """The journey judge trace marks the steps whose order it cannot prove, and authors gate order on raw events (gh-859)."""
 from __future__ import annotations
 
+import json
 import random
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from skillz_experiments import _audit
-from skillz_experiments._cases import Case
+from skillz_experiments._cases import Case, Journey
 from skillz_experiments._contract import Grader
 from skillz_experiments._graders import command, judge
 from skillz_experiments.evaluation._trace import FIELD_CHARS, TRACE_CHARS, judge_trace
@@ -17,7 +18,8 @@ from skillz_experiments.harness._steps import claude_steps, codex_steps
 
 Events = list[dict[str, object]]
 CASE = Case("j1", "f1", "train", "/go", {}, {"must": ["order"], "criteria": [
-    {"id": "order", "text": "THE agent SHALL load the skill before it edits."}]}, "synthetic", True)
+    {"id": "order", "text": "THE agent SHALL load the skill before it edits."}]}, "synthetic", True,
+            kind="journey", journey=Journey("Load the skill before editing."))
 
 
 class Recorder:
@@ -47,8 +49,8 @@ def answer(identifier: str, content: object = "ok", **extra: object) -> dict[str
         {"type": "tool_result", "tool_use_id": identifier, "content": content, **extra}]}}
 
 
-def item(method: str, identifier: str, command: str) -> dict[str, object]:
-    return {"method": method, "params": {"turnId": "t1", "item": {
+def item(method: str, identifier: object, command: str, *, turn: str = "t1") -> dict[str, object]:
+    return {"method": method, "params": {"turnId": turn, "item": {
         "id": identifier, "type": "commandExecution", "command": command, "exitCode": 0, "aggregatedOutput": ""}}}
 
 
@@ -134,6 +136,27 @@ def test_a_codex_item_with_no_started_event_is_marked_unknown() -> None:
 
 
 @pytest.mark.ac("gh-859:AC-1")
+@pytest.mark.parametrize("identifier", [["broken"], {"id": "broken"}])
+@pytest.mark.parametrize("method", ["item/started", "item/completed"])
+def test_a_codex_item_with_an_unusable_id_cannot_prove_order(identifier: object, method: str) -> None:
+    start = identifier if method == "item/started" else "a"
+    end = identifier if method == "item/completed" else "a"
+    steps = codex_steps([item("item/started", start, "load"), item("item/completed", end, "load"),
+                         item("item/completed", "a", "edit", turn="t2")])
+    assert [(step["turn"], step.get("order")) for step in steps] == [(1, "unknown"), (2, "unknown")]
+    assert '"order": "unknown"' in prompt_of(steps)
+
+
+@pytest.mark.ac("gh-859:AC-1")
+def test_a_codex_start_from_an_earlier_turn_cannot_prove_order() -> None:
+    steps = codex_steps([item("item/started", "a", "load"),
+                         item("item/completed", "a", "edit", turn="t2"),
+                         item("item/started", "a", "check", turn="t3"),
+                         item("item/completed", "a", "check", turn="t3")])
+    assert orders(steps) == ["unknown", None]
+
+
+@pytest.mark.ac("gh-859:AC-1")
 def test_unknown_wins_over_overlap_for_a_codex_item_with_no_started_event() -> None:
     steps = codex_steps([item("item/started", "a", "load"), item("item/completed", "x", "nostart"),
                          item("item/completed", "a", "load")])
@@ -202,9 +225,9 @@ def test_the_experiments_reference_puts_required_order_in_the_command_gate() -> 
 @pytest.mark.ac("gh-859:AC-5")
 def test_the_trace_limits_and_a_fully_ordered_trace_do_not_change() -> None:
     assert (FIELD_CHARS, TRACE_CHARS) == (4000, 48000)
-    steps = claude_steps(CLAUDE_RIGHT)
-    assert steps == [
+    assert json.dumps(judge_trace(claude_steps(CLAUDE_RIGHT))) == json.dumps([
         {"turn": 1, "tool": "Skill", "input": {}, "output": "ok", "error": False},
-        {"turn": 1, "tool": "Edit", "input": {}, "output": "ok", "error": False}]
-    assert codex_steps(CODEX_RIGHT)[0] == {
-        "turn": 1, "tool": "shell", "input": {"command": "load"}, "output": "", "error": False, "exit_code": 0}
+        {"turn": 1, "tool": "Edit", "input": {}, "output": "ok", "error": False}])
+    assert json.dumps(judge_trace(codex_steps(CODEX_RIGHT))) == json.dumps([
+        {"turn": 1, "tool": "shell", "input": {"command": name}, "output": "", "error": False, "exit_code": 0}
+        for name in ("load", "edit")])

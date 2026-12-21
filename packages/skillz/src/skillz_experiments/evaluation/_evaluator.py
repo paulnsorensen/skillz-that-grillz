@@ -16,7 +16,7 @@ from skillz_experiments._protocol import LEDGER_KEY
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation._evidence import judge_evidence, observe_decisions
 from skillz_experiments.evaluation._memo import Checker, CheckMemo
-from skillz_experiments.evaluation._trace import judge_trace
+from skillz_experiments.evaluation._trace import command_steps, judge_data
 
 
 @dataclass(frozen=True)
@@ -140,6 +140,7 @@ def evaluate(task: _Responder, judge_transport: _Responder, candidate: Candidate
         journey = {"transcript": result.pop("transcript"), "trace": raw, "steps": None if steps is None else steps(raw)}
     else:
         result = task.invoke(prompt, candidate, case, holdout=holdout)
+    commands = command_steps(result.get("events")) if case.journey is None else None
     files = _graders.output_files(result)
     answer, loaded, helper = _activation(result, candidate, rules, journey=case.journey is not None)
     result.update({"score": 0.0, "loaded": loaded, "helper_executed": helper,
@@ -163,7 +164,8 @@ def evaluate(task: _Responder, judge_transport: _Responder, candidate: Candidate
     if grader.type == "audit":
         scored = _evaluate_audit(judge_transport, case, result, answer, holdout=holdout)
     else:
-        scored = _evaluate_scored(task, judge_transport, rules, case, result, answer, files, holdout=holdout, journey=journey)
+        scored = _evaluate_scored(task, judge_transport, rules, case, result, answer, files, holdout=holdout, journey=journey,
+                                 commands=commands)
     if simulated is not None:
         scored["usage"] = _audit.combined_usage(mapping(scored["usage"]), simulated)
     return scored
@@ -241,7 +243,8 @@ def _evaluate_audit(judge_transport: _Responder, case: Case, result: dict[str, o
 
 def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contract, case: Case, result: dict[str, object],
                      answer: dict[str, object], files: dict[str, str] | None, *, holdout: bool,
-                     journey: dict[str, object] | None = None) -> dict[str, object]:
+                     journey: dict[str, object] | None = None,
+                     commands: list[dict[str, object]] | None = None) -> dict[str, object]:
     """Score a judged or command kind, with the raw journey trace available only to its command gate."""
     grader = rules.grader(case.kind)
     scores: dict[str, object] = {}
@@ -277,7 +280,7 @@ def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contr
         retain = (judge_evidence(case, journey) if not holdout and not grader.capture and scores.get("command") == 1
                   else None)
         score, verdicts, judge = _graders.judge(judge_transport, grader, case, answer.get("result_json"), files,
-                                                attachments, holdout=holdout, journey=_judge_data(case, journey),
+                                                attachments, holdout=holdout, journey=judge_data(case, journey, commands),
                                                 retain=retain)
         scores["judge"] = result["score"] = score
         result["criteria"] = {name: {"level": verdict.level, "reason": verdict.reason, "met": verdict.level == MET_LEVEL}
@@ -292,9 +295,3 @@ def answer_schema() -> dict[str, object]:
     return {"type": "object", "properties": {
         "result_json": {"type": "string"}, "load_marker": {"type": "string"}},
         "required": ["result_json", "load_marker"], "additionalProperties": False}
-def _judge_data(case: Case, journey: dict[str, object] | None) -> dict[str, object] | None:
-    if journey is None or case.journey is None:
-        return None
-    data = {"brief": case.journey.brief, "transcript": journey["transcript"]}
-    rendered = journey.get("steps")
-    return data if rendered is None else data | {"trace": judge_trace(cast(list[dict[str, object]], rendered))}

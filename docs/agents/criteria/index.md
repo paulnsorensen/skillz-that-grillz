@@ -70,6 +70,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-300](./gh-300.md) — gh-300: the train split gets at least 4 scored cases from 2 families
 - [gh-301](./gh-301.md) — gh-301: finish the judge rationale record
 - [gh-302](./gh-302.md) — gh-302: prose+cli proposals leak runner context into candidate code comments
+- [gh-303](./gh-303.md) — gh-303: give the judge the task command trace for ordinary cases
 - [gh-305](./gh-305.md) — gh-305: Codex task temp files stay outside Git discovery
 - [gh-311](./gh-311.md) — gh-311: assert where the journey press test creates its workspace
 - [gh-312](./gh-312.md) — gh-312: a contract check returns one typed result, and checks of different candidates run at the same time
@@ -172,9 +173,11 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-718](./gh-718.md) — gh-718: validate checks frozen targets before case approval
 - [gh-719](./gh-719.md) — gh-719: Codex fixture commits exclude runtime directories
 - [gh-721](./gh-721.md) — gh-721: run-matched edit validation
+- [gh-737](./gh-737.md) — gh-737: the stall rule judges the subset cases under --val-policy subset
 - [gh-740](./gh-740.md) — gh-740: recognize the exact built-in web-fetch agent
 - [gh-745](./gh-745.md) — gh-745: report seed capacity in validation
 - [gh-746](./gh-746.md) — gh-746: clarify task output-file instructions
+- [gh-747](./gh-747.md) — gh-747: stop a quality search whose best possible gain cannot clear the seed noise floor
 - [gh-756](./gh-756.md) — gh-756: measure the baseline before search
 - [gh-757](./gh-757.md) — gh-757: the search objective and the candidate floor
 - [gh-770](./gh-770.md) — gh-770: the margin of the cheaper tie in a token search

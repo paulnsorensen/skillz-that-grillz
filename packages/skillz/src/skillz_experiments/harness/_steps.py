@@ -136,29 +136,30 @@ def _codex_item(item: dict[str, object]) -> Step | None:
 def codex_steps(events: list[dict[str, object]]) -> list[Step]:
     """Return the completed items of a Codex app-server stream. The turns follow the order of their first event.
 
-    A step keeps its completion position. A step with no `item/started` event of the same ID has `order: unknown`,
-    and a step whose started-to-completed span meets another step has `order: overlap`.
+    A step with no matching `item/started` event in its turn keeps its completion position and has `order: unknown`.
+    A step whose started-to-completed span meets another step has `order: overlap`.
     """
     steps: list[Step] = []
     spans: list[tuple[Position, Position | None]] = []
-    started: dict[object, int] = {}
+    started: dict[tuple[str, str], int] = {}
     unproven: list[Step] = []
-    turns: dict[object, int] = {}
+    turns: dict[str, int] = {}
     for position, event in enumerate(events):
         params = mapping(event.get("params")) if isinstance(event.get("params"), dict) else {}
         turn, method = params.get("turnId"), event.get("method")
         item = cast(dict[str, object], params.get("item")) if isinstance(params.get("item"), dict) else None
-        if turn is None or method not in ("item/started", "item/completed"):
+        if not isinstance(turn, str) or method not in ("item/started", "item/completed"):
             continue
         identifier = item.get("id") if item is not None else None
+        key = (turn, identifier) if isinstance(identifier, str) and identifier else None
         if method == "item/started":
-            if identifier is not None:
-                started[identifier] = position
+            if key is not None:
+                started[key] = position
             continue
+        opened = started.pop(key, None) if key is not None else None
         step = _codex_item(item) if item is not None else None
         if step is not None:
             steps.append({"turn": turns.setdefault(turn, len(turns) + 1), **step})
-            opened = started.get(identifier)
             spans.append(((position if opened is None else opened, 0), (position, 0)))
             if opened is None:
                 unproven.append(steps[-1])
