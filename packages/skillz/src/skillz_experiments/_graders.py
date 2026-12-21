@@ -293,7 +293,7 @@ def judge(transport: object, grader: Grader, case: Case, answer: object, files: 
     data: dict[str, object] = {"request": case.request, "files": text_files(case.files), "answer": answer,
                                "output_files": files or {}, "reference": case.expected}
     data |= journey or {}
-    instruction += _audit.TRACE_INSTRUCTION if "trace" in data else ""
+    instruction += _audit.trace_instruction(case.journey is not None) if "trace" in data else ""
     if attachments:
         instruction += CAPTURE_INSTRUCTION
         data["capture_files"] = sorted(attachments)
