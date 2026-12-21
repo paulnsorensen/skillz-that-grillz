@@ -4,10 +4,12 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from typing import cast
 
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS
 from skillz_experiments._cases import Case, CodedError, digest, mapping
-from skillz_experiments.gate import close
+from skillz_experiments.gate import Statistics, close
+from skillz_experiments.run._attainable import attainable, uncertain_warning
 from skillz_experiments.run._outcomes import failed_outcome
 from skillz_experiments.run._reproduce import floor_cases
 from skillz_experiments.run._signals import seed_signals
@@ -48,11 +50,14 @@ def saturated(mean: float) -> bool:
 
 
 def seed_headroom(cases: Sequence[Case], measured: Mapping[str, Sequence[Mapping[str, object]]],
-                  reproduction: dict[str, dict[str, object]], expects_saturation: bool) -> dict[str, object]:
+                  reproduction: dict[str, dict[str, object]], expects_saturation: bool,
+                  statistics: Statistics | None = None) -> dict[str, object]:
     """Apply the headroom rule to both baseline observations of each train and validation case.
 
     The `too-easy` verdict holds the quality-objective rule. `approve_search` skips it for the token objective.
     `expects_saturation` (a contract `min_token_saving`) only drops the saturation warning.
+    With `statistics`, the `attainable` entry records whether the best possible validation gain can clear the seed
+    noise floor. An `uncertain` state adds a warning; `approve_search` stops on an `impossible` state.
     """
     floor = floor_cases(reproduction)
     by_family: dict[str, list[float]] = {}
@@ -70,6 +75,11 @@ def seed_headroom(cases: Sequence[Case], measured: Mapping[str, Sequence[Mapping
     stop = easy and not unscorable
     verdict = "unscorable" if unscorable else "too-easy" if stop else "ok"
     block: dict[str, object] = {"ceiling": HEADROOM_CEILING, "families": families, "verdict": verdict} | signals
+    reach = attainable(cases, measured, statistics) if statistics is not None and verdict == "ok" else None
+    if reach is not None:
+        block["attainable"] = reach
+        if reach["state"] == "uncertain":
+            block["warnings"] = [*cast(list[str], block["warnings"]), uncertain_warning(reach)]
     if reproduction:
         block["reproduction"] = reproduction
     return block
