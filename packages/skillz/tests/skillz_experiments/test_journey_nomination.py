@@ -1,7 +1,7 @@
 """Compare an experimental repair with the normal validation verdict and untouched confirmation."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -18,7 +18,7 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, Journey, mapping
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
-from skillz_experiments.run import run
+from skillz_experiments.run import Stop, run
 from skillz_experiments.run._continuation import search_objective
 from skillz_experiments.run._nomination import check_baseline, check_nomination, nomination
 
@@ -89,10 +89,9 @@ def test_only_repeated_misses_count_and_the_target_is_fixed_at_approval() -> Non
         _ = search_objective({}, None, False, nominate_on="handoff")
 
 
-@pytest.mark.usefixtures("host_login", "cheap_record_writes")
-def test_repeated_repair_can_reach_confirmation_but_cannot_promote_a_holdout_tie(
-        tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
-        monkeypatch: pytest.MonkeyPatch) -> None:
+def _measured(tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
+              monkeypatch: pytest.MonkeyPatch, statistics: Mapping[str, float] | None = None) -> tuple[Path, Path, Search]:
+    """Measure a journey baseline whose seed misses the handoff on both repeats of each validation case."""
     target, out = make_target(tmp_path), tmp_path / "run"
     set_contract(target, kinds={"journey": journey_kind(JOURNEY_GATE, RUBRIC_B)})
     out.mkdir(mode=0o700)
@@ -111,8 +110,17 @@ def test_repeated_repair_can_reach_confirmation_but_cannot_promote_a_holdout_tie
         return row | judged_row(case, (4 if improved else base, 4, 4, 3))
 
     monkeypatch.setattr(Provider, "evaluate", judged)
-    approved, calls = approvals(target, out)
-    _ = run(target, out, MODEL, live=True, approve_cases=approved, approve_budget=calls, factory=state.factory)
+    approved, calls = approvals(target, out, statistics=statistics)
+    _ = run(target, out, MODEL, live=True, approve_cases=approved, approve_budget=calls, factory=state.factory,
+            statistics=statistics)
+    return target, out, state
+
+
+@pytest.mark.usefixtures("host_login", "cheap_record_writes")
+def test_repeated_repair_can_reach_confirmation_but_cannot_promote_a_holdout_tie(
+        tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out, state = _measured(tmp_path, make_target, approvals, monkeypatch)
     budget = search_approval(target, out, MODEL)
     result = run(target, out, MODEL, live=True, search=True, approve_budget=budget, factory=state.factory,
                  nominate_on="handoff")
@@ -126,3 +134,30 @@ def test_repeated_repair_can_reach_confirmation_but_cannot_promote_a_holdout_tie
     assert sum(mapping(c["nomination"])["selected"] is True for c in comparisons) == 1
     assert mapping(record["gate"])["verdict"] == "inconclusive"
     assert "winner-equals-baseline" not in cast(list[str], mapping(record["gate"])["reasons"])
+
+
+@pytest.mark.ac("gh-747:AC-4")
+@pytest.mark.usefixtures("host_login", "cheap_record_writes")
+def test_a_nomination_search_runs_on_a_seed_that_stops_a_plain_search_as_gain_unreachable(
+        tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out, state = _measured(tmp_path, make_target, approvals, monkeypatch, {"min_gain": 0.5})
+    measured = mapping(read(out / "run.json"))
+    assert mapping(mapping(measured["headroom"])["attainable"])["state"] == "impossible"
+    with pytest.raises(Stop) as plain:
+        _ = run(target, out, MODEL, live=True, search=True, approve_budget=10**6, factory=state.factory)
+    assert plain.value.code == "cases-gain-unreachable"
+    assert (state.proposals, mapping(read(out / "run.json"))) == (0, measured)
+    with pytest.raises(Stop) as asked:
+        _ = run(target, out, MODEL, search=True, nominate_on="handoff")
+    assert asked.value.code == "budget-unapproved"
+    budget = cast(dict[str, int], asked.value.data["estimate"])["calls"]
+    result = run(target, out, MODEL, live=True, search=True, approve_budget=budget, factory=state.factory,
+                 nominate_on="handoff")
+    record = mapping(read(out / "run.json"))
+    assert (result["phase"], record["nominate_on"]) == ("complete", "handoff")
+    assert state.proposals > 0
+    assert mapping(mapping(record["headroom"])["attainable"])["state"] == "impossible"
+    kept = mapping(record["best_validated"])
+    assert kept["identity"] != record["seed_hash"]
+    assert mapping(mapping(kept["comparison"])["nomination"])["selected"] is True

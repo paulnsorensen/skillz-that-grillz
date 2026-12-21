@@ -95,7 +95,7 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
         warnings = cast(dict[str, object], headroom).get("warnings")
         if isinstance(warnings, list):
             warn([item for item in cast(list[object], warnings) if isinstance(item, str)])
-    refuse_too_easy(record, out, tokens=objective in TOKEN_OBJECTIVES)
+    refuse_too_easy(record, out, tokens=objective in TOKEN_OBJECTIVES, nominated=nominate_on is not None or "nominate_on" in record)
     contract, imported = frozen_inputs(record, out, configuration)
     cases = [case for case in imported if case.eligible]
     deferred = "reviewed_plan" in record
