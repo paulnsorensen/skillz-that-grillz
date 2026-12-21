@@ -6,8 +6,8 @@ Seven design questions about skillz are open. No record in `decisions/` settles 
 - #749: A default run does the work of a search that it often cannot use. The question is whether measurement should be the default and the search an opt-in, and which modes to cut.
 - #809: The quality search refuses the whole suite when one visible family averages 0.90 or more. The question is whether one passing family may block a search on a different failing rule.
 - #810: The unchanged skill stays selected unless another version passes the two-standard-error rule on validation. The question is whether a gain confined to one validation case may displace it.
-- #811: A valid family split can train on one branch of a rule and validate on another. The question is how a run shows that a journey decision is untested in validation.
+- #811: A valid family split can train on one branch of a rule and validate on another. PR #854 added a preview to `plan --multi-pass`: before a baseline, it counts the training and validation families that require each journey criterion ID, and the validation cases with no required criterion. The preview counts exact criterion IDs; it does not infer shared rules and does not change the split. The question is how a run shows that a journey decision is untested in validation.
 - #747: The family split can leave train and validation with no headroom, and the run searches anyway. The question is what the run does in that case.
-- #860: The skill loads only when a user types `/skillz`. The question is whether it may load without an explicit command.
+- #860: On hosts that honor its user-only flags, the skill loads only when a user types `/skillz`. Gemini CLI reads neither flag, and its model can load the skill when a task matches the description. The question is whether the skill may load without an explicit command.
 
-The measured facts behind each question are in the issue of the same number. The rules in force are in `decisions/skillz-autoimprove.md`.
+The measured facts behind each question are in the issue of the same number. The rules in force are in `decisions/`, mainly `decisions/skillz-autoimprove.md`.
