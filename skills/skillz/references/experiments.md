@@ -15,6 +15,7 @@ It needs no source checkout or runtime package installation.
 - **Run**: one resumable `run` directory that holds the cases, one search, and one holdout gate.
   The baseline scores the seed twice on every train and validation case. Both attempts count for warnings, regression state, and the family means used to check for room to improve.
   Quality search stops with `cases-too-easy` if any train or validation family averages 0.9 or more after excluding protected regression cases.
+  It stops with `cases-gain-unreachable` if the two seed validation repeats show that no candidate can promote.
   An ordinary search defaults to `quality-then-tokens` when `min_token_saving` is set. Otherwise it defaults to `quality`.
   A reviewed search defaults to `quality` and requires separate quality and token passes.
   Both `tokens` and `quality-then-tokens` skip the saturation stop. Neither skips the check for unscorable cases.
@@ -188,6 +189,7 @@ Map each coded stop to its next step:
 | `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | Ask question 3. Run again with `--approve-budget CALLS`. Keep `--approve-cases HASH` and any threshold flag in the command. |
 | `cases-unscorable` | `next`, and `cases` (each case id, its split, its family, and the cause of the setup fault) | Report each case and its cause. Fix the setup (the gate, the activation, or the capture) in a new run directory. No search call ran. A resume of this run returns the same stop. |
 | `cases-too-easy` | `baseline` with `family_means`, `saturated_families`, `check_retries`, and both scores per case | Report the baseline. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then ask question 2 again. No search call ran. A resume of this run returns the same stop. |
+| `cases-gain-unreachable` | `next`, `attainable` (`state`, `max_gain`, `se_floor`, `required`, `cases`, `repeats`, `families` with each split, seed mean and remaining gain, `assumptions`) | Report each validation family with its seed mean and remaining gain, the best possible gain, twice the noise floor, and the assumptions. Do not call `export`. Do not choose a replacement seed from reserved (holdout) failures. When the user asks to optimize, add or harden validation cases in a new run directory. Then ask question 2 again. No search call ran. A resume returns the same stop. The token objective and `--nominate-on` skip the stop. The run records no `attainable` entry when `min_token_saving` is set, when the baseline verdict is not `ok`, when there are fewer than 2 validation cases, or when a validation case does not have 2 scored seed repeats. |
 | `search-underpowered` | `expected_candidates`, `minimum_candidates` (6), `smallest_approval` (the smallest `--approve-budget` up to 1000 whose plan buys 6 candidates, or `null`), `estimate`, `next`, `statistics`, `objective`, `objective_warning` (only for the token objective with the prose edit mode), `search_warnings` (only when a search is weak) | Report `expected_candidates`. When `smallest_approval` is a number, ask for that search budget. Else lower `--repeats`, or draft fewer validation and holdout cases in a new run directory. No search call ran. The baseline report stays. |
 | `baseline-contract-rejected` | `next`, and optional `detail` | The original skill fails the contract check. Fix the skill or the contract, then start a new run directory. |
 | `baseline-check-timeout` | `next`, and optional `detail` | The contract check of the original skill reached the sandbox time limit twice, before the search or in the holdout gate. Find out why the helper fixture is slow. Then resume the run in the same directory. A resume retries the check. |
@@ -305,6 +307,7 @@ Do this even when the target ships cases. Do not wait for `cases-too-easy`.
    Do not send holdout cases, proofs, scores or reasons to the optimizer.
 4. For a result that code can check, test the resulting files or run the delivered command in the task sandbox.
    Use trusted passing and failing examples to check the grader offline (see **Case proof** in the eval formats reference).
+   A plain `validate` checks the proof of every case that a default run evaluates, journey cases included. `--kind` limits the check to the named kinds.
    Leave judgments such as the explanation of a trade-off to the judge.
 
 Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
@@ -533,6 +536,20 @@ Read `baseline.saturated_families` for the decision. The report's `family_means`
 Each entry in `baseline.cases` shows both scores and unmet criteria. `baseline.calls` counts calls spent, not the approved ceiling.
 A resume returns the same stop and data with no model call. Report the baseline. Do not call `export`.
 When the user asks to optimize, draft harder cases for that family in a new run directory. Do not edit the stopped run directory.
+
+Quality search stops with `cases-gain-unreachable` when the seed validation repeats prove that no candidate can promote.
+The proof uses a perfect candidate, which scores 1.0 on every repeat. Its mean gain is the best possible gain.
+The standard error of the two seed repeats is the noise floor, because a challenger only adds variance.
+The gain is unreachable when it is at or below twice the noise floor plus `min_lower_bound`, or below `min_gain`.
+The gate compares only the cases that both arms score.
+Thus the proof must also hold for each smaller count of scored cases that `min_coverage` allows.
+`max_token_increase_per_gain` does not change the check, because that limit can only reject a promotion.
+When the proof fails but a perfect candidate that scores every case still fails the full promotion rule, the run continues.
+`headroom.attainable.state` is then `uncertain`, and `headroom.warnings` holds a `gain-uncertain` warning.
+The token objective and `--nominate-on` skip the `cases-gain-unreachable` stop.
+The run makes no gain check when `min_token_saving` is set or when the baseline verdict is not `ok`.
+It also makes none with fewer than 2 validation cases, or when a validation case lacks 2 scored seed repeats.
+A resume returns the same stop and data with no model call. Do not call `export`.
 
 When session analytics exists, mine past sessions for hard cases. Follow these steps:
 
@@ -979,6 +996,7 @@ An observation is a gain when the candidate's validation mean is above the best 
 The seed counts as an earlier candidate.
 A proposal that the leakage check or the build rejects gives no gain.
 A candidate that does not complete the validation cases also gives no gain.
+Under `--val-policy subset`, the validation mean and the validation cases of this rule are those of the subset cases.
 An observation is unknown when an evaluation of its candidate fails before the candidate completes the validation cases.
 A host build error stops the run with `proposal-build-failed`, and its proposal also gives an unknown observation.
 A gain sets the streak to 0. Each other known observation adds 1. An unknown observation changes nothing.
@@ -1007,6 +1025,8 @@ The runner reserves remaining-case calls for each proposal before more search ca
 After search, it screens proposals in order against the fully validated incumbent's mean on that subset.
 A tie qualifies. A qualifying proposal scores remaining validation cases twice before the existing two-SE promotion check.
 An incomplete proposal cannot win. Planning, estimates, and full headroom remain based on full validation.
+The stall rule judges the same subset cases as the policy: a proposal that gains on the subset is progress.
+The search allowance differs between the policies: `subset` also holds back call room for the finalists.
 The policy freezes in `run.json`. An explicit changed policy on resume stops with `run-config-differs`.
 
 The controlled `Search` provider runs without paid model calls. The command is
@@ -1017,14 +1037,15 @@ Metric calls count actual `Search` provider calls on train and validation cases,
 
 | seed | full calls | full winner | subset calls | subset winner | calls saved | agreement |
 | --- | ---: | --- | ---: | --- | ---: | --- |
-| 0 | 86 | S | 62 | S | 24 | yes |
-| 1 | 84 | S | 62 | S | 22 | yes |
-| 2 | 108 | S | 60 | S | 48 | yes |
-| 3 | 95 | S | 68 | S | 27 | yes |
-| 4 | 68 | S | 70 | S | -2 | yes |
-| total | 441 | | 322 | | 119 | 5/5 |
+| 0 | 41 | S | 41 | S | 0 | yes |
+| 1 | 46 | S | 47 | S | -1 | yes |
+| 2 | 36 | S | 36 | S | 0 | yes |
+| 3 | 55 | S | 37 | S | 18 | yes |
+| 4 | 48 | S | 37 | S | 11 | yes |
+| total | 226 | | 198 | | 28 | 5/5 |
 
-The measured saving is 119/441, or 26.98%. It is below the 30% default-change threshold.
+The table holds the counts that the five seed tests pin, measured with the stall rule on the subset cases (#737).
+The measured saving is 28/226, or 12.39%. It is below the 30% default-change threshold.
 The default stays `full`; C8 is the next candidate to study, not part of this change.
 
 ### Exploration

@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from support import HARNESSES, Scenario, make_scenario, raw_holdout, read_record, run_scenario
+from support import CRITERIA, HARNESSES, Scenario, make_scenario, raw_holdout, read_record, run_scenario
 
 
 def _blocked(scenario: Scenario, result: dict[str, object]) -> tuple[object, ...]:
@@ -70,9 +70,24 @@ def test_cheaper_tied_winner_needs_opt_in(tmp_path: Path, flags: tuple[str, ...]
     ("--min-lower-bound", "min-lower-bound"),
 ])
 def test_gain_floors_block_positive_evidence(tmp_path: Path, flag: str, reason: str) -> None:
+    """A floor of 0.9 blocks a gain of 0.75 that is above twice its standard error.
+
+    The floor stays below the best possible gain of 1.0. A floor above that gain stops the run before the search
+    with `cases-gain-unreachable` (gh-747). Validation holds 4 cases: t0, t1 and the 2 cases added to family f0.
+    In the `regress` mode the changed skill fails the `protected-` case, so the challenger gains 1, 1, 1 and 0.
+    """
     scenario = make_scenario(tmp_path)
-    result = run_scenario(scenario, tmp_path, extra_flags=(flag, "1.1"))
-    assert _blocked(scenario, result) == ("inconclusive", [reason], 1.0, 0.0)
+    for index, source in ((12, "case-12\n"), (13, "protected-13\n")):
+        scenario.draft.append(scenario.draft[0] | {
+            "id": f"t{index}", "files": {"fixture.md": source},
+            "expected": {"text": source.upper(), "criteria": CRITERIA}})
+    result = run_scenario(scenario, tmp_path, mode="regress", extra_flags=(flag, "0.9"))
+    verdict, reasons, delta, se = _blocked(scenario, result)
+    assert (verdict, reasons, delta, se) == ("inconclusive", [reason], 0.75, 0.25)
+    assert cast(float, delta) > 2 * cast(float, se)
+    headroom = cast(dict[str, object], read_record(scenario.out)["headroom"])
+    attainable = cast(dict[str, object], headroom["attainable"])
+    assert (attainable["state"], attainable["max_gain"], attainable["cases"]) == ("reachable", 1.0, 4)
 
 
 @pytest.mark.ac("skillz-experiments-end-to-end:AC-4")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -321,6 +322,34 @@ class CloseLinkedIssuesParserTest(unittest.TestCase):
         self.assertEqual(close_linked_issues._push_commits(event), [("abc", "fix: x")])  # pyright: ignore[reportPrivateUsage]
 
 
+SETUP_UV_PIN = re.compile(r"astral-sh/setup-uv@[0-9a-f]{40}")
+
+
+def is_setup_uv_commit_pin(uses: object) -> bool:
+    return isinstance(uses, str) and SETUP_UV_PIN.fullmatch(uses) is not None
+
+
+class SetupUvPinFormatTest(unittest.TestCase):
+    def test_pin_check_accepts_a_full_commit_hash(self) -> None:
+        self.assertTrue(is_setup_uv_commit_pin("astral-sh/setup-uv@" + "0123456789abcdef" * 2 + "01234567"))
+
+    def test_pin_check_rejects_other_references(self) -> None:
+        full = "0123456789abcdef" * 2 + "01234567"
+        for uses in (
+            "astral-sh/setup-uv@v10",
+            "astral-sh/setup-uv@" + full[:7],
+            "astral-sh/setup-uv@" + full[:39],
+            "astral-sh/setup-uv@" + full + "0",
+            "astral-sh/setup-uv@" + full.upper(),
+            "astral-sh/setup-uv",
+            "actions/checkout@" + full,
+            "other/astral-sh/setup-uv@" + full,
+            None,
+        ):
+            with self.subTest(uses=uses):
+                self.assertFalse(is_setup_uv_commit_pin(uses))
+
+
 class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
     def test_workflow_targets_main_with_minimal_permissions_and_pinned_checkout(self) -> None:
         workflow = cast(dict[str | bool, object], yaml.safe_load(WORKFLOW.read_text(encoding="utf-8")))
@@ -336,7 +365,7 @@ class CloseLinkedIssuesWorkflowTest(unittest.TestCase):
         self.assertEqual(job["permissions"], {"contents": "read", "issues": "write", "pull-requests": "read"})
         steps = cast(list[dict[str, object]], job["steps"])
         self.assertEqual(steps[0]["uses"], "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
-        self.assertEqual(steps[1]["uses"], "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951")
+        self.assertTrue(is_setup_uv_commit_pin(steps[1]["uses"]), steps[1]["uses"])
         self.assertEqual(
             steps[2]["run"], "uv run --locked --only-group close-issues python .github/scripts/close_linked_issues.py",
         )

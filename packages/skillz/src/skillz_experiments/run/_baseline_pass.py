@@ -62,7 +62,8 @@ def _headroom(state: RunState, cases: Sequence[Case],
     # The optimizer reuses only one training slot. Baseline checks need both observations.
     reproduction = {case.identifier: reproduction_entry(case, measured[case.identifier])
                     for case in cases if case.regression}
-    return seed_headroom(search_cases, measured, reproduction, state.statistics.min_token_saving is not None)
+    return seed_headroom(search_cases, measured, reproduction, state.statistics.min_token_saving is not None,
+                         state.statistics)
 
 
 def measure_baseline(state: RunState) -> dict[str, object]:
