@@ -488,8 +488,7 @@ def test_proof_process_has_clean_environment_and_file_size_limit(
     (workspace / "tmp").mkdir()
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "hidden")
     monkeypatch.setenv("PYTHONPATH", "hidden")
-    script = ("import json,os,resource,signal,sys\n"
-              "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+    script = ("import json,os,resource,sys\n"
               "env = dict(os.environ)\n"
               "injected = {'__CF_USER_TEXT_ENCODING'} if sys.platform == 'darwin' else set()\n"
               "clean = set(env) - injected == {'PATH','HOME','TMPDIR','LC_ALL'} and env['LC_ALL'] == 'C.UTF-8'\n"
@@ -515,9 +514,8 @@ def test_grader_may_write_a_file_up_to_64_mib(tmp_path: Path) -> None:
 
 
 @pytest.mark.ac("gh-798:AC-2")
-def test_grader_write_past_64_mib_stops_the_grader(tmp_path: Path) -> None:
-    script = ("import json, signal\n"
-              "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+def test_grader_write_past_64_mib_is_refused(tmp_path: Path) -> None:
+    script = ("import json\n"
               "try:\n"
               "  with open('too-large', 'wb') as stream:\n"
               "    stream.seek(64 * 1024 * 1024)\n"
