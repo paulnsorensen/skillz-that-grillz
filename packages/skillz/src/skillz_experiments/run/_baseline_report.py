@@ -61,7 +61,8 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
                           headroom: Mapping[str, object]) -> dict[str, object]:
     """Write the report. `headroom` is the headroom block: it gives the saturated families and the seed signals.
 
-    `calls` and `retries` are the spent counts. `approved_calls` and `estimate` are the approved ceiling and the plan.
+    `calls`, `retries`, and `check_retries` are the spent counts. `check_retries` counts the contract-check timeouts
+    that a retry absorbed. `approved_calls` and `estimate` are the approved ceiling and the plan.
     """
     scores = {name: [unit_score(item["score"]) for item in items] for name, items in measured.items()}
     estimate = mapping(field(record, "estimate"))
@@ -77,6 +78,7 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         "unscorable": headroom["unscorable"],
         "calls": int_field(record, "calls"),
         "retries": int_field(record, "retries"),
+        "check_retries": int_field(record, "check_retries", 0),
         "approved_calls": int_field(mapping(field(record, "budget")), "maximum"),
         "estimate": {key: estimate[key] for key in ("calls", "seconds")},
         "calls_by_role": record.get("calls_by_role"),

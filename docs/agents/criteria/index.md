@@ -90,6 +90,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-368](./gh-368.md) — gh-368: typed journey expected and multiple journey kinds
 - [gh-369](./gh-369.md) — gh-369: check in journey cases as evals/journeys.json
 - [gh-370](./gh-370.md) — gh-370: two author files, a validate command, and generated schemas
+- [gh-375](./gh-375.md) — gh-375: record contract checks that a sandbox-timeout retry absorbed
 - [gh-384](./gh-384.md) — gh-384: run journeys from a copy of skills/skillz
 - [gh-385](./gh-385.md) — gh-385: score journeys by their gate and judge
 - [gh-388](./gh-388.md) — gh-388: the skillz body exceeds its 5k-token budget

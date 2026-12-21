@@ -52,7 +52,10 @@ def number_field(record: dict[str, object], key: str) -> float:
     return cast(float, value)
 
 
-def int_field(record: dict[str, object], key: str) -> int:
+def int_field(record: dict[str, object], key: str, default: int | None = None) -> int:
+    """Read a nonnegative integer. A missing key yields `default` when one is given."""
+    if default is not None and key not in record:
+        return default
     value = field(record, key)
     if type(value) is not int or value < 0:
         raise ValueError(f"run record field {key} must be a nonnegative integer")
