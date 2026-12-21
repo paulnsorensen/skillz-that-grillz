@@ -14,6 +14,7 @@ See the [domain model](./domain-model.md) for free-plan terms.
 - [domain-model](./domain-model.md) — Domain model
 - [gh-596-benchmark](./gh-596-benchmark.md) — gh-596 CLI startup benchmark
 - [log](./log.md) — Ingest Log
+- [open-design-questions](./open-design-questions.md) — Open design questions
 - [parallel-quality-gate](./parallel-quality-gate.md) — Parallel quality gate
 - [skillz-live-proof-lessons](./skillz-live-proof-lessons.md) — skillz live proof lessons
 - [toon-versus-json-for-llms](./toon-versus-json-for-llms.md) — TOON versus JSON for LLMs
