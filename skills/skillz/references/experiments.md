@@ -1319,6 +1319,8 @@ The judge counts a step as done only when the trace, the transcript, or the outp
 The trace shows the request position of a Claude step and the completion position of a Codex step.
 A step whose order the events do not prove has an `order` field.
 The value `overlap` means its span meets another step. The value `unknown` means a Codex item has no `item/started` event.
+A Claude call with no result, or with an ambiguous one, stays open to the end of the stream, so each later step has `overlap`.
+Each step inside an open call has `overlap` too. For example, each step of a subagent runs inside its `Agent` call.
 Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in the command gate. The gate reads the raw events in `trace/events.jsonl`; the judge cannot prove that order from the trace.
 The runner redacts credentials in the trace. It keeps the first 1000 and the last 3000 characters of a longer value.
 Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`. The judge treats an order check that depends on the omitted steps as unsupported.

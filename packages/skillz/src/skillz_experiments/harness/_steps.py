@@ -42,7 +42,7 @@ def _text(content: object) -> str | None:
 def _mark_order(steps: list[Step], spans: list[tuple[Position, Position | None]]) -> None:
     """Mark each step whose span in the raw stream meets the span of another step as `order: overlap`.
 
-    A call with no end stays open to the end of the stream. A fully ordered step gets no key.
+    A call with no end stays open to the end of the stream, so every later step meets it. A fully ordered step gets no key.
     """
     ends = [(sys.maxsize, 0) if end is None else end for _, end in spans]
     for index, step in enumerate(steps):
@@ -55,6 +55,7 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
     """Return the assistant messages and tool calls of a Claude stream. Each `result` event ends a turn.
 
     A step keeps its request position. A step whose request or result overlaps another step has `order: overlap`.
+    A call with no result, or with an ambiguous one, stays open to the end of the stream.
     """
     steps: list[Step] = []
     spans: list[tuple[Position, Position | None]] = []
@@ -97,12 +98,13 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
         result = results.get(identifier)
         if result is None:
             continue
+        # The result closes the call at its position, even when its content cannot be shown as output.
+        index = next(index for index, step in enumerate(steps) if step is call)
+        spans[index] = (spans[index][0], answered_at[identifier])
         error = result.get("is_error", False)
         output = _text(result.get("content"))
         if isinstance(error, bool) and output is not None:
             call.update(output=output, error=error)
-            index = next(index for index, step in enumerate(steps) if step is call)
-            spans[index] = (spans[index][0], answered_at[identifier])
     _mark_order(steps, spans)
     return steps
 

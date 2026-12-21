@@ -1,15 +1,16 @@
 """The journey judge trace marks the steps whose order it cannot prove, and authors gate order on raw events (gh-859)."""
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
-from typing import cast
 
 import pytest
 
 from skillz_experiments import _audit
 from skillz_experiments._cases import Case
 from skillz_experiments._contract import Grader
-from skillz_experiments._graders import judge
+from skillz_experiments._graders import command, judge
 from skillz_experiments.evaluation._trace import FIELD_CHARS, TRACE_CHARS, judge_trace
 from skillz_experiments.harness._steps import claude_steps, codex_steps
 
@@ -40,9 +41,9 @@ def use(identifier: str, name: str) -> dict[str, object]:
         {"type": "tool_use", "id": identifier, "name": name, "input": {}}]}}
 
 
-def answer(identifier: str) -> dict[str, object]:
+def answer(identifier: str, content: object = "ok", **extra: object) -> dict[str, object]:
     return {"type": "user", "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": identifier, "content": "ok"}]}}
+        {"type": "tool_result", "tool_use_id": identifier, "content": content, **extra}]}}
 
 
 def item(method: str, identifier: str, command: str) -> dict[str, object]:
@@ -56,19 +57,30 @@ CODEX_WRONG: Events = [item("item/started", "a", "load"), item("item/started", "
                        item("item/completed", "a", "load"), item("item/completed", "b", "edit")]
 CODEX_RIGHT: Events = [item("item/started", "a", "load"), item("item/completed", "a", "load"),
                        item("item/started", "b", "edit"), item("item/completed", "b", "edit")]
+# A command gate over the raw Claude events: the load result must arrive before the edit is requested.
+ORDER_GATE = ("import json, pathlib\n"
+              "loaded = edited = None\n"
+              "for index, line in enumerate(pathlib.Path('trace/events.jsonl').read_text().splitlines()):\n"
+              "    for block in json.loads(line)['message']['content']:\n"
+              "        if block.get('tool_use_id') == 'a':\n"
+              "            loaded = index\n"
+              "        if block.get('name') == 'Edit':\n"
+              "            edited = index\n"
+              "print(json.dumps({'score': int(loaded is not None and edited is not None and loaded < edited)}))\n")
 
 
-def load_before_edit(events: Events) -> bool:
-    """A command gate over the raw Claude events: the load result must arrive before the edit is requested."""
-    loaded = edited = None
-    for index, event in enumerate(events):
-        message = cast(dict[str, list[dict[str, object]]], event["message"])
-        for block in message["content"]:
-            if block.get("tool_use_id") == "a":
-                loaded = index
-            if block.get("name") == "Edit":
-                edited = index
-    return loaded is not None and edited is not None and loaded < edited
+class Sandboxed:
+    """A task transport that runs the gate argv in the grading workspace, as a task sandbox would."""
+
+    def sandbox(self, workspace: Path, argv: list[str]) -> tuple[int, str, str]:
+        run = subprocess.run(argv, cwd=workspace, capture_output=True, text=True, timeout=30, check=False)
+        return run.returncode, run.stdout, run.stderr
+
+
+def gate_score(events: Events | None) -> float:
+    """Run the order gate through the command grader, which writes the raw events to `trace/events.jsonl`."""
+    return command(Sandboxed(), (sys.executable, "-I", "-c", ORDER_GATE), CASE, {}, events)[0]
+
 
 def orders(steps: list[dict[str, object]]) -> list[object]:
     return [step.get("order") for step in steps]
@@ -90,6 +102,22 @@ def test_a_claude_call_with_no_result_leaves_every_later_step_overlapping() -> N
 
 
 @pytest.mark.ac("gh-859:AC-1")
+@pytest.mark.parametrize("result", [answer("s", [{"type": "tool_reference", "tool_name": "Skill"}]),
+                                    answer("s", is_error="yes")])
+def test_a_claude_result_that_does_not_render_still_closes_the_call(result: dict[str, object]) -> None:
+    steps = claude_steps([use("s", "ToolSearch"), result, *CLAUDE_RIGHT])
+    assert orders(steps) == [None, None, None]
+    assert (steps[0]["output"], steps[0]["error"]) == (None, None)
+
+
+@pytest.mark.ac("gh-859:AC-1")
+def test_a_claude_step_inside_an_open_call_is_marked_overlap() -> None:
+    """The documented limit: the steps of a subagent run inside its `Agent` call, so none has a proven order."""
+    steps = claude_steps([use("p", "Agent"), *CLAUDE_RIGHT, answer("p")])
+    assert orders(steps) == ["overlap", "overlap", "overlap"]
+
+
+@pytest.mark.ac("gh-859:AC-1")
 def test_codex_items_whose_started_events_overlap_change_the_judge_prompt() -> None:
     wrong, right = codex_steps(CODEX_WRONG), codex_steps(CODEX_RIGHT)
     assert orders(wrong) == ["overlap", "overlap"]
@@ -104,10 +132,19 @@ def test_a_codex_item_with_no_started_event_is_marked_unknown() -> None:
     assert '"order": "unknown"' in prompt_of(steps)
 
 
+@pytest.mark.ac("gh-859:AC-1")
+def test_unknown_wins_over_overlap_for_a_codex_item_with_no_started_event() -> None:
+    steps = codex_steps([item("item/started", "a", "load"), item("item/completed", "x", "nostart"),
+                         item("item/completed", "a", "load")])
+    assert [(step["input"], step.get("order")) for step in steps] == [
+        ({"command": "nostart"}, "unknown"), ({"command": "load"}, "overlap")]
+
+
 @pytest.mark.ac("gh-859:AC-2")
 def test_a_raw_event_command_gate_rejects_the_wrong_order_and_accepts_the_control() -> None:
-    assert not load_before_edit(CLAUDE_WRONG)
-    assert load_before_edit(CLAUDE_RIGHT)
+    assert gate_score(CLAUDE_WRONG) == 0.0
+    assert gate_score(CLAUDE_RIGHT) == 1.0
+    assert gate_score(None) == 0.0
 
 
 @pytest.mark.ac("gh-859:AC-3")
