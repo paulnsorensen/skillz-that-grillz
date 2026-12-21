@@ -377,6 +377,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Context:** Gate-wide fixtures test a gate path, not each authored case (#657).
 - **Decision:** Check proof per selected case. Preserve the legacy gate-wide probe. Keep #721/#297 separate.
 - **Consequences:** A shared gate can name the case with failed proof.
+  A selected case is a case of a kind that a run evaluates. With no `--kind`, that is the scored kinds plus every journey kind (#738).
 
 ### ADR-038: Case proof stays optional  [status: accepted]
 - **Context:** Existing cases have no proof references.

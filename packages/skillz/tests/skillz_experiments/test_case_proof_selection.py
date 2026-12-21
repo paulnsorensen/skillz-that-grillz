@@ -83,8 +83,7 @@ def test_shared_fixture_draft_preserves_case_proof_pointer(tmp_path: Path) -> No
     assert bad[0]["pointer"] == "/cases/1/proof/pass"
 
 
-@pytest.mark.ac("gh-657:AC-31")
-def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: Path) -> None:
+def _custom_journey_target(tmp_path: Path) -> Path:
     target, _ = proof_target(tmp_path)
     contract_file = target / "evals/autoimprove.json"
     contract = cast(dict[str, object], json.loads(contract_file.read_text()))
@@ -95,6 +94,12 @@ def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: 
               "print(json.dumps({'score': 1 if answer == 'pass' and trace.is_file() else 0}))\n")
     kinds["custom"] = {"grader": "journey", "argv": [sys.executable, "-I", "-c", script], "rubric": "Grade."}
     _ = contract_file.write_text(json.dumps(contract))
+    return target
+
+
+@pytest.mark.ac("gh-657:AC-31")
+def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: Path) -> None:
+    target = _custom_journey_target(tmp_path)
     journeys: list[dict[str, object]] = []
     for family in "abcde":
         for index in range(3):
@@ -115,3 +120,26 @@ def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: 
     assert cast(dict[str, object], bad[0]["data"])["selected_kind"] == "custom"
     assert not [item for item in findings if item["code"] == "case-proof-missing"
                 and str(cast(dict[str, object], item["data"])["case_id"]).startswith("a-")]
+
+
+@pytest.mark.ac("gh-738:AC-1")
+def test_plain_validate_checks_the_pass_proof_of_a_journey_case(tmp_path: Path) -> None:
+    target = _custom_journey_target(tmp_path)
+    journeys = [{"id": f"j-{family}-{index}", "family": family, "kind": "custom", "request": "Do it.",
+                 "brief": "Talk.", "expected": {"must": ["done"]}, "source": "skill",
+                 "proof": {"pass": "evals/proofs/journey-pass"} if (family, index) == ("a", 0) else {}}
+                for family in "abcde" for index in range(3)]
+    _ = (target / "evals/journeys.json").write_text(json.dumps(journeys))
+    proof_root = target / "evals/proofs/journey-pass"
+    (proof_root / "output").mkdir(parents=True)
+    (proof_root / "trace").mkdir()
+    _ = (proof_root / "output/answer.txt").write_text("bad")
+    _ = (proof_root / "trace/events.jsonl").write_text("")
+    code, report = _validate(target)
+    findings = cast(list[dict[str, object]], report["findings"])
+    bad = [item for item in findings if item["code"] == "case-proof-score-mismatch"
+           and cast(dict[str, object], item["data"])["selected_kind"] == "custom"]
+    assert code == 1 and len(bad) == 1 and bad[0]["pointer"] == "/0/proof/pass"
+    missing = {str(cast(dict[str, object], item["data"])["case_id"]) for item in findings
+               if item["code"] == "case-proof-missing"}
+    assert "j-b-0" in missing and "j-a-0" in missing

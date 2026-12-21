@@ -265,7 +265,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
     # Proof findings come after the preview: run ignores proof, so a proof error does not withhold the estimate.
-    proofs = CaseProofs(target, contract, evaluated if multi_pass and chosen else chosen)
+    proofs = CaseProofs(target, contract, evaluated if chosen else chosen)
     findings.extend(proofs.validate(drafted, seeded, origins, draft is not None, multi_pass=multi_pass))
     if contract is not None and document is not None:
         findings.extend(_gate_findings(target, document, journeys, drafted))
