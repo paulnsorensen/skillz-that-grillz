@@ -43,12 +43,17 @@ def _mark_order(steps: list[Step], spans: list[tuple[Position, Position | None]]
     """Mark each step whose span in the raw stream meets the span of another step as `order: overlap`.
 
     A call with no end stays open to the end of the stream, so every later step meets it. A fully ordered step gets no key.
+    No span ends before it starts, so one pass in start order finds every step that meets another step.
     """
     ends = [(sys.maxsize, 0) if end is None else end for _, end in spans]
-    for index, step in enumerate(steps):
-        start = spans[index][0]
-        if any(other != index and start <= ends[other] and spans[other][0] <= ends[index] for other in range(len(steps))):
-            step["order"] = "overlap"
+    by_start = sorted(range(len(steps)), key=lambda index: spans[index][0])
+    # The extra start is later than every end, so the last step has no next step to meet.
+    starts = [*(spans[index][0] for index in by_start), (sys.maxsize, 1)]
+    reach: Position = (-1, 0)  # The latest end of the steps that start earlier.
+    for place, index in enumerate(by_start):
+        if starts[place] <= reach or starts[place + 1] <= ends[index]:
+            steps[index]["order"] = "overlap"
+        reach = max(reach, ends[index])
 
 
 def claude_steps(events: list[dict[str, object]]) -> list[Step]:
@@ -59,7 +64,7 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
     """
     steps: list[Step] = []
     spans: list[tuple[Position, Position | None]] = []
-    calls: dict[str, Step] = {}
+    calls: dict[str, int] = {}
     # Defer completion: a second call or result for the same ID makes the pair ambiguous.
     results: dict[str, dict[str, object] | None] = {}
     answered_at: dict[str, Position] = {}
@@ -89,22 +94,21 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
                 if role != "assistant" or identifier in calls:
                     results[identifier] = None
                 else:
-                    calls[identifier] = step
+                    calls[identifier] = len(steps) - 1
             elif kind == "tool_result" and isinstance(answered := block.get("tool_use_id"), str):
                 unique = role == "user" and answered in calls and answered not in results
                 results[answered] = block if unique else None
                 _ = answered_at.setdefault(answered, here)
-    for identifier, call in calls.items():
+    for identifier, index in calls.items():
         result = results.get(identifier)
         if result is None:
             continue
         # The result closes the call at its position, even when its content cannot be shown as output.
-        index = next(index for index, step in enumerate(steps) if step is call)
         spans[index] = (spans[index][0], answered_at[identifier])
         error = result.get("is_error", False)
         output = _text(result.get("content"))
         if isinstance(error, bool) and output is not None:
-            call.update(output=output, error=error)
+            steps[index].update(output=output, error=error)
     _mark_order(steps, spans)
     return steps
 

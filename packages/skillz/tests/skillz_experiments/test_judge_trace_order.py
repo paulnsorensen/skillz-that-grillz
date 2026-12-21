@@ -1,6 +1,7 @@
 """The journey judge trace marks the steps whose order it cannot prove, and authors gate order on raw events (gh-859)."""
 from __future__ import annotations
 
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -138,6 +139,36 @@ def test_unknown_wins_over_overlap_for_a_codex_item_with_no_started_event() -> N
                          item("item/completed", "a", "load")])
     assert [(step["input"], step.get("order")) for step in steps] == [
         ({"command": "nostart"}, "unknown"), ({"command": "load"}, "overlap")]
+
+
+@pytest.mark.ac("gh-859:AC-1")
+def test_the_order_marks_equal_a_comparison_of_every_pair_of_spans() -> None:
+    """The renderer marks the steps in one sorted pass. This test compares every pair of spans instead."""
+    rng = random.Random(859)
+    marks: set[object] = set()
+    for _ in range(40):
+        tokens = [str(number) for number in range(rng.randint(1, 10))] * 2
+        rng.shuffle(tokens)
+        seen: set[str] = set()
+        opened: dict[str, int] = {}
+        spans: dict[str, tuple[int, int]] = {}
+        events: Events = []
+        for name in tokens:
+            if name in seen:
+                spans[name] = (opened.get(name, len(events)), len(events))
+                events.append(item("item/completed", name, name))
+            elif rng.random() < 0.8:
+                opened[name] = len(events)
+                events.append(item("item/started", name, name))
+            seen.add(name)
+        expected = [
+            "unknown" if name not in opened
+            else "overlap" if any(other != name and start <= spans[other][1] and spans[other][0] <= end for other in spans)
+            else None
+            for name, (start, end) in spans.items()]
+        assert orders(codex_steps(events)) == expected
+        marks.update(expected)
+    assert marks == {"unknown", "overlap", None}
 
 
 @pytest.mark.ac("gh-859:AC-2")

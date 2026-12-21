@@ -435,6 +435,7 @@ The gate checks ordered receipts. Edit two constants in `evals/gates/journey.py`
   Do not let `TERMINAL` match the step of the last receipt, or that receipt never counts. A `Matcher` with no `tool`, `input`, or `text` matches every step.
 
 The receipts must appear in order. Other steps may sit between them. Each receipt needs its own step, so one chained command satisfies only one receipt. A receipt that is missing scores 0 with `receipt-missing:<name>`. The gate reports only the first one.
+The receipts do not prove that one step ended before the next step started. See `Journeys` for a required order.
 An `input` or `text` that is not a valid regex scores 0 with `receipt-invalid:<name>` on every trace. The gate checks the patterns before it reads the trace.
 The gate also prints each failure to stderr. The run shows stderr as the gate diagnostic, so the report and the search feedback name the receipt.
 The gate turns each Claude or Codex event into steps with `tool`, `input`, and `text`. `input` is the Bash command, the edited path, or the sorted JSON of the tool input.
@@ -1322,6 +1323,8 @@ The value `overlap` means its span meets another step. The value `unknown` means
 A Claude call with no result, or with an ambiguous one, stays open to the end of the stream, so each later step has `overlap`.
 Each step inside an open call has `overlap` too. For example, each step of a subagent runs inside its `Agent` call.
 Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in the command gate. The gate reads the raw events in `trace/events.jsonl`; the judge cannot prove that order from the trace.
+The scaffold receipts do not prove that order. They compare the request positions of Claude steps and the completion positions of Codex steps, so two calls that overlap can pass.
+For such an order, add a check to the gate file. The check compares the event where the first step ends with the event where the second step starts.
 The runner redacts credentials in the trace. It keeps the first 1000 and the last 3000 characters of a longer value.
 Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`. The judge treats an order check that depends on the omitted steps as unsupported.
 The simulator never sees the trace. A `command` harness journey has no trace.
