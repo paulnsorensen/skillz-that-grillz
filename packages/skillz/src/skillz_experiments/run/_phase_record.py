@@ -9,8 +9,9 @@ from typing import Literal, cast, final
 
 from skillz_experiments.run._outcomes import stall_observations
 from skillz_experiments.run._plan import VALIDATION_REPEATS
+from skillz_experiments.run._record_fields import subset_indices
 from skillz_experiments.run._state import RunState
-from skillz_experiments.search import Signal, assess, is_reflection
+from skillz_experiments.search import Signal, assess, is_reflection, is_search_validation
 
 PHASED = "quality-then-tokens"
 Phase = Literal["quality", "tokens"]
@@ -69,12 +70,18 @@ class PhaseRecord:
         """Return the stall signal of the current phase from the recorded outcomes. The caller holds the lock.
 
         A phased run counts only the proposals after the start of the current phase. The token phase counts a cheaper tie.
+        Under `--val-policy subset` the search scores only the subset cases, so the rule judges those cases.
         """
         state = self._state
-        validation = {case.identifier for case in state.cases_for("validation")}
+        cases = [case.identifier for case in state.cases_for("validation")]
+        seed = state.record.get("split_seed")
+        subset = state.record.get("val_policy", "full") == "subset" and type(seed) is int
+        validation = {cases[index] for index in subset_indices(cast(int, seed), len(cases))} if subset else set(cases)
+        outcomes = [item for item in state.outcomes if not is_search_validation(item) or item["case_id"] in validation] \
+            if subset else state.outcomes
         phased = self.enabled
         cheaper = state.record.get("objective") == "tokens" or (phased and self.current == "tokens")
-        found = stall_observations(state.outcomes, validation, VALIDATION_REPEATS, cheaper=cheaper)
+        found = stall_observations(outcomes, validation, VALIDATION_REPEATS, cheaper=cheaper)
         if phased and self._entries():
             began = cast(int, self._entries()[-1]["began"])
             found = found[sum(1 for item in state.outcomes[:began] if is_reflection(item)):]
