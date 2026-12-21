@@ -305,6 +305,7 @@ Do this even when the target ships cases. Do not wait for `cases-too-easy`.
    Do not send holdout cases, proofs, scores or reasons to the optimizer.
 4. For a result that code can check, test the resulting files or run the delivered command in the task sandbox.
    Use trusted passing and failing examples to check the grader offline (see **Case proof** in the eval formats reference).
+   A plain `validate` checks the proof of every case that a default run evaluates, journey cases included. `--kind` limits the check to the named kinds.
    Leave judgments such as the explanation of a trade-off to the judge.
 
 Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
