@@ -231,7 +231,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
     sizing_ready = draft is not None and planned is not None and blocking is None
     preview_data: dict[str, object] | None = None
     unavailable_reason = "valid-draft-required" if draft is None else blocking or "sizing-prerequisite-failed"
-    # Without `--kind`, run also evaluates every journey kind, so the preview sizes against that same set.
+    # Without `--kind`, run also evaluates every journey kind. The preview and the proof check use that set; a plain `plan` checks `chosen` (#738).
     evaluated = tuple(dict.fromkeys((*(chosen or ()), *(() if kinds or chosen is None else journeys))))
     if contract is not None:
         options, roles = ClaudeOptions(), None
@@ -265,7 +265,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
     # Proof findings come after the preview: run ignores proof, so a proof error does not withhold the estimate.
-    proofs = CaseProofs(target, contract, evaluated if chosen else chosen)
+    proofs = CaseProofs(target, contract, evaluated if multi_pass or not preview else chosen)
     findings.extend(proofs.validate(drafted, seeded, origins, draft is not None, multi_pass=multi_pass))
     if contract is not None and document is not None:
         findings.extend(_gate_findings(target, document, journeys, drafted))
