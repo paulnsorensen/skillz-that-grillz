@@ -1,9 +1,9 @@
 # Autoimprove run steps
 
-Follow these steps for approvals, execution, and reports. They replace the older run procedure.
+Check the cases and cost before any live measurement. Measure once, then ask about search only when the user requests it.
 The user needs no contract or case manifest.
 
-## Prepare the baseline
+## 1. Check the cases
 
 Ask for the harness and model only when the user did not name them. Do not ask for keys or tokens.
 Use the installed archive. Put the run directory outside the target and keep it private.
@@ -26,17 +26,26 @@ RUNNER="$SKILLZ/scripts/skillz-experiment.pyz"
 python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
 ```
 
-On `cases-missing`, follow **Draft the cases** in the experiments reference, including the independent capability cases before the first baseline.
+**Draft the cases** before the first baseline, even when the target ships cases. On `cases-missing`, write the draft at the path in the stop:
 
-## Review before improvement
+1. Have a fresh agent draft cases that a plausible generic answer would fail. Give it only the goal, constraints, representative inputs and redacted failures.
+   Start without chat history or repository access. Withhold the implementation, existing rubrics and reserved cases.
+   If no fresh agent is available within the approved budget, ask for an independent draft or permission to use a fresh session. Do not run a trial.
+2. Ask for realistic requests and observable results. Include a pair in which one constraint changes the correct decision.
+   Name a plausible wrong result and a check that rejects it without rejecting other valid results.
+3. Check the draft against the facts in the stop. Start from `seed_file` when present. Keep seed and regression cases.
+   Put variants in one family. Use independent families to check the same rule in each split. Keep reserved cases and evidence away from the optimizer.
+4. For a result that code can check, test the delivered files or command in the task sandbox. Give each judged case its criteria.
+   Use trusted passing and failing examples to check graders offline. Inspect any command before running it.
+   A plain `validate` checks proofs for the cases in a default run, including journeys.
 
-For any skill, use this path when the user wants improvement. It works with tasks, journeys or both.
-For a baseline-only request, keep the ordinary full measurement unless the user chooses development only.
-Use `/skillz test` on one case while drafting. Fix known missing instructions first, with permission.
-Keep a regression set for rules already met. Search only for fixes you do not know.
-Keep related examples together in a family. Check that independent families exercise the same target rule in each split.
+Optional: use `/skillz test` on a draft case before the offline plan. Fix known missing instructions first, with permission.
 
-Run the plan only after reviewing and trusting the local graders. Match the run's kinds, edit mode, seed and sizing options.
+For improvement, currently use the reviewed plan below. It works with tasks, journeys or both.
+For baseline only, use the ordinary full measurement unless the user chooses development only.
+For an ordinary baseline, rerun the preparation command with the draft in place, then check the cost.
+
+Run the reviewed plan only after you review and trust the local graders. Match the run's kinds, edit mode, seed and sizing options.
 Each command grader must accept a good example and reject a close failure for each evaluated case.
 Check the examples and the expected answer yourself for every `manual_cases` entry. A passing command does not verify a judge.
 Do not weaken a criterion or drop a difficult case to get a review hash.
@@ -49,9 +58,9 @@ Show `preview.development` (two trials per training and validation case) separat
 Neither amount is approved. If `preview.search.status` is not `sized`, show the stop and the minimum candidate count.
 A null `smallest_approval` means a larger budget alone cannot fix it under the ceiling.
 For journeys, check `preview.nomination` before proposing `--nominate-on` (see Experimental nomination below).
-Ask whether a development-only measurement is useful before spending. Never drop cases, reduce repeats or raise a budget without approval.
-Stop if `preview.review_hash` is absent. Repair the examples and repeat the offline plan.
-Set `REVIEW` to that hash after review. Keep it on every call through baseline approval. This is not the case hash.
+If search does not fit, show the development estimate on its own. Never drop cases, reduce repeats or raise a budget without approval.
+Stop if `preview.review_hash` is absent. Resolve the review issues and repeat the offline plan.
+Set `REVIEW` to that hash after review. Keep it through baseline approval. This is not the case hash.
 The review binds the resolved executable and any directly invoked absolute Python script.
 Relative paths in the command, Python script, or executable lookup must stay within the proof directory.
 The review does not bind imports, modules run with `-m`, or other files the grader opens.
@@ -60,17 +69,19 @@ The review does not bind imports, modules run with `-m`, or other files the grad
 python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --reviewed-plan "$REVIEW"
 ```
 
-## Approve and read the baseline
-Write the draft at the path in the stop. Rerun the command.
-On `cases-unapproved`, review the offline `plan` warnings. Do not run an untrusted local check.
+## 2. Check the cost
+
+On `cases-unapproved`, check the offline plan warnings. Do not run an untrusted local check.
 If setup cannot create the starting state under the chosen harness, fix the case and plan again.
-Show the case question, full `case_hash`, and baseline estimate in calls and seconds.
+Show the representative pair, the case question, the full `case_hash`, and the baseline estimate in calls and seconds.
 Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
 Case approval does not lock those files. Use `case_hash`, not the snapshot, for `--approve-cases`.
 Ask one question to approve those cases and that budget together. Wait for the user's answer.
 Set `CASE_HASH` to the approved hash and `BASELINE_CALLS` to the approved call count.
 
-For a reviewed plan:
+## 3. Measure once
+
+Add `--live` only after the combined approval. For a reviewed baseline:
 
 ```bash
 python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live \
@@ -84,14 +95,14 @@ The ordinary baseline scores the seed twice on each scored train, validation, an
 The default run prints the baseline summary, writes `$OUT/report.json`, and exits 0.
 It runs no search, reflection, holdout gate, or replay. Do not run `export` for a baseline-only run.
 Rerunning the default command on a finished baseline prints the saved summary without model calls.
-Use `/skillz test` to check a draft edit against `$OUT/development.json` without another measurement.
+Optional: use `/skillz test` with `$OUT/development.json` to inspect saved development results. It does not measure the draft edit.
 
 Report the family means for the measured splits, the two scores for each case, and the reasons for unmet criteria.
 Show saturated families, `criteria_flags`, `zero_cases`, and calls, seconds, and tokens by role.
 The search checks use both original attempts for each training and validation case. A 0 and a 1 in either order give neither an all-zero warning nor a perfect score.
 A regression with those scores is `partial`. Only regressions that score 1 twice stay out of the search check as protected cases. The report means still include them.
-Quality search stops if any remaining training or validation family averages 0.90 or higher.
-Claim no improvement. The report exposes scored cases to its human reader. The automated proposer does not see holdout cases, scores, or reasons.
+Currently, quality search stops if any remaining training or validation family averages 0.90 or higher. Issue #809 is open on this saturation rule.
+Claim no improvement. Report scores and reasons privately to the user. Do not send holdout cases, scores, or reasons to the optimizer.
 
 For a reviewed run, read `passes.trials` and `passes.next`. Check required behavior on each attempt, not the average.
 Report both counts in `development_reliability`: `passed_trials` out of `trials`, and `passed_every_trial` out of `cases`.
@@ -113,19 +124,19 @@ These counts describe training and validation only. They do not confirm an impro
 Search reuses one saved training result per case and both validation results. If the seed wins, no reviewed holdout runs.
 Otherwise both versions run on the reserved cases before replay. Never reuse exposed results as independent confirmation.
 
-## Search only on request
+## 4. Decide on search
 
 Before recommending search, review a complete example and a close failure for each required decision.
 If a rule is known but missing from the skill, fix the instruction first. Do not pay for search to rediscover it.
 A passing local proof checks the grader, not the agent.
-Keep the same run directory and configuration. Use `--search` when the user requests a candidate patch.
-Each `--search` call takes an objective. `--objective quality` is the default when the contract sets no `min_token_saving`, and it needs a strict gain.
+Keep the same run directory and configuration. When the user requests a patch, get the `--search` estimate without `--live` or budget approval.
+`--objective quality` needs a strict gain. It is the default for reviewed runs and for ordinary runs without `min_token_saving`.
 `--objective tokens` also accepts a tie that saves at least `min_token_saving` of the task tokens. It needs `min_token_saving` in the contract statistics.
 Give the same `--objective` on each `--search` call until the search budget approval. Only that approval records it.
 After the approval, a resume keeps the recorded objective. A different `--objective` stops the resume.
 
 ```bash
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live --search
+python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --search
 ```
 
 The ordinary `--search` call applies these checks before spending. A reviewed run also checks development evidence before sizing.
@@ -133,7 +144,7 @@ The ordinary `--search` call applies these checks before spending. A reviewed ru
 1. On `cases-too-easy`, report the saved baseline. Do not run `export` or claim improvement.
    The token objective skips this check.
    Draft harder cases in a new run directory only when the user asks to optimize. To fix a failing criterion, edit the skill.
-2. On `search-underpowered`, the plan buys fewer than 6 candidates. Show `expected_candidates` and each `search_warnings` entry.
+2. Currently, the plan must buy at least six candidates. On `search-underpowered`, show `expected_candidates` and each `search_warnings` entry.
    When `smallest_approval` holds a number, ask the user to approve that budget. Else report `next`: lower `--repeats`, or draft fewer validation and holdout cases in a new run directory.
 3. On `budget-unapproved`, show the search estimate and any reflection warnings. Include `estimate.reflection.seconds` when it is present.
    Show `estimate.expected_candidates` and the gate `estimate.reserve`. Show `objective_warning` and each `search_warnings` entry when present.
@@ -148,7 +159,7 @@ The ordinary `--search` call applies these checks before spending. A reviewed ru
 - Case count: the search has fewer than 30 eligible train and validation cases. The GEPA FAQ says "Aim for 30-300 examples".
   To search on more cases, draft them in a new run directory.
 
-Set `SEARCH_CALLS` to the approved search call count.
+Set `SEARCH_CALLS` to the approved search call count. Add `--live` only after this separate approval.
 
 ```bash
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live --search \
@@ -176,7 +187,7 @@ By itself this option does not change validation, winner selection or the final 
 
 ## Experimental nomination for confirmation
 
-Normally skillz requires the mean validation gain to exceed twice its standard error.
+Currently, the normal validation rule requires the mean gain to exceed twice its standard error. Issue #810 is open on this rule.
 This is a skillz comparison of paired case means, not a separate margin on every case or a GEPA requirement.
 For an experiment, name a single required criterion with `--search --nominate-on ID`.
 Use the same ID for the same behavior across different scenarios, not for unrelated checks.
@@ -187,6 +198,7 @@ In `plan --multi-pass`, `preview.nomination.required_families` counts distinct t
 It excludes holdouts. A zero means the ID is not required on that side.
 `validation_without_required` counts validation cases without a required journey criterion, including tasks.
 `covered_ids` lists IDs that meet the family and validation requirements below, not observed failures or approved targets.
+It counts where an exact ID is required, not whether the trials tested the behavior. Issue #811 is open on this distinction.
 An empty list rules out nomination, not ordinary search.
 `gaps` gives one reason for each required ID that is in training only (`train-only`), in validation only (`validation-only`),
 or in one validation family (`insufficient independent families`).

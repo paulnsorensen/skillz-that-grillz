@@ -137,3 +137,22 @@ def test_experiments_documents_code_enforced_fixture_and_case_rules() -> None:
                    "does not clear a hidden part"):
         assert phrase in text, phrase
     assert re.search(r"holdout split alone needs (6|six) scored cases", text)
+
+
+def test_experiments_documents_reviewed_run_stops() -> None:
+    text = EXPERIMENTS.read_text()
+    data_codes = {row[0].strip("`") for row in _table(text, "Code | Data on stdout")}
+    error_codes = {row[0].strip("`") for row in _table(text, "Code | Meaning")}
+    assert {"development-incomplete", "tokens-not-ready"} <= data_codes
+    assert {"review-changed", "development-unresolved"} <= error_codes
+
+
+@pytest.mark.ac("gh-756:AC-19")
+def test_experiments_keeps_live_runs_out_of_baseline_approval_instructions() -> None:
+    text = EXPERIMENTS.read_text()
+    # Include the procedure below Questions, where the old command bypassed the approval order.
+    instructions = text.split("| Code | Data on stdout", 1)[0].replace("\\\n", " ")
+    assert not re.search(r"^.*\brun\b.*--live\b", instructions, re.M)
+    asked = _steps(_section(text, "Questions"))
+    assert "baseline" in asked[1] and "cases" in asked[1] and "together" in asked[1]
+    assert "search" in asked[2] and "only when" in asked[2]
