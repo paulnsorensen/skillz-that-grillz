@@ -84,6 +84,7 @@ def test_optional_only_validation_cases_prevent_nomination(
     assert result["required_families"] == {
         name: {"train": 2, "validation": 2} for name in ("handoff", "routing", "consent")}
     assert result["covered_ids"] == []
+    assert result["gaps"] == {}
 
 
 @pytest.mark.ac("gh-811:AC-2")
@@ -131,7 +132,6 @@ def test_gaps_name_the_missing_side_and_stay_stable_across_runs(
     assert second["nomination"] == first["nomination"]
     gaps = mapping(mapping(first["nomination"])["gaps"])
     assert gaps == {"train-only": "train-only", "validation-only": "validation-only"}
-    assert "reserved" not in gaps
 
 
 @pytest.mark.ac("gh-811:AC-5")
@@ -151,7 +151,9 @@ def test_infeasible_design_reports_no_covered_ids(
         case["expected"] = {"must": ["preserve the handoff"], "criteria": [
             {"id": name, "text": f"THE agent SHALL check {name}.", "must": name != "optional"} for name in names]}
     write(draft, cases + tasks(6))
-    result = mapping(_preview(target, draft, capsys)["nomination"])
+    first = _preview(target, draft, capsys)
+    assert _preview(target, draft, capsys) == first
+    result = mapping(first["nomination"])
     assert result["covered_ids"] == []
     assert result["gaps"] == {"alpha": "train-only", "beta": "train-only"}
 
