@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 from typing_extensions import override
-from test_graders import FakeJudge, FakeTask, SandboxedTask, case_and_candidate, contract, harness
+from test_graders import FakeJudge, FakeTask, case_and_candidate, contract, harness
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case
@@ -43,6 +43,13 @@ class Ran(FakeTask):
         cast(dict[str, object], result["answer"])["result_json"] = self.answer
         return result
 
+
+class Gated(Ran):
+    """A task with a sandbox whose command gate passes."""
+
+    def sandbox(self, workspace: Path, argv: list[str]) -> tuple[int, str, str]:
+        del workspace, argv
+        return 0, '{"score": 1}', ""
 
 class Reader(FakeJudge):
     """A judge that marks the criterion unmet when its prompt shows a `git commit` the answer denied."""
@@ -122,11 +129,9 @@ def test_a_holdout_case_gets_the_same_trace_and_the_outcome_row_keeps_none(
 
 def test_recorded_evidence_keeps_no_judge_input_of_an_ordinary_case(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    class Gated(Ran, SandboxedTask):
-        """A task whose command gate passes, so the evaluator asks for the evidence sink."""
-
     retained: list[object] = []
     judge = FakeJudge(4)
+    # A hybrid kind with a passing command gate: only then does the evaluator ask for the evidence sink.
     with record_evidence(lambda payload, _transcript, _steps: retained.append(payload)):
         row = _judged(tmp_path, monkeypatch, Gated(_done("git status")), judge, kind="rewrite")
     assert cast(dict[str, object], row["scores"])["command"] == 1 and row["score"] == 1.0
