@@ -996,6 +996,7 @@ An observation is a gain when the candidate's validation mean is above the best 
 The seed counts as an earlier candidate.
 A proposal that the leakage check or the build rejects gives no gain.
 A candidate that does not complete the validation cases also gives no gain.
+Under `--val-policy subset`, the validation mean and the validation cases of this rule are those of the subset cases.
 An observation is unknown when an evaluation of its candidate fails before the candidate completes the validation cases.
 A host build error stops the run with `proposal-build-failed`, and its proposal also gives an unknown observation.
 A gain sets the streak to 0. Each other known observation adds 1. An unknown observation changes nothing.
