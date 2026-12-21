@@ -240,8 +240,13 @@ def host_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def headroom_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Lift the headroom stop for a test whose fake provider scores every seed case at 1.0 and does not test the stop."""
+    """Lift the headroom and gain stops for a test whose fake provider scores every seed case at 1.0 and does not test them."""
     monkeypatch.setattr(_headroom, "HEADROOM_CEILING", 1.1)
+
+    def no_gain_check(*_args: object) -> None:
+        return None
+
+    monkeypatch.setattr(_headroom, "attainable", no_gain_check)
 
 
 @pytest.fixture

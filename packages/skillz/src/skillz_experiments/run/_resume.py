@@ -13,6 +13,7 @@ from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments.gate import DEFAULT_STATISTICS, Statistics
 from skillz_experiments.harness import CONFIGURED_SELECTIONS, NONO_REMOVED, ClaudeOptions, Configuration, stop_kind
+from skillz_experiments.run._attainable import no_gain_stop
 from skillz_experiments.run._baseline import baseline_finished, too_easy_stop
 from skillz_experiments.run._record_fields import judge_flag, text_field
 from skillz_experiments.run._signals import unscorable_stop
@@ -128,10 +129,12 @@ def refuse_terminated(record: dict[str, object]) -> None:
                    {"next": "start a new run in a new directory", "failure_code": stopped})
 
 
-def refuse_too_easy(record: dict[str, object], out: Path, *, tokens: bool = False) -> None:
-    """Raise the `cases-too-easy` or `cases-unscorable` stop of the headroom pass again from the record. No model call runs.
+def refuse_too_easy(record: dict[str, object], out: Path, *, tokens: bool = False, nominated: bool = False) -> None:
+    """Raise the `cases-too-easy`, `cases-unscorable`, or `cases-gain-unreachable` stop of the headroom pass again from the record.
 
-    With `tokens`, the token objective, a saturated family does not stop the run; an unscorable case still does.
+    No model call runs. With `tokens`, the token objective, a saturated family does not stop the run; an unscorable case still does.
+    A token or `nominated` run skips the gain check: a cheaper tie can promote, and `--nominate-on` replaces on any non-reject verdict.
+    A record without an `attainable` entry skips it too.
 
     The message comes from the recorded headroom block, and the baseline report comes from `report.json` in `out`.
     A run that died before it recorded `failure` still resumes with the same stop.
@@ -144,6 +147,9 @@ def refuse_too_easy(record: dict[str, object], out: Path, *, tokens: bool = Fals
         raise too_easy_stop(record, out)
     if block.get("verdict") == "unscorable":
         raise unscorable_stop(block)
+    reach = block.get("attainable")
+    if not tokens and not nominated and isinstance(reach, dict) and cast(dict[str, object], reach).get("state") == "impossible":
+        raise no_gain_stop(block)
 
 
 def open_lock(out: Path) -> TextIO:
