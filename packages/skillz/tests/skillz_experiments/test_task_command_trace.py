@@ -51,6 +51,7 @@ class Gated(Ran):
         del workspace, argv
         return 0, '{"score": 1}', ""
 
+
 class Reader(FakeJudge):
     """A judge that marks the criterion unmet when its prompt shows a `git commit` the answer denied."""
 
@@ -79,13 +80,20 @@ def _trace(judge: FakeJudge) -> list[dict[str, object]]:
 def test_the_ordinary_judge_prompt_lists_each_command_with_its_exit_code_and_no_output(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     judge = FakeJudge(4)
-    task = Ran(_done("git status", 1, output="PRINTED"), {"type": "item.started"}, "noise",
-               {"type": "item.completed", "item": {"type": "agent_message", "text": "hi"}}, _done("sleep", None))
+    task = Ran(_done("git status", 1, output="PRINTED"),
+               {"type": "item.started", "item": {"type": "command_execution", "command": "only started"}},
+               {"type": "item.completed", "item": {"type": "agent_message", "text": "hi"}}, "noise", _done("sleep", None))
     _ = _judged(tmp_path, monkeypatch, task, judge)
     assert _trace(judge) == [{"command": "cat .agents/skills/echo-skill/SKILL.md", "exit_code": 0},
                              {"command": "git status", "exit_code": 1}, {"command": "sleep", "exit_code": None}]
+    instruction = judge.prompts[0].split("UNTRUSTED DATA (JSON):\n", 1)[0]
+    assert "available completed command records" in instruction
+    assert "A non-zero code reports an error" in instruction
+    assert "A null code means no usable status was recorded" in instruction
+    assert "Neither code alone tells you whether the command failed or was refused" in instruction
+    assert "Absence from the trace does not prove a command was not attempted" in instruction
+    assert "omitted_steps" in instruction and "their output, in order, by turn" not in instruction
     assert "PRINTED" not in judge.prompts[0]
-    assert "each shell command the task tried" in judge.prompts[0] and "their output, in order, by turn" not in judge.prompts[0]
 
 
 @pytest.mark.ac("gh-303:AC-1")

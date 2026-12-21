@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import cast
@@ -83,8 +84,8 @@ def test_shared_fixture_draft_preserves_case_proof_pointer(tmp_path: Path) -> No
     assert bad[0]["pointer"] == "/cases/1/proof/pass"
 
 
-@pytest.mark.ac("gh-657:AC-31")
-def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: Path) -> None:
+def _custom_journey_target(tmp_path: Path) -> Path:
+    """A task kind plus a `custom` journey kind. Journey case j-a-0 has a pass proof that scores 0."""
     target, _ = proof_target(tmp_path)
     contract_file = target / "evals/autoimprove.json"
     contract = cast(dict[str, object], json.loads(contract_file.read_text()))
@@ -108,6 +109,18 @@ def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: 
     (proof_root / "trace").mkdir()
     _ = (proof_root / "output/answer.txt").write_text("bad")
     _ = (proof_root / "trace/events.jsonl").write_text("")
+    return target
+
+
+def _journey_proof_findings(report: dict[str, object]) -> list[dict[str, object]]:
+    return [item for item in cast(list[dict[str, object]], report["findings"])
+            if str(item["code"]).startswith("case-proof-")
+            and str(cast(dict[str, object], item["data"])["case_id"]).startswith("j-")]
+
+
+@pytest.mark.ac("gh-657:AC-31")
+def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: Path) -> None:
+    target = _custom_journey_target(tmp_path)
     code, report = _validate(target, None, "--kind", "custom")
     findings = cast(list[dict[str, object]], report["findings"])
     bad = [item for item in findings if item["code"] == "case-proof-score-mismatch"]
@@ -115,3 +128,29 @@ def test_custom_journey_kind_probes_its_own_trace_and_not_task_proofs(tmp_path: 
     assert cast(dict[str, object], bad[0]["data"])["selected_kind"] == "custom"
     assert not [item for item in findings if item["code"] == "case-proof-missing"
                 and str(cast(dict[str, object], item["data"])["case_id"]).startswith("a-")]
+
+
+@pytest.mark.ac("gh-657:AC-31")
+@pytest.mark.ac("gh-738:AC-1")
+def test_plain_validate_checks_the_pass_proof_of_a_journey_case(tmp_path: Path) -> None:
+    target = _custom_journey_target(tmp_path)
+    # Repair the task proof that `proof_target` breaks, so that the journey proof alone decides the exit code.
+    _ = (target / "evals/proofs/a-1/pass/output/answer.txt").write_text("pass\n")
+    code, report = _validate(target)
+    errors = [item for item in cast(list[dict[str, object]], report["findings"]) if item["severity"] == "error"]
+    assert code == 1 and report["ok"] is False
+    assert [(item["code"], item["pointer"]) for item in errors] == [("case-proof-score-mismatch", "/0/proof/pass")]
+    assert cast(dict[str, object], errors[0]["data"])["selected_kind"] == "custom"
+    missing = {str(cast(dict[str, object], item["data"])["case_id"]) for item in _journey_proof_findings(report)
+               if item["code"] == "case-proof-missing"}
+    assert "j-b-0" in missing and "j-a-0" in missing
+
+
+def test_plain_plan_keeps_the_proof_check_on_the_scored_kinds(tmp_path: Path) -> None:
+    target = _custom_journey_target(tmp_path)
+    _ = (target / "evals/proofs/a-1/pass/output/answer.txt").write_text("pass\n")
+    executable = Path(sys.executable).parent / "skillz-experiment"
+    result = subprocess.run([str(executable), "plan", "--target", str(target)], capture_output=True, text=True, check=False)
+    report = cast(dict[str, object], json.loads(result.stdout))
+    assert result.returncode == 0 and report["ok"] is True
+    assert _journey_proof_findings(report) == []
