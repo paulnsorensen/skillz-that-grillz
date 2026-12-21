@@ -11,6 +11,10 @@ from skillz_experiments.run._plan import VALIDATION_REPEATS
 from skillz_experiments.run._record_fields import criterion_levels, journey_scores, record_outcomes, text_field
 from skillz_experiments.search import scored_runs
 
+TRAIN_ONLY = "train-only"
+VALIDATION_ONLY = "validation-only"
+INSUFFICIENT_FAMILIES = "insufficient independent families"
+
 
 def nomination_preview(visible: Sequence[Case]) -> dict[str, object]:
     """Count independent families per required ID, without consulting scores or holdouts."""
@@ -27,7 +31,17 @@ def nomination_preview(visible: Sequence[Case]) -> dict[str, object]:
     counts = {name: {split: len(group) for split, group in families[name].items()} for name in sorted(families)}
     covered = [name for name, sizes in counts.items()
                if not missing and sizes["train"] and sizes["validation"] >= 2]
-    return {"required_families": counts, "validation_without_required": missing, "covered_ids": covered}
+    gaps = {name: reason for name, sizes in counts.items() if (reason := _gap(sizes)) is not None}
+    return {"required_families": counts, "validation_without_required": missing,
+            "covered_ids": covered, "gaps": gaps}
+
+
+def _gap(sizes: Mapping[str, int]) -> str | None:
+    if not sizes["validation"]:
+        return TRAIN_ONLY
+    if not sizes["train"]:
+        return VALIDATION_ONLY
+    return INSUFFICIENT_FAMILIES if sizes["validation"] == 1 else None
 
 
 def _requires(case: Case | IntakeCase, target: str) -> bool:
