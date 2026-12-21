@@ -188,6 +188,10 @@ It excludes holdouts. A zero means the ID is not required on that side.
 `validation_without_required` counts validation cases without a required journey criterion, including tasks.
 `covered_ids` lists IDs that meet the family and validation requirements below, not observed failures or approved targets.
 An empty list rules out nomination, not ordinary search.
+`gaps` gives one reason for each required ID that is in training only (`train-only`), in validation only (`validation-only`),
+or in one validation family (`insufficient independent families`).
+A gap is a count of families, not proof that a behavior is untested. An ID in a gap cannot be used with `--nominate-on`.
+A validation case without a required criterion empties `covered_ids` by itself and adds no gap. Then an ID can be absent from both `covered_ids` and `gaps`.
 
 - The target must occur in training and at least two validation families. Every validation case must be a journey with required criteria.
 - Before search, the baseline must miss the target on both attempts of a case in each of at least two families.
