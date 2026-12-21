@@ -35,11 +35,13 @@ def score(workspace: Path, argv: tuple[str, ...], path: str) -> float:
     environment = {"PATH": path, "HOME": str(workspace / "home"), "TMPDIR": str(workspace / "tmp"),
                    "LC_ALL": "C.UTF-8"}
     try:
+        _, hard_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+        file_limit = FILE_LIMIT if hard_limit == resource.RLIM_INFINITY else min(FILE_LIMIT, hard_limit)
         process = subprocess.Popen((executable, *argv[1:]), cwd=workspace, env=environment,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    start_new_session=True,
                                    preexec_fn=partial(resource.setrlimit, resource.RLIMIT_FSIZE,
-                                                      (FILE_LIMIT, FILE_LIMIT)))
+                                                      (file_limit, file_limit)))
     except (OSError, subprocess.SubprocessError):
         raise ProofExecutionError("grader executable cannot start") from None
     output = bytearray()

@@ -379,7 +379,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Consequences:** A shared gate can name the case with failed proof.
   A selected case is a case of a kind that the command checks. With no `--kind`, `validate` and `plan --multi-pass` check
   the scored kinds plus every journey kind. A plain `plan` checks the scored kinds only (#738).
-- **Amendment 2026-12-21 (issue #798):** The proof process limits each file it writes to 64 MiB, up from 4 MiB, on every system. The `xcrun` shim behind Apple's stock `python3` rewrites a cache file (`xcrun_db`) of about 4.68 MB when it starts, and the kernel killed such a grader. The limit caps one file and never capped total disk use; no total-size check is added. The 20 s time limit and the 64 KiB stdout limit stay. The owner approved the change. The criteria are in `criteria/gh-798.md`.
+- **Amendment 2026-12-21 (issue #798):** The proof process raises its per-file ceiling from 4 MiB to 64 MiB. A lower inherited hard file-size limit still applies. The `xcrun` shim behind Apple's stock `python3` rewrites a cache file (`xcrun_db`) of about 4.68 MB when it starts, and the kernel killed such a grader. The limit caps one file and never capped total disk use; no total-size check is added. The 20 s time limit and the 64 KiB stdout limit stay. The owner approved the change. The criteria are in `criteria/gh-798.md`.
 
 ### ADR-038: Case proof stays optional  [status: accepted]
 - **Context:** Existing cases have no proof references.

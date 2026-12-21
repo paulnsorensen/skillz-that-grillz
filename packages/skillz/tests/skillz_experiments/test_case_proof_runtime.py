@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import inspect
 import os
+import resource
+import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -523,6 +525,40 @@ def test_grader_write_past_64_mib_is_refused(tmp_path: Path) -> None:
               "except OSError: print(json.dumps({'score': 0}))\n"
               "else: print(json.dumps({'score': 1}))\n")
     assert score(tmp_path, (sys.executable, "-I", "-c", script), os.defpath) == 0
+
+
+@pytest.mark.parametrize(("hard_mib", "expected_mib"), [(4, 4), (128, 64)])
+def test_grader_respects_an_inherited_hard_file_limit(
+        tmp_path: Path, hard_mib: int, expected_mib: int) -> None:
+    runner = """import os, resource, sys
+from pathlib import Path
+from skillz_experiments.proof._execute import score
+workspace, hard, *graders = sys.argv[1:]
+limit = int(hard)
+resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+for grader in graders:
+    print(score(Path(workspace), (sys.executable, "-I", "-c", grader), os.defpath))
+"""
+    hard = hard_mib * 1024 * 1024
+    _, available_hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    if available_hard != resource.RLIM_INFINITY:
+        hard = min(hard, available_hard)
+    expected = min(expected_mib * 1024 * 1024, hard)
+    no_write = ("import json, resource\n"
+                "limits = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
+                f"print(json.dumps({{'score': int(limits == ({expected}, {expected}))}}))\n")
+    oversize_write = ("import errno, json\n"
+                      "try:\n"
+                      "  with open('too-large', 'wb') as stream:\n"
+                      f"    stream.seek({expected})\n"
+                      "    stream.write(b'x')\n"
+                      "except OSError as error: print(json.dumps({'score': int(error.errno == errno.EFBIG)}))\n"
+                      "else: print(json.dumps({'score': 0}))\n")
+    result = subprocess.run(
+        [sys.executable, "-c", runner, str(tmp_path), str(hard), no_write, oversize_write],
+        capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["1.0", "1.0"]
 
 
 @pytest.mark.ac("gh-657:AC-19")
