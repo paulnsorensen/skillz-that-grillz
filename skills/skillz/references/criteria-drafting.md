@@ -26,6 +26,9 @@ The runner stops with `case-criteria-invalid` when a `text` is not EARS or an `i
 ## Write criteria that the run can show
 
 The judge grades only what it sees. It sees the request, the case files, the final answer, the output files, and the reference.
+A judge of an ordinary case also sees shell commands from available completed command records, in event order, with their exit codes but no output.
+A non-zero exit code reports an error, which may include a refusal. A null exit code means no usable status was recorded. Neither value alone distinguishes a failure from a refusal.
+A missing command does not prove that it was never attempted. An `omitted_steps` entry counts records that the trace leaves out and does not show what ran.
 A journey judge also sees the brief and the transcript.
 On the `claude` and `codex` harnesses, it also sees the task trace: the task's messages and tool calls with their output, by turn.
 A `command` harness journey has no trace.

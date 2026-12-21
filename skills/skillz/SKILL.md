@@ -46,9 +46,9 @@ Ask for a target when the mode requires one.
 `audit` never modifies the target. The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
 `references/analytics-ceremony.md` has the details. Skip Usage and the raw-log fallback write no cache.
 
-For `test`, follow `references/development-test.md` instead of the shared protocol. Never start `autoimprove` from `test`.
-For `autoimprove`, use `references/experiments.md` for case authoring. For improvement, start with the reviewed plan for any skill.
-Follow `references/autoimprove-run.md` for approvals, execution, and reports. It replaces the older run procedure and the shared audit protocol.
+For `test`, use `references/development-test.md`, not the shared protocol. Do not start autoimprove.
+For `autoimprove`, use `references/experiments.md` for cases. Improvement currently starts with a reviewed plan.
+Use `references/autoimprove-run.md`, not the shared protocol.
 Before you write or check `evals/evals.json`, `evals/journeys.json`, or `evals/autoimprove.json`, read `references/eval-formats.md`.
 
 ## Shared protocol
@@ -250,12 +250,12 @@ N findings were `<don't know>` or trivial (not shown).
 Read on demand:
 
 - `references/harness-layout.md` — Portability lens fires or `add` (global or repo-local).
-- `references/analytics-ceremony.md` — `audit`, or `improve` without a reusable audit; use `scripts/agent-session-analytics.pyz` (`ingest`, `db-path`, `sql`, `schema`).
+- `references/analytics-ceremony.md` — `audit`, or `improve` without a reusable audit.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
 - `references/offload.md` — `wedge` runs, or `improve` implements an approved offload.
-- `references/fromargs.md` — use `scripts/fromargs.pyz init` to start a Python command or wrap one typed function.
-- `references/wedge-packaging.md` — before an offload wedges a CLI; the builder is `scripts/wedge.pyz`.
+- `references/fromargs.md` — start a Python command or wrap a typed function.
+- `references/wedge-packaging.md` — package an offloaded CLI.
 - `assets/records.py`, `assets/wedge.toml` — a subcommand example and the packaging manifest template.
 - `evals/evals.json` — pressure scenarios; use them when you change the offload procedure.
 - `references/progressive-disclosure.md` — Information hierarchy fires.
@@ -266,9 +266,11 @@ Read on demand:
 - `references/canonical-schema.md` — pack input `schema`; read it when you write or check pack SQL.
 - `references/query-conventions.md` — pack input `conventions`; read it when you write a pack or run its queries.
 - `references/harness-coverage.md` — pack input `coverage`; read it before cross-harness comparisons and in the raw-log fallback.
-- `references/run-analytics.md` — the user wants to watch an `autoimprove` run, asks how it goes or went, or asks why a case scores 0.
+- `references/run-analytics.md` — watch or explain an `autoimprove` run or zero score.
 - `references/calibration.md` — you tag a finding's severity and confidence.
 - `references/experiments.md` — `autoimprove`, or an `audit` that needs a check id.
+- `references/autoimprove-run.md` — run steps.
+- `references/development-test.md` — `test`.
 - `references/criteria-drafting.md` — `autoimprove` case drafting.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks a custom command or role files.

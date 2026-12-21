@@ -35,35 +35,24 @@ It needs no source checkout or runtime package installation.
 
 The optional custom contract is outside these seven concepts. A first run does not need it.
 
+Never ask about keys, tokens, or manifests. The question under `No contract` is separate. Ask it only when the user requests a contract.
+
 ## Questions
 
 Ask the user at most these three questions, in this order.
-Never ask about keys, tokens, or manifests.
-The contract question under `No contract` is outside these three. Ask it only when the user requests a contract.
 
-1. Harness and model: "Which harness and model do you want to use? Use `claude` or `codex`." Skip it when the user already named both.
-2. Case approval: show the `question` text from the `cases-unapproved` stop, and ask the user to approve the listed cases.
-3. Budget approval: show the `estimate` from the `budget-unapproved` stop, and ask the user to approve that many calls.
-   When the stop holds `reflection_warning` or `reflection_time_warning`, show it too.
-   Also show `estimate.reflection.seconds`, the time that the reflection calls need for the editable text.
-   The reflection calls run one at a time. Do not add it to `estimate.seconds`, because that value already holds a flat share for reflection.
+1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
+2. Baseline approval: show the `question`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
+   Ask the user to approve those cases and those baseline calls together.
+3. Search budget approval: ask only when the user requests a search. Show the search `estimate` from `budget-unapproved`.
+   Show any `reflection_warning` or `reflection_time_warning`. Include `estimate.reflection.seconds` when present.
+   Reflection calls run one at a time. Do not add that time to `estimate.seconds`, which already includes an allowance for reflection.
 
 ## Procedure
 
-Set the installed skill path. Run the commands from any directory.
-Put `--out` outside the target skill directory.
-A `--out` directory inside the target skill stops with `out-inside-target` before any model call, at run start and on resume.
-Make it a private directory with `mktemp -d`. The run refuses a directory that other users can enter.
-
-```bash
-SKILLZ=/absolute/path/to/installed/skillz
-OUT=$(mktemp -d)
-HARNESS=(--harness claude)  # Or --harness codex, --harness-config FILE, or --harness command --command ARGV...
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target /path/to/skill --out "$OUT" --model MODEL "${HARNESS[@]}" --live
-```
-
-Pass the same command again after each stop. Add the approval option that the stop names.
-A model call needs `--live`; without it the run stops with `live-required`. The three data stops happen before any model call.
+Follow the run steps listed in `SKILL.md`. This section gives the options and stops.
+Put `--out` outside the target skill directory. Use `mktemp -d` to keep it private.
+A model call needs `--live`. Add it only after the user approves the cases and baseline budget.
 `--harness` accepts `claude`, `codex`, or `command`. The built-in harnesses launch only headless `claude -p` or `codex exec`.
 To run your own command, pass `--harness-config PATH` or `--harness command --command EXECUTABLE --command ARG ...`. Write an argument that starts with `-` as `--command=VALUE`.
 `--harness-config` cannot combine with `--harness` or `--command`; `--command` needs `--harness command`, and `--harness command` needs `--command`. Each misuse stops with the code `usage` before any work.
@@ -176,7 +165,17 @@ These three options apply only to an adapter whose `run options` column in the a
 When the run directory already holds a run, the same command resumes it. A resume needs no `--edit`, `--repeats`, `--seed`, Claude option, or threshold flag.
 A value that you pass on a resume must match the first run. The target skill directory must also match.
 
-Each stop prints one JSON object on stdout and a coded error on stderr.
+`plan --multi-pass` checks the draft offline and gives separate estimates for development and search.
+A successful review gives `preview.review_hash`. If a command grader changes during proof checks, the plan reports a `review-changed` finding in its JSON on stdout.
+It gives no review hash. Resolve the change and repeat the plan before asking for approval.
+On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
+It writes `RUN/development.json` for `/skillz test`. On a resume, any review hash you pass must match the recorded hash.
+`--record-evidence` retains private judge inputs for offline recalculation. Ask permission before adding it to the baseline command.
+`--search --objective journey-progress` uses required levels on training journeys to break score ties. It does not change validation or the final gate.
+`--search --nominate-on ID` can nominate a repair of one required journey criterion for confirmation.
+It requires full validation and the `quality` or `journey-progress` objective.
+
+Each `run` stop in the next table prints one JSON object on stdout and a coded error on stderr.
 Warning lines (`skillz-experiment: warning: ...`) and notes can come before the coded error. The coded error is the last non-empty stderr line.
 Each object holds `stop` (the code) and `message`. The table lists the other fields.
 Map each coded stop to its next step:
@@ -185,18 +184,20 @@ Map each coded stop to its next step:
 |---|---|---|
 | `host-not-ready` | `ok`, `harness`, `checks` (each with `check`, `status`, `detail`, and `fix` on a failure) | Show the user each failed check and its fix. Run again after the fix. No model call ran. |
 | `cases-missing` | `draft` (path), `facts` (skill name, description, files), `seed_file` (the path of `RUN/cases.seed.json`) and `seed_summary` (`cases`, `journeys` (the journey case count), and the case count of each kind and each family; a task case with no family is in no family count; both only when `evals/evals.json` or `evals/journeys.json` exists), `doctor` (the host checks) | Write the case draft. Start from the `seed_file` when it is present. Then run again. |
-| `cases-unapproved` | `question`, `case_hash`, `seed`, `statistics` | Ask question 2. Run again with `--approve-cases HASH`. Keep any threshold flag in the command. |
-| `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | Ask question 3. Run again with `--approve-budget CALLS`. Keep `--approve-cases HASH` and any threshold flag in the command. |
+| `cases-unapproved` | `question`, `case_hash`, `estimate`, `seed`, `statistics` | Show the case question and baseline estimate together. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
+| `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | If only the case hash was approved, show the baseline estimate again and wait for budget approval. For search, ask for separate budget approval. Pass the approved `--approve-budget CALLS` on the next call. |
 | `cases-unscorable` | `next`, and `cases` (each case id, its split, its family, and the cause of the setup fault) | Report each case and its cause. Fix the setup (the gate, the activation, or the capture) in a new run directory. No search call ran. A resume of this run returns the same stop. |
-| `cases-too-easy` | `baseline` with `family_means`, `saturated_families`, `check_retries`, and both scores per case | Report the baseline. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then ask question 2 again. No search call ran. A resume of this run returns the same stop. |
-| `cases-gain-unreachable` | `next`, `attainable` (`state`, `max_gain`, `se_floor`, `required`, `cases`, `repeats`, `families` with each split, seed mean and remaining gain, `assumptions`) | Report each validation family with its seed mean and remaining gain, the best possible gain, twice the noise floor, and the assumptions. Do not call `export`. Do not choose a replacement seed from reserved (holdout) failures. When the user asks to optimize, add or harden validation cases in a new run directory. Then ask question 2 again. No search call ran. A resume returns the same stop. The token objective and `--nominate-on` skip the stop. The run records no `attainable` entry when `min_token_saving` is set, when the baseline verdict is not `ok`, when there are fewer than 2 validation cases, or when a validation case does not have 2 scored seed repeats. |
+| `cases-too-easy` | `baseline` with `family_means`, `saturated_families`, `check_retries`, and both scores per case | Report the baseline. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then ask for combined case and baseline budget approval. No search call ran. A resume of this run returns the same stop. |
+| `cases-gain-unreachable` | `next`, `attainable` (`state`, `max_gain`, `se_floor`, `required`, `cases`, `repeats`, `families` with each split, seed mean and remaining gain, `assumptions`) | Report each validation family with its seed mean and remaining gain, the best possible gain, twice the noise floor, and the assumptions. Do not call `export`. Do not choose a replacement seed from reserved (holdout) failures. When the user asks to optimize, add or harden validation cases in a new run directory. Then ask for combined case and baseline budget approval. No search call ran. A resume returns the same stop. The token objective and `--nominate-on` skip the stop. The run records no `attainable` entry when `min_token_saving` is set, when the baseline verdict is not `ok`, when there are fewer than 2 validation cases, or when a validation case does not have 2 scored seed repeats. |
 | `search-underpowered` | `expected_candidates`, `minimum_candidates` (6), `smallest_approval` (the smallest `--approve-budget` up to 1000 whose plan buys 6 candidates, or `null`), `estimate`, `next`, `statistics`, `objective`, `objective_warning` (only for the token objective with the prose edit mode), `search_warnings` (only when a search is weak) | Report `expected_candidates`. When `smallest_approval` is a number, ask for that search budget. Else lower `--repeats`, or draft fewer validation and holdout cases in a new run directory. No search call ran. The baseline report stays. |
+| `development-incomplete` | `next` (`check-evidence`), `trials`, `failed`, `unknown`, `task_tokens`, `missing_usage`, `min_token_saving`, `confirmation` | Resolve missing or inconsistent development observations before search. No search call ran. |
+| `tokens-not-ready` | The same fields as `development-incomplete` | A reviewed token search needs passing development behavior on both attempts, recorded task usage, and a token saving target. Address the reported `next` step before requesting token search. No search call ran. |
 | `baseline-contract-rejected` | `next`, and optional `detail` | The original skill fails the contract check. Fix the skill or the contract, then start a new run directory. |
 | `baseline-check-timeout` | `next`, and optional `detail` | The contract check of the original skill reached the sandbox time limit twice, before the search or in the holdout gate. Find out why the helper fixture is slow. Then resume the run in the same directory. A resume retries the check. |
 | `winner-check-timeout` | `next`, and optional `detail` | The contract check of the winner reached the sandbox time limit twice in the holdout gate or the replay. Find out why the helper fixture is slow. Then resume the run in the same directory. A resume retries the check. |
 | `preflight-timeout` | `next`, and optional `detail` | A model call in the live preflight exceeded its per-call timeout. The timed-out preflight records no result, and the run stays in its phase. Resume the run in the same directory. A resume repeats the preflight. |
 | `gate-budget-exhausted` | `next` | The holdout gate cannot finish within the approved calls. Start a new run directory. |
-| `live-required` | `next` | The run needs a model call and `--live` is missing. Run again with `--live`. |
+| `live-required` | `next` | The run needs a model call and `--live` is missing. Add it only after the user approves the current stage. |
 | `run-in-progress` | `next` | Another run holds the run directory. Wait for it to finish, then run again. |
 | `run-terminated` | `next`, `failure_code` | After `isolation-failed`, start a new run directory. After `credential-changed`, report the reason and recorded calls if known. The interrupted run is diagnostic only. Check provider charges and log in again before starting a new run directory. |
 | `run-record-tampered` | Only `stop` and `message` | The budget in `run.json` differs from the plan that the frozen cases give, the `phase` is unknown, or the `statistics` are malformed. A frozen file is changed or missing, a fixed file name is bad, an editable name is not a seed file, or the `layers` or `own_targets` record is malformed. Start a new run directory. |
@@ -218,6 +219,8 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `codex-version-unsupported` | The Codex CLI is older than 0.154.0, or its `--version` output is unparsable. No model call ran. | Install Codex 0.154.0 or newer, then run again. |
 | `environment-differs` | A resume runs on a different Codex version, or the runtime environment differs from the frozen record. The message names the changed key. No model call ran. | Restore the recorded version or start a new run. |
 | `usage` | `--harness-config`, `--harness`, and `--command` conflict. The message names the conflict. | Fix the options, then run again. |
+| `review-changed` | On `run`, a grader could not be verified, or the inputs no longer match the reviewed plan. | Repeat `plan --multi-pass` and review the controls again. If a grader differs from the one recorded on an existing run, start a new reviewed run directory. |
+| `development-unresolved` | A reviewed baseline has a started attempt with no recorded result. | Check provider charges before approving a new run. The runner does not retry these attempts automatically. |
 | `budget-cap-exceeded` | On a run without a journey case, `--approve-budget` is above 1000 calls. | Approve 1000 calls or fewer, or lower `--repeats` or the holdout size. Then run again with `--approve-budget CALLS`. |
 | `candidate-name-taken` | The candidate skill name matches a Claude Code command or another loaded skill. A contract companion name can also match one. The init event then cannot show that the candidate loaded. No model call ran. | Rename the skill or the companion, then start a new run directory. |
 | `evals-unreadable` | `evals/evals.json` or `evals/journeys.json` is a symlink, too large, or malformed. An entry can also have an unknown `kind`, a duplicate case id (also across the two files), assertions on a trigger or near-miss, or a string `expected_skill` with no `kind` (the message says to set `kind`). At the `cases-missing` stop, an entry can also list a fixture that is unsafe, missing, empty, too large, or not UTF-8 text, or the seed can be too large. The message names the problem. | Fix the eval file or the fixture, set `kind` on an ambiguous entry, then run again. |
@@ -437,6 +440,7 @@ The gate checks ordered receipts. Edit two constants in `evals/gates/journey.py`
   Do not let `TERMINAL` match the step of the last receipt, or that receipt never counts. A `Matcher` with no `tool`, `input`, or `text` matches every step.
 
 The receipts must appear in order. Other steps may sit between them. Each receipt needs its own step, so one chained command satisfies only one receipt. A receipt that is missing scores 0 with `receipt-missing:<name>`. The gate reports only the first one.
+The receipts do not prove that one step ended before the next step started. See `Journeys` for a required order.
 An `input` or `text` that is not a valid regex scores 0 with `receipt-invalid:<name>` on every trace. The gate checks the patterns before it reads the trace.
 The gate also prints each failure to stderr. The run shows stderr as the gate diagnostic, so the report and the search feedback name the receipt.
 The gate turns each Claude or Codex event into steps with `tool`, `input`, and `text`. `input` is the Bash command, the edited path, or the sorted JSON of the tool input.
@@ -1336,9 +1340,25 @@ Otherwise the judge sees the request, the brief, the transcript, the output file
 On the `claude` and `codex` harnesses, the `trace` field lists the task's messages and tool calls in order, each with its `turn`.
 A tool call shows its input, its output, and whether it failed; a Codex command also shows its `exit_code` and a file change shows its diff.
 The judge counts a step as done only when the trace, the transcript, or the output files show it. A claim in a reply is not evidence.
+The trace shows the request position of a Claude step and the completion position of a Codex step.
+A step whose order the events do not prove has an `order` field.
+The value `overlap` means its span meets another step. The value `unknown` means a Codex item has no matching `item/started` event in its turn.
+A Claude call with no result, or with an ambiguous one, stays open to the end of the stream, so each later step has `overlap`.
+Each step inside an open call has `overlap` too. For example, each step of a subagent runs inside its `Agent` call.
+Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in the command gate. The gate reads the raw events in `trace/events.jsonl`; the judge cannot prove that order from the trace.
+The scaffold receipts do not prove that order. They compare the request positions of Claude steps and the completion positions of Codex steps, so two calls that overlap can pass.
+For such an order, add a check to the gate file. The check compares the event where the first step ends with the event where the second step starts.
 The runner redacts credentials in the trace. It keeps the first 1000 and the last 3000 characters of a longer value.
-Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`.
+Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`. The judge treats an order check that depends on the omitted steps as unsupported.
 The simulator never sees the trace. A `command` harness journey has no trace.
+
+The judge of an ordinary case (`judge` or `hybrid`, no journey) gets a `trace` field with the shell commands from available completed command records, in event order.
+The trace includes skill-load commands and lists only the command and its `exit_code`, not its output.
+A non-zero `exit_code` reports an error, which may include a refusal. A null `exit_code` means no usable status was recorded.
+Neither value alone distinguishes a failure from a refusal. A missing command does not prove that no attempt occurred, and a claim in the answer is not evidence.
+The list is redacted and bounded like a journey trace. A holdout case gets the same list.
+An `omitted_steps` entry counts records left out of the trace. It does not show which commands ran or did not run. A saved outcome does not keep the list.
+The command trace and its judge instruction change `scoring_digest`, so a saved run from an earlier engine is not comparable with a new one.
 
 The `simulator` role answers from the brief with `{reply, done}`.
 It uses the judge role unless the harness configuration sets it.
