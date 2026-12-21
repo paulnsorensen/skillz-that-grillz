@@ -1,6 +1,8 @@
 # Check a development case
 
 Use this procedure for `/skillz test <skill directory>`. Do not start a run, change files or invoke the audit protocol.
+In autoimprove, optionally check a draft case before the offline plan for a reviewed baseline.
+After a reviewed baseline, you can also inspect its saved development results without measuring again.
 Ask for the draft path and a development case ID or the private directory of a completed baseline.
 Never choose a reserved confirmation case. Use the same `--kind` as the planned measurement.
 
