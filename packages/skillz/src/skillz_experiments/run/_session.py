@@ -21,8 +21,9 @@ from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._open import freeze_compatibility, freeze_identities, frozen_inputs, open_budget
 from skillz_experiments.run._outcomes import failed_outcome, is_failed, search_counts
 from skillz_experiments.run._record_fields import (
-    PHASES, POST_GATE_PHASES, differences, field, int_field, judge_flag, number_field, phase, record_outcomes, text_field,
+    PHASES, POST_GATE_PHASES, differences, field, judge_flag, number_field, phase, record_outcomes, text_field,
 )
+from skillz_experiments.run._prior_counts import PriorCounts
 from skillz_experiments.run._plan import VALIDATION_REPEATS
 from skillz_experiments.run._ports import PatchApplier
 from skillz_experiments.run._replay_phase import run_replay
@@ -62,8 +63,7 @@ class Session:
         freeze_identities(self.record, self.seed, model, configuration, judged, self.contract)
         freeze_compatibility(self.record, self.cases, self.contract, configuration)
         self.budget = open_budget(self.record, self.cases, self.contract, self.sizing)
-        budget = mapping(field(self.record, "budget"))
-        self._prior_calls = int_field(budget, "prior_calls") if "prior_calls" in budget else 0
+        self._prior = PriorCounts(self.record)
         self.faults = FaultLatch(self.lock)
         self._search_cases = {case.identifier: case for case in self.cases if case.split != "holdout"}
         self._checks = CheckMemo()
@@ -102,10 +102,7 @@ class Session:
     def checkpoint(self) -> None:
         with self.lock:
             spent = self.budget.snapshot()
-            self.record["calls"] = self._prior_calls + spent.calls
-            self.record["retries"] = spent.retries
-            self.record["calls_by_role"] = dict(sorted(spent.calls_by_role.items()))
-            self.record["seconds_by_role"] = {role: round(seconds, 3) for role, seconds in sorted(spent.seconds_by_role.items())}
+            self._prior.write(self.record, spent, self._checks.retries)
             self.record["leakage_rejected"] = {rule: sorted(keys)
                                                for rule, keys in sorted(self._searching.leak_rejections.items())}
             write(self.out / "run.json", self.record)
