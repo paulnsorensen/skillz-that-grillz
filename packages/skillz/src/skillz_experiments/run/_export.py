@@ -128,7 +128,7 @@ def summary(record: dict[str, object], out: Path | None = None) -> dict[str, obj
     `baseline_finished` tells a run that stopped after its baseline from a completed run.
     A completed run with `out` also carries `claims`: the runner, export, and improvement claims, each with its own status.
     """
-    keys = ("schema_version", "phase", "calls", "retries", "calls_by_role", "seconds_by_role", "model", "adapter", "edit",
+    keys = ("schema_version", "phase", "calls", "retries", "check_retries", "calls_by_role", "seconds_by_role", "model", "adapter", "edit",
             "codex_version", "harness", "judge",
             "gate", "search", "replay", "estimate", "contract_hash", "contract_source", "claude_options", "compatibility",
             "statistics", "headroom", "budget")

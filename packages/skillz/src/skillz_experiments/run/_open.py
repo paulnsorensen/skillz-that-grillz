@@ -182,14 +182,14 @@ def open_budget(record: dict[str, object], cases: list[Case], contract: Contract
     budget = mapping(field(record, "budget"))
     sandbox_seconds = verify_budget(record, cases, contract, sizing, budget)
     total = int_field(record, "calls")
-    prior = int_field(budget, "prior_calls") if "prior_calls" in budget else 0
+    prior = int_field(budget, "prior_calls", 0)
     if prior > total:
         raise Stop("run-record-tampered", "the baseline call count exceeds the total; create a new run", {})
     calls = total - prior
     by_role = ({role: int(count) for role, count in count_map(record.get("calls_by_role")).items()}
                if "calls_by_role" in record else {"unattributed": total} if total else {})
     seconds_by_role = count_map(record.get("seconds_by_role"))
-    retries = int_field(record, "retries") if "retries" in record else 0
+    retries = int_field(record, "retries", 0)
     call_seconds = SECONDS_PER_CALL + sandbox_seconds
     wall = time.time() - number_field(record, "started")
     if not -CLOCK_TOLERANCE <= wall < math.inf:
@@ -213,7 +213,7 @@ def open_budget(record: dict[str, object], cases: list[Case], contract: Contract
 
 def _cap(budget: dict[str, object]) -> int:
     """Return the raised call cap that the run recorded, or 0 for the standard cap."""
-    cap = int_field(budget, "cap") if "cap" in budget else 0
+    cap = int_field(budget, "cap", 0)
     if cap != 0 and not APPROVED_CALLS < cap <= JOURNEY_CALLS:
         raise Stop("run-record-tampered", "the recorded budget cap lies outside the raised call cap range; create a new run", {})
     return cap
