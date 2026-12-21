@@ -179,10 +179,15 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-757](./gh-757.md) — gh-757: the search objective and the candidate floor
 - [gh-770](./gh-770.md) — gh-770: the margin of the cheaper tie in a token search
 - [gh-771](./gh-771.md) — gh-771: warn about the editable share, saturated families, and a small case set before the search
+- [gh-794](./gh-794.md) — Codex code-mode tool sites
 - [gh-798](./gh-798.md) — gh-798: raise the grader file-size limit to 64 MiB
+- [gh-808](./gh-808.md) — gh-808: use both baseline trials for search checks
+- [gh-811](./gh-811.md) — gh-811: preview required journey criteria across development families
 - [gh-814](./gh-814.md) — gh-814: distinguish progress on required journey checks from acceptance
+- [gh-815](./gh-815.md) — gh-815: explain Claude login stops without retrying the run
 - [gh-818](./gh-818.md) — gh-818: check a development case before a run
 - [gh-819](./gh-819.md) — gh-819: compare a draft with the original development trials
+- [gh-820](./gh-820.md) — gh-820: Keep invocation arguments out of the Portability warning
 - [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
@@ -194,6 +199,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [skillz-quality-then-tokens](./skillz-quality-then-tokens.md) — skillz-quality-then-tokens: a search spends its first phase on quality and its second on tokens
 - [skillz-search-free-repeats](./skillz-search-free-repeats.md) — skillz-search-free-repeats: free repeats and skipped minibatches do not end the search
 - [skillz-search-token-tie](./skillz-search-token-tie.md) — skillz-search-token-tie: a token-rule search can find a cheaper candidate on saturated cases
+- [skillz-test-files-uncounted](./skillz-test-files-uncounted.md) — skillz-test-files-uncounted: test files of a skill do not count against the package limit
 - [skillz-wedge-first-class](./skillz-wedge-first-class.md) — skillz-wedge-first-class: wedge first-class in autoimprove
 - [validation-harness-neutral](./validation-harness-neutral.md) — validation-harness-neutral: skill validation names no default host
 - [wedge-site-layer-cache](./wedge-site-layer-cache.md) — wedge-site-layer-cache: reuse a verified site layer instead of a fresh install on every build
