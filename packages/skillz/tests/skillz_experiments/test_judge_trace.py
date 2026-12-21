@@ -40,8 +40,9 @@ def test_claude_steps_list_messages_and_tool_calls_with_their_output_by_turn() -
     assert claude_steps(events) == [
         {"turn": 1, "text": "Contract: A-D"},
         {"turn": 1, "tool": "Bash", "input": {"command": "python3 -m unittest"}, "output": "Ran 4 tests\nOK", "error": False},
-        {"turn": 2, "tool": "Write", "input": {"file_path": "a.py", "content": "x"}, "output": "denied", "error": True},
-        {"turn": 2, "tool": "Agent", "input": {"prompt": "review"}, "output": None, "error": None}]
+        {"turn": 2, "tool": "Write", "input": {"file_path": "a.py", "content": "x"}, "output": "denied", "error": True,
+         "order": "overlap"},
+        {"turn": 2, "tool": "Agent", "input": {"prompt": "review"}, "output": None, "error": None, "order": "overlap"}]
 
 
 def _item(turn: str, item: dict[str, object]) -> dict[str, object]:
@@ -67,17 +68,19 @@ def test_codex_steps_list_the_completed_items_of_each_turn() -> None:
         _item("b", {"no": "type"}),
         {"method": "item/completed", "params": {"turnId": "b", "item": "not an object"}},
         {"method": "turn/completed", "params": {"turnId": "b"}}, {"method": "warning", "params": "text"}]
+    unknown = {"order": "unknown"}
     assert codex_steps(events) == [
         {"turn": 1, "tool": "shell", "input": {"command": "just build"}, "output": "all checks passed", "error": False,
-         "exit_code": 0},
-        {"turn": 1, "text": "Which value?"},
+         "exit_code": 0, **unknown},
+        {"turn": 1, "text": "Which value?", **unknown},
         {"turn": 2, "tool": "file_change", "input": {"changes": [{"path": "a.py", "diff": "+x"}]}, "output": None,
-         "error": False},
-        {"turn": 2, "tool": "shell", "input": {"command": "false"}, "output": "", "error": True, "exit_code": 1},
-        {"turn": 2, "tool": "shell", "input": {"command": "sleep"}, "output": None, "error": None, "exit_code": None},
-        {"turn": 2, "tool": "mcp:docs/get", "input": {"q": 1}, "output": "r", "error": False},
+         "error": False, **unknown},
+        {"turn": 2, "tool": "shell", "input": {"command": "false"}, "output": "", "error": True, "exit_code": 1, **unknown},
+        {"turn": 2, "tool": "shell", "input": {"command": "sleep"}, "output": None, "error": None, "exit_code": None,
+         **unknown},
+        {"turn": 2, "tool": "mcp:docs/get", "input": {"q": 1}, "output": "r", "error": False, **unknown},
         {"turn": 2, "tool": "collabAgentToolCall", "input": {"tool": "spawnAgent", "status": "failed"}, "output": None,
-         "error": True}]
+         "error": True, **unknown}]
     assert (journey_steps("claude"), journey_steps("codex"), journey_steps("command")) == (claude_steps, codex_steps, None)
 
 

@@ -258,7 +258,7 @@ def test_a_codex_journey_judge_sees_the_commands_and_their_output_by_turn(
     trace = cast(list[dict[str, object]], json.loads(judged.partition("\nUNTRUSTED DATA (JSON):\n")[2])["trace"])
     runs = [(step["turn"], step["output"]) for step in trace if "skillz-experiment.pyz run" in json.dumps(step.get("input"))]
     assert runs[-1] == (2, "done") and [turn for turn, _ in runs] == [1, 1, 2]
-    assert {"turn": 1, "text": f"Approve {'ab' * 32}?"} in trace
+    assert {"turn": 1, "text": f"Approve {'ab' * 32}?", "order": "unknown"} in trace
 
 
 @pytest.mark.usefixtures("host_login")
