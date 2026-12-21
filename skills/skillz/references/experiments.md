@@ -1316,8 +1316,12 @@ Otherwise the judge sees the request, the brief, the transcript, the output file
 On the `claude` and `codex` harnesses, the `trace` field lists the task's messages and tool calls in order, each with its `turn`.
 A tool call shows its input, its output, and whether it failed; a Codex command also shows its `exit_code` and a file change shows its diff.
 The judge counts a step as done only when the trace, the transcript, or the output files show it. A claim in a reply is not evidence.
+The trace shows the request position of a Claude step and the completion position of a Codex step.
+A step whose order the events do not prove has an `order` field.
+The value `overlap` means its span meets another step. The value `unknown` means a Codex item has no `item/started` event.
+Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in the command gate. The gate reads the raw events in `trace/events.jsonl`; the judge cannot prove that order from the trace.
 The runner redacts credentials in the trace. It keeps the first 1000 and the last 3000 characters of a longer value.
-Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`.
+Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`. The judge treats an order check that depends on the omitted steps as unsupported.
 The simulator never sees the trace. A `command` harness journey has no trace.
 
 The `simulator` role answers from the brief with `{reply, done}`.
