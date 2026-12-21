@@ -76,7 +76,10 @@ If setup cannot create the starting state under the chosen harness, fix the case
 Show the representative pair, the case question, the full `case_hash`, and the baseline estimate in calls and seconds.
 Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
 Case approval does not lock those files. Use `case_hash`, not the snapshot, for `--approve-cases`.
-Ask one question to approve those cases and that budget together. Wait for the user's answer.
+Ask one question to approve those cases and that budget together.
+If search does not fit, use that same question to ask whether to measure training and validation only.
+Explain that this measurement cannot produce a patch or confirm improvement.
+Wait for clear approval of the cases, scope, and budget before spending.
 Set `CASE_HASH` to the approved hash and `BASELINE_CALLS` to the approved call count.
 
 ## 3. Measure once
@@ -205,6 +208,9 @@ or in one validation family (`insufficient independent families`).
 A gap is a count of families, not proof that a behavior is untested. An ID in a gap cannot be used with `--nominate-on`.
 A validation case without a required criterion empties `covered_ids` by itself and adds no gap. Then an ID can be absent from both `covered_ids` and `gaps`.
 
+Issue #747 is open on a separate question: how much room to improve the split leaves.
+The current `cases-gain-unreachable` stop already blocks a quality search when the best possible validation gain cannot clear the seed noise floor.
+
 - The target must occur in training and at least two validation families. Every validation case must be a journey with required criteria.
 - Before search, the baseline must miss the target on both attempts of a case in each of at least two families.
 - A repair must fully conform on both attempts of those cases in at least two families. Sibling cases do not count twice.
@@ -222,13 +228,14 @@ Keep quality and token approvals separate. A reviewed run defaults to quality an
 2. If the reviewed baseline meets the requirements twice and records usage, request `--search --objective tokens` in the **same** directory only if no search was approved there. This needs `min_token_saving`.
 3. After an approved quality search, check `claims.apply` if there is a patch. Ask for permission and apply the patch only if approved. Then measure the target in a new reviewed directory, even if there was no patch. Use fresh confirmation cases if the earlier ones informed the edit.
 
-For the ordinary, unreviewed two-pass procedure, the second pass starts in a new directory:
+For the ordinary, unreviewed two-pass procedure, start the second pass in a new directory without `--live`:
 
 ```bash
 OUT_TOKENS=$(mktemp -d)
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT_TOKENS" --model "$MODEL" "${HARNESS[@]}" --live \
-  --search --objective tokens
+python3 "$RUNNER" run --target "$TARGET" --out "$OUT_TOKENS" --model "$MODEL" "${HARNESS[@]}" --search --objective tokens
 ```
+
+Use the same baseline and separate search approval steps above. Keep `OUT_TOKENS` and the token objective on those calls.
 
 Do not pass `--edit prose` to the token pass. It permits Markdown edits only.
 The token objective skips `cases-too-easy`. Keep the `claims.apply` and user-approval checks for any patch that exists.

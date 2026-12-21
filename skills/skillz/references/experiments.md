@@ -165,15 +165,17 @@ These three options apply only to an adapter whose `run options` column in the a
 When the run directory already holds a run, the same command resumes it. A resume needs no `--edit`, `--repeats`, `--seed`, Claude option, or threshold flag.
 A value that you pass on a resume must match the first run. The target skill directory must also match.
 
-`plan --multi-pass` checks the draft offline and gives separate estimates for development and search. A successful review gives `preview.review_hash`.
-On a new run, `--reviewed-plan HASH` takes that hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
+`plan --multi-pass` checks the draft offline and gives separate estimates for development and search.
+A successful review gives `preview.review_hash`. If a command grader changes during proof checks, the plan reports a `review-changed` finding in its JSON on stdout.
+It gives no review hash. Resolve the change and repeat the plan before asking for approval.
+On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
 It writes `RUN/development.json` for `/skillz test`. On a resume, any review hash you pass must match the recorded hash.
 `--record-evidence` retains private judge inputs for offline recalculation. Ask permission before adding it to the baseline command.
 `--search --objective journey-progress` uses required levels on training journeys to break score ties. It does not change validation or the final gate.
 `--search --nominate-on ID` can nominate a repair of one required journey criterion for confirmation.
 It requires full validation and the `quality` or `journey-progress` objective.
 
-Each stop prints one JSON object on stdout and a coded error on stderr.
+Each `run` stop in the next table prints one JSON object on stdout and a coded error on stderr.
 Warning lines (`skillz-experiment: warning: ...`) and notes can come before the coded error. The coded error is the last non-empty stderr line.
 Each object holds `stop` (the code) and `message`. The table lists the other fields.
 Map each coded stop to its next step:
@@ -195,7 +197,7 @@ Map each coded stop to its next step:
 | `winner-check-timeout` | `next`, and optional `detail` | The contract check of the winner reached the sandbox time limit twice in the holdout gate or the replay. Find out why the helper fixture is slow. Then resume the run in the same directory. A resume retries the check. |
 | `preflight-timeout` | `next`, and optional `detail` | A model call in the live preflight exceeded its per-call timeout. The timed-out preflight records no result, and the run stays in its phase. Resume the run in the same directory. A resume repeats the preflight. |
 | `gate-budget-exhausted` | `next` | The holdout gate cannot finish within the approved calls. Start a new run directory. |
-| `live-required` | `next` | The run needs a model call and `--live` is missing. Run again with `--live`. |
+| `live-required` | `next` | The run needs a model call and `--live` is missing. Add it only after the user approves the current stage. |
 | `run-in-progress` | `next` | Another run holds the run directory. Wait for it to finish, then run again. |
 | `run-terminated` | `next`, `failure_code` | After `isolation-failed`, start a new run directory. After `credential-changed`, report the reason and recorded calls if known. The interrupted run is diagnostic only. Check provider charges and log in again before starting a new run directory. |
 | `run-record-tampered` | Only `stop` and `message` | The budget in `run.json` differs from the plan that the frozen cases give, the `phase` is unknown, or the `statistics` are malformed. A frozen file is changed or missing, a fixed file name is bad, an editable name is not a seed file, or the `layers` or `own_targets` record is malformed. Start a new run directory. |
@@ -217,7 +219,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `codex-version-unsupported` | The Codex CLI is older than 0.154.0, or its `--version` output is unparsable. No model call ran. | Install Codex 0.154.0 or newer, then run again. |
 | `environment-differs` | A resume runs on a different Codex version, or the runtime environment differs from the frozen record. The message names the changed key. No model call ran. | Restore the recorded version or start a new run. |
 | `usage` | `--harness-config`, `--harness`, and `--command` conflict. The message names the conflict. | Fix the options, then run again. |
-| `review-changed` | The cases, split, contract, graders, or examples differ from the reviewed plan. The runner can also fail to verify a grader or see it change during proof checks. | Repeat `plan --multi-pass` and review the controls again. If a grader differs after the run began, start a new reviewed run directory. |
+| `review-changed` | On `run`, a grader could not be verified, or the inputs no longer match the reviewed plan. | Repeat `plan --multi-pass` and review the controls again. If a grader differs from the one recorded on an existing run, start a new reviewed run directory. |
 | `development-unresolved` | A reviewed baseline has a started attempt with no recorded result. | Check provider charges before approving a new run. The runner does not retry these attempts automatically. |
 | `budget-cap-exceeded` | On a run without a journey case, `--approve-budget` is above 1000 calls. | Approve 1000 calls or fewer, or lower `--repeats` or the holdout size. Then run again with `--approve-budget CALLS`. |
 | `candidate-name-taken` | The candidate skill name matches a Claude Code command or another loaded skill. A contract companion name can also match one. The init event then cannot show that the candidate loaded. No model call ran. | Rename the skill or the companion, then start a new run directory. |
