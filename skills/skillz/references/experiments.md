@@ -996,6 +996,7 @@ An observation is a gain when the candidate's validation mean is above the best 
 The seed counts as an earlier candidate.
 A proposal that the leakage check or the build rejects gives no gain.
 A candidate that does not complete the validation cases also gives no gain.
+Under `--val-policy subset`, the validation mean and the validation cases of this rule are those of the subset cases.
 An observation is unknown when an evaluation of its candidate fails before the candidate completes the validation cases.
 A host build error stops the run with `proposal-build-failed`, and its proposal also gives an unknown observation.
 A gain sets the streak to 0. Each other known observation adds 1. An unknown observation changes nothing.
@@ -1024,6 +1025,8 @@ The runner reserves remaining-case calls for each proposal before more search ca
 After search, it screens proposals in order against the fully validated incumbent's mean on that subset.
 A tie qualifies. A qualifying proposal scores remaining validation cases twice before the existing two-SE promotion check.
 An incomplete proposal cannot win. Planning, estimates, and full headroom remain based on full validation.
+The stall rule judges the same subset cases as the policy: a proposal that gains on the subset is progress.
+The search allowance differs between the policies: `subset` also holds back call room for the finalists.
 The policy freezes in `run.json`. An explicit changed policy on resume stops with `run-config-differs`.
 
 The controlled `Search` provider runs without paid model calls. The command is
@@ -1034,14 +1037,15 @@ Metric calls count actual `Search` provider calls on train and validation cases,
 
 | seed | full calls | full winner | subset calls | subset winner | calls saved | agreement |
 | --- | ---: | --- | ---: | --- | ---: | --- |
-| 0 | 86 | S | 62 | S | 24 | yes |
-| 1 | 84 | S | 62 | S | 22 | yes |
-| 2 | 108 | S | 60 | S | 48 | yes |
-| 3 | 95 | S | 68 | S | 27 | yes |
-| 4 | 68 | S | 70 | S | -2 | yes |
-| total | 441 | | 322 | | 119 | 5/5 |
+| 0 | 41 | S | 41 | S | 0 | yes |
+| 1 | 46 | S | 47 | S | -1 | yes |
+| 2 | 36 | S | 36 | S | 0 | yes |
+| 3 | 55 | S | 37 | S | 18 | yes |
+| 4 | 48 | S | 37 | S | 11 | yes |
+| total | 226 | | 198 | | 28 | 5/5 |
 
-The measured saving is 119/441, or 26.98%. It is below the 30% default-change threshold.
+The table holds the counts that the five seed tests pin, measured with the stall rule on the subset cases (#737).
+The measured saving is 28/226, or 12.39%. It is below the 30% default-change threshold.
 The default stays `full`; C8 is the next candidate to study, not part of this change.
 
 ### Exploration
