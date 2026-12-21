@@ -117,7 +117,7 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
 | `audit <path>` | Scores a skill or sub-agent file against the rubric and reports calibrated findings. It never modifies the target. |
 | `wedge <path>` | Finds fixed computation, writes a behavior contract for each candidate, and builds the ones that you select as `fromargs` CLIs. |
 | `test <path>` | [Checks a development case](skills/skillz/references/development-test.md) or compares it with recorded trials. No model call or search. |
-| `autoimprove <path>` | Measures a baseline. For improvement, [review cases and measure development first](skills/skillz/references/autoimprove-run.md). Only a separate search can produce a private patch. Also accepts `experiment`. |
+| `autoimprove <path>` | Measures a baseline. For improvement, currently [review cases and measure development first](skills/skillz/references/autoimprove-run.md). Only a separate search can produce a private patch. Also accepts `experiment`. |
 
 ## Requirements
 
