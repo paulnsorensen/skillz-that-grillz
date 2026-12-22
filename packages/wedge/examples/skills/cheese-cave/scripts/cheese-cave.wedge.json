@@ -1,8 +1,8 @@
 {
-  "asset": "cheese-cave-abced22e523c.pyz",
-  "content_sha256": "abced22e523c34e25d05e77c802d1ac82ae4f263728bbd9581c387e22666007c",
+  "asset": "cheese-cave-8eef743203b8.pyz",
+  "content_sha256": "8eef743203b830914bb5bc9ee574e03f4627b5a4ef91e7fe6dada33135ef571d",
   "format": 10,
-  "key": "a2789ff18a496adfe60428adf533855a10b5712cf6b40d2a288092db866955d8",
+  "key": "d2dcafa95534ad5f5846014ddb8e50b8cbc3fef132534904be4e3d36ed23a45f",
   "name": "cheese-cave",
   "release": "wedge",
   "repo": "paulnsorensen/skillz-that-grillz"
