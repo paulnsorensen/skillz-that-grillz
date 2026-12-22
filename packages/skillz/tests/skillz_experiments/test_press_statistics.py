@@ -34,9 +34,10 @@ def _document(**extra: object) -> dict[str, object]:
             "kinds": {"echo": {"grader": "exact-json"}}, "editable": [], **extra}
 
 
-@final
 class _Provider(FakeRunProvider):
-    """A fake provider. The seed scores 0 and a proposal that says `improved` scores 1."""
+    """A fake provider. The seed scores 0 and a proposal that says `improved` scores `improved`."""
+
+    improved: float = 1.0
 
     def __init__(self, _model: str, _budget: Budget, _checkpoint: Callable[[], None]) -> None:
         super().__init__()
@@ -44,14 +45,21 @@ class _Provider(FakeRunProvider):
     def evaluate(self, candidate: Candidate, case: Case, *, holdout: bool = False,
                  checks: object = None) -> dict[str, object]:
         del holdout, checks
-        return {"score": float("improved" in candidate.files["SKILL.md"]), "candidate_hash": candidate.identity,
-                "case_hash": case.identifier}
+        score = self.improved if "improved" in candidate.files["SKILL.md"] else 0.0
+        return {"score": score, "candidate_hash": candidate.identity, "case_hash": case.identifier}
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
                *, holdout: bool = False, schema: dict[str, object] | None = None) -> dict[str, object]:
         del prompt, candidate, case, holdout
         assert schema is not None
         return {"answer": {name: "improved" for name in cast(list[str], schema["required"])}}
+
+
+@final
+class _Partial(_Provider):
+    """A fake provider whose improved proposal scores 0.8, below the best possible score of 1.0."""
+
+    improved: float = 0.8
 
 
 # --- contract parsing ------------------------------------------------------------------------------------
@@ -204,11 +212,15 @@ def test_a_frozen_floor_beats_a_later_contract_edit(
 def test_a_tampered_frozen_floor_is_the_one_the_incumbent_rule_and_the_gate_use(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
         approvals: Callable[..., tuple[str, int]]) -> None:
+    """The floor of 0.9 is above the gain of 0.8 and below the best possible gain of 1.0.
+
+    A floor above the best possible gain stops the search with `cases-gain-unreachable` before any comparison (gh-747).
+    """
     target, out = make_target(tmp_path), tmp_path / "run"
     _prepare_only(target, out, write_draft, approvals)
-    _tamper(out, Statistics(min_gain=5.0).data())
-    assert run(target, out, MODEL, live=True, factory=_Provider)["search"] == "not-run"
-    result = run(target, out, MODEL, live=True, search=True, factory=_Provider,
+    _tamper(out, Statistics(min_gain=0.9).data())
+    assert run(target, out, MODEL, live=True, factory=_Partial)["search"] == "not-run"
+    result = run(target, out, MODEL, live=True, search=True, factory=_Partial,
                  approve_budget=search_approval(target, out, MODEL))
     # The incumbent rule applies the frozen floor too (gh-500), so the seed stays the winner and the gate sees no change.
     comparisons = cast(list[dict[str, object]], cast(dict[str, object], result["search"])["comparisons"])

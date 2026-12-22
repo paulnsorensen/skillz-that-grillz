@@ -1,7 +1,6 @@
 """Reserve search room and complete subset-screened finalists in proposal order."""
 from __future__ import annotations
 
-import random
 from collections.abc import Callable
 from typing import cast, final
 
@@ -10,7 +9,7 @@ from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._outcomes import failed_outcome
 from skillz_experiments.run._plan import VALIDATION_REPEATS
-from skillz_experiments.run._record_fields import field, number_field
+from skillz_experiments.run._record_fields import field, number_field, subset_indices
 from skillz_experiments.run._search_phase import SearchPhase
 from skillz_experiments.run._state import RunState
 from skillz_experiments.search import complete_means, is_search_validation
@@ -27,8 +26,7 @@ class Finalists:
         if type(seed) is not int:
             raise CodedError("run-record-tampered", "split_seed must be an integer")
         count = len(self.validation)
-        chosen = set(random.Random(seed).sample(range(count), (count + 1) // 2))
-        self.indices = tuple(index for index in range(count) if index in chosen)
+        self.indices = subset_indices(seed, count)
         self.subset = [self.validation[index].identifier for index in self.indices]
         self.remaining = [case for case in self.validation if case.identifier not in self.subset]
 

@@ -251,7 +251,8 @@ They use the caller's `PATH` for executable lookup and for the child process.
 A missing caller `PATH` uses the standard system path.
 An empty or relative path component resolves in the staged workspace.
 Explicit executable paths stay explicit, and argv tokens stay separate.
-The process has a 20-second timeout, a 64 KiB stdout limit, and a 4 MiB file-size limit.
+The process has a 20-second timeout and a 64 KiB stdout limit.
+Each file it writes is limited to 64 MiB or the inherited hard file-size limit, whichever is lower.
 The validator removes the process group and temporary workspace after every outcome.
 These controls do not isolate the process from host files or the network.
 Run proof only for trusted targets.

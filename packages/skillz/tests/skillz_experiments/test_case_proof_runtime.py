@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import inspect
 import os
+import resource
+import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -479,6 +481,12 @@ def test_unsafe_fixture_entries_are_never_followed(tmp_path: Path, unsafe: str) 
         _ = fixture_files(tmp_path, reference, False)
 
 
+def _expected_grader_file_limit() -> int:
+    ceiling = 64 * 1024 * 1024
+    _, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    return ceiling if hard == resource.RLIM_INFINITY else min(ceiling, hard)
+
+
 @pytest.mark.ac("gh-657:AC-16")
 def test_proof_process_has_clean_environment_and_file_size_limit(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -488,24 +496,80 @@ def test_proof_process_has_clean_environment_and_file_size_limit(
     (workspace / "tmp").mkdir()
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "hidden")
     monkeypatch.setenv("PYTHONPATH", "hidden")
-    script = ("import json,os,resource,signal,sys\n"
-              "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+    expected = _expected_grader_file_limit()
+    script = ("import json,os,resource,sys\n"
               "env = dict(os.environ)\n"
               "injected = {'__CF_USER_TEXT_ENCODING'} if sys.platform == 'darwin' else set()\n"
               "clean = set(env) - injected == {'PATH','HOME','TMPDIR','LC_ALL'} and env['LC_ALL'] == 'C.UTF-8'\n"
               "clean &= os.path.realpath(env['HOME']) == os.path.realpath(os.path.join(os.getcwd(),'home'))\n"
               "clean &= os.path.realpath(env['TMPDIR']) == os.path.realpath(os.path.join(os.getcwd(),'tmp'))\n"
               "limit = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
-              "clean &= limit == (4194304,4194304)\n"
-              "try:\n"
-              "  with open('too-large', 'wb') as stream: stream.write(b'x' * 4194305)\n"
-              "except OSError: pass\n"
-              "else: clean = False\n"
+              f"clean &= limit == ({expected}, {expected})\n"
               "print(json.dumps({'score': int(clean)}))\n")
     assert score(workspace, (sys.executable, "-I", "-c", script), os.defpath) == 1
     for name in ("AWS_SECRET_ACCESS_KEY", "PYTHONPATH"):
         leaked = script.replace("env = dict(os.environ)\n", f"env = dict(os.environ)\nenv[{name!r}] = 'hidden'\n")
         assert score(workspace, (sys.executable, "-I", "-c", leaked), os.defpath) == 0
+
+
+@pytest.mark.ac("gh-798:AC-1")
+def test_grader_may_write_a_file_up_to_64_mib(tmp_path: Path) -> None:
+    limit = _expected_grader_file_limit()
+    script = ("import json\n"
+              f"size = {limit}\n"
+              "with open('cache', 'wb') as stream:\n"
+              "  if size:\n"
+              "    stream.seek(size - 1)\n"
+              "    stream.write(b'x')\n"
+              "print(json.dumps({'score': 1}))\n")
+    assert score(tmp_path, (sys.executable, "-I", "-c", script), os.defpath) == 1
+    assert (tmp_path / "cache").stat().st_size == limit
+
+
+@pytest.mark.ac("gh-798:AC-2")
+def test_grader_write_past_64_mib_is_refused(tmp_path: Path) -> None:
+    script = ("import errno, json\n"
+              "with open('too-large', 'wb', buffering=0) as stream:\n"
+              f"  stream.seek({_expected_grader_file_limit()})\n"
+              "  try:\n"
+              "    stream.write(b'x')\n"
+              "  except OSError as error: print(json.dumps({'score': int(error.errno == errno.EFBIG)}))\n"
+              "  else: print(json.dumps({'score': 0}))\n")
+    assert score(tmp_path, (sys.executable, "-I", "-c", script), os.defpath) == 1
+
+
+@pytest.mark.parametrize(("hard_mib", "expected_mib"), [(4, 4), (128, 64)])
+def test_grader_respects_an_inherited_hard_file_limit(
+        tmp_path: Path, hard_mib: int, expected_mib: int) -> None:
+    runner = """import os, resource, sys
+from pathlib import Path
+from skillz_experiments.proof._execute import score
+workspace, hard, *graders = sys.argv[1:]
+limit = int(hard)
+resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+for grader in graders:
+    print(score(Path(workspace), (sys.executable, "-I", "-c", grader), os.defpath))
+"""
+    hard = hard_mib * 1024 * 1024
+    _, available_hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    if available_hard != resource.RLIM_INFINITY:
+        hard = min(hard, available_hard)
+    expected = min(expected_mib * 1024 * 1024, hard)
+    no_write = ("import json, resource\n"
+                "limits = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
+                f"print(json.dumps({{'score': int(limits == ({expected}, {expected}))}}))\n")
+    oversize_write = ("import errno, json\n"
+                      "try:\n"
+                      "  with open('too-large', 'wb') as stream:\n"
+                      f"    stream.seek({expected})\n"
+                      "    stream.write(b'x')\n"
+                      "except OSError as error: print(json.dumps({'score': int(error.errno == errno.EFBIG)}))\n"
+                      "else: print(json.dumps({'score': 0}))\n")
+    result = subprocess.run(
+        [sys.executable, "-c", runner, str(tmp_path), str(hard), no_write, oversize_write],
+        capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["1.0", "1.0"]
 
 
 @pytest.mark.ac("gh-657:AC-19")
