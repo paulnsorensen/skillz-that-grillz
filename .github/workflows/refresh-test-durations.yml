@@ -7,12 +7,10 @@ name: refresh test durations
 # ADR-006). On no change, the run logs `no change` and opens no PR. On a change, the run force-pushes one fixed
 # branch and opens or updates its PR against main, so at most one refresh PR is open.
 #
-# Token gap: the repository has no bot token and no GitHub App, so this job uses GITHUB_TOKEN.
-# - The repository setting "Allow GitHub Actions to create and approve pull requests" is off. Until the
-#   owner turns it on, `gh pr create` fails; the job then fails with REFRESH-NO-PR and the branch stays pushed.
-# - A pull request or a push made with GITHUB_TOKEN starts no workflow run, so the required checks do not
-#   report on the refresh PR. Close and reopen the PR to start them.
-# A bot token or a GitHub App token removes both gaps. The repository owner decides.
+# Set REFRESH_PR_TOKEN to a bot or GitHub App token that can manage PRs in this repository.
+# Only the PR step uses it. Without it, that step uses GITHUB_TOKEN, which may not be allowed to open PRs.
+# A bot or App can open a PR that starts checks. The branch push uses GITHUB_TOKEN,
+# and editing an existing PR does not restart checks.
 on:
   schedule:
     - cron: "41 5 * * 1"
@@ -88,7 +86,7 @@ jobs:
           done
           python .github/scripts/refresh_durations.py "${artifacts[@]}" --github-output "$GITHUB_OUTPUT"
 
-      - name: Open or update the refresh PR
+      - name: Push the refresh branch and prepare the PR body
         if: steps.refresh.outputs.changed == 'true'
         env:
           RUNS: ${{ steps.source.outputs.runs }}
@@ -108,22 +106,33 @@ jobs:
             echo "Replaces \`packages/skillz/.test_durations\` with the per-test maximum of validate runs $links"
             echo "and lowers the improved ceilings in \`[tool.skillz.test-time.exceptions]\` (quality-ratchets ADR-004, ADR-006)."
             echo
-            echo "GITHUB_TOKEN made this PR, so no check runs on it yet. Close and reopen the PR to start the checks."
+            echo "Verify that the required checks ran for this revision. A refresh of an existing PR does not restart them."
             echo
             echo '```text'
             python .github/scripts/check_test_durations.py report packages/skillz/.test_durations
             echo '```'
           } >"$body"
-          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open \
-            --json number --jq '.[0].number // empty')
-          if [ -n "$pr" ]; then
-            gh pr edit "$pr" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$body"
-            echo "updated PR #$pr"
-          elif gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" \
-            --body-file "$body"; then
-            echo "opened the refresh PR"
-          else
-            compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH"
-            echo "::error::REFRESH-NO-PR: pushed $BRANCH, but GITHUB_TOKEN cannot open the PR; open it at $compare"
-            exit 1
+
+      - name: Open or update the refresh PR
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.REFRESH_PR_TOKEN || github.token }}
+        run: |-
+          set -euo pipefail
+          body="$RUNNER_TEMP/body.md"
+          if pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open \
+            --json number --jq '.[0].number // empty'); then
+            if [ -n "$pr" ]; then
+              if gh pr edit "$pr" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$body"; then
+                echo "updated PR #$pr"
+                exit 0
+              fi
+            elif gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" \
+              --body-file "$body"; then
+              echo "opened the refresh PR"
+              exit 0
+            fi
           fi
+          compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH"
+          echo "::error::REFRESH-NO-PR: pushed $BRANCH, but PR lookup or publication failed. Check whether REFRESH_PR_TOKEN is missing or lacks permission. Open the PR at $compare"
+          exit 1
