@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from collections.abc import Generator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import ClassVar, cast
+
+import yaml
+from typing_extensions import override
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -179,6 +184,96 @@ class RefreshTest(unittest.TestCase):
                          ("a", "--output", "c")):
                 with self.subTest(args=args):
                     self.assertEqual(_run(root, *args), (2, refresh.USAGE + "\n"))
+
+
+class RefreshWorkflowTest(unittest.TestCase):
+    workflow_text: ClassVar[str]
+    job: ClassVar[dict[str, object]]
+    steps: ClassVar[list[dict[str, object]]]
+    pr_step: ClassVar[dict[str, object]]
+
+    @classmethod
+    @override
+    def setUpClass(cls) -> None:
+        workflow = Path(__file__).parents[1] / "workflows" / "refresh-test-durations.yml"
+        cls.workflow_text = workflow.read_text(encoding="utf-8")
+        config = cast(dict[str, object], yaml.safe_load(cls.workflow_text))
+        jobs = cast(dict[str, dict[str, object]], config["jobs"])
+        cls.job = jobs["refresh"]
+        cls.steps = cast(list[dict[str, object]], cls.job["steps"])
+        cls.pr_step = next(step for step in cls.steps if step.get("name") == "Open or update the refresh PR")
+
+    def test_only_the_pr_step_gets_the_optional_token(self) -> None:
+        job_env = cast(dict[str, str], self.job["env"])
+        self.assertEqual(job_env["GH_TOKEN"], "${{ github.token }}")
+        self.assertEqual(self.pr_step["env"], {"GH_TOKEN": "${{ secrets.REFRESH_PR_TOKEN || github.token }}"})
+        self.assertEqual(self.workflow_text.count("secrets.REFRESH_PR_TOKEN"), 1)
+        script = cast(str, self.pr_step["run"])
+        self.assertNotIn("${{", script)
+        self.assertNotIn("python ", script)
+        self.assertNotIn(".github/scripts/", script)
+        self.assertNotIn("git ", script)
+
+        push_step = next(step for step in self.steps if "git push " in cast(str, step.get("run", "")))
+        self.assertLess(self.steps.index(push_step), self.steps.index(self.pr_step))
+        self.assertEqual(push_step["if"], "steps.refresh.outputs.changed == 'true'")
+        self.assertEqual(self.pr_step["if"], push_step["if"])
+
+    def test_pr_failure_gives_token_guidance_and_a_manual_link(self) -> None:
+        script = cast(str, self.pr_step["run"])
+        self.assertIn("REFRESH-NO-PR", script)
+        self.assertIn("REFRESH_PR_TOKEN is missing or lacks permission", script)
+        self.assertIn("/compare/main...", script)
+
+    def test_pr_step_handles_lookup_and_publication(self) -> None:
+        cases = (
+            ("existing", "42", 0, 0, 0, "edit", 0, "updated PR #42"),
+            ("missing", "", 0, 0, 0, "create", 0, "opened the refresh PR"),
+            ("lookup failed", "", 19, 0, 0, "", 1, ""),
+            ("edit failed", "42", 0, 23, 0, "edit", 1, ""),
+            ("create failed", "", 0, 0, 29, "create", 1, ""),
+        )
+        for name, number, lookup_status, edit_status, create_status, action, status, message in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                stub = root / "gh"
+                _ = stub.write_text("""#!/bin/bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$CALLS"
+[[ "$1" == pr ]] || exit 97
+case "$2" in
+    list) printf '%s\\n' "$PR_NUMBER"; exit "$LOOKUP_STATUS" ;;
+    edit) exit "$EDIT_STATUS" ;;
+    create) exit "$CREATE_STATUS" ;;
+    *) exit 98 ;;
+esac
+""", encoding="utf-8")
+                stub.chmod(0o700)
+                log = root / "calls"
+                env = {"PATH": temp, "HOME": temp, "RUNNER_TEMP": temp, "CALLS": str(log),
+                       "GITHUB_REPOSITORY": "fixture/repo", "GITHUB_SERVER_URL": "https://example.test",
+                       "BRANCH": "refresh", "TITLE": "Refresh durations", "PR_NUMBER": number,
+                       "LOOKUP_STATUS": str(lookup_status), "EDIT_STATUS": str(edit_status),
+                       "CREATE_STATUS": str(create_status)}
+                result = subprocess.run(["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail",
+                                         "-c", cast(str, self.pr_step["run"])],
+                                        cwd=root, env=env, capture_output=True, text=True, timeout=10, check=False)
+                calls = ["pr list --repo fixture/repo --head refresh --base main --state open "
+                         + "--json number --jq .[0].number // empty"]
+                options = f"--title Refresh durations --body-file {root / 'body.md'}"
+                if action == "edit":
+                    calls.append(f"pr edit 42 --repo fixture/repo {options}")
+                elif action == "create":
+                    calls.append(f"pr create --repo fixture/repo --base main --head refresh {options}")
+                self.assertEqual(log.read_text(encoding="utf-8").splitlines(), calls)
+                self.assertEqual(result.returncode, status)
+                self.assertEqual(result.stderr, "")
+                if status:
+                    self.assertIn("::error::REFRESH-NO-PR:", result.stdout)
+                    self.assertIn("REFRESH_PR_TOKEN is missing or lacks permission", result.stdout)
+                    self.assertIn("Open the PR at https://example.test/fixture/repo/compare/main...refresh", result.stdout)
+                else:
+                    self.assertEqual(result.stdout, message + "\n")
 
 
 if __name__ == "__main__":
