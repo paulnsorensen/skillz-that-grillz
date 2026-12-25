@@ -26,7 +26,10 @@ RUNNER="$SKILLZ/scripts/skillz-experiment.pyz"
 python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
 ```
 
-**Draft the cases** before the first baseline, even when the target ships cases. On `cases-missing`, write the draft at the path in the stop:
+**Prepare the cases** before the first baseline. Reuse committed cases unchanged only if they already form a valid draft. Put that draft at the path named by `cases-missing`.
+Shipped `evals/evals.json` is not a draft. When `cases-missing` names `cases.seed.json`, use that generated file as the starting point instead.
+Complete and check the draft, add criteria to judged cases, and obtain any required review or case approval before using the call-count-only shortcut.
+**Draft the cases** at the path named by `cases-missing` if you cannot reuse a valid committed draft unchanged:
 
 1. Have a fresh agent draft cases that a plausible generic answer would fail. Give it only the goal, constraints, representative inputs and redacted failures.
    Start without chat history or repository access. Withhold the implementation, existing rubrics and reserved cases.
@@ -47,7 +50,12 @@ For an ordinary baseline, rerun the preparation command with the draft in place,
 
 Run the reviewed plan only after you review and trust the local graders. Match the run's kinds, edit mode, seed and sizing options.
 Each command grader must accept a good example and reject a close failure for each evaluated case.
-Check the examples and the expected answer yourself for every `manual_cases` entry. A passing command does not verify a judge.
+For each case with no command grader or with a judge, ask a human to review it.
+Have them check the request, expected answer, criteria, and known good and bad examples.
+Ask that person to add a nonblank `"human_review": "Reviewer sign-off"` string to the case in the draft. Do not add it for them.
+A passing command does not verify a judge. Offer human sign-off alone or human sign-off plus live judge scoring of the known good and bad examples.
+`/skillz test` does not support a single-case live judge check.
+If the user delegates the choice and you have a way to do the live check, count it against their already-approved run budget. Ask first if that approval does not cover it.
 Do not weaken a criterion or drop a difficult case to get a review hash.
 
 ```bash
@@ -61,7 +69,8 @@ For journeys, check `preview.nomination` before proposing `--nominate-on` (see E
 If search does not fit, show the development estimate on its own. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Resolve the review issues and repeat the offline plan.
 Set `REVIEW` to that hash after review. Keep it through baseline approval. This is not the case hash.
-The review binds the resolved executable and any directly invoked absolute Python script.
+The review binds the human sign-offs, resolved executable and any directly invoked absolute Python script.
+A sign-off and a review hash are not live scores or permission to spend. Change or remove a sign-off and you must review the plan again.
 Relative paths in the command, Python script, or executable lookup must stay within the proof directory.
 The review does not bind imports, modules run with `-m`, or other files the grader opens.
 
@@ -76,15 +85,19 @@ If setup cannot create the starting state under the chosen harness, fix the case
 Show the representative pair, the case question, the full `case_hash`, and the baseline estimate in calls and seconds.
 Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
 Case approval does not lock those files. Use `case_hash`, not the snapshot, for `--approve-cases`.
-Ask one question to approve those cases and that budget together.
-If search does not fit, use that same question to ask whether to measure training and validation only.
+If the valid case draft is committed in Git, you reused it unchanged, and the contract is approved, ask only for the call count.
+Ask: “How many calls do you approve for this baseline?”
+Record the full `case_hash` from the runner and pass it yourself as `--approve-cases`.
+Otherwise ask the user to approve the case list and the call count together.
+If search does not fit, show the cost of measuring training and validation only before asking for approval.
 Explain that this measurement cannot produce a patch or confirm improvement.
-Wait for clear approval of the cases, scope, and budget before spending.
-Set `CASE_HASH` to the approved hash and `BASELINE_CALLS` to the approved call count.
+Wait for clear approval of the scope and budget before spending.
+Set `CASE_HASH` to the full hash and `BASELINE_CALLS` to the approved call count.
+The CLI still requires both approvals.
 
 ## 3. Measure once
 
-Add `--live` only after the combined approval. For a reviewed baseline:
+Add `--live` only after the approval above. For a reviewed baseline:
 
 ```bash
 python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live \
@@ -104,7 +117,7 @@ Report the family means for the measured splits, the two scores for each case, a
 Show saturated families, `criteria_flags`, `zero_cases`, and calls, seconds, and tokens by role.
 The search checks use both original attempts for each training and validation case. A 0 and a 1 in either order give neither an all-zero warning nor a perfect score.
 A regression with those scores is `partial`. Only regressions that score 1 twice stay out of the search check as protected cases. The report means still include them.
-Currently, quality search stops if any remaining training or validation family averages 0.90 or higher. Issue #809 is open on this saturation rule.
+Quality search stops if any remaining training or validation family averages 0.90 or higher.
 Claim no improvement. Report scores and reasons privately to the user. Do not send holdout cases, scores, or reasons to the optimizer.
 
 For a reviewed run, read `passes.trials` and `passes.next`. Check required behavior on each attempt, not the average.
@@ -119,7 +132,7 @@ For a journey, check the required handoffs and end state on the same attempt. Do
 These counts describe training and validation only. They do not confirm an improvement.
 
 - `check-evidence`: resolve missing or inconsistent grades or receipts. On `development-unresolved`, check provider charges. Never automatically retry an unanswered attempt.
-- `repair-or-search-quality`: inspect the failed cases. Fix a known rule directly or request a quality search for an unknown fix.
+- `repair-or-search-quality`: classify the failed cases before deciding what to do. This status is not approval to search.
 - `development-complete`: report the result. This is not a release verdict.
 - `check-task-usage`: missing or zero usage cannot establish savings.
 - `review-offload`: check for a deterministic step before seeking a token budget. See **Improve in two passes**.
@@ -127,16 +140,60 @@ These counts describe training and validation only. They do not confirm an impro
 Search reuses one saved training result per case and both validation results. If the seed wins, no reviewed holdout runs.
 Otherwise both versions run on the reserved cases before replay. Never reuse exposed results as independent confirmation.
 
+## Check named cases
+
+Use the repeatable `--case ID` option to measure the seed on specific training or validation cases.
+Use a separate output directory with a copy of the full case draft. Keep the full draft so the split does not change.
+Unknown IDs and holdout IDs stop before any model call.
+
+```bash
+python3 "$RUNNER" run --target "$TARGET" --out "$CHECK_OUT" --model "$MODEL" "${HARNESS[@]}" \
+  --case first --case second --repeats 4
+```
+
+The preview has no model calls. It shows the selected IDs and total call estimate. The default is two attempts per case.
+Repeat the selection and repeat count when supplying the preview's `--approve-cases` hash and `--approve-budget` cap.
+Add `--live` only after the user approves. After preparation, a resume keeps the frozen IDs and repeat count if you omit those flags.
+Use a new directory to change the selection or measure a full baseline.
+
+The run record and report mark this check as partial. It measures only the seed with the normal graders.
+It cannot be used for search, the holdout gate, promotion, or a reviewed baseline. It is not a suite baseline.
+
 ## 4. Decide on search
 
+Conformance protects settled behavior. It never starts a search.
+Treat a suite as a regression gate after an approved contract, an offline-checked passing and failing example for each case, and one reviewed baseline.
+Protect a case that passes both baseline trials. Report a failing case as a known gap, not a blocker.
+Keep the 19 easy-cheese suites regression-only unless the user explicitly requests improvement and the preview shows that at least six candidates fit.
+
+Classify each failing case before recommending search. This is operator guidance, not a runner check.
+
+- **Settled but missing rule:** Fix the known instruction with permission. Do not search for it.
+- **Broken or ambiguous case:** Fix the setup, expected result, or check. Verify the revised examples offline before measuring again.
+- **Unresolved fix:** The case is sound and the desired behavior is clear, but the fix is not known. Only this label makes a failing case eligible for search.
+
+**Measurement example:** The user asks whether Cheese sends only the agreed sales-file scope to Cook.
+The approved baseline passes both trials for one case and misses the scope in another.
+Report the protected case and the known gap, then stop without `--search`, a patch, or a claim of improvement.
+
+**Improvement example:** The user asks for a fix to inconsistent scope transfer across several sound cases, and no direct fix is known.
+Preview search and check that at least six candidates fit. Start only after separate search budget approval.
+Freeze any selected candidate for one independent release decision. Do not use evidence that informed the edit as confirmation.
+
 Before recommending search, review a complete example and a close failure for each required decision.
-If a rule is known but missing from the skill, fix the instruction first. Do not pay for search to rediscover it.
 A passing local proof checks the grader, not the agent.
-Keep the same run directory and configuration. When the user requests a patch, get the `--search` estimate without `--live` or budget approval.
-`--objective quality` needs a strict gain. It is the default for reviewed runs and for ordinary runs without `min_token_saving`.
-`--objective tokens` also accepts a tie that saves at least `min_token_saving` of the task tokens. It needs `min_token_saving` in the contract statistics.
-Give the same `--objective` on each `--search` call until the search budget approval. Only that approval records it.
-After the approval, a resume keeps the recorded objective. A different `--objective` stops the resume.
+Keep the same run directory and configuration. When the user requests improvement and search is appropriate, get the `--search` estimate without `--live` or budget approval.
+New ordinary searches with no explicit token settings report a default token-phase plan or a reason to skip before search.
+The plan needs complete uncached seed task-token counts, a plausible saving within the edit boundary, and room in the search budget.
+Prefer a usable fromargs command for fixed steps. If none exists and the skill has no build project or wedge configuration, an approved default token search can propose the first command. The runner builds it in isolation with its own locked dependencies. It never widens `--edit prose` or sets up a project during baseline measurement. If the command wins, apply the exported patch and run `wedge bundle --skill-dir .` in the skill directory.
+A planned phase needs at least 3% mean uncached task-token savings and no observed average quality loss.
+The quality-loss bound is 0.01. Both phases share the approved search budget.
+Use `--objective quality` to opt out. It needs a strict quality gain and remains the reviewed default.
+`--objective tokens` also accepts a tie that saves at least `min_token_saving` of the task tokens. It needs that threshold in the contract or a flag.
+Give the same `--objective` on each `--search` call until approval, or leave it omitted throughout.
+Approval freezes the objective and default token policy. A different objective stops a resume.
+If the current cap cannot fund the plan, read the objective and policy under `retry` before asking for a larger approval.
+A same-engine baseline without the opt-in marker remains a quality baseline. A different engine hash requires a new run.
 
 ```bash
 python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --search
@@ -144,9 +201,10 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
 
 The ordinary `--search` call applies these checks before spending. A reviewed run also checks development evidence before sizing.
 
-1. On `cases-too-easy`, report the saved baseline. Do not run `export` or claim improvement.
-   The token objective skips this check.
-   Draft harder cases in a new run directory only when the user asks to optimize. To fix a failing criterion, edit the skill.
+1. On `cases-too-easy`, report the saved baseline and the passing and failing families by train and validation split.
+   For a `mixed` suite, advise moving the passing families into their own regression suite. An `all-saturated` suite has no failing families to split off.
+   Do not run `export` or claim improvement. The token objectives skip this check.
+   Draft harder cases in a new run directory only when the user asks to optimize. Fix a known rule directly, with permission.
 2. Currently, the plan must buy at least six candidates. On `search-underpowered`, show `expected_candidates` and each `search_warnings` entry.
    When `smallest_approval` holds a number, ask the user to approve that budget. Else report `next`: lower `--repeats`, or draft fewer validation and holdout cases in a new run directory.
 3. On `budget-unapproved`, show the search estimate and any reflection warnings. Include `estimate.reflection.seconds` when it is present.
@@ -188,6 +246,19 @@ No required level may fall anywhere in the batch. Every case in that tie must be
 Optional improvements alone do not break ties. Otherwise the usual higher training total wins.
 By itself this option does not change validation, winner selection or the final gate.
 
+## Diagnose a handoff offline
+
+Use one fixed request and starting state. Record what the user approved, which skill received the handoff, what the sender sent, what the receiver used, and the final result.
+A correct final file does not prove the handoff preserved the approved scope.
+
+Compare the original sender and receiver (A0/B0), then change only the sender (A1/B0), then only the receiver (A0/B1).
+Use the agreed pair (A1/B1) to check whether both changes are needed.
+If only one single change repairs the handoff, attribute the failure to that side in the fixture.
+If neither single change works but the pair works, report a joint repair. If both single changes work or the evidence is missing, do not assign a unique owner.
+
+Vary a read-only companion only between separate, staged fixture runs. If the companion owns the failure, report it as outside the edit scope.
+Do not make it editable or use a multi-skill candidate. This comparison tests the offline fixture, not live model behavior.
+
 ## Experimental nomination for confirmation
 
 Currently, the normal validation rule requires the mean gain to exceed twice its standard error. Issue #810 is open on this rule.
@@ -201,10 +272,11 @@ In `plan --multi-pass`, `preview.nomination.required_families` counts distinct t
 It excludes holdouts. A zero means the ID is not required on that side.
 `validation_without_required` counts validation cases without a required journey criterion, including tasks.
 `covered_ids` lists IDs that meet the family and validation requirements below, not observed failures or approved targets.
-It counts where an exact ID is required, not whether the trials tested the behavior. Issue #811 is open on this distinction.
+It counts where an exact ID is required, not whether the trials tested the behavior.
 An empty list rules out nomination, not ordinary search.
 `gaps` gives one reason for each required ID that is in training only (`train-only`), in validation only (`validation-only`),
 or in one validation family (`insufficient independent families`).
+A validation-only criterion is a suite gap, not a transfer test; use `plan --draft PATH --nominate-on ID` to check before measurement.
 A gap is a count of families, not proof that a behavior is untested. An ID in a gap cannot be used with `--nominate-on`.
 A validation case without a required criterion empties `covered_ids` by itself and adds no gap. Then an ID can be absent from both `covered_ids` and `gaps`.
 

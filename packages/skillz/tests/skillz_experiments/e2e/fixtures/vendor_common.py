@@ -66,6 +66,8 @@ def untrusted_payload(prompt: str) -> dict[str, object]:
 
 
 def task_usage(workspace: Path, skill_name: str, mode: str) -> dict[str, int] | None:
+    if mode == "missing-task-usage":
+        return None
     skill = workspace / ".agents/skills" / skill_name
     instructions = (skill / "SKILL.md").read_text()
     helper = skill / "scripts/transform.py"

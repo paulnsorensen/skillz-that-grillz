@@ -22,22 +22,20 @@ NOT_RUN = {"search": "not-run", "holdout_gate": "not-run", "replay": "not-run", 
 REPORT_NAME = "report.json"
 
 
+def _at_ceiling(item: Mapping[str, object], ceiling: float) -> bool:
+    mean = cast(float, item["mean"])
+    return mean >= ceiling or close(mean, ceiling)
+
+
+def _family_label(name: str, item: Mapping[str, object]) -> str:
+    return f"{name} ({item['split']}) mean {cast(float, item['mean']):.2f}"
+
+
 def saturated_families(headroom: Mapping[str, object]) -> str:
     """Return each family of a recorded headroom block at or above its ceiling as `name (split) mean 0.97`."""
     ceiling = cast(float, headroom["ceiling"])
     families = [(name, mapping(item)) for name, item in mapping(headroom["families"]).items()]
-    return "; ".join(f"{name} ({item['split']}) mean {cast(float, item['mean']):.2f}" for name, item in families
-                     if cast(float, item["mean"]) >= ceiling or close(cast(float, item["mean"]), ceiling))
-
-
-def too_easy_message(headroom: Mapping[str, object]) -> str:
-    """Return the `cases-too-easy` stop text from a recorded headroom block.
-
-    The text comes from the block alone, so a resume gets the same stop when the run died before it recorded `failure`.
-    """
-    return (f"the seed already scores at least {headroom['ceiling']} on {saturated_families(headroom)}; a search cannot "
-            + "show a gain on cases this easy; read `baseline` for the failing criteria; to optimize, draft harder cases "
-            + "in a new run directory, then call run again")
+    return "; ".join(_family_label(name, item) for name, item in families if _at_ceiling(item, ceiling))
 
 
 def _cut(text: str) -> str:
@@ -63,7 +61,28 @@ def baseline_finished(record: dict[str, object]) -> bool:
 
 
 def too_easy_stop(record: dict[str, object], out: Path) -> Stop:
-    """Return the `cases-too-easy` stop of the recorded headroom block, with the written baseline report as its data."""
-    return Stop("cases-too-easy", too_easy_message(mapping(record["headroom"])),
-                {"next": "read the baseline report; to optimize, draft harder cases in a new run directory",
-                 "baseline": read(out / REPORT_NAME)})
+    """Explain the recorded veto without changing the saved baseline or opening a session."""
+    headroom = mapping(record["headroom"])
+    ceiling = cast(float, headroom["ceiling"])
+    groups: dict[str, dict[str, list[str]]] = {
+        split: {"passing": [], "failing": []} for split in ("train", "validation")}
+    labels: dict[str, list[str]] = {"passing": [], "failing": []}
+    for name, entry in mapping(headroom["families"]).items():
+        item = mapping(entry)
+        split = str(item["split"])
+        if split not in groups:
+            continue
+        group = "passing" if _at_ceiling(item, ceiling) else "failing"
+        groups[split][group].append(name)
+        labels[group].append(_family_label(name, item))
+
+    suite = "mixed" if labels["failing"] else "all-saturated"
+    passing = "; ".join(labels["passing"])
+    failing = "; ".join(labels["failing"]) or "none"
+    split_advice = "move the passing families into their own regression suite; " if labels["failing"] else ""
+    next_step = f"read the baseline report; {split_advice}to optimize, draft harder cases in a new run directory"
+    message = (f"{suite} suite: the seed already scores at least {ceiling} on a family. "
+               + f"Passing families: {passing}. Failing families: {failing}. "
+               + f"{next_step}, then call run again")
+    return Stop("cases-too-easy", message, {"next": next_step, "suite": suite, "family_groups": groups,
+                                          "baseline": read(out / REPORT_NAME)})

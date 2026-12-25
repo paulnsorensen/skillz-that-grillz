@@ -11,22 +11,23 @@ from skillz_experiments._candidate import Candidate, candidate_files, load_froze
 from skillz_experiments._cases import Case, CodedError, Split, mapping
 from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments._records import open_record, write
-from skillz_experiments.run._wedge_targets import Rebuilder, reopen
+from skillz_experiments.run._wedge_targets import Rebuilder
 from skillz_experiments.gate import Statistics
 from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, stop_kind
+from skillz_experiments.run._auto_cli import AutoCli, open_rebuilder
 from skillz_experiments.run._fault import FaultLatch
 from skillz_experiments.run._finalists import Finalists
 from skillz_experiments.run._holdout import run_gate
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._open import freeze_compatibility, freeze_identities, frozen_inputs, open_budget
 from skillz_experiments.run._outcomes import failed_outcome, is_failed, search_counts
-from skillz_experiments.run._record_fields import (
-    PHASES, POST_GATE_PHASES, differences, field, judge_flag, number_field, phase, record_outcomes, text_field,
-)
+from skillz_experiments.run._record_fields import (PHASES, POST_GATE_PHASES, differences, field, judge_flag,
+                                                  number_field, phase, record_outcomes, text_field)
 from skillz_experiments.run._prior_counts import PriorCounts
 from skillz_experiments.run._plan import VALIDATION_REPEATS
 from skillz_experiments.run._ports import PatchApplier
 from skillz_experiments.run._replay_phase import run_replay
+from skillz_experiments.run._resume import search_statistics
 from skillz_experiments.run._search_phase import SearchPhase
 from skillz_experiments.run._state import Factory, HarnessName, Provider
 from skillz_experiments.run._stop import Stop, baseline_rejected, check_timeout, preflight_timeout
@@ -43,7 +44,7 @@ class Session:
         self.out = out
         self.lock = threading.RLock()
         self.record = open_record(out / "run.json")
-        self.statistics = statistics
+        self.statistics = search_statistics(self.record, statistics)
         if phase(self.record) not in PHASES:
             raise Stop("run-record-tampered", "the recorded phase is unknown; create a new run", {})
         self.outcomes = record_outcomes(self.record)
@@ -83,11 +84,10 @@ class Session:
         except CodedError as error:
             raise Stop(error.code, str(error), {}) from None
 
-    def _open_rebuilder(self) -> Rebuilder | None:
-        """Reopen the site layers of the editable own targets. Return None when no target has editable sources."""
+    def _open_rebuilder(self) -> Rebuilder | AutoCli | None:
+        """Reopen the sealed build, if the approved search has one."""
         try:
-            return reopen(Path(text_field(self.record, "target_root")), mapping(field(self.record, "own_targets")),
-                          self.seed, self.out / "site")
+            return open_rebuilder(self.record, self.seed, self.out)
         except CodedError as error:
             raise Stop(error.code, str(error), {"next": "start a new run in a new directory"}) from None
 
@@ -232,7 +232,10 @@ class Session:
         train = [case.identifier for case in self.cases_for("train")]
         validation = [case.identifier for case in self.cases_for("validation")]
         allowance = searching.search_ceiling() - len(searching.search_outcomes())
-        if finalists is not None and finalists.search_done():
+        perfect_winner = Leaderboard(self).perfect_winner
+        if perfect_winner():
+            reason = trigger = "perfect-validated-winner"
+        elif finalists is not None and finalists.search_done():
             searching.mark_start()
         elif allowance >= 1 and searching.stalled():
             reason, trigger = "converged-stalled", "stall"
@@ -248,11 +251,11 @@ class Session:
                                                                 allowance - finalists.reserved() - overshoot(VALIDATION_REPEATS * len(validation))),
                                         cheaper=searching.cheaper if searching.tokens.enabled else None,
                                         phases=searching.phases if searching.phases.enabled else None,
-                                        validation_repeats=VALIDATION_REPEATS,
+                                        perfect_winner=perfect_winner, validation_repeats=VALIDATION_REPEATS,
                                         val_policy=cast(str, self.record.get("val_policy", "full")),
                                         val_subset=() if finalists is None else finalists.indices)
                 self.faults.raise_held()
-                reason = "converged-stalled" if stopped == "stall" else "validation-mean"
+                reason = {"stall": "converged-stalled", "perfect-validated-winner": stopped}.get(stopped, "validation-mean")
                 trigger = ENGINE_TRIGGERS[stopped]
             except BudgetExhausted:
                 self.take_budget_stop()
@@ -287,13 +290,10 @@ class Session:
             rejections = {rule: len(keys) for rule, keys in sorted(searching.leak_rejections.items())}
         recorded = self.record.get("search")
         self.record["search"] = cast(dict[str, object], recorded if isinstance(recorded, dict) else {}) | {
-            "reason": reason,
-            "stop_trigger": trigger,
-            "retained_seed": winner.identity == self.seed.identity,
+            "reason": reason, "stop_trigger": trigger, "retained_seed": winner.identity == self.seed.identity,
             "leakage_rejections": rejections, **search_counts(scored),
             "proposal_over_budget": searching.over_budget(),
-            "attempts": searching.attempts(),
-            "text_dropped": searching.text_dropped(),
+            "attempts": searching.attempts(), "text_dropped": searching.text_dropped(),
             "journal": build_journal(self.outcomes),
         }
         self.telemetry.annotate(stop_trigger=trigger, stop_reason=reason, retained_seed=winner.identity == self.seed.identity)

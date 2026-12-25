@@ -58,8 +58,8 @@ def development_reliability(trials: Mapping[str, list[str]]) -> dict[str, int]:
 
 def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[Case],
                           measured: dict[str, list[dict[str, object]]], seed: str,
-                          headroom: Mapping[str, object]) -> dict[str, object]:
-    """Write the report. `headroom` is the headroom block: it gives the saturated families and the seed signals.
+                          headroom: Mapping[str, object] | None) -> dict[str, object]:
+    """Write the seed report. Only a full baseline gets headroom and a development index.
 
     `calls`, `retries`, and `check_retries` are the spent counts. `check_retries` counts the contract-check timeouts
     that a retry absorbed. `approved_calls` and `estimate` are the approved ceiling and the plan.
@@ -73,9 +73,6 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
                                    "unmet": [unmet_criteria(item) for item in measured[case.identifier]]}
                   for case in cases},
         "family_means": _family_means(cases, scores),
-        "saturated_families": _saturated(headroom),
-        "warnings": headroom["warnings"],
-        "unscorable": headroom["unscorable"],
         "calls": int_field(record, "calls"),
         "retries": int_field(record, "retries"),
         "check_retries": int_field(record, "check_retries", 0),
@@ -85,6 +82,11 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         "seconds_by_role": record.get("seconds_by_role"),
         "usage_by_role": usage_by_role(record),
     } | _diagnostics(measured, seed)
+    if headroom is None:
+        report.update(partial=True, selected_cases=record["selected_cases"], repeats=estimate["repeats"])
+        write(out / REPORT_NAME, report)
+        return report
+    report.update(saturated_families=_saturated(headroom), warnings=headroom["warnings"], unscorable=headroom["unscorable"])
     trials: dict[str, list[str]] = {}
     if "passes" in record:
         report["passes"] = record["passes"]

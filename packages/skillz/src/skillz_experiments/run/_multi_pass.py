@@ -4,9 +4,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from skillz_experiments._cases import Case, CodedError, case_criteria, mapping
+from skillz_experiments._cases import Case, CodedError, case_criteria, digest, mapping
 from skillz_experiments._contract import Contract
-from skillz_experiments._intake import IntakeCase
+from skillz_experiments._intake import DRAFT_NAME, IntakeCase, load_draft
 from skillz_experiments._records import conformance
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.run._record_fields import judged_levels
@@ -23,9 +23,31 @@ def reviewed_inputs(review: Review | None, target: Path, contract: Contract,
     expected, fingerprint = review
     actual, graders = fingerprint(target, contract, cases)
     if actual != expected:
-        raise CodedError("review-changed", "the cases, split, contract, graders or examples differ from the reviewed plan; "
+        raise CodedError("review-changed", "the cases, split, contract, graders, examples or human sign-offs differ from the reviewed plan; "
                          + "repeat plan --multi-pass and review the controls again")
-    return {"reviewed_plan": expected, **({"reviewed_graders": graders} if graders is not None else {})}
+    signoffs = {case.identifier: case.human_review for case in cases
+                if case.scored and _requires_signoff(contract, case.kind)}
+    return {"reviewed_plan": expected, **({"reviewed_graders": graders} if graders is not None else {}),
+            **({"reviewed_signoffs": digest(signoffs)} if signoffs else {})}
+
+
+def _requires_signoff(contract: Contract, kind: str) -> bool:
+    return not contract.grader(kind).argv or contract.judged(kind)
+
+
+def check_signoffs(record: Mapping[str, object], out: Path, contract: Contract, cases: Sequence[Case]) -> None:
+    """Read sign-offs by frozen case ID without recomputing the split or running a grader."""
+    scored = [case for case in cases if case.eligible]
+    required = {case.identifier for case in scored if _requires_signoff(contract, case.kind)}
+    if not required:
+        return
+    try:
+        draft = load_draft(out / DRAFT_NAME, contract.journey_kinds(), any(case.journey is None for case in scored))
+    except (OSError, ValueError):
+        raise CodedError("review-changed", "cannot read the reviewed case draft; restore it or repeat plan --multi-pass") from None
+    signoffs = {case.identifier: case.human_review for case in draft if case.identifier in required}
+    if signoffs.keys() != required or None in signoffs.values() or digest(signoffs) != record.get("reviewed_signoffs"):
+        raise CodedError("review-changed", "required human sign-offs differ from the reviewed plan; repeat plan --multi-pass")
 
 
 def objective_for(record: Mapping[str, object], review: Review | None, given: str | None, search: bool) -> str | None:

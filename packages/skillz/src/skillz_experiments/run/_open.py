@@ -18,6 +18,7 @@ from skillz_experiments._cases import Case, CodedError, Split, digest, load_case
 from skillz_experiments._contract import RUBRIC_GRADERS, Contract, parse
 from skillz_experiments._records import grader_fingerprint, read
 from skillz_experiments.harness import ClaudeOptions, Configuration
+from skillz_experiments.run._multi_pass import check_signoffs
 from skillz_experiments.run._plan import VALIDATION_REPEATS, plan_estimate, preflight_calls, size_plan
 from skillz_experiments.run._sizing import baseline_plan
 from skillz_experiments.run._record_fields import (
@@ -100,11 +101,17 @@ def frozen_inputs(record: dict[str, object], out: Path, configuration: Configura
     if digest(read(path)) != text_field(record, "dataset_hash"):
         raise ValueError("dataset differs from the frozen record")
     cases = load_cases(path, contract.grader_types())
+    if record.get("partial") is True and (
+            record.get("plan_mode") != "partial" or record.get("phase") != "prepared" or "reviewed_plan" in record
+            or any(case.split == "holdout" or not case.eligible for case in cases)
+            or sorted(case.identifier for case in cases) != record.get("selected_cases")):
+        raise CodedError("run-record-tampered", "the frozen cases or phase differ from this named check")
     if "reviewed_plan" in record:
         graders = grader_fingerprint({case.kind: contract.grader(case.kind).argv for case in cases
                                      if case.eligible and contract.grader(case.kind).argv})
         if record.get("reviewed_graders") != graders:
             raise CodedError("review-changed", "command grader differs from the reviewed plan; create a new reviewed run")
+        check_signoffs(record, out, contract, cases)
     return contract, cases
 
 
@@ -169,6 +176,11 @@ def freeze_compatibility(record: dict[str, object], cases: list[Case], contract:
     for key in ("nominate_on", "reviewed_plan"):
         if key in record:
             fields[key] = record[key]
+    saved_policy = mapping(record.get("estimate", {})).get("default_token_phase")
+    if isinstance(saved_policy, dict):
+        policy = cast(dict[str, object], saved_policy)
+        if policy.get("status") == "planned":
+            fields["default_token_phase"] = {name: policy[name] for name in ("min_token_saving", "max_quality_loss")}
     record["compatibility"] = {"fingerprint": digest(fields), "fields": fields}
 
 
@@ -228,15 +240,17 @@ def verify_budget(record: dict[str, object], cases: list[Case], contract: Contra
     count = {split: sum(case.split == split for case in cases) for split in cast(tuple[str, ...], get_args(Split))}
     repeats = int_field(record, "repeats")
     cap = _cap(budget)
-    baseline = record.get("plan_mode") == "baseline"
-    preflight = preflight_calls(record.get("harness"))
+    partial = record.get("partial") is True
+    baseline = record.get("plan_mode") == "baseline" or partial
+    preflight = preflight_calls(record.get("harness"), partial=partial)
+    trials = repeats if partial or not baseline else 2
     deferred = "reviewed_plan" in record
     if baseline and deferred:
         cases = [case for case in cases if case.split != "holdout"]
         count["holdout"] = 0
-    plan = (baseline_plan(contract, cases, sizing, cap, preflight) if baseline
+    plan = (baseline_plan(contract, cases, sizing, cap, preflight, repeats=trials) if baseline
             else size_plan(contract, cases, repeats, sizing, cap, preflight, deferred=deferred))
-    expected = plan_estimate(plan, 2 if baseline else repeats, count["holdout"])
+    expected = plan_estimate(plan, trials, count["holdout"])
     recorded = mapping(field(record, "estimate"))
     maximum = max(plan.sized.calls, 1)
     seconds = number_field(budget, "seconds")

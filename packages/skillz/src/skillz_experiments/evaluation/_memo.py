@@ -28,7 +28,8 @@ class CheckMemo:
     lock map and the retry count. A cached result needs no lock.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, retry_timeouts: bool = True) -> None:
+        self._retry_timeouts = retry_timeouts
         self._mutex = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
         self._results: dict[str, CheckResult] = {}
@@ -52,7 +53,7 @@ class CheckMemo:
             found = self._results.get(identity)
             if found is None:
                 found = task.check_candidate(candidate)
-                if found.kind == "timeout":
+                if found.kind == "timeout" and self._retry_timeouts:
                     found = task.check_candidate(candidate)
                     if found.kind != "timeout":
                         with self._mutex:

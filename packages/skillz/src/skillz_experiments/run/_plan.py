@@ -30,13 +30,13 @@ PREFLIGHT_CALLS = 6
 """Three roles, each with two preflight calls: the Bash sandbox check and the Read file-access check (gh-176)."""
 
 
-def preflight_calls(harness: object) -> int:
-    """Return the preflight allowance of a frozen role identity: two calls per Claude role, never under `PREFLIGHT_CALLS`.
+def preflight_calls(harness: object, *, partial: bool = False) -> int:
+    """Return the model calls that the frozen roles may claim during preflight.
 
-    `Harness.preflight` probes each role once. A Claude role claims two budgeted calls. A run with no identity
-    (the dry-run plan) and a run with the three default roles both keep `PREFLIGHT_CALLS`. An explicit simulator adds two.
+    Full plans keep the historical six-call floor. Named checks only bound the configured roles.
     """
-    return max(PREFLIGHT_CALLS, Configuration.claude_preflight_calls(harness))
+    actual = Configuration.claude_preflight_calls(harness)
+    return actual if partial else max(PREFLIGHT_CALLS, actual)
 
 
 SEARCH_CASE_FACTOR = 4
@@ -231,8 +231,8 @@ def editable_files(files: Mapping[str, str], contract: Contract, edit: Edit, fro
             code.add(helper)
         if plan is not None:
             code |= set(plan.sources)
-            if plan.capable is not None:
-                code.add(NEW_CLI)
+        if NEW_CLI in files:
+            code.add(NEW_CLI)
         if not code:
             reasons: Mapping[str, str] = plan.reasons if plan is not None else {}
             frozen_why = "".join(f"; {name} is frozen because {why}" for name, why in reasons.items())

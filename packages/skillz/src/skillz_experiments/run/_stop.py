@@ -13,6 +13,9 @@ class Stop(CodedError):
         self.data: dict[str, object] = {"stop": code, "message": message} | data
 
 
+def partial_run() -> CodedError:
+    return CodedError("partial-run", "a named case check cannot be used for search, the holdout gate, promotion or a reviewed baseline")
+
 def detail(text: str | None) -> dict[str, object]:
     """Return the optional `detail` entry of a stop."""
     return {} if text is None else {"detail": text}

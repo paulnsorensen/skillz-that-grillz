@@ -16,6 +16,7 @@ from skillz_experiments._records import open_record
 from skillz_experiments._budget import Budget
 from skillz_experiments.search import Edit
 from skillz_experiments.harness import Configuration, Effort, configured_selection, doctor, stop_kind
+from skillz_experiments.proof import CaseProofs
 from skillz_experiments.wrapper import register as register_wrappers
 
 Harness = Literal["claude", "codex"]
@@ -28,10 +29,8 @@ Metric = Literal[
     "cheaper_loss_0_margin_5_fixed_1"]
 REMOVED_COMMANDS = frozenset({"dataset", "baseline", "search", "evaluate"})
 
-
 class _Reported(BaseException):
     """A coded error that the command already wrote to stderr; `fromargs` lets it pass."""
-
 
 @contextmanager
 def _coded() -> Generator[None]:
@@ -42,7 +41,6 @@ def _coded() -> Generator[None]:
         yield
     except CodedError as error:
         from skillz_experiments.run import Stop
-
         if isinstance(error, Stop):
             print(json.dumps(error.data))
         report: dict[str, object] = {"error": str(error), "exit_code": 1, "code": error.code}
@@ -51,9 +49,7 @@ def _coded() -> Generator[None]:
         print(json.dumps(report), file=sys.stderr)
         raise _Reported from None
 
-
 app = fromargs.App("skillz-experiment", help="Local, bounded skill experiments. No automatic installation.")
-
 
 def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | None,
                  command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | Callable[[], Configuration] | None]:
@@ -69,14 +65,12 @@ def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | 
         return adapter, load()
     except (ValueError, OSError):
         from skillz_experiments.run import summary
-        # If there is work under the run lock, retry the same selection, never a default.
         with suppress(OSError, ValueError):
             record = open_record(out / "run.json")
-            report = summary(record)
-            if report["phase"] == "complete" or (not search and report["baseline_finished"]) or stop_kind(record.get("failure_code")) == "terminal":
+            finished = record.get("partial_finished") is True or summary(record)["baseline_finished"]
+            if (not search and finished) or record.get("phase") == "complete" or stop_kind(record.get("failure_code")) == "terminal":
                 return adapter, load
         raise
-
 
 @app.command(name="run")
 def run_command(*, target: Path, out: Path, model: str, judge_model: str | None = None, harness: RunHarness | None = None,
@@ -89,11 +83,10 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
                 max_token_increase_per_gain: float | None = None,
                 min_token_saving: float | None = None, min_coverage: float | None = None,
                 max_quality_loss: float | None = None, history: bool | None = None,
-                kind: list[str] | None = None, val_policy: Literal["full", "subset"] | None = None,
+                kind: list[str] | None = None, case: list[str] | None = None, val_policy: Literal["full", "subset"] | None = None,
                 record_evidence: bool = False, nominate_on: str | None = None, reviewed_plan: str | None = None,
                 search: bool = False, objective: Literal["quality", "journey-progress", "tokens", "quality-then-tokens"] | None = None) -> dict[str, object]:
-    """Measure the seed. --reviewed-plan HASH defers holdout. --record-evidence saves judge inputs.
-    --nominate-on tests a required journey criterion.
+    """Measure the seed. --reviewed-plan HASH defers holdout. --record-evidence saves judge inputs. --nominate-on tests a required journey criterion.
     Parameters
     ----------
     harness
@@ -129,9 +122,11 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     search
         Continue from the baseline into search, gate, and replay.
     objective
-        Reviewed runs default to quality. Otherwise min_token_saving defaults to quality-then-tokens. Repeat until approval.
+        If omitted, show the default token-phase plan or skip before search. Use quality to opt out. Repeat until approval.
     kind
         Repeat to score only named kinds. Otherwise score task and evaluate journeys, or score all journey kinds if no task. Frozen on first run.
+    case
+        Repeat for a named seed check. No holdout, search, or promotion. Not a suite baseline.
     """
     flags = {"min_gain": min_gain, "min_lower_bound": min_lower_bound, "family_budget": family_budget,
              "max_token_increase_per_gain": max_token_increase_per_gain, "min_token_saving": min_token_saving,
@@ -139,15 +134,14 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     statistics = {name: value for name, value in flags.items() if value is not None}
     with _coded():
         from skillz_experiments.run import run
-        from skillz_experiments.proof import CaseProofs
         adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
         return run(target, out, model, adapter=cast(RunHarness, adapter), configuration=configuration, live=live, edit=edit,
                    review=(reviewed_plan, CaseProofs.review_hash) if reviewed_plan is not None else None,
                    repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], objective=objective,
-                   sandbox_seconds=sandbox_seconds, statistics=statistics or None, judge_model=judge_model, history=history,
-                   kinds=kind or (), val_policy=val_policy, search=search, record_evidence=record_evidence, nominate_on=nominate_on)
-
+                   sandbox_seconds=sandbox_seconds, statistics=statistics or None,
+                   judge_model=judge_model, history=history, kinds=kind or (), case_ids=case or (), val_policy=val_policy,
+                   search=search, record_evidence=record_evidence, nominate_on=nominate_on)
 
 @app.command(name="doctor")
 def doctor_command(*, harness: Harness = "claude") -> dict[str, object]:
@@ -158,7 +152,6 @@ def doctor_command(*, harness: Harness = "claude") -> dict[str, object]:
     with _coded():
         return doctor(harness)
 
-
 @app.command(name="export")
 def export_command(run: Path, *, out: Path) -> dict[str, object]:
     """Write the winner as a private local patch and a redacted report, without installation."""
@@ -166,20 +159,17 @@ def export_command(run: Path, *, out: Path) -> dict[str, object]:
     with _coded():
         return export_run(run, out)
 
-
 @app.command(name="watch")
 def watch_command(out: Path, *, port: int = 0) -> None:
     """Serve a read-only page of `<out>/run.json` on 127.0.0.1 until Ctrl-C. Stdout gives its `url`; port 0 picks one."""
     from skillz_experiments.run import watch
     with _coded():
         watch(out, port)
-
 @app.command(name="audit-facts")
 def audit_facts_command(directory: Path) -> dict[str, object]:
     """Report fixed rubric checks for a skill directory as facts, without grading it."""
     from skillz_experiments._facts import audit_facts
     return audit_facts(directory)
-
 
 @app.command(name="scaffold")
 def scaffold_command(*, target: Path) -> dict[str, object]:
@@ -202,7 +192,6 @@ def test_command(*, target: Path, draft: Path, case: str | None = None, baseline
     with _coded():
         return _checked(assess(target, draft, case, kind or (), baseline, check_proofs, regrade))
 
-
 @app.command(name="validate")
 def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                      kind: list[str] | None = None, edit: Edit | None = None) -> dict[str, object]:
@@ -214,17 +203,16 @@ def validate_command(*, target: Path, draft: Path | None = None, seed: int | Non
 def plan_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                  kind: list[str] | None = None, edit: Edit | None = None, repeats: int | None = None,
                  planning_call_cap: int | None = None, harness_config: Path | None = None,
-                 sandbox_seconds: int | None = None, multi_pass: bool = False) -> dict[str, object]:
-    """Preview a free run. --multi-pass checks trusted controls and prices development separately from confirmation."""
+                 sandbox_seconds: int | None = None, multi_pass: bool = False, nominate_on: str | None = None) -> dict[str, object]:
+    """Preview a free run. --multi-pass checks trusted controls. --nominate-on checks a required journey criterion."""
     from skillz_experiments._validate import validate as check_target
     return _checked(check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats, multi_pass=multi_pass,
-                                 planning_call_cap=planning_call_cap, harness_config=harness_config, sandbox_seconds=sandbox_seconds))
+                                 planning_call_cap=planning_call_cap, harness_config=harness_config, sandbox_seconds=sandbox_seconds, nominate_on=nominate_on))
 
 @app.command(name="schema")
 def schema_command(name: SchemaName) -> None:
     """Print the JSON Schema of an author file: evals, journeys, contract, or draft. Python stays the source of truth."""
     _ = sys.stdout.write(render_schema(name))
-
 
 def _simulation_report() -> dict[str, object]:
     result = simulate_gate()
@@ -242,12 +230,10 @@ def _simulation_report() -> dict[str, object]:
         report[_cheaper_key(loss, margin, fixed)] = simulate_cheaper(loss, margin, fixed=fixed).rate
     return report
 
-
 def _cheaper_key(loss: float, margin: float, fixed: int) -> str:
     """Name a `promote-cheaper` rate by its true loss and margin in hundredths of a score, and its fixed cases."""
     key = f"cheaper_loss_{round(loss * 100)}_margin_{round(margin * 100)}"
     return f"{key}_fixed_{fixed}" if fixed else key
-
 
 def _simulation_figure(metric: Metric) -> int | float:
     """Compute only the figure that `metric` names; it equals the same key of the full report."""
@@ -293,11 +279,25 @@ def self_test(*, model: str | None = None, preflight_only: bool = False, simulat
                     raise
                 warning = str(error)
         return result if warning is None else result | {"close_warning": warning}
-
-
+@app.command(name="replay")
+def replay(run: Path, *, case: str, arm: str, judge_detail: bool = False, rerun: bool = False) -> dict[str, object]:
+    """Inspect saved development evidence. Use --arm seed or --arm winner. Never starts a rerun."""
+    try:
+        return CaseProofs.replay(run, case=case, arm=arm, judge_detail=judge_detail, rerun=rerun)
+    except ValueError as error:
+        raise fromargs.CliError(str(error), exit_code=3) from None
+@app.command(name="rerun")
+def rerun(saved: Path, *, target: Path, case_file: Path, case: str, arm: Literal["seed", "winner"], harness: Harness, model: str,
+          judge_model: str | None = None, effort: Effort | None = None, live: bool = False, approve_rerun: str | None = None,
+          approve_budget: int | None = None, approve_send: bool = False) -> dict[str, object]:
+    """Preview one trial. Running needs live and budget approvals, plus --approve-send if the case has no visibility label."""
+    from skillz_experiments.run import run
+    try:
+        return run.rerun(saved, target=target, case_file=case_file, case=case, arm=arm, harness=harness, model=model, judge_model=judge_model,
+                         effort=effort, live=live, approve_rerun=approve_rerun, approve_budget=approve_budget, approve_send=approve_send)
+    except ValueError as error:
+        raise fromargs.CliError(str(error), exit_code=3) from None
 register_wrappers(app.group("harness-wrapper", help="Reference wrappers for the command adapter. Each speaks JSON protocol version 1."))
-
-
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     try:
@@ -305,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
             with _coded():
                 raise CodedError("command-removed", f"`{arguments[0]}` is removed; use `run` for the whole flow, "
                                  + "then `export` to write the patch")
-        return app.run(argv)
+        return CaseProofs.replay_diagnostics(app.run, arguments)
     except _Reported:
         return 1
     except (OSError, ValueError, RuntimeError) as error:

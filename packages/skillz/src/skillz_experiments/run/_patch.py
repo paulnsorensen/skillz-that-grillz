@@ -10,6 +10,7 @@ from pathlib import Path
 from skillz_experiments._candidate import NEW_CLI, WEDGE_PREFIX, candidate_files, is_skill_file
 from skillz_experiments._cases import CodedError, digest, mapping, relative, repo_root
 from skillz_experiments._new_cli import NewCli, expand_files, parse_value
+from skillz_experiments.run._auto_cli import expansion, saved_project
 
 SKILL_PATCH = "candidate.patch"
 WEDGE_PATCH = "wedge-sources.patch"
@@ -78,7 +79,8 @@ def _patch_text(lines: list[str]) -> str:
     return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in lines)
 
 
-def build_patch(first: object, last: object, target_root: Path) -> Patch:
+def build_patch(first: object, last: object, target_root: Path, *,
+                auto_cli: tuple[Path, object] | None = None) -> Patch:
     """Build the patches that turn the seed files `first` into the winner files `last`.
 
     A `@new-cli` value expands to the skill files it adds or changes, as the patch carries them.
@@ -94,7 +96,8 @@ def build_patch(first: object, last: object, target_root: Path) -> Patch:
     cli = parse_value(value) if value.strip() else None
     expanded: dict[str, str] = {}
     if cli is not None:
-        expanded = expand_files(target_root, seed, cli)
+        expanded = (expansion(cli, saved_project(*auto_cli)) if auto_cli is not None
+                    else expand_files(target_root, seed, cli))
         candidate |= expanded
     skill_lines: list[str] = []
     wedge_lines: list[str] = []

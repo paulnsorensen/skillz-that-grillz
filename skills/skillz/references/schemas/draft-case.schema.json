@@ -166,6 +166,11 @@
               "skill",
               "session"
             ]
+          },
+          "human_review": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Per-case sign-off written by a human."
           }
         },
         "additionalProperties": false

@@ -146,6 +146,7 @@ def draft() -> Json:
                                     {"type": "array", "items": {"type": "string"}}],
                            "description": "Path list, or path map with inline text, image markers, and null references into top-level fixtures."}
     properties["source"] = {"enum": list(SOURCES)}
+    properties["human_review"] = NONEMPTY | {"description": "Per-case sign-off written by a human."}
     properties["expected"] = {"description": "The reference. A journey case takes the typed object. A judged task case "
                               + "takes an object with criteria, next to its expected_output and assertions.",
                               "properties": {"criteria": _criteria()}}

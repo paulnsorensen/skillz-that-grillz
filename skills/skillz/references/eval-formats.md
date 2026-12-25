@@ -81,6 +81,9 @@ A `pass-to-pass` case is a floor case. The run keeps it as a regression floor. T
 A `partial` case still has headroom, so the `cases-too-easy` decision counts it, as it counts a `fail-to-pass` case.
 The run records `headroom.reproduction.<id>` for each regression case, with `solvable: "unknown"`, because one seed run cannot show that the case is solvable.
 The draft case format (`cases.draft.json`) takes the same `regression` field.
+A draft case also accepts `human_review`, a nonblank sign-off that a human adds after checking the case.
+The multi-pass plan requires it for each scored case with no command grader or with a judge.
+It is part of the review hash, not part of the frozen case or its identity.
 
 The `expected` object takes only these keys. It needs a nonempty `must` or `must_not`. The `criteria` list is optional in `journeys.json`, but intake requires it before a run scores a judged case:
 

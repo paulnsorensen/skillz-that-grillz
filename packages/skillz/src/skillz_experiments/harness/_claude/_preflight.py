@@ -24,6 +24,7 @@ from skillz_experiments.harness._claude._constants import AUTH_FAILED, HOST_FILE
 from skillz_experiments.harness._claude._events import (
     assistant_text,
     failure,
+    final_event,
     find_leak,
     probe_name,
     probe_skill,
@@ -214,6 +215,10 @@ class Preflight:
         claude.budget.claim(role="preflight")
         claude.checkpoint()
         returncode, stderr, events = claude._run(workspace, prompt, None, [name])  # pyright: ignore[reportPrivateUsage]
+        if claude.budget.single_attempt and (
+                returncode or final_event(events) is None or any(
+                    event.get("type") == "result" and event.get("is_error") is not False for event in events)):
+            raise RuntimeError("Claude preflight call failed")
         return _Call(check, tool, returncode, stderr, events)
 
     def _verify(self, attempt: _Attempt) -> None:

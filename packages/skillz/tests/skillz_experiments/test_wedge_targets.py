@@ -35,7 +35,7 @@ from skillz_experiments._records import read, write
 from skillz_experiments._budget import Budget
 from skillz_experiments.search import Edit
 from skillz_experiments.run._wedge_fit import WEDGE_EDIT_LIMIT
-from skillz_experiments.run._wedge_targets import plan_targets
+from skillz_experiments.run._wedge_targets import Rebuilder, plan_targets
 from skillz_experiments.run import Stop, export, run
 from fake_provider import FakeRunProvider, search_approval
 from wedge_setup import copy_setup_archives, empty_closure
@@ -123,10 +123,11 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_target: Callable
 
 @final
 class Recorder:
-    """A provider that scores 0 and keeps every candidate that it evaluates."""
+    """A provider that keeps every candidate that it evaluates."""
 
-    def __init__(self) -> None:
+    def __init__(self, score: Callable[[Candidate, Case], float] | None = None) -> None:
         self.seen: list[Candidate] = []
+        self.score = score
 
     def factory(self, _model: str, budget: Budget, checkpoint: Callable[[], None]) -> _Provider:
         return _Provider(self, budget, checkpoint)
@@ -144,7 +145,9 @@ class _Provider(FakeRunProvider):
         self.budget.claim(holdout=holdout)
         self.checkpoint()
         self.recorder.seen.append(candidate)
-        return {"score": 0.0, "candidate_hash": candidate.identity, "case_hash": case.identifier,
+        score = self.recorder.score
+        return {"score": 0.0 if score is None else score(candidate, case),
+                "candidate_hash": candidate.identity, "case_hash": case.identifier,
                 "usage": {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1}}
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
@@ -521,7 +524,7 @@ def test_a_resume_reopens_the_recorded_site_layers(
     keys = cast(dict[str, list[str]], record_of(out)["own_targets"])["layers"]
     session = open_session(out, Recorder())
     try:
-        assert session.rebuilder is not None
+        assert isinstance(session.rebuilder, Rebuilder)
         assert [layer.key for layer in session.rebuilder.layers.values()] == keys and len(keys) == 1
     finally:
         session.provider.close()
@@ -804,7 +807,8 @@ def _gated(out: Path, recorder: Recorder, change: dict[str, str]) -> _session.Se
 
 
 def test_the_gate_scores_the_winner_with_rebuilt_bytes_and_the_baseline_with_seed_bytes(
-        world: World, tmp_path: Path, write_draft: Callable[..., list[str]], approvals: Callable[..., tuple[str, int]]) -> None:
+        world: World, tmp_path: Path, write_draft: Callable[..., list[str]], approvals: Callable[..., tuple[str, int]],
+        monkeypatch: pytest.MonkeyPatch) -> None:
     _ = world.contract("scripts/beta.pyz")
     out = prepared(world, tmp_path, write_draft, approvals)
     measurement = Recorder()
@@ -812,15 +816,48 @@ def test_the_gate_scores_the_winner_with_rebuilt_bytes_and_the_baseline_with_see
     assert baseline["search"] == "not-run"
     with pytest.raises(Stop, match="live model calls"):
         _ = run(world.skill, out, MODEL, search=True, approve_budget=search_approval(world.skill, out, MODEL))
-    recorder = Recorder()
-    session = _gated(out, recorder, {BETA: BETA_SOURCE.replace("v1", "v2")})
+    changed = BETA_SOURCE.replace("v1", "v2")
+    recorder = Recorder(lambda candidate, case: float(case.split == "validation" and candidate.files[BETA] == changed))
+    session = _gated(out, recorder, {BETA: changed})
+
+    def engine(seed: dict[str, str], _edit: object, _train: list[object], validation: list[object],
+               score: Callable[[dict[str, str], object], object], _propose: object, **_options: object) -> str:
+        for case in validation:
+            _ = score(seed | {BETA: changed}, case)
+        return "metric-count"
+
+    monkeypatch.setattr(_session, "pareto_search", engine)
     try:
+        calls = session.budget.calls
+        with pytest.raises(Stop, match="matching validation qualification") as stopped:
+            session.gate()
+        assert stopped.value.code == "run-record-tampered"
+        assert session.budget.calls == calls
+        assert recorder.seen == []
+        session.search()
+        kept = mapping(session.record["best_validated"])
+        comparison = mapping(kept["comparison"])
+        assert comparison["verdict"] == "promote"
+        assert comparison["challenger"] == kept["identity"]
+        assert mapping(kept["files"])[BETA] == changed
+        validation_calls = len(recorder.seen)
+        assert validation_calls == len(session.cases_for("validation")) * _plan.VALIDATION_REPEATS
+
+        calls = session.budget.calls
+        kept["comparison"] = comparison | {"challenger": session.seed.identity}
+        with pytest.raises(Stop, match="matching validation qualification") as mismatched:
+            session.gate()
+        assert mismatched.value.code == "run-record-tampered"
+        assert session.budget.calls == calls
+        assert len(recorder.seen) == validation_calls
+        kept["comparison"] = comparison
         session.gate()
+        assert session.record["winner_hash"] == kept["identity"]
     finally:
         session.provider.close()
     sealed = cast(dict[str, str], record_of(out)["seed_frozen"])["scripts/beta.pyz"]
     seed_bytes = (out / "frozen" / sealed).read_bytes()
-    betas = [candidate.frozen["scripts/beta.pyz"] for candidate in recorder.seen]
+    betas = [candidate.frozen["scripts/beta.pyz"] for candidate in recorder.seen[validation_calls:]]
     winner = [data for data in betas if data != seed_bytes]
     holdout = len(session.cases_for("holdout"))
     repeats = cast(int, session.record["repeats"])
@@ -923,7 +960,7 @@ def test_the_rebuild_cache_keeps_four_results_and_builds_equal_content_once(
     session = open_session(out, Recorder())
     try:
         rebuilder = session.rebuilder
-        assert rebuilder is not None
+        assert isinstance(rebuilder, Rebuilder)
         runs: list[str] = []
         real = rebuilder._run
 
