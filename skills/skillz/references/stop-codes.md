@@ -37,7 +37,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `evals-unreadable` | The runner cannot load the evals or their fixtures. | Fix the named path or data, then validate again. |
 | `expected-missing` | A scored case has no expected result. | Add the expected result for that case kind. |
 | `journey-expected-invalid` | The journey's expected result has invalid fields or values. | Fix the named field. Start a new run if the case was already frozen. |
-| `contract-audit-unsupported` | The selected grader cannot support the audit lane. | Use a grader that supports the audit or report the limit. |
+| `contract-audit-unsupported` | The runner does not support audit-graded kinds. | Stop and report the limitation. If you change the grader, review and approve a revised contract before running it. |
 | `contract-capture-unsupported` | The adapter cannot capture the contract's required output. | Use an adapter that supports capture. Keep the output check intact. |
 | `contract-exists` | Scaffolding would overwrite a contract or gate. | Inspect the existing files and revise them deliberately. |
 | `contract-family-unknown` | A contract names a family absent from the selected cases. | Reconcile the family names and review the plan again. |

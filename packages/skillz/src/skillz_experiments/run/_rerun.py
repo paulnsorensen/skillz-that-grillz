@@ -7,7 +7,7 @@ from typing import cast, final
 
 from skillz_experiments._budget import SECONDS_PER_CALL, Budget, CallRateLimited, CallTimeout
 from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import Case, Fixture, Split, digest, loads_untrusted, mapping, string, text_map
+from skillz_experiments._cases import Case, CodedError, Fixture, Split, digest, loads_untrusted, mapping, string, text_map
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase, check_criteria, check_helper_input, intake_contract, load_draft
 from skillz_experiments._records import SCHEMA_VERSION, read_text
@@ -17,6 +17,7 @@ from skillz_experiments.harness import ClaudeOptions, Configuration, Effort
 from skillz_experiments.run._auto_cli import available
 from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._run import run as _run
+from skillz_experiments.run._rerun_grant import consume, issue
 
 
 class _Refused(ValueError):
@@ -113,8 +114,8 @@ def _local_candidate(target: Path, contract: Contract, record: dict[str, object]
     identity = record.get("seed_hash" if arm == "seed" else "winner_hash")
     if candidate.identity == identity:
         return candidate
-    if arm == "seed" and available(target):
-        # Only a standalone skill can reserve an automatic target without a built archive.
+    if identity == record.get("seed_hash") and available(target):
+        # A retained seed can be selected as either arm. Only a standalone skill reserves this empty component.
         plan = plan_edit(target, contract, None, warnings=[], skeleton=candidate, auto_cli=True)
         if plan.auto_cli and plan.seed.identity == identity:
             return plan.seed
@@ -164,6 +165,9 @@ def _perform(configuration: Configuration, identity: dict[str, object], candidat
         return _report(result, budget)
     except Exception as error:
         # Provider errors can contain task text, stderr, and workspace paths. Never forward or log them.
+        if isinstance(error, CodedError) and error.code == "credential-changed":
+            raise _Refused(f"rerun stopped with credential-changed after {budget.calls} claimed calls; no retry. "
+                           + "Check provider charges. Log in again with Claude Code before starting a new trial.") from None
         reason = ("timed out" if isinstance(error, CallTimeout)
                   else "rate limited" if isinstance(error, CallRateLimited)
                   else "failed")
@@ -197,7 +201,7 @@ def _rerun(saved: Path, *, target: Path, case_file: Path, case: str, arm: str,
         configuration = configuration.for_target(target)
         configuration.check_boundary(saved)
         identity = configuration.identity()
-        paths = [str(path.resolve()) for path in (saved, target, case_file)]
+        paths = [path.resolve() for path in (saved, target, case_file)]
     except _Refused:
         raise
     except Exception:
@@ -208,21 +212,24 @@ def _rerun(saved: Path, *, target: Path, case_file: Path, case: str, arm: str,
     total = preflight + 2
     estimate = {"preflight": preflight, "task": 1, "judge": 1, "calls": total, "retries": 0}
     visibility = "missing" if unlabeled else "public"
-    approval = digest({"operation": "one-case-rerun-v2", "record": digest(record), "case": case, "arm": arm,
-                       "candidate": candidate.identity, "harness": identity, "estimate": estimate, "paths": paths,
-                       "visibility": visibility})
+    binding = digest({"operation": "one-case-rerun-v3", "record": digest(record), "case": case, "arm": arm,
+                      "candidate": candidate.identity, "harness": identity, "estimate": estimate,
+                      "paths": [str(path) for path in paths], "visibility": visibility})
     display: dict[str, object] = {"case": redact(case), "split": selected.split, "arm": arm, "harness": harness,
                                  "model": redact(model), "judge_model": redact(configuration.roles["judge"].model)}
     if not live and approve_rerun is None and approve_budget is None and not approve_send:
         disclosure = f"Rerun sends the matching local case to the model provider through {harness}."
         if unlabeled:
             disclosure += " The visibility label is missing. Add --approve-send only with fresh permission to send this case."
-        return display | {"source": "rerun-preview", "estimate": estimate, "approval": approval, "live_calls": 0,
+        return display | {"source": "rerun-preview", "estimate": estimate, "approval": issue(binding, paths), "live_calls": 0,
                           "visibility": visibility, "disclosure": disclosure, **options.data()}
-    if not live or approve_rerun != approval or approve_budget != total:
-        raise _Refused(f"rerun requires --live, the current --approve-rerun token and --approve-budget {total}; run the preview first")
+    need_approval = f"rerun requires --live, an unused --approve-rerun token and --approve-budget {total}; run the preview first"
+    if not live or approve_rerun is None or approve_budget != total:
+        raise _Refused(need_approval)
     if unlabeled and not approve_send:
         raise _Refused("the case has no visibility label; rerun requires fresh permission to send it via --approve-send")
+    if not consume(approve_rerun, binding, paths):
+        raise _Refused(need_approval)
     return display | _perform(configuration, identity, candidate, selected, preflight)
 
 

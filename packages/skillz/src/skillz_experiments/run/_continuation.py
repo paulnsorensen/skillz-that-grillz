@@ -146,20 +146,22 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     if eligible:
         setup = (files.get(NEW_CLI) == "" and NEW_CLI not in editable
                  and available(Path(text_field(record, "target_root"))))
-        if setup:
-            editable = [*editable, NEW_CLI]
-        ready, reason = token_opportunity(record, cases, files, editable, "prose+cli" if setup else edit)
+        proposed_editable = [*editable, NEW_CLI] if setup else editable
+        ready, reason = token_opportunity(record, cases, files, proposed_editable, "prose+cli" if setup else edit)
         policy = {"status": "planned" if ready else "skipped", "reason": reason, **AUTO_TOKEN_THRESHOLDS}
         if ready:
             objective = "quality-then-tokens"
             policy["budget"] = "shared approved search allowance; switch at stall, idle or half the live allowance"
             policy["observed_loss_allowed"] = False
             if setup:
-                edit = "prose+cli"
+                edit, editable = "prose+cli", proposed_editable
                 policy["setup"] = "build the first fromargs command with a runner-owned project and locked dependencies"
         else:
             warn([f"default token phase skipped: {reason}"])
         refuse_too_easy(record, out, tokens=ready)
+    if edit == "prose+cli" and files.get(NEW_CLI) == "" and all(name.endswith(".md") for name in editable):
+        raise CodedError("helper-missing", "prose+cli needs an editable helper; automatic CLI setup did not qualify. "
+                         + "Start a new run with an editable helper or --edit prose.")
     notes = ReflectionNotes.for_edit(chars, edit, offer_prose=record.get("offer_prose") is True)
     prose = {"objective_warning": PROSE_TOKENS_WARNING} if not policy and objective in TOKEN_OBJECTIVES and edit == "prose" else {}
     weak = search_warnings(record, cases, chars, tokens=objective in TOKEN_OBJECTIVES)

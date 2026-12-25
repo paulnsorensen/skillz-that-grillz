@@ -46,7 +46,7 @@ Ask the user at most these three questions, in this order.
 1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
 2. Baseline approval: show the `question`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
    Normally, ask the user to approve the cases and the baseline calls together.
-   If the case files are committed in Git and the contract is approved, ask only for the baseline call count. Record and pass the full case hash yourself.
+   If the valid draft is committed in Git, reused unchanged, and the contract is approved, ask only for the baseline call count. Record and pass the full case hash yourself.
 3. Search budget approval: ask only when the user requests a search. Show the search `estimate` from `budget-unapproved`.
    Show any `reflection_warning` or `reflection_time_warning`. Include `estimate.reflection.seconds` when present.
    Reflection calls run one at a time. Do not add that time to `estimate.seconds`, which already includes an allowance for reflection.
@@ -1091,7 +1091,14 @@ The choice reads only component names and attempt counts. It never reads case te
 
 ### Replay
 
-Use `skillz-experiment replay RUN --case ID --arm seed|winner` to inspect saved trials for one ordinary training or validation case. Add `--judge-detail` for the recorded criterion verdicts and redacted reasons. A missing judge score is `null`, not zero. Ordinary run records do not retain commands, the final answer, or changed output files. The report marks that evidence as `null`.
+Inspect saved trials for one ordinary training or validation case. Choose the command for the arm you want to inspect:
+
+```sh
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" replay RUN --case ID --arm seed
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" replay RUN --case ID --arm winner
+```
+
+Add `--judge-detail` for the recorded criterion verdicts and redacted reasons. A missing judge score is `null`, not zero. Ordinary run records do not retain commands, the final answer, or changed output files. The report marks that evidence as `null`.
 
 Replay lists numbered trials in repeat order. It keeps separate observations of the seed from baseline and search, and lists unnumbered training observations afterward in record order. It refuses duplicate numbered observations from the same arm rather than picking a score.
 This command needs no harness, runs no command or grader from the record, and does not write to the run directory. It does not support a rerun. Use its output locally; redaction is not a guarantee that a report is safe to share.
@@ -1101,14 +1108,16 @@ This command needs no harness, runs no command or grader from the record, and do
 Preview a new trial with no model calls:
 
 ```sh
-skillz-experiment rerun RUN --target LOCAL_SKILL --case-file LOCAL_DRAFT --case ID --arm seed --harness codex --model MODEL
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" rerun RUN --target LOCAL_SKILL --case-file LOCAL_DRAFT --case ID --arm seed --harness codex --model MODEL
 ```
 
-Use a trusted local copy of the selected candidate (choose `seed` or `winner`) and a separate local draft file with only the case to rerun. The contract, case, and built-in harness must match the frozen run. This supports ordinary single-turn cases with a judge, not holdout cases, journeys, or wrapper commands. Supply `--judge-model` if the frozen judge used a different model. For Claude Code, supply the original `--effort` if set.
+Use a trusted local copy of the selected candidate (choose `seed` or `winner`) and a separate local draft file with only the case to rerun. The contract, case, and built-in harness must match the frozen run. Rerun supports ordinary single-turn development cases with a judge grader without capture. It refuses holdout cases, journeys, and wrapper commands. Supply `--judge-model` if the frozen judge used a different model. For Claude Code, supply the original `--effort` if set. Preview and live rerun refuse a frozen Claude role with extra sandbox read roots or a command timeout other than the 20-second default. They do not adopt sandbox permissions or timeouts from a saved run.
 
 Read the estimate first: Codex needs two calls; Claude Code normally needs eight, including six preflight calls. Rerun sends the matching local case to the model provider. The preview reports a missing visibility label; in that case, ask the user for fresh permission to send the case. A private or invalid label always blocks rerun.
 
-Only if the user approves this trial, repeat the same command with `--live --approve-rerun TOKEN --approve-budget CALLS` from the current preview. For a missing label, also pass `--approve-send` only if the user grants that permission. Original run approvals do not count. Skillz does not retry a rerun. It returns a score if the judge ran, but does not keep a transcript, change the saved run, or affect promotion.
+Only if the user approves this trial, repeat the same command with `--live --approve-rerun TOKEN --approve-budget CALLS` from the current preview. For a missing label, also pass `--approve-send` only if the user grants that permission. Original run approvals do not count. Each token authorizes at most one attempt. Skillz consumes it before starting the provider, even if the attempt fails or is interrupted. To try again, start with a new preview and get fresh approval.
+
+The preview keeps a private, empty grant marker in `$XDG_STATE_HOME/skillz/rerun-approvals` (default `~/.local/state/skillz/rerun-approvals`). Its name is a fingerprint, not the token or case data. If approval state is unavailable, do not run the trial. Rerun returns a score if the judge ran, but it does not keep a transcript, change the saved run, or affect promotion.
 
 ### Promotion replay
 

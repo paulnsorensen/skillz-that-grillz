@@ -152,3 +152,28 @@ def test_invented_stop_row_is_rejected() -> None:
     stops = _rows((SKILL / REFERENCE).read_text(encoding="utf-8").split("\n## Notices\n")[0])
     with pytest.raises(AssertionError, match=re.escape("undocumented by source: ['not-a-skillz-stop']")):
         _assert_codes(stops | {"not-a-skillz-stop"}, _emitted_codes() - _classified("NOTICE_CODES"))
+
+
+def test_baseline_approval_exception_requires_unchanged_committed_draft() -> None:
+    guide = (SKILL / "references/experiments.md").read_text(encoding="utf-8").split("## Questions", 1)[1]
+    baseline = guide.split("2. Baseline approval:", 1)[1].split("3. Search budget approval:", 1)[0]
+    assert "committed in Git" in baseline and "reused unchanged" in baseline and "contract is approved" in baseline
+
+
+def test_saved_case_examples_use_the_installed_runner_and_supported_grader() -> None:
+    guide = (SKILL / "references/experiments.md").read_text(encoding="utf-8")
+    replay = guide.split("### Replay\n", 1)[1].split("### Rerun", 1)[0]
+    rerun = guide.split("### Rerun one development case\n", 1)[1].split("### Promotion replay", 1)[0]
+    runner = 'python3 "$SKILLZ/scripts/skillz-experiment.pyz"'
+    for arm in ("seed", "winner"):
+        assert f"{runner} replay RUN --case ID --arm {arm}" in replay
+    assert "seed|winner" not in replay
+    assert f"{runner} rerun RUN --target" in rerun
+    assert "judge grader without capture" in rerun
+
+
+def test_audit_stop_preserves_the_approved_grading_contract() -> None:
+    guide = (SKILL / REFERENCE).read_text(encoding="utf-8")
+    row = next(line for line in guide.splitlines() if line.startswith("| `contract-audit-unsupported` |"))
+    assert "runner does not support audit-graded kinds" in row
+    assert "review and approve a revised contract" in row

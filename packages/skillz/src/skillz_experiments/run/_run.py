@@ -126,7 +126,8 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         question = approval_question(cases, split_seed, contract, resolved.data())
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
                    details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected, "seed": split_seed})
-    free = plan_edit(target, contract, edit, skeleton=skeleton, auto_cli=not partial)
+    auto_tokens = not partial and default_token_eligible(contract.statistics, statistics_given, objective, review, nominate_on)
+    free = plan_edit(target, contract, edit, skeleton=skeleton, auto_cli=auto_tokens)
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
     except BudgetUnapproved as error:
@@ -157,8 +158,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "seed_frozen": seed_frozen, "own_targets": owned,
         "contract": contract.data(), "contract_hash": contract.identity, "contract_source": contract.source,
         "estimate": shown, "engine_hash": engine_hash(), "statistics": resolved.data(),
-        "validation_policy": validation_policy(), "val_policy": val_policy,
-        "auto_tokens_eligible": not partial and default_token_eligible(contract.statistics, statistics_given, objective, review, nominate_on),
+        "validation_policy": validation_policy(), "val_policy": val_policy, "auto_tokens_eligible": auto_tokens,
         "budget": budget_data(budget), "repeats_given": repeats_given, "offer_prose": edit is not None, "exposed": [],
         "outcomes": [], "started": time.time(), "started_monotonic": time.monotonic()})
     return resolved, picked, chosen
