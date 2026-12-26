@@ -86,8 +86,8 @@ jobs:
       - name: Run gate (just ci)
         env:
           REQUIRE_DUCKDB: "1"
-          # The skillz tests job runs these lanes in parallel with this job.
-          GATE_SKIP: skillz-e2e-pytest,skillz-pytest
+          # The six shard jobs run these lanes in parallel with this job.
+          GATE_SKIP: skillz-e2e-pytest,skillz-pytest,wedge-pytest
           # The coverage job combines this lane data with the skillz shards' data.
           GATE_COVERAGE_DIR: ${{ runner.temp }}/coverage
         run: just ci
@@ -107,10 +107,7 @@ jobs:
           overwrite: true
 
   skillz-shard:
-    # The two skillz pytest lanes set the gate's wall time, so they run here
-    # in parallel. The gate job skips them through GATE_SKIP. One runner has
-    # 4 vCPUs and the lanes are CPU-bound, so each shard runs 1/6 of each lane.
-    # Six shards keep each shard under the gate job's time.
+    # Each shard runs its wedge group after both skillz lanes finish recording test times.
     name: skillz shard (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     strategy:
@@ -145,7 +142,7 @@ jobs:
             -o /tmp/duckdb_cli.zip
           sudo unzip -o /tmp/duckdb_cli.zip -d /usr/local/bin
 
-      - name: Run skillz tests
+      - name: Run skillz and wedge tests
         env:
           REQUIRE_DUCKDB: "1"
           GATE_SHARD: ${{ matrix.shard }}/6
