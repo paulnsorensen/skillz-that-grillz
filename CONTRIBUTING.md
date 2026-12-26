@@ -57,7 +57,8 @@ just build   # autofix, then verify formats, Python types/dead code, and tests
 just ci      # the same gate with no autofixes — what CI runs
 ```
 
-CI splits the skillz pytest lanes into six parallel `skillz shard` jobs (`GATE_SHARD=<n>/6 just test-skillz`).
+CI splits the skillz and wedge pytest lanes into eight parallel `skillz shard` jobs (`GATE_SHARD=<n>/8 just test-skillz`).
+Each shard runs its wedge tests after both skillz lanes finish.
 The `gate (just ci)` job sets `GATE_SKIP` to skip those lanes.
 The required `skillz tests` check passes when every shard passes, and local runs still include every lane.
 

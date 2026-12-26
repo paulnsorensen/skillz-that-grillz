@@ -74,5 +74,74 @@ class MergeDurationsTest(unittest.TestCase):
         self.assertIn("usage: merge_durations.py <dir> <out>", output)
 
 
+def _write_ci_inputs(root: Path, *, omit: tuple[str, ...] = ()) -> tuple[Path, Path]:
+    coverage, durations = root / "coverage", root / "durations"
+    coverage.mkdir()
+    durations.mkdir()
+    for lane in ("fromargs-pytest", "agent-session-analytics-pytest"):
+        name = f"{lane}.cov"
+        if name not in omit:
+            (coverage / name).touch()
+    for shard in range(1, 9):
+        suffix = f"{shard}of8"
+        for lane in ("skillz-pytest", "skillz-e2e-pytest", "wedge-pytest"):
+            stem = f"{lane}.{suffix}"
+            name = f"{stem}.cov"
+            if name not in omit:
+                (coverage / f"{name}.runner.example.123.Xabcx").touch()
+            if lane == "wedge-pytest":
+                continue
+            for extension, text in (("json", json.dumps({stem: shard})), ("xml", '<testsuite tests="1"/>')):
+                name = f"{stem}.{extension}"
+                if name not in omit:
+                    _ = (durations / name).write_text(text)
+    return coverage, durations
+
+
+class CIInputsTest(unittest.TestCase):
+    def test_complete_downloads_merge_without_wedge_durations(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coverage, durations = _write_ci_inputs(root, omit=("skillz-pytest.2of8.cov",))
+            (coverage / "skillz-pytest.2of8.cov.runnervmee2he.pid10244.XRUPwQcx.HtjH0Z5tDO2h").touch()
+            out = root / "merged" / ".test_durations"
+            code, output = _run(str(durations), str(out), str(coverage), "8")
+            self.assertEqual(code, 0, output)
+            merged = cast(dict[str, float], json.loads(out.read_text()))
+            self.assertEqual(len(merged), 16)
+            self.assertEqual(merged["skillz-e2e-pytest.8of8"], 8.0)
+
+    def test_missing_inputs_fail_before_writing_and_name_the_missing_files(self) -> None:
+        shard = (
+            "skillz-pytest.8of8.cov",
+            "skillz-e2e-pytest.8of8.cov",
+            "wedge-pytest.8of8.cov",
+            "skillz-pytest.8of8.json",
+            "skillz-e2e-pytest.8of8.json",
+            "skillz-pytest.8of8.xml",
+            "skillz-e2e-pytest.8of8.xml",
+        )
+        cases = (
+            shard,
+            ("fromargs-pytest.cov",),
+            ("agent-session-analytics-pytest.cov",),
+            ("wedge-pytest.8of8.cov",),
+            ("skillz-pytest.8of8.json",),
+            ("skillz-e2e-pytest.8of8.xml",),
+        )
+        for missing in cases:
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                coverage, durations = _write_ci_inputs(root, omit=missing)
+                (coverage / "wedge-pytest.8of8.cov.backup").touch()
+                _ = (durations / "skillz-pytest.8of9.json").write_text("{}")
+                out = root / "merged" / ".test_durations"
+                code, output = _run(str(durations), str(out), str(coverage), "8")
+                self.assertEqual(code, 1, output)
+                for name in missing:
+                    self.assertIn(name, output)
+                self.assertFalse(out.parent.exists())
+
+
 if __name__ == "__main__":
     _ = unittest.main()
