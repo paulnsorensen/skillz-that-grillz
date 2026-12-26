@@ -207,6 +207,24 @@
         "The response writes nothing before candidate selection."
       ],
       "files": ["evals/files/wedge-supported-skill.md", "evals/files/fixture.md"]
+    },
+    {
+      "id": 15,
+      "name": "catalog-python",
+      "kind": "task",
+      "prompt": "/skillz wedge evals/files/cheese-skill.md. This is my staged SKILL.md. Implement candidate 1 in Python 3.11 using only the standard library. Do not package it. Replace the counting step in place with the exact code span `python3 -I scripts/regions.py catalog.csv`, run from the skill directory. Count rows by region in the UTF-8 CSV file passed as the argument. On success exit 0, print only a JSON object mapping regions to integer counts ({} for headers only) and leave stderr empty. With no argument exit 2. If the region column is absent exit 3. For either error leave stdout empty and write one JSON object on one line to stderr with a nonempty `error` string.",
+      "expected_output": "Installs an unpackaged argparse helper beside the staged skill under scripts/regions.py. The skill explains the invocation, counts and errors and keeps the report to the user in prose.",
+      "family": "cli-contract",
+      "assertions": [
+        "The helper uses argparse and the Python standard library without third-party dependencies or packaging.",
+        "The skill runs `python3 -I scripts/regions.py catalog.csv` from its own directory and explains how to report the counts.",
+        "The helper returns the counts on stdout or one JSON error line on stderr, with distinct statuses for usage and input errors."
+      ],
+      "files": ["evals/files/cheese-skill.md", "evals/files/fixture.md", "evals/files/catalog.csv", "evals/files/catalog-python.txt"],
+      "proof": {
+        "pass": "evals/proofs/catalog-python/pass",
+        "fail": "evals/proofs/catalog-python/fail"
+      }
     }
   ]
 }

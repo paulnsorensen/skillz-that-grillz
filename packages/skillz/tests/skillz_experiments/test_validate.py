@@ -127,11 +127,11 @@ def test_validate_accepts_the_shipped_skillz_skill_with_a_full_holdout(capsys: p
     findings = cast(list[dict[str, object]], report["findings"])
     cases = cast(dict[str, dict[str, int]], report["cases"])
     assert code == 0 and report["ok"] is True
-    # The tag counter has two local proofs without uv, plus a missing-helper proof with uv.
+    # The catalog and stdlib notes each have both sides. The uv case has only a missing-helper proof.
     # A plain validate also checks the journey cases, which have no proof yet.
-    assert len(findings) == 2 * (cases["kinds"]["task"] + cases["kinds"]["journey"]) - 3
+    assert len(findings) == 2 * (cases["kinds"]["task"] + cases["kinds"]["journey"]) - 5
     missing = [cast(dict[str, str], item["data"]) for item in findings]
-    assert not any(data["case_id"] == "no-uv-binary" for data in missing)
+    assert not any(data["case_id"] in {"no-uv-binary", "catalog-python"} for data in missing)
     assert [data["side"] for data in missing if data["case_id"] == "no-uv-project"] == ["pass"]
     assert all(item["code"] == "case-proof-missing" and item["severity"] == "warning"
                and str(item["pointer"]).endswith(("/proof/pass", "/proof/fail")) for item in findings)

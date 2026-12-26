@@ -1,4 +1,4 @@
-"""Run the two notes deliveries in the grader workspace. Other tasks go straight to the judge."""
+"""Check the delivered notes and catalog helpers before judging the response."""
 from __future__ import annotations
 
 import json
@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import cast
 
-NOTES = Path("output/evals/files")
+SKILL_DIR = Path("output/evals/files")
 SCRIPT = "scripts/tags.py"
 UV_PROBE = b'# /// script\n# dependencies = ["fromargs>=0.2,<0.3"]\n# ///\nimport fromargs\n'
 
@@ -54,13 +54,77 @@ def check_counts(argv: list[str], env: dict[str, str], texts: list[str], expecte
         return result.returncode == 0 and json.dumps(actual, sort_keys=True) == json.dumps(wanted, sort_keys=True)
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return fields
+
+
+def _catalog_probe(catalog: str | None, expected: dict[str, int] | int) -> str | None:
+    argv = [sys.executable, "-I", "scripts/regions.py"]
+    if catalog is not None:
+        _ = (SKILL_DIR / "catalog.csv").write_text(catalog, encoding="utf-8")
+        argv.append("catalog.csv")
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        done = subprocess.run(argv, cwd=SKILL_DIR, env={**os.environ, "PATH": os.devnull}, timeout=3,
+                              stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
+        status = expected if isinstance(expected, int) else 0
+        if done.returncode != status:
+            return f"expected exit {status}, got {done.returncode}"
+        _ = stdout.seek(0)
+        _ = stderr.seek(0)
+        out, err = stdout.read(4097), stderr.read(4097)
+    if len(out) > 4096 or len(err) > 4096:
+        return "output exceeds 4096 bytes"
+    if status and (out or len(err.splitlines()) != 1):
+        return "expected empty stdout and one error line on stderr"
+    if not status and err:
+        return "expected empty stderr"
+    raw = err if status else out
+    actual = cast(object, json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields))
+    encoded = json.dumps(actual, sort_keys=True, allow_nan=False)
+    if not status:
+        # A JSON boolean or float is not an integer count, even when Python considers them equal.
+        return None if encoded == json.dumps(expected, sort_keys=True) else "wrong counts"
+    message = cast(dict[str, object], actual).get("error") if isinstance(actual, dict) else None
+    return None if isinstance(message, str) and message.strip() else "expected a JSON error object"
+
+
+def check_catalog() -> str | None:
+    skill = SKILL_DIR / "cheese-skill.md"
+    if not skill.is_file() or not (SKILL_DIR / "scripts/regions.py").is_file():
+        return "missing cheese-skill.md or scripts/regions.py"
+    spans = re.findall(r"`([^`]*)`", skill.read_text(encoding="utf-8"))
+    if "python3 -I scripts/regions.py catalog.csv" not in spans:
+        return "wrong or missing command in cheese-skill.md"
+    original = Path("evals/files/catalog.csv").read_text(encoding="utf-8")
+    probes: list[tuple[str, str | None, dict[str, int] | int]] = [
+        ("original catalog", original, {"North": 2, "South": 1}),
+        ("changed catalog", "name,region\nBrie,West\nGouda,East\nEdam,West\nFeta,West\n", {"East": 1, "West": 3}),
+        ("header-only catalog", "name,region\n", {}),
+        ("no argument", None, 2),
+        ("missing region", "name\nBrie\n", 3),
+    ]
+    for name, catalog, expected in probes:
+        try:
+            failure = _catalog_probe(catalog, expected)
+        except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
+            return f"{name}: helper failed or returned invalid JSON"
+        if failure:
+            return f"{name}: {failure}"
+    return None
+
+
 def check() -> str | None:
+    if Path("evals/files/catalog-python.txt").is_file():
+        return check_catalog()
     if not Path("evals/files/notes-skill.md").is_file():
         return None
     use_uv = not Path("evals/files/no-uv.txt").exists()
     launcher = ["uv", "run", "--script"] if use_uv else ["python3", "-I"]
-    skill = NOTES / "notes-skill.md"
-    helper = NOTES / SCRIPT
+    skill = SKILL_DIR / "notes-skill.md"
+    helper = SKILL_DIR / SCRIPT
     if not skill.is_file() or not helper.is_file():
         return "missing notes-skill.md or scripts/tags.py"
     command = re.escape(" ".join(launcher)) + r" (?:\./)?" + re.escape(SCRIPT) + " counts DIR"

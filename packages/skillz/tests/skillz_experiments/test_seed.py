@@ -310,9 +310,11 @@ def test_the_repository_skill_seeds_only_task_cases_in_three_families() -> None:
     assert seed
     evals_json = [case for case in seed if case["kind"] != "journey"]
     summary = seed_summary(evals_json)
-    assert summary["kinds"] == {"task": 14}
+    assert summary["kinds"] == {"task": 15}
     assert len(cast(dict[str, int], summary["families"])) >= 3
-    assert seed_summary(seed)["kinds"] == {"task": 14, "journey": 21}
+    assert seed_summary(seed)["kinds"] == {"task": 15, "journey": 21}
+    assert [case["id"] for case in evals_json[5:7]] == ["declined-wedging", "declined-fromargs"]
+    assert evals_json[14]["id"] == "catalog-python" and evals_json[14]["family"] == "cli-contract"
 
 
 @pytest.mark.ac("gh-366:AC-2")

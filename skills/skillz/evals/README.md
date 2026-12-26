@@ -1,7 +1,19 @@
-# Checking the tag-counter cases
+# Checking the delivered helpers
 
-The task gate runs only for the notes fixture. It launches the command in the delivered skill from outside its directory.
-It checks repeated tags in immediate Markdown files, ignores nested notes, and tests tied counts and empty input. Other tasks go to the judge as before.
+The task gate checks the catalog and notes helpers before judging. A score of zero skips the judge.
+Run local proofs only on reviewed examples. The process limits are not a sandbox. Run generated code only in the grader sandbox.
+
+## Catalog
+
+Only the original `evals/files/catalog-python.txt` input selects `catalog-python`. The two older cheese tasks still go straight to the judge.
+The gate checks the command in the delivered skill and runs a fixed `python3 -I scripts/regions.py catalog.csv` from its directory.
+It checks counts on the original, changed and header-only catalogs, then checks both error streams and statuses.
+The failing example differs only in returning 2 instead of 3 for a missing region column. `validate` checks both examples.
+
+## Notes
+
+The gate runs the documented notes helper from outside the skill directory.
+It checks repeated tags in immediate Markdown files, ignores nested notes, and tests tied counts and empty input.
 
 Before a live baseline, check that the chosen **grader sandbox** can run the trusted `no-uv-project/pass` example below.
 It needs Python 3.11 or later, `uv` and the wheels for `fromargs>=0.2,<0.3` and its dependencies, without network access.
