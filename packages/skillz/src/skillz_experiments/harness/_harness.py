@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import shutil
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import cast, final
@@ -22,6 +22,7 @@ from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES
                                                file_digest, parse_role, parse_role_offline, role_values, runs_claude_preflight,
                                                supporting, surface_hint, unsupported_surface)
 from skillz_experiments.harness._steps import journey_steps
+from skillz_experiments.harness._prerequisites import prerequisites
 from skillz_experiments.harness._transport import Transport
 
 JOURNEY_UNSUPPORTED = "a journey case needs a task transport that can hold a conversation; "
@@ -38,6 +39,7 @@ class EnvironmentDiffers(CodedError):
 class Configuration:
     roles: dict[str, Role]
     source: Path | None = None
+    probes: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path | None, model: str | None, *, target: Path | None = None) -> Configuration:
@@ -222,12 +224,8 @@ class Harness:
     def preflight(self, recorded: dict[str, object] | None = None) -> dict[str, object]:
         """Run each role preflight. A Claude role reuses its recorded live pass when its reuse key is unchanged.
 
-        The reuse key joins the role fingerprint and the Claude environment key. A changed key means that the
-        runtime environment differs from the frozen record. It fails before any live call, so it costs nothing.
-        A reused role still runs the free sandbox probe. Codex and Command roles always run.
-        The observed Codex version sits in the evidence, so another version changes the environment hash.
-        The caller compares that hash and stops with `environment-differs`. `run_facts` holds the facts that the
-        adapters add to the run record, such as the observed Codex version.
+        A changed key stops before live calls. Reused roles still run the free sandbox probe.
+        Task prerequisites use that role's sandbox only after adapter isolation succeeds.
         """
         self._unchanged()
         keys = mapping(recorded.get("reuse_keys", {})) if recorded else {}
@@ -252,7 +250,9 @@ class Harness:
         self.run_facts = {key: value for name, adapter in self.transports.items()
                           for key, value in adapter.run_facts(mapping(evidence[name])).items()}
         live = sum(cast(int, mapping(item).get("live_calls", 0)) for item in evidence.values())
-        return {"roles": evidence, "environment_hash": digest(evidence), "live_calls": live, "reuse_keys": reuse_keys}
+        checks = prerequisites(self.transports["task"], self.configuration.probes)
+        return {"roles": evidence, "environment_hash": digest(evidence), "live_calls": live, "reuse_keys": reuse_keys,
+                **({"prerequisites": checks} if checks else {})}
 
     def close(self) -> None:
         """Close every transport, then the shared Claude login once. Raise the most severe error.

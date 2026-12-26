@@ -4,7 +4,7 @@ from __future__ import annotations
 import fcntl
 import time
 import uuid
-from collections import Counter
+from dataclasses import replace
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from functools import cache
@@ -15,19 +15,15 @@ from skillz_experiments._budget import BudgetUnapproved, approve
 from skillz_experiments._candidate import Candidate, store_frozen
 from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._intake import (
-    DRAFT_NAME,
-    approval_question,
-    case_hash,
+    DRAFT_NAME, Measurement, approval_question, case_hash,
     check_criteria,
     freeze,
     intake_contract,
-    load_draft,
     skill_facts,
-    split_cases,
-    too_few,
 )
 from skillz_experiments._records import SCHEMA_VERSION, open_record, read, write
-from skillz_experiments._seed import SEED_NAME, check_draft, seed_cases, seed_document, seed_inferred, seed_projection, seed_summary
+from skillz_experiments._seed import SEED_NAME, seed_cases, seed_document, seed_inferred, seed_projection, seed_summary
+from skillz_experiments.run._testing import approve_measurement, measured_cases, require_size, study_cases
 from skillz_experiments.run._wedge_targets import seal, settle
 from skillz_experiments.gate import Statistics
 from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report, run_with, supporting
@@ -62,10 +58,11 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
              statistics_given: Mapping[str, float] | None = None, judge_model: str | None,
              repeats_given: bool = True, history: bool = True, requested_kinds: Sequence[str] = (),
              val_policy: str = "full", objective: str | None = None, search: bool = False,
-             nominate_on: str | None = None, review: Review | None = None) -> tuple[Statistics, Objective, Configuration | None]:
+             nominate_on: str | None = None, review: Review | None = None,
+             measurement: Measurement | None = None) -> tuple[Statistics, Objective, Configuration | None]:
     """Check the plan and both approvals, then write the prepared record without model calls."""
     draft = out / DRAFT_NAME
-    if not draft.is_file():
+    if measurement is None and not draft.is_file():
         hosts = configuration.host_selections() if configuration else []
         report = host_report([(adapter, None)], target=target) if resolve_harness else host_report(hosts) if hosts else None
         if report is not None and not report["ok"]:
@@ -95,26 +92,16 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         if contract.kinds[kind].capture and not captures:
             raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and the judge role cannot "
                              + f"show capture files to the judge; {run_with(supporting('capture'))}")
-    journeys = set(contract.journey_kinds())
-    evaluated = scored_kinds(contract, requested_kinds, include_implicit_journeys=True)
-    extra = [kind for kind in evaluated if kind not in kinds]
-    plain = [kind for kind in kinds if kind not in journeys]
-    drafted = load_draft(draft, contract.journey_kinds(), bool(plain))
     task_adapter = configuration.roles["task"].adapter if configuration is not None else adapter
-    if not Configuration.supports_conversation(task_adapter) and any(case.journey is not None and case.kind in evaluated for case in drafted):
-        retry = "; or pass --kind task" if "task" in contract.kinds and "task" not in journeys else ""
-        raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
-                         + f"{run_with(supporting('conversation'))}{retry}")
-    check_draft(contract, target, drafted)
-    cases = split_cases(drafted, split_seed, plain[0] if plain else None, [kind for kind in kinds if kind in journeys], extra)
+    cases = (study_cases(target, draft, contract, requested_kinds, kinds, task_adapter, split_seed)
+             if measurement is None else measured_cases(measurement, contract))
     check_criteria(contract, cases)
-    unknown = sorted(set(resolved.family_budgets) - {case.family for case in cases})
-    if unknown:
+    families = {case.family for case in cases} if measurement is None else measurement.families
+    if unknown := sorted(set(resolved.family_budgets) - families):
         raise CodedError("contract-family-unknown", f"the contract family_budgets names no draft family: {', '.join(unknown)}; "
-                         + f"the draft families are {', '.join(sorted({case.family for case in cases}))}")
-    shortfall = too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))
-    if shortfall is not None:
-        raise shortfall
+                         + f"the draft families are {', '.join(sorted(families))}")
+    if measurement is None:
+        require_size(cases, kinds)
     expected = case_hash(cases, split_seed, resolved.data())
     chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
     if chosen is not None:
@@ -125,17 +112,23 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     if reviewed:
         scored = [case for case in scored if case.split != "holdout"]
     sizing = options if configuration is None else configuration.sizing_options()
-    cap = raised_cap(approve_budget if approve_cases == expected else None, scored)
+    cap = raised_cap(approve_budget if approve_cases == expected or measurement is not None else None, scored)
     plan = baseline_plan(contract, scored, sizing, cap, preflight_calls(configuration.identity() if configuration else None))
     shown = plan_estimate(plan, 2, sum(case.split == "holdout" for case in scored))
     details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **reviewed,
                                   **({} if configuration is not None else {"claude_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
-    if approve_cases != expected:
+    if measurement is None and approve_cases != expected:
         question = approval_question(cases, split_seed, contract, resolved.data())
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
                    details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected, "seed": split_seed})
     free = plan_edit(target, contract, edit, skeleton=skeleton)
+    if measurement is not None:
+        if chosen is None:
+            raise ValueError("a task test needs a harness")
+        reviewed = approve_measurement(measurement, contract, out, free.target_hash, chosen, shown,
+                                       split_seed, approve_cases, approve_budget)
+        chosen = replace(chosen, probes=measurement.probes)
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
     except BudgetUnapproved as error:
@@ -276,8 +269,13 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
         val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
-        review: Review | None = None) -> dict[str, object]:
+        review: Review | None = None, measurement: Measurement | None = None) -> dict[str, object]:
     """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters."""
+    if measurement is not None:
+        if search or review is not None:
+            raise ValueError("task tests cannot enter a study")
+        if not live:
+            approve_cases = None
     requested, given = _check_arguments(
         adapter, configuration, factory, edit, repeats,
         {"effort": effort, "sandbox_read": None if sandbox_read is None else tuple(sandbox_read),
@@ -311,6 +309,8 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                        {"next": "wait for the other run to finish, then call run again"}) from None
         if (path := out / "run.json").exists():
             record = open_record(path)
+            if measurement is not None or "measurement" in record:
+                raise CodedError("test-run-closed", "use a fresh directory for a test; never resume a test as a study")
             complete, finished = record.get("phase") == "complete", baseline_finished(record)
             if not complete:
                 refuse_nono(record)
@@ -337,7 +337,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                               options=requested, configuration=configured(), history=True if history is None else history,
                               statistics_given=statistics_given, judge_model=judge_model, repeats_given=repeats is not None,
                               requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy,
-                              objective=objective, search=search, nominate_on=nominate_on, review=review)
+                              objective=objective, search=search, nominate_on=nominate_on, review=review, measurement=measurement)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call run again with --live"})
         session = Session(out, model, adapter, factory, chosen, statistics=frozen, record_evidence=record_evidence)

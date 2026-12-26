@@ -13,6 +13,7 @@ The run steps are in the `autoimprove` workflow that `SKILL.md` names.
 | `evals/autoimprove.json` | `references/schemas/autoimprove.schema.json` | `run` and `validate` load it as the contract. |
 | `evals/gates/*.py` | none | The contract names a gate file in a kind `gate` field. |
 
+For routine `test` measurements, version the `evals/grading.json` companion separately. It does not replace the case files or contract.
 The Python readers are the source of truth. A schema gives your editor completion and a first check.
 A schema cannot express a duplicate id, a family count, or a missing file. Run `validate` for those rules.
 

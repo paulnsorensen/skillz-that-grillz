@@ -72,6 +72,14 @@ class IntakeCase(DraftCase):
         return item | ({"regression": True} if self.regression else {})
 
 
+@dataclass(frozen=True)
+class Measurement:
+    cases: list[IntakeCase]
+    report: dict[str, object]
+    probes: dict[str, list[str]]
+    families: set[str]
+
+
 def _case(value: object, position: int, journeys: Collection[str], fixtures: Mapping[str, Fixture], scores_task: bool = True,
           origin: tuple[str, str] | None = None) -> DraftCase:
     """Validate a draft case with the family and fixture rules for its scoring mode."""
@@ -292,21 +300,13 @@ def _seeded(order: Sequence[str], size: Mapping[str, int]) -> tuple[dict[str, Sp
 
 def split_cases(cases: Sequence[DraftCase], seed: int, kind: str | None = "task", journeys: Collection[str] = (),
                 also: Collection[str] = ()) -> list[IntakeCase]:
-    """Assign splits from `seed`. A family never crosses splits.
+    """Split whole families deterministically. Try the seeded order before a fallback that meets all minima.
 
-    A non-journey case is scored when `kind` is set, and it takes that grading `kind`. A journey case is scored
-    when its own kind is in `journeys`, and it keeps its kind. Any other case is not scored: it stays in the
-    draft and keeps its kind. No scored case ever changes between a task kind and a journey kind.
-    A journey case of a kind in `also` is frozen and evaluated, but it does not size the split.
-    It takes a seeded split, as a journey family does in a task run.
-
-    The split gives train at least `TRAIN_MINIMUM` scored cases from `TRAIN_FAMILIES_MINIMUM` families, gives
-    validation at least 1 family, and gives the holdout at least `HOLDOUT_MINIMUM` scored cases, when any
-    whole-family split meets these minimums. The seeded assignment comes first. When it misses a minimum, a
-    deterministic fallback assignment replaces it. A draft with fewer than `MINIMUM_FAMILIES` scored families
-    stops with `cases-too-few`. When no split meets every minimum, the seeded assignment stays, and the caller's
-    `too_few` check stops the intake. Families with no scored case, such as pending-only families and journey
-    families in a task run, get a seeded split.
+    Plain cases take the selected kind. Journeys keep their own kind, scoring only those in journeys.
+    Pending and unselected cases stay in the draft. Kinds in also join evaluation but never size the split.
+    Families without scored cases get a seeded split.
+    Reject fewer than MINIMUM_FAMILIES scored families. If no assignment meets the train, validation
+    and holdout minima, keep the seeded assignment and let the caller's too_few check stop intake.
     """
     rng = random.Random(seed)
 

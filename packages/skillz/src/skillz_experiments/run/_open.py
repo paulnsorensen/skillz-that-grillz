@@ -100,7 +100,7 @@ def frozen_inputs(record: dict[str, object], out: Path, configuration: Configura
     if digest(read(path)) != text_field(record, "dataset_hash"):
         raise ValueError("dataset differs from the frozen record")
     cases = load_cases(path, contract.grader_types())
-    if "reviewed_plan" in record:
+    if "reviewed_plan" in record or "measurement" in record:
         graders = grader_fingerprint({case.kind: contract.grader(case.kind).argv for case in cases
                                      if case.eligible and contract.grader(case.kind).argv})
         if record.get("reviewed_graders") != graders:

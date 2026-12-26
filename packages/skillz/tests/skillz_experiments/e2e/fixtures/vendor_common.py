@@ -47,7 +47,8 @@ def log_entry(role: str, prompt: str, workspace: Path, marker: Path | None, usag
     archive = workspace / "archive.sha256"
     task = role == "task"
     return {"role": role, "prompt": prompt, "candidate": marker.read_text() if marker else None,
-            "visible_input": (workspace / "fixture.md").read_text() if task else None,
+            "visible_input": (workspace / ("evals/files/fixture.md" if (workspace / "evals/files/fixture.md").is_file()
+                                           else "fixture.md")).read_text() if task else None,
             "usage": usage, "answer": answer if task else None,
             "archive_sha256": archive.read_text().strip() if task and archive.is_file() else None,
             "env_names": sorted(os.environ)}
@@ -122,6 +123,10 @@ def task(workspace: Path, skill_name: str, mode: str = "normal") -> tuple[dict[s
         from targets import task_target
         targeted = task_target(workspace, skill, instructions)
     helper = skill / "scripts/transform.py"
+    if mode == "seed":
+        text = (workspace / "evals/files/fixture.md").read_text()
+        answer = {"expected_output": text, "assertions": ["copies input"]}
+        return {"result_json": json.dumps(answer), "load_marker": marker}, trace
     if targeted is not None:
         value, extra = targeted
         trace.extend(extra)

@@ -12,11 +12,11 @@ from skillz_experiments._contract import LOCATION, Contract, parse, read_contrac
 from skillz_experiments._evals_format import TASK_FIXTURE
 from skillz_experiments._gate_files import expand_gates, probe_gates
 from skillz_experiments._intake import (
-    HOLDOUT_MINIMUM, MINIMUM_FAMILIES, TRAIN_FAMILIES_MINIMUM, TRAIN_MINIMUM, DraftCase, IntakeCase, check_criteria,
+    HOLDOUT_MINIMUM, MINIMUM_FAMILIES, TRAIN_FAMILIES_MINIMUM, TRAIN_MINIMUM, DraftCase, IntakeCase, Measurement, check_criteria,
     check_helper_input, intake_contract, load_draft, split_cases, too_few,
 )
 from skillz_experiments._seed import (EVALS, JOURNEYS, SEED_LIMIT, check_coverage, fixture_error, fixture_misses,
-                                      seed_cases, seed_family, seed_projection, seed_size)
+                                      check_draft, seed_cases, seed_family, seed_projection, seed_size)
 from skillz_experiments.harness import ClaudeOptions, Configuration
 from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import DEFAULT_SEED, frozen_targets, plan, resolve_statistics, scored_kinds
@@ -33,7 +33,6 @@ def _finding(code: str, severity: str, file: str, message: str, fix: str = "", p
     if data is not None:
         found["data"] = dict(data)
     return found
-
 
 def _failure(error: Exception, file: str) -> Finding:
     if isinstance(error, CodedError):
@@ -60,7 +59,6 @@ def assess(target: Path, draft: Path, case: str | None, kinds: Sequence[str], ba
     contract = (_inspect_contract(target, read_contract(target), findings)
                 if static and os.path.lexists(target / LOCATION) else intake_contract(target))
     chosen = scored_kinds(contract, kinds, include_implicit_journeys=True)
-
     def fingerprint(edit: Edit) -> object:
         return plan(target, contract, None, edit=edit, include_target_hash=True).get("target_hash")
 
@@ -68,14 +66,20 @@ def assess(target: Path, draft: Path, case: str | None, kinds: Sequence[str], ba
                                                      fingerprint=fingerprint, warnings=findings)
 
 
+def existing(target: Path, baseline: Path | None, names: Sequence[str], execute: bool) -> Measurement:
+    contract = intake_contract(target)
+    origins: dict[str, tuple[str, str]] = {}
+    findings: list[Finding] = []
+    drafted = _from_seed(seed_cases(target, origins=origins) or [], contract.journey_kinds(), findings, origins=origins)
+    if findings:
+        raise CodedError("cases-invalid", str(findings[0]["message"]))
+    check_draft(contract, target, drafted)
+    proofs = CaseProofs(target, contract, scored_kinds(contract, ("task",)))
+    return proofs.suite(drafted, DEFAULT_SEED, baseline, names, execute)
+
 def _from_seed(seeded: Sequence[Mapping[str, object]], journeys: Sequence[str], findings: list[Finding],
                scores_task: bool = True, origins: Mapping[str, tuple[str, str]] | None = None) -> list[DraftCase]:
-    """Map the seed cases to draft cases, the way an agent copies them into the draft.
-
-    A case with no family joins no split, as in `seed_projection`. Each one adds a finding.
-    A task case with no files stays in the split, and adds the `cases-invalid` finding that `run` stops with.
-    Unless `scores_task`, the run does not score a task case: it takes `family = id` and needs no files (gh-701).
-    """
+    """Map seed cases to the same draft entries used by validation and routine testing."""
     drafted: list[DraftCase] = []
     for case in seeded:
         kind = str(case["kind"])
@@ -106,7 +110,6 @@ def _fixture_findings(target: Path, drafted: Sequence[DraftCase], file_of: Calla
     for file, misses in by_file.items():
         findings.append(_failure(fixture_error(misses), file))
 
-
 def _criteria_findings(contract: Contract, cases: Sequence[IntakeCase], file: str) -> list[Finding]:
     """Return one finding for each case that `check_criteria` refuses, so one pass shows every case that `run` stops on."""
     prefix = "/cases" if Path(file).read_text(encoding="utf-8").lstrip().startswith("{") else ""
@@ -119,13 +122,11 @@ def _criteria_findings(contract: Contract, cases: Sequence[IntakeCase], file: st
                                   f"{prefix}/{index}/expected/criteria"))
     return found
 
-
 def _gate_findings(target: Path, raw: object, journeys: Sequence[str], drafted: Sequence[DraftCase] | None) -> list[Finding]:
     """Run each gate file of the contract on its fixtures and on a null trace; see `probe_gates`."""
     must = {case.kind for case in drafted or [] if case.kind in journeys and isinstance(case.expected, dict)
             and cast(dict[str, object], case.expected).get("must")}
     return [_finding(item.code, item.severity, item.gate, item.message, item.fix) for item in probe_gates(target, raw, must)]
-
 
 def validate(target: Path, draft: Path | None = None, seed: int | None = None,
              kinds: Sequence[str] = (), edit: Edit | None = None, *, preview: bool = False,
@@ -190,7 +191,6 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             findings.append(_failure(error, EVALS))
         else:
             _fixture_findings(target, drafted, lambda case: JOURNEYS if case.journey is not None else EVALS, findings)
-
     split_seed = DEFAULT_SEED if seed is None else seed
     split: dict[str, object] = {"seed": split_seed, "train": None, "validation": None, "holdout": None,
                                 "holdout_minimum": HOLDOUT_MINIMUM, "families_minimum": MINIMUM_FAMILIES,
