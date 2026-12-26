@@ -53,11 +53,13 @@ def test_previews_seed_from_partial_baseline(tmp_path: Path, monkeypatch: pytest
 
 @pytest.mark.ac("gh-306:AC-3")
 @pytest.mark.ac("gh-306:AC-4")
-def test_previews_reserved_seed_from_ordinary_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("new_winner", [False, True], ids=["retained-seed", "new-winner"])
+def test_previews_reserved_slot_from_ordinary_run(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, new_winner: bool) -> None:
     scenario, log, args = saved(tmp_path, monkeypatch, "codex")
     _ = (scenario.target / "SKILL.md").write_text(scenario.original.replace(
         "Copy fixture.md unchanged.", "Sort the lines in fixture.md."))
-    # Prepare a separate genuine run without --live. Only its scored outcome is synthetic.
+    # Prepare a real seed without --live; the selected outcome is synthetic.
     ordinary = tmp_path / "ordinary"
     ordinary.mkdir(mode=0o700)
     write(ordinary / DRAFT_NAME, scenario.draft)
@@ -73,27 +75,64 @@ def test_previews_reserved_seed_from_ordinary_run(tmp_path: Path, monkeypatch: p
     assert status == 1 and cli_error(error)["code"] == "live-required", error
     record_path = ordinary / "run.json"
     record = read(record_path)
-    assert cast(dict[str, str], record["seed"])[NEW_CLI] == ""
     case = next(row for row in read_cases(ordinary) if row["split"] == "validation")
     identifier = str(case["id"])
     write(tmp_path / "trusted.json", [row for row in scenario.draft if row["id"] == identifier])
-    write(record_path, record | {"winner_hash": record["seed_hash"], "outcomes": [{
-        "case_id": identifier, "case_hash": digest(identifier), "split": "validation", "arm": "baseline",
-        "repeat": 0, "candidate_hash": record["seed_hash"], "scores": {"judge": 0.5},
+    seed = cast(dict[str, str], record["seed"])
+    assert seed[NEW_CLI] == ""
+    winner = record["seed_hash"]
+    outcome = {"arm": "baseline"}
+    if new_winner:
+        prose = seed["SKILL.md"].replace("Sort the lines in fixture.md.", "Sort the input.")
+        winner = digest(seed | {"SKILL.md": prose})
+        assert winner != record["seed_hash"]
+        _ = (scenario.target / "SKILL.md").write_text(prose)
+        outcome = {"arm": "search", "search_candidate": winner}
+    write(record_path, record | {"winner_hash": winner, "outcomes": [outcome | {
+        "case_id": identifier, "case_hash": digest(identifier), "split": "validation",
+        "repeat": 0, "candidate_hash": winner, "scores": {"judge": 0.5},
     }]})
+    arms = ("winner",) if new_winner else ("seed", "winner")
     args[1] = str(ordinary)
     change(args, "--case", identifier)
     before = snapshot(ordinary), snapshot(scenario.target)
-    for arm in ("seed", "winner"):
+    for arm in arms:
         change(args, "--arm", arm)
         status, preview, error = call_cli(args, tmp_path)
         assert status == 0 and preview["arm"] == arm and preview["live_calls"] == 0, error
         assert (snapshot(ordinary), snapshot(scenario.target)) == before
     assert not log.exists()
+    if new_winner:
+        complete = read(record_path)
+        write(record_path, complete | {"seed": seed | {NEW_CLI: "nonempty"}})
+        status, result, error = call_cli(args, tmp_path)
+        assert status == 3 and not result and "frozen candidate" in error
+        write(record_path, complete)
+
+    reserved = scenario.target / NEW_CLI
+    _ = reserved.write_text("")
+    status, result, error = call_cli(args, tmp_path)
+    assert status == 3 and not result and error
+    reserved.unlink()
 
     _ = (scenario.target / "SKILL.md").write_text(scenario.original)
-    for arm in ("seed", "winner"):
+    for arm in arms:
         change(args, "--arm", arm)
         status, result, error = call_cli(args, tmp_path)
         assert status == 3 and not result and "frozen candidate" in error
+    assert not log.exists()
+
+
+@pytest.mark.ac("gh-306:AC-3")
+@pytest.mark.ac("gh-306:AC-4")
+def test_previews_exact_custom_judge_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario, log, args = saved(tmp_path, monkeypatch, "codex", kind="output-match")
+    before = snapshot(scenario.out), snapshot(scenario.target)
+    status, preview, error = call_cli(args, tmp_path)
+    assert status == 0 and preview["live_calls"] == 0 and preview["approval"], error
+    assert (snapshot(scenario.out), snapshot(scenario.target)) == before
+    for change_to_case in ({"source": "session"}, {"expected": {"text": "different"}}):
+        write(tmp_path / "trusted.json", [scenario.draft[0] | change_to_case])
+        status, result, error = call_cli(args, tmp_path)
+        assert status == 3 and not result and "local case differs" in error
     assert not log.exists()

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from offload_wheels import LOCAL_WHEELS, stage_offload_wheels
+from offload_wheels import LOCAL_WHEELS, copy_local_offload_wheels, stage_offload_wheels
 
 _NAME = "test_pkg-1.0.0-py3-none-any.whl"
 _DATA = b"test payload"
@@ -30,6 +30,12 @@ def test_stages_supplied_wheel_offline(tmp_path: Path) -> None:
     assert (destination / _NAME).read_bytes() == _DATA
 
 
+def test_fixture_requires_staged_wheels_even_when_online(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="run just test-skillz"):
+        copy_local_offload_wheels(_LOCK, tmp_path, {})
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize(("data", "error"), [(None, "missing or not a plain file"), (b"bad payload!", "size or SHA-256")])
 def test_never_repairs_bad_supplied_wheel(tmp_path: Path, data: bytes | None, error: str) -> None:
     local, destination = tmp_path / "supplied", tmp_path / "staged"
@@ -40,6 +46,8 @@ def test_never_repairs_bad_supplied_wheel(tmp_path: Path, data: bytes | None, er
         _ = (local / _NAME).write_bytes(data)
     with pytest.raises(ValueError, match=error):
         stage_offload_wheels(_LOCK, destination, {LOCAL_WHEELS: str(local)})
+    with pytest.raises(ValueError, match=error):
+        copy_local_offload_wheels(_LOCK, destination, {LOCAL_WHEELS: str(local)})
     assert not list(destination.iterdir())
     assert ((local / _NAME).read_bytes() if (local / _NAME).exists() else None) == data
 

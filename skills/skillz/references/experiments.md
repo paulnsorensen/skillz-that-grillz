@@ -46,7 +46,8 @@ Ask the user at most these three questions, in this order.
 1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
 2. Baseline approval: show the `question`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
    Normally, ask the user to approve the cases and the baseline calls together.
-   If the valid draft is committed in Git, reused unchanged, and the contract is approved, ask only for the baseline call count. Record and pass the full case hash yourself.
+   Use the shortcut only if the valid draft is committed in Git, reused unchanged, and the contract is approved.
+   In that case, ask only for the baseline call count. Record and pass the full case hash yourself.
 3. Search budget approval: ask only when the user requests a search. Show the search `estimate` from `budget-unapproved`.
    Show any `reflection_warning` or `reflection_time_warning`. Include `estimate.reflection.seconds` when present.
    Reflection calls run one at a time. Do not add that time to `estimate.seconds`, which already includes an allowance for reflection.
@@ -711,13 +712,20 @@ Use `--objective quality` to opt out. `--objective tokens` needs `min_token_savi
 
 ### Incumbent
 
-The search keeps one incumbent: the seed, until a challenger passes the gate rule against it.
-When a challenger and the incumbent both complete every validation repeat, the runner compares them once.
-The comparison pairs the scored repeats per case, as the gate does.
-It applies the same verdict rules: the 2-SE rule, the floors, the family rule, and the token rule.
-The challenger becomes the incumbent only on `promote` or `promote-cheaper`. Ties and noise keep the incumbent.
-Each comparison joins `search.comparisons` as `{challenger, incumbent, verdict, delta, se, reasons}`. `best_validated` holds the incumbent files and its winning comparison.
-A run whose floors or token rule block a challenger keeps the seed, so its gate reports `winner-equals-baseline`.
+The search starts with the seed as the incumbent.
+The runner compares a challenger and the incumbent after both complete every validation repeat.
+It pairs the scored repeats per case and applies the 2-SE rule, the floors, and the family rule.
+It logs one comparison per pair and rule. A pair can be compared again when the rule changes.
+
+With the default token policy, the quality phase uses quality rules only.
+In the token phase, a cheaper tie can replace the seed or an incumbent that qualified as cheaper, but not an independently qualified quality winner.
+The approved minimum saving applies against the seed. A cheaper tie against a cheaper incumbent still needs a statistically significant saving, but no additional percentage minimum.
+A challenger that passes against a cheaper incumbent must also pass against the seed.
+
+Each row in `search.comparisons` records `challenger`, `incumbent`, `verdict`, `delta`, `se`, and `reasons`.
+A token-ranking row also records `selected`. If the runner checks the challenger against the seed separately, the same row records `seed_qualification`, even when it blocks selection.
+`best_validated` holds the incumbent files and its winning comparison against the seed when a separate qualification was needed.
+If no challenger replaces the seed, the gate reports `winner-equals-baseline`.
 
 ### Reasons and reporting
 
@@ -862,8 +870,13 @@ For `@new-cli` it also permits a module that uses only the standard library.
 The free plan lists up to five `preview.offload.sites` from editable Markdown, the helper source paths and the new-target option.
 A `prose+cli` proposal receives these hints as untrusted data. It can reuse an existing command.
 No hint changes permissions, the score or the acceptance checks. The proposer returns source, not an `init` command.
-When no editable target uses the no-group layer and `uv` or the layer population fails, the run drops the component and continues.
+For an existing project, the runner can drop `@new-cli` and continue if `uv` or no-group layer population fails.
+It does this only if no editable target uses that layer.
 The run records the reason as `new_cli_dropped` in the own-targets record.
+
+For a new standalone project, dependency setup failure stops the search without starting a fallback.
+To try a quality-only search, get a new estimate with `--search --objective quality` and obtain fresh search budget approval.
+If the frozen edit requires a CLI, start with a new `--edit prose` baseline.
 
 The value is TOML with exactly two keys:
 
@@ -1111,7 +1124,17 @@ Preview a new trial with no model calls:
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" rerun RUN --target LOCAL_SKILL --case-file LOCAL_DRAFT --case ID --arm seed --harness codex --model MODEL
 ```
 
-Use a trusted local copy of the selected candidate (choose `seed` or `winner`) and a separate local draft file with only the case to rerun. The contract, case, and built-in harness must match the frozen run. Rerun supports ordinary single-turn development cases with a judge grader without capture. It refuses holdout cases, journeys, and wrapper commands. Supply `--judge-model` if the frozen judge used a different model. For Claude Code, supply the original `--effort` if set. Preview and live rerun refuse a frozen Claude role with extra sandbox read roots or a command timeout other than the 20-second default. They do not adopt sandbox permissions or timeouts from a saved run.
+Use a trusted local copy of the selected candidate (choose `seed` or `winner`).
+Put only the case to rerun in a separate local draft file.
+The contract, case, and built-in harness must match the frozen run.
+Rerun supports ordinary single-turn development cases with a judge grader without capture.
+It does not support MCP configuration, custom agents, or companion skills.
+It refuses holdout cases, journeys, and wrapper commands.
+Supply `--judge-model` if the frozen judge used a different model.
+For Claude Code, supply the original `--effort` if set.
+Preview and live rerun refuse a frozen Claude role with extra sandbox read roots.
+They also refuse a command timeout other than the 20-second default.
+They do not adopt sandbox permissions or timeouts from a saved run.
 
 Read the estimate first: Codex needs two calls; Claude Code normally needs eight, including six preflight calls. Rerun sends the matching local case to the model provider. The preview reports a missing visibility label; in that case, ask the user for fresh permission to send the case. A private or invalid label always blocks rerun.
 

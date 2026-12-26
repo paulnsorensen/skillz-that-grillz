@@ -28,7 +28,8 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
 
 **Prepare the cases** before the first baseline. Reuse committed cases unchanged only if they already form a valid draft. Put that draft at the path named by `cases-missing`.
 Shipped `evals/evals.json` is not a draft. When `cases-missing` names `cases.seed.json`, use that generated file as the starting point instead.
-Complete and check the draft, add criteria to judged cases, and obtain any required review or case approval before using the call-count-only shortcut.
+Complete and check the draft. Add criteria to judged cases.
+Obtain any required review or case approval before using the call-count-only shortcut.
 **Draft the cases** at the path named by `cases-missing` if you cannot reuse a valid committed draft unchanged:
 
 1. Have a fresh agent draft cases that a plausible generic answer would fail. Give it only the goal, constraints, representative inputs and redacted failures.
@@ -55,7 +56,8 @@ Have them check the request, expected answer, criteria, and known good and bad e
 Ask that person to add a nonblank `"human_review": "Reviewer sign-off"` string to the case in the draft. Do not add it for them.
 A passing command does not verify a judge. Offer human sign-off alone or human sign-off plus live judge scoring of the known good and bad examples.
 `/skillz test` does not support a single-case live judge check.
-If the user delegates the choice and you have a way to do the live check, count it against their already-approved run budget. Ask first if that approval does not cover it.
+If the user delegates the choice and you can do the live check, count it against the approved run budget.
+Ask first if that approval does not cover it.
 Do not weaken a criterion or drop a difficult case to get a review hash.
 
 ```bash
@@ -85,7 +87,8 @@ If setup cannot create the starting state under the chosen harness, fix the case
 Show the representative pair, the case question, the full `case_hash`, and the baseline estimate in calls and seconds.
 Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
 Case approval does not lock those files. Use `case_hash`, not the snapshot, for `--approve-cases`.
-If the valid case draft is committed in Git, you reused it unchanged, and the contract is approved, ask only for the call count.
+Use the shortcut only if the valid case draft is committed in Git, reused unchanged, and the contract is approved.
+In that case, ask only for the call count.
 Ask: “How many calls do you approve for this baseline?”
 Record the full `case_hash` from the runner and pass it yourself as `--approve-cases`.
 Otherwise ask the user to approve the case list and the call count together.
@@ -162,9 +165,11 @@ It cannot be used for search, the holdout gate, promotion, or a reviewed baselin
 ## 4. Decide on search
 
 Conformance protects settled behavior. It never starts a search.
-Treat a suite as a regression gate after an approved contract, an offline-checked passing and failing example for each case, and one reviewed baseline.
+Use the suite as a regression gate only after contract approval, offline example checks, and one reviewed baseline.
+Check both a passing and a failing example offline for each case.
 Protect a case that passes both baseline trials. Report a failing case as a known gap, not a blocker.
-Keep the 19 easy-cheese suites regression-only unless the user explicitly requests improvement and the preview shows that at least six candidates fit.
+Keep the 19 easy-cheese suites regression-only unless the user explicitly requests improvement.
+Even then, keep them regression-only unless the preview shows that at least six candidates fit.
 
 Classify each failing case before recommending search. This is operator guidance, not a runner check.
 
@@ -185,14 +190,23 @@ A passing local proof checks the grader, not the agent.
 Keep the same run directory and configuration. When the user requests improvement and search is appropriate, get the `--search` estimate without `--live` or budget approval.
 New ordinary searches with no explicit token settings report a default token-phase plan or a reason to skip before search.
 The plan needs complete uncached seed task-token counts, a plausible saving within the edit boundary, and room in the search budget.
-Prefer a usable fromargs command for fixed steps. If none exists and the skill has no build project or wedge configuration, an approved default token search can propose the first command. The runner builds it in isolation with its own locked dependencies. It never widens `--edit prose` or sets up a project during baseline measurement. If the command wins, apply the exported patch and run `wedge bundle --skill-dir .` in the skill directory.
+Prefer a usable fromargs command for fixed steps.
+An approved default token search can propose the first command if the skill lacks a usable fromargs command.
+The skill must also have no build project or wedge configuration.
+The runner builds the command in isolation with its own locked dependencies.
+It never widens `--edit prose` or sets up a project during baseline measurement.
+If the command wins, apply the exported patch and run `wedge bundle --skill-dir .` in the skill directory.
+If dependency setup for the new project fails, the runner stops without starting a fallback search.
+To try a quality-only search, get a new estimate with `--search --objective quality` and obtain fresh search budget approval.
+If the frozen edit requires a CLI, start with a new `--edit prose` baseline.
 A planned phase needs at least 3% mean uncached task-token savings and no observed average quality loss.
 The quality-loss bound is 0.01. Both phases share the approved search budget.
 Use `--objective quality` to opt out. It needs a strict quality gain and remains the reviewed default.
 `--objective tokens` also accepts a tie that saves at least `min_token_saving` of the task tokens. It needs that threshold in the contract or a flag.
 Give the same `--objective` on each `--search` call until approval, or leave it omitted throughout.
 Approval freezes the objective and default token policy. A different objective stops a resume.
-If the current cap cannot fund the plan, read the objective and policy under `retry` before asking for a larger approval.
+If the current cap cannot fund the plan, read the objective and policy under `retry`.
+Do this before asking for a larger approval.
 A same-engine baseline without the opt-in marker remains a quality baseline. A different engine hash requires a new run.
 
 ```bash
@@ -248,7 +262,8 @@ By itself this option does not change validation, winner selection or the final 
 
 ## Diagnose a handoff offline
 
-Use one fixed request and starting state. Record what the user approved, which skill received the handoff, what the sender sent, what the receiver used, and the final result.
+Use one fixed request and starting state. Record what the user approved and which skill received the handoff.
+Record what the sender sent, what the receiver used, and the final result.
 A correct final file does not prove the handoff preserved the approved scope.
 
 Compare the original sender and receiver (A0/B0), then change only the sender (A1/B0), then only the receiver (A0/B1).

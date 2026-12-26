@@ -12,7 +12,7 @@ import pytest
 
 from default_token_support import count_field as _count, read_record as _record, usage as _usage
 from fake_provider import search_approval
-from offload_wheels import stage_offload_wheels
+from offload_wheels import copy_local_offload_wheels
 from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import Case, CodedError, digest, mapping
 from skillz_experiments.run import Stop, _auto_cli, _export, _open, _session, export, run
@@ -39,7 +39,7 @@ _ARCHIVE = "scripts/sort-records.pyz"
 @pytest.fixture(scope="session")
 def offload_wheelhouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
     wheelhouse = tmp_path_factory.mktemp("locked-offload-wheels")
-    stage_offload_wheels(_auto_cli.project_files()["uv.lock"], wheelhouse, os.environ)
+    copy_local_offload_wheels(_auto_cli.project_files()["uv.lock"], wheelhouse, os.environ)
     return wheelhouse
 
 

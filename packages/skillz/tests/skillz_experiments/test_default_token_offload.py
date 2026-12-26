@@ -8,7 +8,6 @@ from typing import cast
 import pytest
 
 from default_token_support import read_record as _record, usage as _usage
-from fake_provider import search_approval
 from skillz_experiments._candidate import NEW_CLI
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._cli import main
@@ -65,7 +64,7 @@ def test_fixed_step_without_project_offers_automatic_setup(
     assert all(not (target / name).exists() for name in ("wedge.toml", "pyproject.toml", "uv.lock"))
 
 @pytest.mark.ac("gh-875:AC-7")
-@pytest.mark.parametrize("opt_out", ["prose", "quality"])
+@pytest.mark.parametrize("opt_out", ["prose", "quality", "search-prose"])
 def test_automatic_setup_respects_prose_and_quality_choices(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver, opt_out: str,
         monkeypatch: pytest.MonkeyPatch) -> None:
@@ -89,8 +88,9 @@ def check_automatic_setup_not_required(
     if opt_out != "missing-counts":
         state.extra = {"usage": _usage(50_000)}
     _ = run(target, out, MODEL, live=True, edit=edit, approve_cases=case_hash, approve_budget=calls, factory=state.factory)
+    search_edit: Edit | None = "prose" if opt_out == "search-prose" else edit
     with pytest.raises(Stop) as asked:
-        _ = run(target, out, MODEL, search=True, objective=objective)
+        _ = run(target, out, MODEL, search=True, objective=objective, edit=search_edit)
     assert asked.value.code == "budget-unapproved"
     assert asked.value.data["objective"] == "quality"
     assert NEW_CLI not in cast(list[str], _record(out)["editable"])
@@ -105,8 +105,9 @@ def check_automatic_setup_not_required(
         return invoke(provider, prompt, holdout=holdout, schema=schema)
 
     monkeypatch.setattr(Provider, "invoke", capture)
-    approval = search_approval(target, out, MODEL, objective=objective)
-    _ = run(target, out, MODEL, live=True, search=True, edit=edit, objective=objective,
+    approval = mapping(asked.value.data["estimate"])["calls"]
+    assert isinstance(approval, int)
+    _ = run(target, out, MODEL, live=True, search=True, edit=search_edit, objective=objective,
             approve_budget=approval, factory=state.factory)
     assert _record(out)["edit"] == "prose"
     assert schemas and all(set(mapping(schema["properties"])) == {"SKILL.md", "@hypothesis", "@notes"} for schema in schemas)
@@ -143,9 +144,14 @@ def test_explicit_quality_and_prose_cli_without_editable_helper_is_refused(
 
 
 @pytest.mark.ac("gh-875:AC-7")
-@pytest.mark.parametrize("mode", ["ordinary", "multi-pass", "nomination", "journey", "null", "explicit", "prose"])
+@pytest.mark.parametrize(("mode", "explicit_cli"), [
+    ("ordinary", False), ("multi-pass", False), ("nomination", False), ("journey", False),
+    ("null", False), ("explicit", False), ("prose", False), ("multi-pass", True),
+    ("nomination", True), ("journey", True), ("null", True), ("explicit", True),
+])
 def test_free_plan_only_offers_conditional_setup_for_eligible_plans(
-        tmp_path: Path, make_target: Maker, capsys: pytest.CaptureFixture[str], mode: str) -> None:
+        tmp_path: Path, make_target: Maker, capsys: pytest.CaptureFixture[str], mode: str,
+        explicit_cli: bool) -> None:
     target = make_target(tmp_path)
     skill = target / "SKILL.md"
     _ = skill.write_text(skill.read_text() + "\nSort the records by identifier.\n")
@@ -169,8 +175,14 @@ def test_free_plan_only_offers_conditional_setup_for_eligible_plans(
                                        {"statistics": {"min_token_saving": 0.03 if mode == "explicit" else None}}))
     draft = tmp_path / DRAFT_NAME
     _ = draft.write_text(json.dumps(cases))
-    _ = main(["plan", "--target", str(target), "--draft", str(draft), *flags])
+    if explicit_cli:
+        flags += ["--edit", "prose+cli"]
+    status = main(["plan", "--target", str(target), "--draft", str(draft), *flags])
     preview = mapping(mapping(cast(object, json.loads(capsys.readouterr().out)))["preview"])
+    if explicit_cli:
+        assert status == 1
+        assert mapping(preview["unavailable"])["edit"] == "helper-missing"
+        return
     editable = preview["editable_files"]
     assert isinstance(editable, list) and "SKILL.md" in editable
     assert mapping(preview["offload"])["sites"]
@@ -179,3 +191,20 @@ def test_free_plan_only_offers_conditional_setup_for_eligible_plans(
         assert preview["automatic_cli_setup_condition"] == "complete positive seed token counts and separate search approval"
     else:
         assert "automatic_cli_setup" not in preview
+
+
+@pytest.mark.ac("gh-875:AC-2")
+def test_subset_cannot_pay_for_an_unusable_cli_baseline(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
+    target, out = make_target(tmp_path), tmp_path / "run"
+    skill = target / "SKILL.md"
+    _ = skill.write_text(skill.read_text() + "\nSort the records by identifier.\n")
+    _ = write_draft(out, families=6, per_family=2)
+    case_hash, calls = approvals(target, out)
+    state = Search(target)
+    with pytest.raises(CodedError) as refused:
+        _ = run(target, out, MODEL, edit="prose+cli", val_policy="subset", search=True, live=True,
+                approve_cases=case_hash, approve_budget=calls, factory=state.factory)
+    assert refused.value.code == "helper-missing"
+    assert not (out / "run.json").exists()
+    assert (state.search_calls, state.holdout_calls, state.invokes) == (0, 0, 0)

@@ -79,9 +79,12 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         "unavailable": {}, "warnings": warnings,
         "not_checked": ["model selection", "executable availability", "resolved command boundaries", "host readiness",
                         "provider behavior", "approval", "helper builds", "site layers"]}
+    has_journey = journey is True or (cases is None and bool(set(kinds).intersection(contract.journey_kinds())))
+    auto_cli = not has_journey and default_token_eligible(
+        contract.statistics, None, None, nominate_on, reviewed=multi_pass)
     stage: list[str] = []
     try:
-        free = plan_edit(target, contract, edit, warnings, stage, auto_cli=True)
+        free = plan_edit(target, contract, edit, warnings, stage, auto_cli=auto_cli)
     except (CodedError, ValueError, OSError) as error:
         code = error.code if isinstance(error, CodedError) else "invalid"
         preview["unavailable"] = {"edit": code, "editable_files": code, "estimate": code}
@@ -99,9 +102,7 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         "helper_sources": sorted(name for name in free.seed.editable
                                  if name.startswith((WEDGE_PREFIX, "scripts/")) and not name.endswith("/__init__.py")),
     }
-    has_journey = journey is True or (cases is None and bool(set(kinds).intersection(contract.journey_kinds())))
-    if free.auto_cli and not multi_pass and not has_journey and default_token_eligible(
-            contract.statistics, None, None, None, nominate_on):
+    if free.auto_cli:
         preview["automatic_cli_setup"] = True
         preview["automatic_cli_setup_condition"] = "complete positive seed token counts and separate search approval"
     preview["warnings"] = warnings + list(notes.warnings.values())

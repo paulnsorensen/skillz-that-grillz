@@ -7,11 +7,12 @@ from dataclasses import replace as with_fields
 from typing import cast, final
 
 from skillz_experiments._candidate import Candidate, candidate_files
-from skillz_experiments._cases import Case
+from skillz_experiments._cases import Case, mapping
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.gate import Verdict, holdout_deltas, verdict
 from skillz_experiments.run._nomination import nomination
 from skillz_experiments.run._outcomes import mean_tokens
+from skillz_experiments.run._phase_record import PhaseRecord
 from skillz_experiments.run._record_fields import text_field
 from skillz_experiments.run._resume import frozen_statistics, implicit_token_policy
 from skillz_experiments.run._state import RunState
@@ -59,31 +60,41 @@ class Leaderboard:
         with state.lock:
             validation = self.validation_ids()
             target = state.record.get("nominate_on")
-            incumbent = state.seed.identity if isinstance(target, str) else self.best_identity()
+            seed = state.seed.identity
+            incumbent = seed if isinstance(target, str) else self.best_identity()
             challenger = candidate.identity
             if challenger == incumbent or not all(validation_complete(state.outcomes, identity, validation, VALIDATION_REPEATS)
                                                   for identity in (challenger, incumbent)):
                 return
+            kept = self._kept()
+            token_ranking = (implicit_token_policy(state.record) is not None and PhaseRecord(state).current == "tokens"
+                             and (incumbent == seed
+                                  or (kept is not None and mapping(kept.get("comparison")).get("verdict") == "promote-cheaper")))
             comparisons = self._comparisons()
-            if any(item.get("challenger") == challenger and item.get("incumbent") == incumbent for item in comparisons):
+            if any(item.get("challenger") == challenger and item.get("incumbent") == incumbent
+                   and (item.get("token_ranking") is True) == token_ranking for item in comparisons):
                 return
-            result = self._compare(incumbent, challenger, validation)
-            comparison: dict[str, object] = {"challenger": challenger, "incumbent": incumbent, "verdict": result.verdict,
-                                             "delta": result.delta, "se": result.se, "reasons": list(result.reasons)}
-            replace = result.verdict in REPLACES
+            comparison = self._comparison(incumbent, challenger, validation, token_ranking=token_ranking)
+            qualification = comparison
+            replace = comparison["verdict"] in REPLACES
+            if replace and token_ranking and incumbent != seed:
+                qualification = self._comparison(seed, challenger, validation, token_ranking=True)
+                comparison["seed_qualification"] = qualification
+                replace = qualification["verdict"] in REPLACES
             mean = None
             if replace or isinstance(target, str):
                 mean = complete_means(state.outcomes, set(validation), VALIDATION_REPEATS).get(challenger)
             if isinstance(target, str):
                 decision = nomination(state.cases_for("validation"), state.outcomes, target, incumbent, challenger)
                 comparison["nomination"] = decision
-                kept = self._kept()
-                replace = (decision["eligible"] is True and result.verdict != "reject" and mean is not None
+                replace = (decision["eligible"] is True and comparison["verdict"] != "reject" and mean is not None
                            and (kept is None or mean > unit_score(kept["mean"])))
                 decision["selected"] = replace
+            if token_ranking:
+                comparison["selected"] = replace
             comparisons.append(comparison)
             if replace:
-                state.record["best_validated"] = {"identity": challenger, "mean": mean, "comparison": comparison,
+                state.record["best_validated"] = {"identity": challenger, "mean": mean, "comparison": qualification,
                                                   "files": {name: candidate.files[name] for name in state.seed.editable}}
             state.checkpoint()
 
@@ -92,7 +103,16 @@ class Leaderboard:
         search = cast(dict[str, object], self._state.record.setdefault("search", {}))
         return cast(list[dict[str, object]], search.setdefault("comparisons", []))
 
-    def _compare(self, incumbent: str, challenger: str, validation: list[str]) -> Verdict:
+    def _comparison(self, incumbent: str, challenger: str, validation: list[str], *,
+                    token_ranking: bool) -> dict[str, object]:
+        result = self._compare(incumbent, challenger, validation, token_ranking=token_ranking)
+        comparison: dict[str, object] = {"challenger": challenger, "incumbent": incumbent, "verdict": result.verdict,
+                                         "delta": result.delta, "se": result.se, "reasons": list(result.reasons)}
+        if token_ranking:
+            comparison["token_ranking"] = True
+        return comparison
+
+    def _compare(self, incumbent: str, challenger: str, validation: list[str], *, token_ranking: bool) -> Verdict:
         """Return the gate verdict of `challenger` against `incumbent` on the scored validation repeats.
 
         The tokens of a case pair the mean task tokens of the scored repeats of each arm. The planned cases are the
@@ -113,17 +133,19 @@ class Leaderboard:
 
         paired = holdout_deltas(scores(incumbent), scores(challenger))
         families = {case.identifier: case.family for case in state.cases_for("validation")}
+        # Charge the approved minimum against the seed only. Ranking still requires a significant saving.
+        ranking = (with_fields(state.statistics, min_token_saving=0.0)
+                   if token_ranking and incumbent != state.seed.identity else state.statistics)
+
         def compare(*, quality_only: bool = False) -> Verdict:
-            return verdict(paired.deltas, thresholds=frozen_statistics(state.record) if quality_only else state.statistics,
+            return verdict(paired.deltas, thresholds=frozen_statistics(state.record) if quality_only else ranking,
                            families=families, se_floor=paired.se_floor, planned=len(validation),
                            tokens=None if quality_only else
                            {name: (tokens(incumbent, name), tokens(challenger, name)) for name in paired.deltas})
 
         if not implicit:
             return compare()
-        phases = cast(list[dict[str, object]], state.record.get("search_phases", []))
-        # We have no holdout budget for a third arm. Do not replace a quality winner with a cheaper tie.
-        if incumbent != state.seed.identity or not phases or phases[-1]["phase"] != "tokens":
+        if not token_ranking:
             return compare(quality_only=True)
         if any(index not in runs.get(identity, {}).get(name, {})
                for identity in (incumbent, challenger) for name in validation for index in range(VALIDATION_REPEATS)):

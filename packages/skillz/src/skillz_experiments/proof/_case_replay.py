@@ -27,7 +27,9 @@ def _read_object(run: Path, name: str, limit: int) -> dict[str, object]:
 def _case_split(run: Path, record: dict[str, object], case: str) -> str:
     manifest = _read_object(run, "cases.json", 2_000_000)
     cases = manifest.get("cases")
-    if manifest.get("schema_version") != 1 or not isinstance(cases, list) or digest(manifest) != record.get("dataset_hash"):
+    version = manifest.get("schema_version")
+    if (type(version) is not int or version != 1 or not isinstance(cases, list)
+            or digest(manifest) != record.get("dataset_hash")):
         raise ValueError("dataset differs from the frozen record")
     selected = [row for item in cast(list[object], cases) if (row := mapping(item)).get("id") == case]
     if len(selected) != 1 or selected[0].get("split") not in ("train", "validation"):
@@ -113,7 +115,8 @@ def replay_case(run: Path, *, case: str, arm: str, judge_detail: bool = False,
     if arm not in ("seed", "winner"):
         raise ValueError("--arm must be seed or winner")
     record = _read_object(run, "run.json", 10_000_000)
-    if record.get("schema_version") != SCHEMA_VERSION:
+    version = record.get("schema_version")
+    if type(version) is not int or version != SCHEMA_VERSION:
         raise ValueError("unsupported run record schema")
     split = _case_split(run, record, case)
     identity = record.get("seed_hash" if arm == "seed" else "winner_hash")

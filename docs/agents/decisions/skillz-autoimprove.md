@@ -75,6 +75,7 @@ The manual macOS checklist is in `skills/skillz/references/experiment-harness.md
 - **Amendment 2026-12-17:** The free plan points to mechanical steps in editable prose. A `prose+cli` proposal gets the same bounded hints from its candidate as data, never as instructions. The hints grant no new edits or credit.
   A human author can run the bundled `fromargs.pyz init` before a run. A proposal still supplies complete source. Reuse existing commands before introducing a parser. Preserve approval and required evidence. Fewer characters in a brief do not prove lower task token use.
 - **Amendment 2026-12-24 (gh-875):** An approved implicit token search can propose a first fromargs command when prose and CLI edits are allowed and the skill has no project or wedge configuration to preserve. The runner supplies a standalone project, a bundled dependency lock, and the wedge manifest only in the isolated candidate. The baseline does not set up a project. Resume verifies the sealed inputs, and export includes the source and build files, not the archive. Run `wedge bundle --skill-dir .` in the skill directory after applying the patch. Replace the local repository placeholder in the manifest before publishing the command.
+- **Amendment 2026-12-26:** If a new standalone CLI cannot install its pinned dependencies, stop before search and leave the original approval unused. Request a new estimate with `--search --objective quality` and without `--live` or `--approve-budget`. Get fresh approval before running it.[^pr891-standalone]
 
 ### ADR-006: Replace --restricted with project setting sources and a free skill inventory  [status: accepted]
 - **Context:** Issue #168. On Claude Code 2.1.289 and later, `--restricted` drops project skills, so the candidate never loads. `disableBundledSkills` keeps Claude Code's own commands and `@builtin` plugins in the init event, and account skills load with the login. Ubuntu's `bwrap-userns-restrict` profile blocks the nested user namespace of the Unix-socket filter, and the documented sysctl does not lift it.
@@ -108,6 +109,8 @@ The manual macOS checklist is in `skills/skillz/references/experiment-harness.md
   - **Note 2026-10-30 (PR #579 guard repair):** Activation accepts only absolute system `cat` commands and supported absolute system-shell wrappers. A workspace command named `cat` or `bash` is not trusted read evidence. Native trace gates must retain each command's `cwd` and unwrap supported system shells before approval and output checks. Relative output paths otherwise use the wrong directory, and wrapped runs can bypass parsing. Earlier-turn approval and nonzero runner-stop rules remain unchanged.[^codex-journey-guards]
 
 [^codex-journey-guards]: `packages/skillz/src/skillz_experiments/harness/_codex_journey.py`; `skills/skillz/evals/gates/journey.py`; PR #579 Cure findings, 2026-10-30.
+
+[^pr891-standalone]: [PR #891](https://github.com/paulnsorensen/skillz-that-grillz/pull/891). See `packages/skillz/src/skillz_experiments/run/_auto_cli.py` and `packages/skillz/src/skillz_experiments/run/_continuation.py`.
 
 _Source: PR #579 guard review and approved repair · Updated: 2026-10-30_
 

@@ -259,3 +259,6 @@
 
 - 2026-12-19 · e57eb72a9441b382 · merged · research/regression-tests-for-multi-skill-journeys.md · Distinguish required ID coverage in the offline plan from behavior and confirmation.
 
+- 2026-12-26 · a95918272a81abe7 · merged · parallel-quality-gate.md · Stage and verify pinned wheels before pytest, not inside the test fixture.
+- 2026-12-26 · a95918272a81abe7 · merged · decisions/skillz-autoimprove.md · Stop before search when new standalone dependencies cannot install. Require a new quality-only estimate and approval.
+- 2026-12-26 · a95918272a81abe7 · ingested · [PR #891](https://github.com/paulnsorensen/skillz-that-grillz/pull/891) · 2 merged, 0 new pages.

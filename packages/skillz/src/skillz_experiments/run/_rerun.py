@@ -1,21 +1,20 @@
 """One new development trial from independently supplied local sources."""
 from __future__ import annotations
 
-from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from typing import cast, final
 
 from skillz_experiments._budget import SECONDS_PER_CALL, Budget, CallRateLimited, CallTimeout
-from skillz_experiments._candidate import Candidate
+from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import Case, CodedError, Fixture, Split, digest, loads_untrusted, mapping, string, text_map
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase, check_criteria, check_helper_input, intake_contract, load_draft
 from skillz_experiments._records import SCHEMA_VERSION, read_text
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo
-from skillz_experiments.harness import ClaudeOptions, Configuration, Effort
+from skillz_experiments.harness import ClaudeOptions, Configuration, Effort, stop_kind
 from skillz_experiments.run._auto_cli import available
-from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._run import run as _run
 from skillz_experiments.run._rerun_grant import consume, issue
 
@@ -55,11 +54,13 @@ def _local_case(path: Path, row: dict[str, object], manifest: dict[str, object],
     if len(drafts) != 1 or drafts[0].identifier != row["id"]:
         raise _Refused("--case-file must contain just the selected case in draft format")
     local = drafts[0]
-    grader = contract.grader(local.kind)
+    # Intake maps ordinary draft tasks to the kind selected for the run.
+    kind = string(row.get("kind"), "frozen kind")
+    grader = contract.grader(kind)
     if local.pending or local.journey is not None or grader.type != "judge" or grader.capture:
         raise _Refused("rerun supports only ordinary single-turn cases with a judge grader and no capture")
     split = cast(Split, row["split"])
-    intake = IntakeCase(local.identifier, local.family, local.kind, local.request, local.source, local.files,
+    intake = IntakeCase(local.identifier, local.family, kind, local.request, local.source, local.files,
                         local.expected, regression=local.regression, split=split)
     expected = intake.data() | {"provider_approved": True, "provenance": local.source}
     saved = {key: value for key, value in row.items() if key not in ("files", "visibility")}
@@ -69,10 +70,10 @@ def _local_case(path: Path, row: dict[str, object], manifest: dict[str, object],
         saved["files"] = text_map(row["files"], fixtures)
     if digest(saved) != digest(expected):
         raise _Refused("local case differs from the frozen case")
-    check_helper_input(contract, [intake])
+    check_helper_input(contract, [local])
     check_criteria(contract, [intake])
     case = Case(local.identifier, local.family, split, local.request, local.files, local.expected,
-                local.source, True, kind=local.kind, regression=local.regression)
+                local.source, True, kind=kind, regression=local.regression)
     if not case.eligible:
         raise _Refused("rerun requires a complete judged case")
     return case
@@ -114,11 +115,11 @@ def _local_candidate(target: Path, contract: Contract, record: dict[str, object]
     identity = record.get("seed_hash" if arm == "seed" else "winner_hash")
     if candidate.identity == identity:
         return candidate
-    if identity == record.get("seed_hash") and available(target):
-        # A retained seed can be selected as either arm. Only a standalone skill reserves this empty component.
-        plan = plan_edit(target, contract, None, warnings=[], skeleton=candidate, auto_cli=True)
-        if plan.auto_cli and plan.seed.identity == identity:
-            return plan.seed
+    if available(target) and mapping(record.get("seed", {})).get(NEW_CLI) == "":
+        # Export omits the virtual empty slot. Do not restore any content from the record.
+        reserved = replace(candidate, files=candidate.files | {NEW_CLI: ""})
+        if reserved.identity == identity:
+            return reserved
     raise _Refused("local target differs from the selected frozen candidate")
 
 
@@ -151,9 +152,10 @@ def _perform(configuration: Configuration, identity: dict[str, object], candidat
     budget = Budget(total, total * SECONDS_PER_CALL, reserve=0, rerun_preflight=preflight)
     stage = "preflight"
     try:
-        with closing(configuration.create(configuration.roles["task"].model, budget, lambda: None,
-                                          surface=candidate.contract.surface if candidate.contract else None,
-                                          files=candidate.files)) as harness:
+        harness = configuration.create(configuration.roles["task"].model, budget, lambda: None,
+                                       surface=candidate.contract.surface if candidate.contract else None,
+                                       files=candidate.files)
+        try:
             if harness.identity != identity:
                 raise _Refused("local harness changed after the approval check")
             harness.check_name(candidate)
@@ -162,6 +164,12 @@ def _perform(configuration: Configuration, identity: dict[str, object], candidat
                 raise _Refused("preflight count differs from the plan")
             stage = "evaluation"
             result = harness.evaluate(candidate, case, checks=CheckMemo(retry_timeouts=False))
+        finally:
+            try:
+                harness.close()
+            except CodedError as error:
+                if stop_kind(error.code) != "notice":
+                    raise
         return _report(result, budget)
     except Exception as error:
         # Provider errors can contain task text, stderr, and workspace paths. Never forward or log them.

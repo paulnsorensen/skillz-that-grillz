@@ -104,11 +104,14 @@ def prepare(directory: Path, root: Path, run_id: str) -> str:
         raise CodedError("new-cli-unavailable", "an existing project or wedge configuration prevents automatic setup")
     project = project_files()
     recorded = digest(project)
-    try:
-        if os.path.lexists(directory):
-            _ = saved_project(directory, recorded)
+    if os.path.lexists(directory):
+        _ = saved_project(directory, recorded)
+        try:
             _ = _open_layer(directory, run_id)
-            return recorded
+        except (ConfigError, OSError, ValueError) as error:
+            raise CodedError("site-layer-drift", str(error)) from None
+        return recorded
+    try:
         with TemporaryDirectory(dir=directory.parent, prefix="auto-cli-") as scratch:
             stage = Path(scratch) / "project"
             stage.mkdir()
@@ -121,12 +124,19 @@ def prepare(directory: Path, root: Path, run_id: str) -> str:
             if os.path.lexists(directory):
                 raise FileExistsError(directory)
             _ = stage.rename(directory)
-    except subprocess.CalledProcessError as error:
-        stderr = cast(object, error.stderr)
-        detail = (stderr if isinstance(stderr, str) else str(error))[-600:].strip()
-        raise CodedError("new-cli-unavailable", f"cannot populate the automatic fromargs project: {detail}") from None
-    except (ConfigError, OSError, ValueError) as error:
-        raise CodedError("new-cli-unavailable", f"cannot populate the automatic fromargs project: {error}") from None
+    except InterruptedError as error:
+        raise CodedError("new-cli-unavailable", f"automatic fromargs setup was interrupted: {error}") from None
+    except (subprocess.CalledProcessError, ConfigError, OSError, ValueError) as error:
+        if isinstance(error, subprocess.CalledProcessError) and error.returncode < 0:
+            raise CodedError("new-cli-unavailable", "automatic fromargs setup was interrupted") from None
+        if isinstance(error, subprocess.CalledProcessError) or (
+                isinstance(error, OSError) and cast(object, error.filename) == "uv"):
+            raise CodedError("new-cli-unavailable", "cannot install pinned dependencies for automatic fromargs setup. "
+                             + "No search started. To request a quality-only estimate, run --search --objective quality "
+                             + "without --live or --approve-budget, then get fresh approval. "
+                             + "If the frozen edit requires a CLI, start a new baseline with --edit prose. "
+                             + "A saturated baseline may not support a quality search.") from None
+        raise CodedError("new-cli-unavailable", "cannot prepare the automatic fromargs project") from None
     return recorded
 
 

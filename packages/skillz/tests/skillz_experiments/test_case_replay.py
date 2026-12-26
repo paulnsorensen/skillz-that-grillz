@@ -140,6 +140,28 @@ def test_replay_refuses_before_disclosing_details(
 
 
 @pytest.mark.ac("gh-306:AC-2")
+@pytest.mark.parametrize(("filename", "version", "message"), [
+    ("run.json", True, "unsupported run record schema"),
+    ("run.json", float(SCHEMA_VERSION), "unsupported run record schema"),
+    ("cases.json", True, "dataset differs"),
+    ("cases.json", 1.0, "dataset differs"),
+])
+def test_replay_refuses_noninteger_schema(
+        tmp_path: Path, saved_run: dict[str, object], capsys: pytest.CaptureFixture[str],
+        filename: str, version: object, message: str) -> None:
+    path = tmp_path / filename
+    malformed = read(path) | {"schema_version": version}
+    write(path, malformed)
+    if filename == "cases.json":
+        write(tmp_path / "run.json", saved_run | {"dataset_hash": digest(malformed)})
+    before = {file.name: file.read_bytes() for file in tmp_path.iterdir()}
+    assert main(["replay", str(tmp_path), "--case", "demo", "--arm", "winner", "--judge-detail", "--json"]) == 3
+    stdout, stderr = capsys.readouterr()
+    assert not stdout and message in stderr
+    assert {file.name: file.read_bytes() for file in tmp_path.iterdir()} == before
+
+
+@pytest.mark.ac("gh-306:AC-2")
 @pytest.mark.parametrize(("options", "message"), [
     (["--arm", "https://example.test/private"], "--arm must be seed or winner"),
     (["--arm", "winner", "--https://example.test/private"], "invalid replay arguments"),

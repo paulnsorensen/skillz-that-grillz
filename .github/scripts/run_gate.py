@@ -52,6 +52,7 @@ DEFAULT_STEP_SECONDS = 3600
 # Without `TEST_WORKERS`, it gets half of the host CPUs and never fewer than the base count;
 # a 4-vCPU CI runner keeps the base count.
 SKILLZ_UNIT_LANE = "skillz-pytest"
+_OFFLOAD_DIR = "offload-wheels"
 
 
 def timeout_args(seconds: int) -> list[str]:
@@ -374,6 +375,8 @@ def _test_jobs(test_workers: int, cache_root: Path, data_dir: Path | None = None
 
     def pytest(lane: str, runner: list[str], paths: list[str], key: str, timeout: int = UNIT_TIMEOUT) -> Job:
         prefix, measured = _covered(lane, data_dir)
+        if lane == SKILLZ_UNIT_LANE:
+            prefix.append(f"SKILLZ_TEST_OFFLOAD_WHEELS={cache_root / _OFFLOAD_DIR}")
         workers = unit if unit and lane == SKILLZ_UNIT_LANE else test_workers
         return lane, eat + prefix + runner + [*measured, *paths, "-q", "-n", str(workers), "--dist", "worksteal",
                                               *timeout_args(timeout), "--basetemp", str(cache_root / key),
@@ -492,6 +495,20 @@ def _prepare(formatters: list[Job] | None = None) -> bool:
                                      "wedge", "bundle", "skills/skillz"])
 
 
+def _run_test_jobs(jobs: list[Job], workers: int, temp_root: Path, slots: int) -> bool:
+    if any(name == SKILLZ_UNIT_LANE for name, _ in jobs):
+        command = [
+            "uv", "run", "--locked", "--no-sync", "--project", "packages/skillz", "python",
+            "packages/skillz/tests/skillz_experiments/offload_wheels.py",
+            "packages/skillz/src/skillz_experiments/run/offload-uv.lock",
+            str(temp_root / _OFFLOAD_DIR),
+        ]
+        if not run_step("stage-offload-wheels", command):
+            return False
+    with host_slot(slots):
+        return run_jobs(jobs, workers)
+
+
 def run_gate(mode: str, workers: int, test_workers: int, temp_root: Path, skip: frozenset[str], slots: int,
              unit: int | None = None) -> int:
     formatters: list[Job] = (
@@ -503,8 +520,7 @@ def run_gate(mode: str, workers: int, test_workers: int, temp_root: Path, skip: 
         return 1
     data_dir = coverage_dir(temp_root)
     jobs = _without(_test_jobs(test_workers, temp_root, data_dir, unit) + _check_jobs(), skip)
-    with host_slot(slots):
-        passed = run_jobs(jobs, workers)
+    passed = _run_test_jobs(jobs, workers, temp_root, slots)
     _time_report()
     return _coverage(data_dir, skip) if passed else 1
 
@@ -579,8 +595,7 @@ def main(argv: list[str] | None = None) -> int:
                         jobs = _sharded(jobs, shard, data_dir / "durations")
                     if not _prepare():
                         return 1
-                    with host_slot(slots):
-                        return 0 if run_jobs(jobs, workers) else 1
+                    return 0 if _run_test_jobs(jobs, workers, temp_root, slots) else 1
                 return run_gate(args[0], workers, test_workers, temp_root, skip, slots, unit)
             except KeyboardInterrupt:
                 _stop_children()

@@ -22,12 +22,13 @@ CaseCli = Callable[[list[str], Path], tuple[int, dict[str, object], str]]
 
 
 def saved(base: Path, monkeypatch: pytest.MonkeyPatch, harness: str, mode: str = "rerun-normal",
-          arm: str = "seed", *, partial: bool = False, judged: bool = True) -> tuple[Scenario, Path, list[str]]:
+          arm: str = "seed", *, partial: bool = False, judged: bool = True,
+          kind: str = "task") -> tuple[Scenario, Path, list[str]]:
     monkeypatch.setenv("XDG_STATE_HOME", str(base / "state"))
     scenario = make_scenario(base)
     if judged:
         contract_file = scenario.target / "evals/autoimprove.json"
-        write(contract_file, read(contract_file) | {"kinds": {"task": {"grader": "judge", "rubric": "Match the reference."}}})
+        write(contract_file, read(contract_file) | {"kinds": {kind: {"grader": "judge", "rubric": "Match the reference."}}})
     contract = intake_contract(scenario.target)
     seed = Candidate.capture(scenario.target, [], contract).identity
     if arm == "winner":
@@ -36,7 +37,7 @@ def saved(base: Path, monkeypatch: pytest.MonkeyPatch, harness: str, mode: str =
     case_file = base / "trusted.json"
     _ = case_file.write_text(json.dumps(scenario.draft[:1]))
     draft, = load_draft(case_file)
-    case = IntakeCase(draft.identifier, draft.family, draft.kind, draft.request, draft.source, draft.files,
+    case = IntakeCase(draft.identifier, draft.family, kind, draft.request, draft.source, draft.files,
                       draft.expected, split="validation")
     hidden = replace(case, identifier="hidden", family="hidden", split="holdout", request="UNRELATED-HOLDOUT")
     manifest = scenario.out / "cases.json"

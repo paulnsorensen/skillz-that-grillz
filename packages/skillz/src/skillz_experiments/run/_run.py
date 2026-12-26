@@ -126,8 +126,9 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         question = approval_question(cases, split_seed, contract, resolved.data())
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
                    details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected, "seed": split_seed})
-    auto_tokens = not partial and default_token_eligible(contract.statistics, statistics_given, objective, review, nominate_on)
-    free = plan_edit(target, contract, edit, skeleton=skeleton, auto_cli=auto_tokens)
+    auto_tokens = not partial and default_token_eligible(
+        contract.statistics, statistics_given, objective, nominate_on, reviewed=bool(reviewed))
+    free = plan_edit(target, contract, edit, skeleton=skeleton, auto_cli=auto_tokens and val_policy == "full" and not any(case.journey is not None for case in scored))
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
     except BudgetUnapproved as error:
@@ -273,8 +274,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
 
     A named check freezes only the selected development cases. An omitted selection on resume keeps those cases.
     """
-    requested, given = _check_arguments(
-        adapter, configuration, factory, edit, repeats,
+    requested, given = _check_arguments(adapter, configuration, factory, edit, repeats,
         {"effort": effort, "sandbox_read": None if sandbox_read is None else tuple(sandbox_read),
          "sandbox_seconds": sandbox_seconds})
     if judge_model is not None and not judge_model.strip():
@@ -326,7 +326,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
             check_resume(record, target, edit, repeats, seed, model, adapter, given, configuration is not None, judge_model, history, val_policy)
             chosen = configured()
             if finished:
-                approve_search(record, out, approve_budget, chosen, repeats, picked, nominate_on, implicit=objective is None)
+                approve_search(record, out, approve_budget, chosen, repeats, picked, nominate_on, implicit=objective is None, requested_edit=edit)
             elif nominate_on is not None and record.get("plan_mode") == "baseline":
                 check_pending_nomination(record, out, picked, nominate_on)
         else:
@@ -344,5 +344,5 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         measuring = session.record.get("plan_mode") == "baseline"
         result = _drive(session, ports or Ports())
         if measuring and search:
-            approve_search(session.record, out, None, configured(), objective=picked, nominate_on=nominate_on, implicit=objective is None)
+            approve_search(session.record, out, None, configured(), objective=picked, nominate_on=nominate_on, implicit=objective is None, requested_edit=edit)
         return result

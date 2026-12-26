@@ -19,8 +19,8 @@ from skillz_experiments.run._edit_plan import ReflectionNotes, editable_chars
 from skillz_experiments.run._nomination import check_baseline, check_nomination
 from skillz_experiments.run._open import freeze_compatibility, frozen_inputs, verify_budget
 from skillz_experiments.run._record_fields import field, int_field, text_field
-from skillz_experiments.run._resume import frozen_statistics, refuse_too_easy
-from skillz_experiments.run._search_warnings import AUTO_TOKEN_THRESHOLDS, search_warnings, token_opportunity
+from skillz_experiments.run._resume import AUTO_TOKEN_THRESHOLDS, frozen_statistics, refuse_too_easy
+from skillz_experiments.run._search_warnings import search_warnings, token_opportunity
 from skillz_experiments.run._signals import warn
 from skillz_experiments.run._plan import preflight_calls
 from skillz_experiments.run._sizing import Sizer, budget_data, raised_cap
@@ -92,17 +92,17 @@ def check_pending_nomination(record: dict[str, object], out: Path, objective: Ob
 
 
 def default_token_eligible(declared: Mapping[str, object] | None, given: Mapping[str, float] | None,
-                           objective: str | None, review: object, nominate_on: str | None) -> bool:
-    """Only new ordinary runs can opt in. Even an explicitly null token setting opts out."""
+                           objective: str | None, nominate_on: str | None, *, reviewed: bool) -> bool:
+    """Consider the default policy for new runs without an explicit objective or token setting."""
     token_keys = {*AUTO_TOKEN_THRESHOLDS, "max_token_increase_per_gain"}
-    return (objective is None and review is None and nominate_on is None
+    return (objective is None and not reviewed and nominate_on is None
             and not (token_keys & (given or {}).keys())
             and not (token_keys & (declared or {}).keys()))
 
 
 def approve_search(record: dict[str, object], out: Path, approval: int | None, configuration: Configuration | None,
                    repeats: int | None = None, objective: Objective = "quality", nominate_on: str | None = None,
-                   *, implicit: bool = False) -> None:
+                   *, implicit: bool = False, requested_edit: Edit | None = None) -> None:
     """Apply headroom, the candidate floor, then the search budget. Freeze the approval, the objective, and the start times.
 
     The token objective skips the `cases-too-easy` stop, because a cheaper tie needs no headroom.
@@ -142,35 +142,39 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     files, editable = candidate_files(field(record, "seed")), cast(list[str], field(record, "editable"))
     chars = editable_chars(files, editable)
     edit = cast(Edit, text_field(record, "edit"))
+    ready = setup = False
     policy: dict[str, object] = {}
     if eligible:
-        setup = (files.get(NEW_CLI) == "" and NEW_CLI not in editable
-                 and available(Path(text_field(record, "target_root"))))
-        proposed_editable = [*editable, NEW_CLI] if setup else editable
-        ready, reason = token_opportunity(record, cases, files, proposed_editable, "prose+cli" if setup else edit)
+        can_setup = (requested_edit != "prose" and record.get("val_policy") == "full"
+                     and not any(case.journey is not None for case in cases)
+                     and files.get(NEW_CLI) == "" and NEW_CLI not in editable
+                     and available(Path(text_field(record, "target_root"))))
+        proposed_editable = [*editable, NEW_CLI] if can_setup else editable
+        ready, reason = token_opportunity(record, cases, files, proposed_editable, "prose+cli" if can_setup else edit)
+        setup = ready and can_setup
         policy = {"status": "planned" if ready else "skipped", "reason": reason, **AUTO_TOKEN_THRESHOLDS}
         if ready:
             objective = "quality-then-tokens"
             policy["budget"] = "shared approved search allowance; switch at stall, idle or half the live allowance"
             policy["observed_loss_allowed"] = False
-            if setup:
-                edit, editable = "prose+cli", proposed_editable
-                policy["setup"] = "build the first fromargs command with a runner-owned project and locked dependencies"
-        else:
+        if setup:
+            edit, editable = "prose+cli", proposed_editable
+            policy["setup"] = "build the first fromargs command with a runner-owned project and locked dependencies"
+        if not ready:
             warn([f"default token phase skipped: {reason}"])
         refuse_too_easy(record, out, tokens=ready)
     if edit == "prose+cli" and files.get(NEW_CLI) == "" and all(name.endswith(".md") for name in editable):
         raise CodedError("helper-missing", "prose+cli needs an editable helper; automatic CLI setup did not qualify. "
                          + "Start a new run with an editable helper or --edit prose.")
     notes = ReflectionNotes.for_edit(chars, edit, offer_prose=record.get("offer_prose") is True)
-    prose = {"objective_warning": PROSE_TOKENS_WARNING} if not policy and objective in TOKEN_OBJECTIVES and edit == "prose" else {}
+    prose = {"objective_warning": PROSE_TOKENS_WARNING} if not eligible and objective in TOKEN_OBJECTIVES and edit == "prose" else {}
     weak = search_warnings(record, cases, chars, tokens=objective in TOKEN_OBJECTIVES)
     warn(weak)
     weak.extend(coverage_warnings)
     details: dict[str, object] = {"statistics": record["statistics"], "objective": objective, **prose,
                **({"nominate_on": nominate_on} if nominate_on is not None else {}),
                **({"search_warnings": weak} if weak else {})}
-    if policy and policy["status"] == "skipped":
+    if eligible:
         details["default_token_phase"] = policy
     sizer = Sizer(contract, cases, options, raised_cap(approval, cases), given, sum(case.split == "holdout" for case in cases),
                   notes, details, preflight_calls(record.get("harness")), deferred=deferred)
@@ -178,7 +182,7 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
         plan = sizer.plan(chosen)
         sizer.refuse_underpowered(plan, chosen)
     except Stop as error:
-        if policy and policy["status"] == "planned":
+        if ready:
             smallest = error.data.get("smallest_approval")
             if isinstance(smallest, int):
                 error.data["retry"] = {"approve_budget": smallest, "repeats": chosen,
@@ -186,25 +190,24 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
             error.data["default_token_phase"] = policy | {"status": "skipped", "reason": "current search budget cannot fund the plan"}
         raise
     shown = sizer.estimate(plan, chosen)
-    if policy:
-        if policy["status"] == "planned":
+    if eligible:
+        if ready:
             warn([f"default token phase: {policy['reason']}; 3% minimum saving, 0.01 loss bound, no observed average loss; "
                   + str(policy["budget"])])
-            if policy.get("setup"):
-                warn([str(policy["setup"])])
-        details["default_token_phase"] = policy
+        if setup:
+            warn([str(policy["setup"])])
         shown["default_token_phase"] = policy
     try:
         budget = approve(plan.sized, approval, reserve=plan.reserve, reserve_time=plan.reserve_seconds)
     except BudgetUnapproved as error:
         raise sizer.stop(str(error), {"estimate": shown, "approve": "call run --search with --approve-budget CALLS",
                                       **notes.warnings}, chosen) from None
-    if policy.get("setup"):
+    if setup:
         record["auto_cli"] = prepare(out / "auto-cli", Path(text_field(record, "target_root")), text_field(record, "run_id"))
         record.update(edit=edit, editable=editable)
     if nominate_on is not None:
         record["nominate_on"] = nominate_on
-    if chosen != int_field(record, "repeats") or nominate_on is not None or policy.get("status") == "planned":
+    if chosen != int_field(record, "repeats") or nominate_on is not None or ready:
         _ = record.pop("compatibility", None)
     record.update({"plan_mode": "search", "objective": objective, "estimate": shown, "repeats": chosen,
                    "repeats_given": given, "budget": budget_data(budget) | {"prior_calls": int_field(record, "calls")},

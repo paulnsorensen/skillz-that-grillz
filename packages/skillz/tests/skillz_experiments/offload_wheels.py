@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import http.client
+import os
 import re
+import sys
 import tomllib
 from collections.abc import Mapping
 from contextlib import closing
@@ -68,14 +70,16 @@ def _read_local(path: Path, size: int) -> bytes:
         return wheel.read(size + 1)
 
 
-def stage_offload_wheels(lock: str, destination: Path, environ: Mapping[str, str]) -> None:
-    """Copy verified wheels to private test storage, downloading only without a local or offline request."""
+def _supplied_wheels(environ: Mapping[str, str]) -> Path | None:
     supplied = environ.get(LOCAL_WHEELS)
-    if supplied is not None and (not supplied or not Path(supplied).is_dir()):
+    if supplied is None:
+        return None
+    if not supplied or not Path(supplied).is_dir():
         raise ValueError(f"{LOCAL_WHEELS} must name a directory of pinned wheels")
-    local = Path(supplied) if supplied is not None else None
-    if local is None and any(environ.get(flag, "").strip().lower() not in {"", "0", "false", "no", "off"} for flag in _FLAGS):
-        raise ValueError(f"offline automatic CLI tests need {LOCAL_WHEELS} pointing to the pinned wheels")
+    return Path(supplied)
+
+
+def _copy_wheels(lock: str, destination: Path, local: Path | None) -> None:
     for name, (path, size, checksum) in _locked_wheels(lock).items():
         try:
             data = _read_local(local / name, size) if local is not None else _download(path, size)
@@ -84,3 +88,37 @@ def stage_offload_wheels(lock: str, destination: Path, environ: Mapping[str, str
         if len(data) != size or sha256(data).hexdigest() != checksum:
             raise ValueError(f"automatic CLI fixture wheel size or SHA-256 differs from the lock: {name}")
         _ = (destination / name).write_bytes(data)
+
+
+def copy_local_offload_wheels(lock: str, destination: Path, environ: Mapping[str, str]) -> None:
+    """Verify and copy only staged local wheels for the offline Wedge install."""
+    local = _supplied_wheels(environ)
+    if local is None:
+        raise ValueError(f"run just test-skillz to stage the pinned wheels or set {LOCAL_WHEELS}")
+    _copy_wheels(lock, destination, local)
+
+
+def stage_offload_wheels(lock: str, destination: Path, environ: Mapping[str, str]) -> None:
+    """Stage verified local wheels, or download them outside pytest when online."""
+    local = _supplied_wheels(environ)
+    if local is None and any(environ.get(flag, "").strip().lower() not in {"", "0", "false", "no", "off"} for flag in _FLAGS):
+        raise ValueError(f"offline automatic CLI tests need {LOCAL_WHEELS} pointing to the pinned wheels")
+    _copy_wheels(lock, destination, local)
+
+
+def _main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print("usage: offload_wheels.py LOCK DESTINATION", file=sys.stderr)
+        return 2
+    lock, destination = map(Path, argv)
+    try:
+        destination.mkdir()
+        stage_offload_wheels(lock.read_text(encoding="utf-8"), destination, os.environ)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main(sys.argv[1:]))

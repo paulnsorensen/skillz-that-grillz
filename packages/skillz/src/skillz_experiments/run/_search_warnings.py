@@ -15,13 +15,12 @@ from skillz_experiments.gate import close
 from skillz_experiments.run._baseline import saturated_families
 from skillz_experiments.run._baseline_pass import development_tokens
 from skillz_experiments.run._outcomes import mean_tokens
-from skillz_experiments.run._resume import frozen_statistics
+from skillz_experiments.run._resume import AUTO_TOKEN_THRESHOLDS, frozen_statistics
 
 # A token holds about four characters of English text, so the editable text holds about `editable_chars / 4` tokens.
 CHARS_PER_TOKEN = 4
 # The GEPA FAQ says "Aim for 30-300 examples" for the train and validation cases of a search.
 MINIMUM_SEARCH_CASES = 30
-AUTO_TOKEN_THRESHOLDS = {"min_token_saving": 0.03, "max_quality_loss": 0.01}
 
 
 def token_opportunity(record: dict[str, object], cases: Sequence[Case], files: Mapping[str, str],

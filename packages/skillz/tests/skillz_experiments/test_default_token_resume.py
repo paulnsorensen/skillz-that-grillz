@@ -10,6 +10,7 @@ from default_token_support import count_field as _count, read_record as _record,
 from fake_provider import search_approval
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, mapping
+from skillz_experiments._records import write
 from skillz_experiments.run import _session, run
 from skillz_experiments.run._phase_record import PhaseRecord
 from skillz_experiments.search import search as pareto_search
@@ -126,3 +127,51 @@ def test_perfect_nonseed_winner_needs_no_more_proposals(
         assert state.proposals == (0 if mode == "resume" else 1)
     else:
         assert state.proposals > (0 if mode == "partial" else 1)
+
+
+@pytest.mark.ac("gh-875:AC-4")
+@pytest.mark.parametrize("tampering", ["threshold", "missing", "frozen", "both", "both-missing", "loss"])
+def test_resume_refuses_invalid_implicit_token_policy_before_opening_provider(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
+        monkeypatch: pytest.MonkeyPatch, tampering: str) -> None:
+    target, out = make_target(tmp_path), tmp_path / "run"
+    _ = write_draft(out, families=6, per_family=2)
+    case_hash, calls = approvals(target, out)
+    state = Search(target)
+    state.extra = {"usage": _usage(100)}
+    state.score_of = lambda _skill, _split: 0.4
+
+    def interrupt(*_args: object, **_kwargs: object) -> str:
+        raise CodedError("interrupted", "after approving the default phase")
+
+    monkeypatch.setattr(_session, "pareto_search", interrupt)
+    _ = run(target, out, MODEL, live=True, approve_cases=case_hash, approve_budget=calls, factory=state.factory)
+    approval = search_approval(target, out, MODEL)
+    with pytest.raises(CodedError, match="after approving the default phase"):
+        _ = run(target, out, MODEL, live=True, search=True, approve_budget=approval, factory=state.factory)
+    record = _record(out)
+    estimate = mapping(record["estimate"])
+    fields = mapping(mapping(record["compatibility"])["fields"])
+    approved = mapping(fields["default_token_phase"])
+    policy = mapping(estimate["default_token_phase"])
+    if tampering == "threshold":
+        policy["min_token_saving"] = 0.01
+    elif tampering == "missing":
+        del estimate["default_token_phase"]
+    elif tampering == "frozen":
+        del fields["default_token_phase"]
+    elif tampering == "both":
+        policy["min_token_saving"] = approved["min_token_saving"] = 0.01
+    elif tampering == "both-missing":
+        del estimate["default_token_phase"]
+        del fields["default_token_phase"]
+    else:
+        policy["observed_loss_allowed"] = True
+    write(out / "run.json", record)
+
+    def forbidden_factory(*_args: object) -> Provider:
+        pytest.fail("invalid policy reached provider construction")
+
+    with pytest.raises(CodedError, match="default token policy") as error:
+        _ = run(target, out, MODEL, live=True, factory=forbidden_factory)
+    assert error.value.code == "run-record-tampered"
