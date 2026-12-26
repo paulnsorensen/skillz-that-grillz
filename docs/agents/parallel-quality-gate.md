@@ -65,7 +65,7 @@ Set `GATE_HOST_SLOTS=1` for a gate that an agent runs on a shared host.[^15]
 `GATE_SKIP` holds a comma list of lane names that the scheduler skips.
 An unknown name fails before any work.
 The CI `gate (just ci)` job skips `skillz-e2e-pytest`, `skillz-pytest`, and `wedge-pytest`.
-Six parallel `skillz shard (<n>/6)` jobs run those three lanes through `just test-skillz`.
+Eight parallel `skillz shard (<n>/8)` jobs run those three lanes through `just test-skillz`.
 The required `skillz tests` check passes only when every shard passes.
 Before the original split, the two skillz lanes set the full wait on all 12 sampled pull-request runs.
 The median full wait was 560.5 seconds.[^10]
@@ -116,7 +116,8 @@ Until then, a human can open a PR from the pushed branch and merge it; otherwise
 One unsharded `skillz tests` job took 478 to 509 seconds on four runs.
 The 4-vCPU runner was CPU-bound: a tmpfs on `/tmp` saved about 3 percent.
 With four shards, the shards took 87 to 157 seconds and the full wait was 164 seconds.
-Six shards aim to keep each shard under the gate job's 115 seconds on that run.
+The [six-shard run with Wedge](https://github.com/paulnsorensen/skillz-that-grillz/actions/runs/52021924081) finished its last shard 108 seconds after the gate job.
+Eight shards spread those tests across two more standard runners.
 
 ## Merge queue title validation
 

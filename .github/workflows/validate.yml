@@ -86,7 +86,7 @@ jobs:
       - name: Run gate (just ci)
         env:
           REQUIRE_DUCKDB: "1"
-          # The six shard jobs run these lanes in parallel with this job.
+          # The shard jobs run these lanes in parallel with this job.
           GATE_SKIP: skillz-e2e-pytest,skillz-pytest,wedge-pytest
           # The coverage job combines this lane data with the skillz shards' data.
           GATE_COVERAGE_DIR: ${{ runner.temp }}/coverage
@@ -108,12 +108,12 @@ jobs:
 
   skillz-shard:
     # Each shard runs its wedge group after both skillz lanes finish recording test times.
-    name: skillz shard (${{ matrix.shard }}/6)
+    name: skillz shard (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,7 +145,7 @@ jobs:
       - name: Run skillz and wedge tests
         env:
           REQUIRE_DUCKDB: "1"
-          GATE_SHARD: ${{ matrix.shard }}/6
+          GATE_SHARD: ${{ matrix.shard }}/8
           GATE_COVERAGE_DIR: ${{ runner.temp }}/coverage
         run: just test-skillz
 
@@ -174,7 +174,7 @@ jobs:
           overwrite: true
 
   coverage:
-    # The gate job and the six skillz shards each measure part of the pytest lanes. This job combines
+    # The gate job and the skillz shards each measure part of the pytest lanes. This job combines
     # their data, then checks the project floor, whole-symbol dead code, and the diff coverage.
     # The data holds absolute paths; every job checks out to the same runner workspace path.
     name: coverage
@@ -261,8 +261,11 @@ jobs:
             --jq '.jobs[] | select(.name | startswith("skillz shard ("))' \
             | jq -s 'map({name, started_at, status, conclusion})')
           jq -r '.[] | "\(.name): started \(.started_at), \(.status), \(.conclusion)"' <<<"$shards"
-          if ! jq -e 'length == 6 and all(.status != "completed" or .conclusion == "success")' <<<"$shards" >/dev/null; then
-            echo "::error::a skillz shard in run attempt $GITHUB_RUN_ATTEMPT is missing or completed without success"
+          if ! jq -e '
+            (map(.name) | sort) == [range(1; 9) | "skillz shard (\(.)/8)"] and
+            all(.status != "completed" or .conclusion == "success")
+          ' <<<"$shards" >/dev/null; then
+            echo "::error::expected all eight skillz shards without failures in run attempt $GITHUB_RUN_ATTEMPT"
             exit 1
           fi
 
