@@ -25,6 +25,7 @@ from skillz_experiments.harness._check import (
 )
 from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._claude._capture import take_stderr
+from skillz_experiments.harness._claude._claim import claimed
 from skillz_experiments.harness._claude._constants import (
     AUTH_FAILED,
     INSTALL_BUBBLEWRAP,
@@ -242,11 +243,11 @@ class ClaudeCode:
             _ = mcp_path.write_text(candidate.files[self.surface.mcp_config], encoding="utf-8")
         return self._command(settings_path, schema, mcp_path) + (["--input-format", "stream-json"] if stream else []), self._environment(workspace)
 
-    def _run(self, workspace: Path, prompt: str, schema: dict[str, object] | None,
-             expected: list[str], candidate: Candidate | None = None) -> tuple[int, str, list[dict[str, object]]]:
-        command, environment = self._start(workspace, schema, expected, candidate)
-        Preflight.claim(self, workspace, "preflight")
-        result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt)
+    def _run(self, workspace: Path, prompt: str, expected: list[str]) -> tuple[int, str, list[dict[str, object]]]:
+        """Run one preflight call."""
+        command, environment = self._start(workspace, None, expected)
+        with claimed(self, workspace, "preflight") as ready:
+            result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt, ready=ready)
         return result.returncode, result.stderr, parse_events(result.stdout)
 
     def _list(self, workspace: Path, overrides: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
@@ -408,10 +409,9 @@ class ClaudeCode:
             expected = [] if candidate is None else [candidate.skill]
             sent, names = safe_keys(schema or answer_schema())
             command, environment = self._start(workspace, sent, expected, candidate)
-            Preflight.claim(self, workspace, self.role, holdout=holdout)
-            started = time.monotonic()
-            with self.budget.timed(self.role):
-                result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt)
+            with claimed(self, workspace, self.role, holdout=holdout) as ready, self.budget.timed(self.role):
+                started = time.monotonic()
+                result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt, ready=ready)
                 events = parse_events(result.stdout)
                 latency = time.monotonic() - started
                 builtin = self.late.adopt(events, expected, self.inventory(), self.declared).builtin
@@ -443,7 +443,7 @@ class ClaudeCode:
             command, environment = self._start(workspace, None, expected, candidate, stream=True)
             started = time.monotonic()
             with live(command, cwd=workspace, environment=environment) as child:
-                runner = TurnRunner(self, child, expected=expected, builtin=builtin, request=request, shown=case.request,
+                runner = TurnRunner(self, child, workspace, expected=expected, builtin=builtin, request=request, shown=case.request,
                                     max_turns=case.journey.max_turns, holdout=holdout, simulate=simulate)
                 outcome = runner.run()
                 returncode = child.close()

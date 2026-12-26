@@ -141,7 +141,9 @@ The runner does not use `--restricted`. On Claude Code 2.1.289 and later, `--res
 On Linux, a sandbox can create `/tmp/.git` between calls, even when your private `TMPDIR` is a subdirectory of `/tmp`.
 For temporary directories under `/tmp`, Skillz prefers a private directory under `/var/tmp` for each Claude workspace.
 It uses that location only if the directory and its parents protect the workspace from replacement by other users.
-It still checks the workspace ancestors for Git entries and Claude memory before it counts a model call.
+Otherwise it uses the normal temporary directory, and the same ancestor check applies.
+The runner checks the workspace ancestors for Git entries and Claude memory before each model call and each journey turn.
+The check runs again when the call holds its slot. A call that the check stops does not count against the budget.
 To choose another location, set `TMPDIR` outside `/tmp`.
 
 Before any model call, a free skill inventory runs. It sends Claude Code one `initialize` control request, which starts no model turn.

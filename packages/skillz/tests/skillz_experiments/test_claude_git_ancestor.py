@@ -2,11 +2,13 @@
 
 Claude Code takes the nearest ancestor with a `.git` entry as the repository of its working directory. Its sandbox then
 creates `branches`, `remotes`, `info/.claude-sandbox-noreplace`, and `config.worktree` in that `.git` on the host. The
-runner puts every workspace under the temporary directory, so a shared `/tmp/.git` grew a skeleton during each run.
+runner put every workspace under the temporary directory, so a shared `/tmp/.git` grew a skeleton during each run.
+On Linux, a workspace that would land under `/tmp` now goes under `/var/tmp` when that directory is safe to use.
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -15,11 +17,15 @@ from typing import cast
 import pytest
 
 from in_process_claude import in_process_claude
+from skillz_experiments import _runtime
 from skillz_experiments._budget import Budget
+from skillz_experiments._candidate import make_workspace
 from skillz_experiments._cases import CodedError
-from skillz_experiments.harness._claude import _login
+from skillz_experiments.evaluation import Reply
+from skillz_experiments.harness._claude import _late, _login, _transport
 from skillz_experiments.harness._claude._login import check_ancestors
 from skillz_experiments.harness._claude._transport import ClaudeCode
+from test_journey import contract, fake_claude, journey_case
 
 pytestmark = pytest.mark.usefixtures("host_login", "claude_in_process")
 
@@ -102,13 +108,47 @@ def test_claude_stays_outside_shared_tmp_even_when_git_appears_after_inventory(
     assert Path(tempfile.gettempdir()) == scratch
 
 
+@pytest.mark.parametrize("operation", ["helper", "journey", "contract", "relist"])
+def test_every_other_claude_workspace_uses_the_alternate_directory(
+        tmp_path: Path, sandbox_passes: None, operation: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    del sandbox_passes
+    alternate = tmp_path / "alternate"
+    alternate.mkdir()
+    monkeypatch.setattr(_login, "_prefers_alternate", lambda: True)  # Only Linux prefers it, so force the choice.
+    monkeypatch.setattr(_login, "ALTERNATE_TMP", alternate)
+    case, candidate = journey_case(tmp_path, contract(), 1)
+    staged: list[Path] = []
+
+    def record(path: Path) -> Path:
+        staged.append(path)
+        return make_workspace(path)
+
+    transport = ClaudeCode("m", Budget(10, 120, 0), lambda: None, fake_claude(tmp_path))
+    try:
+        inventory = transport.inventory()
+        for module in (_late, _transport):
+            monkeypatch.setattr(module, "make_workspace", record)
+        if operation == "helper":
+            transport.check_helper_sandbox()
+        elif operation == "journey":
+            _ = transport.converse("go", candidate, case, False, lambda _transcript: Reply("", True))
+        elif operation == "contract":
+            _ = transport.check_candidate(candidate)
+        else:
+            _ = transport.late.adopt([{"type": "system", "subtype": "init", "skills": ["late"]}], [], inventory, transport.declared)
+    finally:
+        transport.close()
+    assert len(staged) == 1 and staged[0].is_relative_to(alternate)
+
+
 @pytest.mark.parametrize("operation", ["preflight", "task"])
 def test_git_appearing_after_inventory_does_not_spend_a_call(
         tmp_path: Path, sandbox_passes: None, operation: str) -> None:
     del sandbox_passes
     executable = in_process_claude(tmp_path)
     budget = Budget(10, 120, 0)
-    transport = ClaudeCode("m", budget, lambda: None, executable)
+    saved: list[int] = []
+    transport = ClaudeCode("m", budget, lambda: saved.append(budget.snapshot().calls), executable)
     try:
         _ = transport.inventory()
         (Path(tempfile.gettempdir()) / ".git").mkdir()
@@ -118,7 +158,7 @@ def test_git_appearing_after_inventory_does_not_spend_a_call(
         transport.close()
     assert caught.value.code == "preflight-leak"
     assert budget.calls == 0 and not executable.with_name("claude.log").exists()
-    assert budget.seconds_by_role == {}
+    assert budget.seconds_by_role == {} and saved == [], "the staging check must stop before the claim"
 
 
 @pytest.mark.parametrize("role", ["preflight", "task"])
@@ -151,6 +191,37 @@ def test_git_appearing_during_checkpoint_cancels_only_the_unstarted_call(
     assert not executable.with_name("claude.log").exists() and not list(marker.iterdir())
 
 
+@pytest.mark.parametrize("role", ["preflight", "task"])
+def test_git_appearing_during_the_slot_wait_cancels_the_unstarted_call(
+        tmp_path: Path, sandbox_passes: None, role: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    del sandbox_passes
+    monkeypatch.setattr(_login, "SHARED_TMP", tmp_path / "other")  # The marker must affect the staged workspace.
+    marker = Path(tempfile.gettempdir()) / ".git"
+    executable = in_process_claude(tmp_path)
+    budget = Budget(10, 120, 0)
+    saved: list[int] = []
+    slots = _runtime.CallSlots(1)
+    acquire = slots.acquire
+
+    def contended(timeout: float) -> bool:
+        marker.mkdir()  # Another sandbox creates the entry while this call waits for its slot.
+        return acquire(timeout)
+
+    transport = ClaudeCode("m", budget, lambda: saved.append(budget.snapshot().calls), executable)
+    try:
+        _ = transport.inventory()
+        monkeypatch.setattr(slots, "acquire", contended)
+        monkeypatch.setattr(_runtime, "_CHILDREN", slots)
+        with pytest.raises(CodedError, match=r"\.git") as caught:
+            _ = transport.preflight() if role == "preflight" else transport.invoke("hello")
+    finally:
+        transport.close()
+    assert caught.value.code == "preflight-leak"
+    assert saved == [1, 0] and budget.calls == 0 and budget.calls_by_role == {}
+    assert not executable.with_name("claude.log").exists()
+    assert acquire(0), "the stopped call must release its slot"
+
+
 @pytest.mark.parametrize("rollback_fails", [False, True])
 def test_failed_checkpoint_keeps_the_original_error_and_cancels_the_claim(
         tmp_path: Path, rollback_fails: bool) -> None:
@@ -167,11 +238,13 @@ def test_failed_checkpoint_keeps_the_original_error_and_cancels_the_claim(
 
     transport = ClaudeCode("m", budget, checkpoint, executable)
     try:
-        with pytest.raises(OSError, match="initial checkpoint failed"):
+        with pytest.raises(OSError, match="initial checkpoint failed") as caught:
             _ = transport.invoke("hello")
     finally:
         transport.close()
     assert attempts == [1, 0]
+    notes = ["Could not save the corrected call count (RuntimeError)."] if rollback_fails else []
+    assert getattr(caught.value, "__notes__", []) == notes
     assert budget.calls == 0 and budget.calls_by_role == {} and budget.seconds_by_role == {}
     assert not executable.with_name("claude.log").exists()
 
@@ -209,7 +282,11 @@ def test_task_seconds_exclude_the_checkpoint(tmp_path: Path, monkeypatch: pytest
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux shared temporary directory")
-@pytest.mark.parametrize("obstacle", ["missing", "memory", "both", "private", "loop", "symlink", "writable", "parent"])
+@pytest.mark.parametrize("obstacle", [
+    "missing", "memory", "both", "private", "loop", "symlink", "writable", "parent",
+    pytest.param("read-only", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")),
+    pytest.param("owner", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root is a trusted owner")),
+])
 def test_an_unusable_alternate_never_relaxes_isolation(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, obstacle: str) -> None:
     scratch = Path(tempfile.gettempdir())
@@ -228,6 +305,10 @@ def test_an_unusable_alternate_never_relaxes_isolation(
         alternate.chmod(0o777)
     elif obstacle == "parent":
         tmp_path.chmod(0o770)
+    elif obstacle == "read-only":
+        alternate.chmod(0o555)
+    elif obstacle == "owner":
+        monkeypatch.setattr(os, "geteuid", lambda: alternate.stat().st_uid + 1)  # Another user owns the alternate.
     if obstacle == "private":
         (scratch / ".git").touch()
     elif obstacle in ("memory", "both"):

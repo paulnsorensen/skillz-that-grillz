@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection
 from enum import Enum
+from pathlib import Path
 from typing import cast, final, TYPE_CHECKING
 
 from skillz_experiments._cases import CodedError
 from skillz_experiments._runtime import Live
 from skillz_experiments.evaluation import Reply, Transcript
+from skillz_experiments.harness._claude._claim import claimed
 from skillz_experiments.harness._claude._events import (
     assistant_text,
     init_inventory,
@@ -38,10 +40,11 @@ class Exit(Enum):
 
 @final
 class TurnRunner:
-    def __init__(self, claude: ClaudeCode, child: Live, *, expected: list[str], builtin: Collection[str], request: str,
-                 shown: str, max_turns: int, holdout: bool, simulate: Callable[[Transcript], Reply]) -> None:
+    def __init__(self, claude: ClaudeCode, child: Live, workspace: Path, *, expected: list[str], builtin: Collection[str],
+                 request: str, shown: str, max_turns: int, holdout: bool, simulate: Callable[[Transcript], Reply]) -> None:
         self.claude = claude
         self.child = child
+        self.workspace = workspace
         self.expected = expected
         self.builtin = builtin
         self.message = request
@@ -64,10 +67,9 @@ class TurnRunner:
     def step(self, turn: int) -> Exit | None:
         """Run one turn. Return the exit that it reached, or None when the journey goes on."""
         claude = self.claude
-        claude.budget.claim(holdout=self.holdout, role=claude.role)
-        claude.checkpoint()
-        with claude.budget.timed(claude.role):
-            lines, ended = self.child.turn(user_line(self.message), claude.budget.remaining(), is_result)
+        with (claimed(claude, self.workspace, claude.role, holdout=self.holdout) as ready,
+              claude.budget.timed(claude.role)):
+            lines, ended = self.child.turn(user_line(self.message), claude.budget.remaining(), is_result, ready)
         fresh = parse_events("".join(lines))
         self.events += fresh
         if self.first is None:

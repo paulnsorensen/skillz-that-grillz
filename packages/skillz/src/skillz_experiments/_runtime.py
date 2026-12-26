@@ -116,11 +116,13 @@ def end_group(child: subprocess.Popen[str]) -> None:
 
 
 @contextmanager
-def _slot(wait: float) -> Generator[None]:
-    """Hold a call slot for the block. Raise `BudgetExhausted` when none frees within `wait` seconds."""
+def _slot(wait: float, ready: Callable[[], None] | None = None) -> Generator[None]:
+    """Hold a call slot for the block, and call `ready` first. Raise `BudgetExhausted` when none frees within `wait` seconds."""
     if not _CHILDREN.acquire(timeout=max(wait, 0)):
         raise BudgetExhausted("deadline exhausted waiting for a call slot")
     try:
+        if ready is not None:
+            ready()
         yield
     finally:
         _CHILDREN.release()
@@ -177,17 +179,17 @@ def sandboxed(command: list[str], *, cwd: Path, limit: float, budget: Budget, en
 
 
 def model_call(budget: Budget, command: list[str], *, cwd: Path, environment: dict[str, str],
-               input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+               input_text: str | None = None, ready: Callable[[], None] | None = None) -> subprocess.CompletedProcess[str]:
     """Run one model call under its per-call timeout: `budget.call_timeout()` for the size of `input_text`.
 
-    The remaining search time caps the timeout.
+    The remaining search time caps the timeout. `ready` runs in the slot, before the child starts; its error stops the call.
 
     The per-call clock starts after the call holds a slot. A slot wait that reaches the search deadline
     raises `BudgetExhausted`, never `CallTimeout`.
     A call that runs out its own timeout, while the search deadline is still open, raises `CallTimeout`.
     A call that the deadline stops raises `BudgetExhausted`.
     """
-    with _slot(budget.remaining()):
+    with _slot(budget.remaining(), ready):
         limit = budget.call_timeout(len(input_text or ""))
         try:
             return process(command, cwd=cwd, timeout=limit, environment=environment, input_text=input_text, slotted=True)
@@ -232,16 +234,14 @@ class Live:
     def kill(self) -> None:
         kill_group(self.child)
 
-    def turn(self, message: str, timeout: float, ends: Callable[[str], bool]) -> tuple[list[str], bool]:
-        """Send one line, then collect output lines until `ends` accepts one.
+    def turn(self, message: str, timeout: float, ends: Callable[[str], bool],
+             ready: Callable[[], None] | None = None) -> tuple[list[str], bool]:
+        """Send one line, then collect output lines until `ends` accepts one. `ready` runs in the slot, before the send.
 
         Return the lines and whether one ended the turn. The child exiting first ends the turn without a match.
         """
-        waiting = time.monotonic()
-        if not _CHILDREN.acquire(timeout=max(timeout, 0)):
-            raise BudgetExhausted("deadline exhausted waiting for a call slot")
-        try:
-            deadline = waiting + timeout
+        deadline = time.monotonic() + timeout
+        with _slot(timeout, ready):
             try:
                 assert self.child.stdin is not None
                 _ = self.child.stdin.write(message + "\n")
@@ -264,8 +264,6 @@ class Live:
                 collected.append(line)
                 if ends(line):
                     return collected, True
-        finally:
-            _CHILDREN.release()
 
     def close(self) -> int:
         """End the child and its process group. Return the exit code."""

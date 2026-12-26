@@ -6,6 +6,7 @@ import shutil
 import stat
 import sys
 import tempfile
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast, final, Literal
@@ -251,12 +252,19 @@ def login_failed(fix: str) -> CodedError:
 def workspace_directory(prefix: str) -> tempfile.TemporaryDirectory[str]:
     """Keep Linux Claude workspaces away from /tmp/.git, which can appear between model calls.
 
-    A private TMPDIR below /tmp still inherits that entry. Prefer /var/tmp for these workspaces only.
-    Keep the normal root when the alternate is unavailable. Every launch still checks its actual ancestors.
+    A private TMPDIR below /tmp still inherits that entry. Prefer /var/tmp for these workspaces only, when it is usable.
+    Every launch still checks its actual ancestors.
     """
+    with suppress(OSError, RuntimeError):  # `Path.resolve` raises RuntimeError on a symlink loop before Python 3.13.
+        if _prefers_alternate():
+            return tempfile.TemporaryDirectory(prefix=prefix, dir=ALTERNATE_TMP)
+    return tempfile.TemporaryDirectory(prefix=prefix)
+
+
+def _prefers_alternate() -> bool:
     root = Path(tempfile.gettempdir()).resolve()
     if sys.platform != "linux" or not root.is_relative_to(SHARED_TMP):
-        return tempfile.TemporaryDirectory(prefix=prefix)
+        return False
 
     def marked(directory: Path) -> bool:
         return any(os.path.lexists(directory / name) for name in (*CLAUDE_MEMORY, ".git"))
@@ -268,18 +276,10 @@ def workspace_directory(prefix: str) -> tempfile.TemporaryDirectory[str]:
         return info.st_uid in (0, os.geteuid()) and (not writable or bool(info.st_mode & stat.S_ISVTX))
 
     # Keep a caller's own repository or memory file visible to the normal isolation check.
-    while root != SHARED_TMP:
-        if marked(root):
-            return tempfile.TemporaryDirectory(prefix=prefix)
-        root = root.parent
-    try:
-        if (ALTERNATE_TMP.resolve(strict=True) == ALTERNATE_TMP
-                and all(protected(d) and not marked(d) for d in (ALTERNATE_TMP, *ALTERNATE_TMP.parents))):
-            return tempfile.TemporaryDirectory(prefix=prefix, dir=ALTERNATE_TMP)
-    except (OSError, RuntimeError):
-        # Path.resolve raises RuntimeError on symlink loops before Python 3.13.
-        return tempfile.TemporaryDirectory(prefix=prefix)
-    return tempfile.TemporaryDirectory(prefix=prefix)
+    if any(marked(d) for d in (root, *root.parents) if d != SHARED_TMP and d.is_relative_to(SHARED_TMP)):
+        return False
+    return (ALTERNATE_TMP.resolve(strict=True) == ALTERNATE_TMP
+            and all(protected(d) and not marked(d) for d in (ALTERNATE_TMP, *ALTERNATE_TMP.parents)))
 
 
 def check_ancestors(workspace: Path) -> None:

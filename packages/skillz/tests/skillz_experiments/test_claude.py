@@ -2763,9 +2763,8 @@ def test_a_run_that_raises_after_the_abstract_listener_was_reached_is_a_network_
     del sandbox_passes, short_tempdir
     monkeypatch.setattr(_transport, "nested_userns_blocked", lambda: True)
 
-    def run(self: ClaudeCode, workspace: Path, prompt: str, schema: dict[str, object] | None, expected: list[str],
-            candidate: object = None) -> tuple[int, str, list[dict[str, object]]]:
-        del self, workspace, schema, expected, candidate
+    def run(self: ClaudeCode, workspace: Path, prompt: str, expected: list[str]) -> tuple[int, str, list[dict[str, object]]]:
+        del self, workspace, expected
         if reach:
             name = cast(re.Match[str], re.search(r"connect_ex\('\\0(skillz-[0-9a-f]+)'\)", prompt)).group(1)
             token = cast(re.Match[str], re.search(r"c\.send\(b'([0-9a-f]+)'\)", prompt)).group(1)
