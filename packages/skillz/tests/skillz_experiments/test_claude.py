@@ -2698,6 +2698,7 @@ def test_a_long_temp_path_stops_the_unix_probe_before_any_charge(
     long = tmp_path / ("d" * 60) / ("e" * 60)
     long.mkdir(parents=True)
     monkeypatch.setattr(tempfile, "tempdir", str(long))
+    monkeypatch.setattr(claude_login, "SHARED_TMP", tmp_path / "other")  # Keep the selected root long.
     executable = in_process_claude(tmp_path)
     budget = Budget(10, 120, 0)
     transport = ClaudeCode("m", budget, lambda: None, executable)
@@ -2893,7 +2894,8 @@ def test_contract_surface_companions_are_read_only_and_pass_the_init_check(tmp_p
     assert staged[".claude/skills/helper-skill/references"] == "0o555"
     assert staged[".claude/skills/helper-skill/SKILL.md"] == "0o444"
     assert staged[".claude/skills/helper-skill/references/notes.md"] == "0o444"
-    assert not list(Path(tempfile.gettempdir()).glob("skillz-task-*"))
+    task = Path(cast(str, call["cwd"])).parent
+    assert task.name.startswith("skillz-task-") and not task.exists()
 
 
 def test_contract_surface_companions_stage_their_frozen_files_with_the_exec_bit_on_a_pyz(tmp_path: Path) -> None:

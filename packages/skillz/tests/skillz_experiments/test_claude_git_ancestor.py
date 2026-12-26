@@ -80,6 +80,7 @@ def test_claude_stays_outside_shared_tmp_even_when_git_appears_after_inventory(
     scratch.mkdir(parents=True)
     alternate = tmp_path / "alternate"
     alternate.mkdir()
+    alternate.chmod(0o1777)  # A shared sticky directory protects each user's workspace entry.
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
     monkeypatch.setattr(_login, "SHARED_TMP", shared)
     monkeypatch.setattr(_login, "ALTERNATE_TMP", alternate)
@@ -122,8 +123,9 @@ def test_git_appearing_after_inventory_does_not_spend_a_call(
 
 @pytest.mark.parametrize("role", ["preflight", "task"])
 def test_git_appearing_during_checkpoint_cancels_only_the_unstarted_call(
-        tmp_path: Path, sandbox_passes: None, role: str) -> None:
+        tmp_path: Path, sandbox_passes: None, role: str, monkeypatch: pytest.MonkeyPatch) -> None:
     del sandbox_passes
+    monkeypatch.setattr(_login, "SHARED_TMP", tmp_path / "other")  # The marker must affect the staged workspace.
     marker = Path(tempfile.gettempdir()) / ".git"
     executable = in_process_claude(tmp_path)
     budget = Budget(10, 120, 0)
@@ -147,6 +149,31 @@ def test_git_appearing_during_checkpoint_cancels_only_the_unstarted_call(
     assert budget.calls == 1 and budget.calls_by_role == {"task": 1}
     assert budget.seconds_by_role == {}
     assert not executable.with_name("claude.log").exists() and not list(marker.iterdir())
+
+
+@pytest.mark.parametrize("rollback_fails", [False, True])
+def test_failed_checkpoint_keeps_the_original_error_and_cancels_the_claim(
+        tmp_path: Path, rollback_fails: bool) -> None:
+    executable = in_process_claude(tmp_path)
+    budget = Budget(10, 120, 0)
+    attempts: list[int] = []
+
+    def checkpoint() -> None:
+        attempts.append(budget.snapshot().calls)
+        if len(attempts) == 1:
+            raise OSError("initial checkpoint failed")
+        if rollback_fails:
+            raise RuntimeError("rollback failed")
+
+    transport = ClaudeCode("m", budget, checkpoint, executable)
+    try:
+        with pytest.raises(OSError, match="initial checkpoint failed"):
+            _ = transport.invoke("hello")
+    finally:
+        transport.close()
+    assert attempts == [1, 0]
+    assert budget.calls == 0 and budget.calls_by_role == {} and budget.seconds_by_role == {}
+    assert not executable.with_name("claude.log").exists()
 
 
 def test_rejected_task_claim_records_no_failed_seconds(tmp_path: Path) -> None:
@@ -182,7 +209,7 @@ def test_task_seconds_exclude_the_checkpoint(tmp_path: Path, monkeypatch: pytest
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux shared temporary directory")
-@pytest.mark.parametrize("obstacle", ["missing", "memory", "both", "private", "loop", "symlink"])
+@pytest.mark.parametrize("obstacle", ["missing", "memory", "both", "private", "loop", "symlink", "writable", "parent"])
 def test_an_unusable_alternate_never_relaxes_isolation(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, obstacle: str) -> None:
     scratch = Path(tempfile.gettempdir())
@@ -197,6 +224,10 @@ def test_an_unusable_alternate_never_relaxes_isolation(
         alternate.symlink_to(target)
     elif obstacle != "missing":
         alternate.mkdir()
+    if obstacle == "writable":
+        alternate.chmod(0o777)
+    elif obstacle == "parent":
+        tmp_path.chmod(0o770)
     if obstacle == "private":
         (scratch / ".git").touch()
     elif obstacle in ("memory", "both"):

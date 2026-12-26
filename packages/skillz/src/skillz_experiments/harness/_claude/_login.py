@@ -261,6 +261,12 @@ def workspace_directory(prefix: str) -> tempfile.TemporaryDirectory[str]:
     def marked(directory: Path) -> bool:
         return any(os.path.lexists(directory / name) for name in (*CLAUDE_MEMORY, ".git"))
 
+    def protected(directory: Path) -> bool:
+        # A shared parent needs the sticky bit so others cannot replace a workspace by name.
+        info = directory.stat()
+        writable = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        return info.st_uid in (0, os.geteuid()) and (not writable or bool(info.st_mode & stat.S_ISVTX))
+
     # Keep a caller's own repository or memory file visible to the normal isolation check.
     while root != SHARED_TMP:
         if marked(root):
@@ -268,7 +274,7 @@ def workspace_directory(prefix: str) -> tempfile.TemporaryDirectory[str]:
         root = root.parent
     try:
         if (ALTERNATE_TMP.resolve(strict=True) == ALTERNATE_TMP
-                and not any(marked(d) for d in (ALTERNATE_TMP, *ALTERNATE_TMP.parents))):
+                and all(protected(d) and not marked(d) for d in (ALTERNATE_TMP, *ALTERNATE_TMP.parents))):
             return tempfile.TemporaryDirectory(prefix=prefix, dir=ALTERNATE_TMP)
     except (OSError, RuntimeError):
         # Path.resolve raises RuntimeError on symlink loops before Python 3.13.

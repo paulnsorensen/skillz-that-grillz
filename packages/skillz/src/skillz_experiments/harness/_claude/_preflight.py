@@ -1,8 +1,4 @@
-"""The live preflight of Claude Code: two model calls check Bash reads, writes, network, and the Read tool.
-
-`Preflight` is a thin friend of one `ClaudeCode` instance. It calls the private members `_run`, `_sealed`,
-and `_check_memory`, and the public `late` and `inventory`.
-"""
+"""The live preflight of Claude Code: two model calls check Bash reads, writes, network, and the Read tool."""
 # pyright: reportImportCycles=false
 from __future__ import annotations
 
@@ -213,12 +209,15 @@ class Preflight:
     def claim(claude: ClaudeCode, workspace: Path, role: str, *, holdout: bool = False) -> None:
         """Recheck the staged workspace after waiting for the checkpoint lock and disk write."""
         claude.budget.claim(holdout=holdout, role=role)
-        claude.checkpoint()
         try:
-            check_ancestors(workspace)
-        except CodedError:
-            claude.budget.cancel_unstarted(role)
             claude.checkpoint()
+            check_ancestors(workspace)
+        except Exception as error:
+            claude.budget.cancel_unstarted(role)
+            try:
+                claude.checkpoint()
+            except Exception as rollback:
+                error.add_note(f"Could not save the corrected call count ({type(rollback).__name__}).")
             raise
 
     def _call(self, workspace: Path, check: str, tool: str, prompt: str, name: str) -> _Call:
