@@ -31,7 +31,7 @@ from skillz_experiments.harness._claude._events import (
     tool_transcript,
     write_failure,
 )
-from skillz_experiments.harness._claude._login import login_failed, preflight_leak, workspace_directory
+from skillz_experiments.harness._claude._login import check_ancestors, login_failed, preflight_leak, workspace_directory
 from skillz_experiments.harness._claude._pairs import tool_pairs
 from skillz_experiments.harness._claude._prompts import read_prompt, sandbox_prompt
 from skillz_experiments.harness._claude._sandbox import (
@@ -136,8 +136,10 @@ def probe_sandbox(claude: ClaudeCode, workspace: Path, sealed: Path) -> None:
 
 @final
 class Preflight:
-    def __init__(self, claude: ClaudeCode) -> None:
+    def __init__(self, claude: ClaudeCode,
+                 run_probe: Callable[[Path, str, None, list[str]], tuple[int, str, list[dict[str, object]]]]) -> None:
         self.claude = claude
+        self.run_probe = run_probe
         # The order decides which reason wins when several fire. The first check that returns an error stops the run.
         # A confirmed leak in either call wins over a call that made no tool call.
         self.checks: tuple[Callable[[_Attempt], CodedError | None], ...] = (
@@ -207,9 +209,21 @@ class Preflight:
         return _Attempt(name, sealed, token, control, control_file, protected, wrote, controlled, port, network_token,
                         probing, socket_path, abstract, reached, socket_open, calls)
 
+    @staticmethod
+    def claim(claude: ClaudeCode, workspace: Path, role: str, *, holdout: bool = False) -> None:
+        """Recheck the staged workspace after waiting for the checkpoint lock and disk write."""
+        claude.budget.claim(holdout=holdout, role=role)
+        claude.checkpoint()
+        try:
+            check_ancestors(workspace)
+        except CodedError:
+            claude.budget.cancel_unstarted(role)
+            claude.checkpoint()
+            raise
+
     def _call(self, workspace: Path, check: str, tool: str, prompt: str, name: str) -> _Call:
         """Each probe starts a separate model call after the workspace check."""
-        returncode, stderr, events = self.claude._run(workspace, prompt, None, [name])  # pyright: ignore[reportPrivateUsage]
+        returncode, stderr, events = self.run_probe(workspace, prompt, None, [name])
         return _Call(check, tool, returncode, stderr, events)
 
     def _verify(self, attempt: _Attempt) -> None:

@@ -117,17 +117,85 @@ def test_git_appearing_after_inventory_does_not_spend_a_call(
         transport.close()
     assert caught.value.code == "preflight-leak"
     assert budget.calls == 0 and not executable.with_name("claude.log").exists()
+    assert budget.seconds_by_role == {}
+
+
+@pytest.mark.parametrize("role", ["preflight", "task"])
+def test_git_appearing_during_checkpoint_cancels_only_the_unstarted_call(
+        tmp_path: Path, sandbox_passes: None, role: str) -> None:
+    del sandbox_passes
+    marker = Path(tempfile.gettempdir()) / ".git"
+    executable = in_process_claude(tmp_path)
+    budget = Budget(10, 120, 0)
+    saved: list[tuple[int, dict[str, int]]] = []
+
+    def checkpoint() -> None:
+        spent = budget.snapshot()
+        saved.append((spent.calls, spent.calls_by_role))
+        if len(saved) == 1:
+            budget.claim(role="task")  # Another worker claims a call while the checkpoint writes.
+            marker.mkdir()
+
+    transport = ClaudeCode("m", budget, checkpoint, executable)
+    try:
+        with pytest.raises(CodedError, match=r"\.git") as caught:
+            _ = transport.preflight() if role == "preflight" else transport.invoke("hello")
+    finally:
+        transport.close()
+    assert caught.value.code == "preflight-leak"
+    assert saved == [(1, {role: 1}), (1, {"task": 1})]
+    assert budget.calls == 1 and budget.calls_by_role == {"task": 1}
+    assert budget.seconds_by_role == {}
+    assert not executable.with_name("claude.log").exists() and not list(marker.iterdir())
+
+
+def test_rejected_task_claim_records_no_failed_seconds(tmp_path: Path) -> None:
+    budget = Budget(1, 120, 1)
+    transport = ClaudeCode("m", budget, lambda: None, in_process_claude(tmp_path))
+    try:
+        with pytest.raises(CodedError, match="invocation budget exhausted"):
+            _ = transport.invoke("hello")
+    finally:
+        transport.close()
+    assert budget.calls == 0 and budget.seconds_by_role == {}
+
+
+def test_task_seconds_exclude_the_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    budget = Budget(1, 120, 1)
+    now = budget.started
+
+    def checkpoint() -> None:
+        nonlocal now
+        now += 5
+
+    transport = ClaudeCode("m", budget, checkpoint, in_process_claude(tmp_path))
+    try:
+        _ = transport.inventory()
+        monkeypatch.setattr(time, "monotonic", lambda: now)
+        result = transport.invoke("hello", holdout=True)
+    finally:
+        transport.close()
+    assert budget.calls_by_role == {"task": 1}
+    assert result["latency_seconds"] == 0 and budget.seconds_by_role == {"task": 0}
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux shared temporary directory")
-@pytest.mark.parametrize("obstacle", ["missing", "memory", "both", "private"])
+@pytest.mark.parametrize("obstacle", ["missing", "memory", "both", "private", "loop", "symlink"])
 def test_an_unusable_alternate_never_relaxes_isolation(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, obstacle: str) -> None:
     scratch = Path(tempfile.gettempdir())
     alternate = tmp_path / "alternate"
     monkeypatch.setattr(_login, "SHARED_TMP", tmp_path)
     monkeypatch.setattr(_login, "ALTERNATE_TMP", alternate)
-    if obstacle != "missing":
+    if obstacle == "loop":
+        alternate.symlink_to(alternate)
+    elif obstacle == "symlink":
+        target = tmp_path / "target"
+        target.mkdir()
+        alternate.symlink_to(target)
+    elif obstacle != "missing":
         alternate.mkdir()
     if obstacle == "private":
         (scratch / ".git").touch()

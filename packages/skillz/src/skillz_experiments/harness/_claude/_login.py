@@ -267,10 +267,11 @@ def workspace_directory(prefix: str) -> tempfile.TemporaryDirectory[str]:
             return tempfile.TemporaryDirectory(prefix=prefix)
         root = root.parent
     try:
-        if ALTERNATE_TMP.resolve() == ALTERNATE_TMP and not any(marked(d) for d in (ALTERNATE_TMP, *ALTERNATE_TMP.parents)):
+        if (ALTERNATE_TMP.resolve(strict=True) == ALTERNATE_TMP
+                and not any(marked(d) for d in (ALTERNATE_TMP, *ALTERNATE_TMP.parents))):
             return tempfile.TemporaryDirectory(prefix=prefix, dir=ALTERNATE_TMP)
-    except OSError:
-        # The alternate can be absent, read-only or full. The normal root still has to pass isolation.
+    except (OSError, RuntimeError):
+        # Path.resolve raises RuntimeError on symlink loops before Python 3.13.
         return tempfile.TemporaryDirectory(prefix=prefix)
     return tempfile.TemporaryDirectory(prefix=prefix)
 

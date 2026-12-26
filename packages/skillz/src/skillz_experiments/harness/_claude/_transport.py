@@ -240,15 +240,12 @@ class ClaudeCode:
         if self.surface is not None and self.surface.mcp_config is not None and candidate is not None:
             mcp_path = workspace.parent / MCP_FILE
             _ = mcp_path.write_text(candidate.files[self.surface.mcp_config], encoding="utf-8")
-        argv = self._command(settings_path, schema, mcp_path) + (["--input-format", "stream-json"] if stream else [])
-        return argv, self._environment(workspace)
+        return self._command(settings_path, schema, mcp_path) + (["--input-format", "stream-json"] if stream else []), self._environment(workspace)
 
     def _run(self, workspace: Path, prompt: str, schema: dict[str, object] | None,
-             expected: list[str], candidate: Candidate | None = None, *, role: str = "preflight",
-             holdout: bool = False) -> tuple[int, str, list[dict[str, object]]]:
+             expected: list[str], candidate: Candidate | None = None) -> tuple[int, str, list[dict[str, object]]]:
         command, environment = self._start(workspace, schema, expected, candidate)
-        self.budget.claim(holdout=holdout, role=role)
-        self.checkpoint()
+        Preflight.claim(self, workspace, "preflight")
         result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt)
         return result.returncode, result.stderr, parse_events(result.stdout)
 
@@ -364,7 +361,7 @@ class ClaudeCode:
             probe_sandbox(self, workspace, sealed)
 
     def preflight(self) -> dict[str, object]:
-        return Preflight(self).run()
+        return Preflight(self, self._run).run()
 
     def check_name(self, candidate: Candidate) -> None:
         """Stop when the candidate name matches a Claude Code command or a foreign skill. The init event lists names
@@ -409,13 +406,16 @@ class ClaudeCode:
                 paths.append(str(path.resolve()))
             prompt = with_capture_files(prompt, paths)
             expected = [] if candidate is None else [candidate.skill]
-            started = time.monotonic()
             sent, names = safe_keys(schema or answer_schema())
+            command, environment = self._start(workspace, sent, expected, candidate)
+            Preflight.claim(self, workspace, self.role, holdout=holdout)
+            started = time.monotonic()
             with self.budget.timed(self.role):
-                returncode, stderr, events = self._run(workspace, prompt, sent, expected, candidate, role=self.role, holdout=holdout)
+                result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt)
+                events = parse_events(result.stdout)
                 latency = time.monotonic() - started
                 builtin = self.late.adopt(events, expected, self.inventory(), self.declared).builtin
-                final, unloaded = self._verdict(events, bool(returncode), returncode, stderr, expected, builtin)
+                final, unloaded = self._verdict(events, bool(result.returncode), result.returncode, result.stderr, expected, builtin)
             trace = event_trace(events) + token_events(final)
             if unloaded:
                 return not_loaded(workspace, started, trace) | {"latency_seconds": latency}
