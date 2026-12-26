@@ -2,34 +2,14 @@
 
 This document is for LLMs, agents, and automation tools working in this repository.
 
-## Single Quality Gate: `just build`
+## Local verification and CI
 
-This project has ONE canonical verification command. ALWAYS run it after changing
-code, and treat a non-zero exit as a hard stop — fix the reported failures before
-doing anything else.
-
-- `just build` — autofix markdown and YAML, then verify formats, run root
-  basedpyright and Vulture checks, skill validators, fromargs/wedge suites,
-  the file-size ratchet, and wedge check. A final `coverage` lane combines the
-  pytest lane coverage and checks the project floor, whole-symbol dead code, and
-  diff coverage. Run after every change.
-- `just ci` — the same gate with NO autofixes; this is what CI runs.
-  CI sets `GATE_SKIP=skillz-e2e-pytest,skillz-pytest` on the `gate (just ci)` job
-  and runs those two lanes in six parallel shard jobs (`GATE_SHARD=<n>/6 just test-skillz`),
-  which the required `skillz tests` check gates. The `coverage` job combines the
-  coverage data of the gate job and the shards (`GATE_COVERAGE_DIR`).
-  Locally, `just build` and `just ci` still run every lane.
-
-```bash
-just build
-```
-
-Output is compacted: each step prints `✓ <step>` on success and the full tool
-output (with file:line) only on failure, then aborts. Don't invent ad-hoc
-lint/test commands — run `just build` so your feedback loop matches CI.
-
-Do NOT commit or push when `just build` fails. If CI fails, pull the branch
-locally, run `just build`, commit the autofixes, and push.
+- Run only the tests that exercise the code you changed.
+  For a bug fix, show that the focused test fails before the fix and
+  passes after it.
+- Skip local checks for prose-only changes.
+- Leave the full suite and repository-wide checks to CI. Do not run
+  `just build` or `just ci` locally unless explicitly requested.
 
 ## Skills in this repo
 
