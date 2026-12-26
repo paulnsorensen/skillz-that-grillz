@@ -77,6 +77,28 @@ def test_a_git_entry_in_the_workspace_itself_or_none_above_it_passes(tmp_path: P
     assert caught.value.code == "preflight-leak"
 
 
+def test_linux_uses_a_shared_alternate_only_when_sticky_and_unmarked(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scratch = Path(tempfile.gettempdir())
+    alternate = tmp_path.resolve() / "alternate"
+    alternate.mkdir()
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(_login, "SHARED_TMP", scratch.resolve())
+    monkeypatch.setattr(_login, "ALTERNATE_TMP", alternate)
+
+    alternate.chmod(0o777)
+    with _login.workspace_directory("skillz-test-") as directory:
+        assert Path(directory).parent == scratch
+
+    alternate.chmod(0o1777)
+    with _login.workspace_directory("skillz-test-") as directory:
+        assert Path(directory).parent == alternate
+
+    (alternate / ".git").touch()
+    with _login.workspace_directory("skillz-test-") as directory:
+        assert Path(directory).parent == scratch
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux shared temporary directory")
 def test_claude_stays_outside_shared_tmp_even_when_git_appears_after_inventory(
         tmp_path: Path, sandbox_passes: None, monkeypatch: pytest.MonkeyPatch) -> None:
