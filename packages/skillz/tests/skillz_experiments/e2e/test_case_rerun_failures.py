@@ -1,15 +1,15 @@
-"""Rerun stops after synthetic provider and credential recovery failures."""
+"""Rerun stops when Claude judging or credential teardown fails."""
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
 
-from case_rerun_support import approval, saved, scratch as scratch
+from case_rerun_support import approval, check_failed_rerun, saved, scratch as scratch
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments.harness import Harness
-from support import call_cli, read_events, snapshot
+from support import read_events, snapshot
 
 
 @pytest.mark.ac("gh-306:AC-6")
@@ -40,21 +40,6 @@ def test_rerun_reports_credential_recovery_from_teardown(
 
 
 @pytest.mark.ac("gh-306:AC-6")
-@pytest.mark.parametrize(("harness", "mode", "reason", "calls"), [
-    ("codex", "rerun-rate-limit", "evaluation rate limited", ["sandbox-probe"] * 3 + ["task"]),
-    ("claude", "rerun-judge-fails", "evaluation failed", ["preflight"] * 6 + ["task", "judge"]),
-    ("claude", "rerun-preflight-fails", "preflight failed", ["preflight"]),
-    ("claude", "rerun-preflight-no-result", "preflight failed", ["preflight"]),
-])
-def test_rerun_stops_after_failed_attempt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scratch: Path, harness: str, mode: str, reason: str, calls: list[str],
-) -> None:
-    scenario, log, args = saved(tmp_path, monkeypatch, harness, mode=mode)
-    before = snapshot(scenario.out), snapshot(scenario.target), snapshot(scratch)
-    flags = approval(args, tmp_path)
-    status, result, error = call_cli([*args, *flags], tmp_path)
-    assert status == 3 and not result and reason in error and "no retry" in error, (status, result, error)
-    assert f"after {sum(call != 'sandbox-probe' for call in calls)} claimed calls" in error
-    assert "PRIVATE-RERUN-DIAGNOSTIC" not in error
-    assert [entry["role"] for entry in read_events(log.parent)] == calls
-    assert (snapshot(scenario.out), snapshot(scenario.target), snapshot(scratch)) == before
+def test_rerun_stops_after_judge_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scratch: Path) -> None:
+    check_failed_rerun(tmp_path, monkeypatch, scratch, "claude", "rerun-judge-fails", "evaluation failed",
+                       ["preflight"] * 6 + ["task", "judge"])

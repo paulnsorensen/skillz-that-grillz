@@ -16,7 +16,7 @@ from skillz_experiments._cli import main
 from skillz_experiments._intake import IntakeCase, case_hash, freeze, intake_contract, load_draft
 from skillz_experiments._records import SCHEMA_VERSION, read, write
 from skillz_experiments.harness import Configuration
-from support import Scenario, call_cli, make_scenario, make_vendor_bin
+from support import Scenario, call_cli, make_scenario, make_vendor_bin, read_events, snapshot
 
 CaseCli = Callable[[list[str], Path], tuple[int, dict[str, object], str]]
 
@@ -79,6 +79,20 @@ def approval(args: list[str], base: Path, *, send: bool = True, cli: CaseCli = c
     flags = ["--live", "--approve-rerun", str(preview["approval"]),
              "--approve-budget", str(cast(dict[str, int], preview["estimate"])["calls"])]
     return flags + ["--approve-send"] if send and preview["visibility"] == "missing" else flags
+
+
+def check_failed_rerun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scratch: Path, harness: str, mode: str, reason: str, calls: list[str],
+) -> None:
+    scenario, log, args = saved(tmp_path, monkeypatch, harness, mode=mode)
+    before = snapshot(scenario.out), snapshot(scenario.target), snapshot(scratch)
+    flags = approval(args, tmp_path)
+    status, result, error = call_cli([*args, *flags], tmp_path)
+    assert status == 3 and not result and reason in error and "no retry" in error, (status, result, error)
+    assert f"after {sum(call != 'sandbox-probe' for call in calls)} claimed calls" in error
+    assert "PRIVATE-RERUN-DIAGNOSTIC" not in error
+    assert [entry["role"] for entry in read_events(log.parent)] == calls
+    assert (snapshot(scenario.out), snapshot(scenario.target), snapshot(scratch)) == before
 
 
 def change(args: list[str], option: str, value: str) -> None:

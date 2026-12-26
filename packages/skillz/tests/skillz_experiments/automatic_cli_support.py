@@ -91,7 +91,9 @@ def check_automatic_cli_build(
 
     monkeypatch.setattr(Provider, "evaluate", capture)
     monkeypatch.setattr(_session, "pareto_search", engine)
-    _ = run(target, out, MODEL, live=True, approve_cases=case_hash, approve_budget=calls, factory=state.factory)
+    # Keep the baseline's two repeats for the holdout too; the fake scores are identical on every repeat.
+    _ = run(target, out, MODEL, live=True, approve_cases=case_hash, approve_budget=calls, factory=state.factory,
+            repeats=2)
     approval = search_approval(target, out, MODEL)
     baseline_calls = _count(_record(out), "calls")
     project_inode = None
