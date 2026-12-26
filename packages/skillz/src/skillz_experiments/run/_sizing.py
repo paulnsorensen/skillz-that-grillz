@@ -20,11 +20,11 @@ TABLE_REPEATS = (1, 2, 3)
 
 
 def baseline_plan(contract: Contract, cases: Sequence[Case | IntakeCase], options: ClaudeOptions, cap: int,
-                  preflight: int = PREFLIGHT_CALLS) -> Plan:
-    """Size two seed evaluations per scored case and no search, gate, or replay."""
+                  preflight: int = PREFLIGHT_CALLS, *, repeats: int = 2) -> Plan:
+    """Size the seed evaluations and preflight, without search, gate, or replay."""
     sandbox = command_seconds(contract, cases, options)
-    sandbox_total = math.ceil(2 * len(cases) * sandbox / MAX_CONCURRENT_CALLS)
-    sized = estimate(preflight_calls=preflight, search_calls=2 * sum(case_calls(contract, case) for case in cases),
+    sandbox_total = math.ceil(repeats * len(cases) * sandbox / MAX_CONCURRENT_CALLS)
+    sized = estimate(preflight_calls=preflight, search_calls=repeats * sum(case_calls(contract, case) for case in cases),
                      journey=any(case.journey is not None for case in cases), cap=cap)
     return Plan(0, 0, 0, 0, type(sized)(sized.calls, sized.seconds + sandbox_total, sized.journey, cap),
                 sandbox_total=sandbox_total, sandbox_seconds=sandbox)

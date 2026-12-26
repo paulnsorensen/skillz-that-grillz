@@ -49,6 +49,10 @@ class CallTimeout(RuntimeError):
     """
 
 
+class CallRateLimited(RuntimeError):
+    """The provider rate-limited one call and the caller must not retry."""
+
+
 class BudgetUnapproved(CodedError):
     def __init__(self, message: str) -> None:
         super().__init__("budget-unapproved", message)
@@ -132,6 +136,7 @@ class Budget:
     started: float = field(default_factory=time.monotonic)
     _: KW_ONLY
     approved: bool = False
+    rerun_preflight: int | None = None
     reserve_seconds: float = 0.0
     journey: bool = False
     cap: int = 0
@@ -207,12 +212,21 @@ class Budget:
         if self.calls + count > limit:
             raise BudgetExhausted("global invocation budget exhausted")
 
+    @property
+    def single_attempt(self) -> bool:
+        return self.rerun_preflight is not None
+
     def claim(self, *, holdout: bool = False, role: str = "task") -> None:
         """Claim one call for `role`. The per-role counts always sum to `calls`."""
         with self._lock:
+            spent = self.calls_by_role.get(role, 0)
+            if self.rerun_preflight is not None:
+                limit = {"preflight": self.rerun_preflight, "task": 1, "judge": 1}.get(role, 0)
+                if holdout or spent >= limit:
+                    raise BudgetExhausted("rerun does not allow another call for this role")
             self.check(1, holdout=holdout)
             self.calls += 1
-            self.calls_by_role[role] = self.calls_by_role.get(role, 0) + 1
+            self.calls_by_role[role] = spent + 1
 
     @contextmanager
     def timed(self, role: str) -> Generator[None]:
@@ -236,6 +250,8 @@ class Budget:
 
     def retry(self) -> None:
         """Count a rate-limit retry. A retry does not spend the approved call budget."""
+        if self.single_attempt:
+            raise BudgetExhausted("rerun does not allow retries")
         with self._lock:
             self.retries += 1
 

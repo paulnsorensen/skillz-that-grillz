@@ -140,8 +140,9 @@ def _source_package(source: str) -> str:
     return base.stem if base.suffix == ".py" else base.name
 
 
-def _collision(cli: NewCli, configs: Sequence[WedgeConfig], files: Collection[str],
-               layer_modules: Collection[str] | None = None) -> None:
+def validate_cli(cli: NewCli, configs: Sequence[WedgeConfig], files: Collection[str],
+                 layer_modules: Collection[str] | None = None) -> None:
+    """Check names and imports without executing the proposed module."""
     package = cli.package
     if cli.name in {config.name for config in configs}:
         raise CodedError("new-cli-name-collision", f"@new-cli name {cli.name!r} matches an existing wedge target")
@@ -154,6 +155,8 @@ def _collision(cli: NewCli, configs: Sequence[WedgeConfig], files: Collection[st
         raise CodedError("new-cli-package-collision", f"@new-cli package {package!r} matches a top-level module of the site layer")
     if any(name in (f"src/{package}", f"src/{package}.py") or name.startswith(f"src/{package}/") for name in files):
         raise CodedError("new-cli-package-collision", f"@new-cli package {package!r} matches the skill path src/{package}")
+    if layer_modules is not None:
+        _imports(cli, layer_modules)
 
 
 def _has_main(tree: ast.Module) -> bool:
@@ -272,9 +275,7 @@ def expand_files(skill_root: Path, files: Mapping[str, str], value: str | NewCli
     found = fromargs_include(configs)
     if found is None:
         raise CodedError("new-cli-unavailable", "no target of wedge.toml includes the fromargs package")
-    _collision(cli, configs, files, layer_modules)
-    if layer_modules is not None:
-        _imports(cli, layer_modules)
+    validate_cli(cli, configs, files, layer_modules)
     text = generated_toml(files["wedge.toml"], configs, found[1], cli)
     try:
         inherited = _inherited_source_paths(skill_root, text)

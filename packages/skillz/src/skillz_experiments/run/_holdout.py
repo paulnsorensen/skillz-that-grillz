@@ -10,7 +10,7 @@ from typing import cast
 
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS, BudgetExhausted
 from skillz_experiments._candidate import Candidate, candidate_files
-from skillz_experiments._cases import Case, CodedError
+from skillz_experiments._cases import Case, CodedError, mapping
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.gate import Verdict, holdout_deltas
 from skillz_experiments.gate import verdict as gate_verdict
@@ -20,8 +20,9 @@ from skillz_experiments.run._outcomes import (
 )
 from skillz_experiments.run._plan import case_calls
 from skillz_experiments.run._record_fields import field, int_field
+from skillz_experiments.run._resume import frozen_statistics, implicit_token_policy
 from skillz_experiments.run._state import RunState
-from skillz_experiments.run._stop import Stop, baseline_rejected, check_timeout
+from skillz_experiments.run._stop import Stop, baseline_rejected, check_timeout, partial_run
 
 Inspect = Callable[[str, dict[str, object]], None]
 
@@ -44,10 +45,11 @@ def arm_scores(outcomes: Sequence[Mapping[str, object]], arm: str,
 
 
 def holdout_tokens(outcomes: Sequence[dict[str, object]],
-                   repeats: int | None = None) -> dict[str, tuple[float | None, float | None]]:
+                   repeats: int | None = None, *, positive_only: bool = False) -> dict[str, tuple[float | None, float | None]]:
     """Return each holdout case's mean task tokens per arm over its repeats. A missing count makes the mean None.
 
     The newest outcome of an (arm, case, repeat) counts. With `repeats`, only a repeat below it counts.
+    With `positive_only`, a zero count also makes the mean None.
     """
     newest: dict[tuple[object, object, object], dict[str, object]] = {}
     for item in scored_holdout(outcomes, ("baseline", "winner")):
@@ -57,8 +59,8 @@ def holdout_tokens(outcomes: Sequence[dict[str, object]],
     for item in newest.values():
         counts.setdefault(cast(str, item["case_id"]), {"baseline": [], "winner": []})[
             cast(str, item["arm"])].append(task_tokens(item))
-    return {case_id: (mean_tokens(arms["baseline"]), mean_tokens(arms["winner"]))
-            for case_id, arms in counts.items()}
+    return {case_id: (mean_tokens(arms["baseline"], positive_only=positive_only),
+                      mean_tokens(arms["winner"], positive_only=positive_only)) for case_id, arms in counts.items()}
 
 
 def replay_outcomes(state: RunState) -> dict[str, dict[str, object]]:
@@ -155,8 +157,26 @@ def _score_retained_baseline(state: RunState, holdout: Sequence[Case], repeats: 
     return found
 
 
+def _winner_qualification(record: dict[str, object], winner: Candidate, seed: Candidate) -> str:
+    """Read the validation verdict for these rebuilt bytes, not another candidate."""
+    invalid = Stop("run-record-tampered", "the winner lacks matching validation qualification; create a new run", {})
+    try:
+        kept = mapping(record.get("best_validated"))
+        comparison = mapping(kept.get("comparison"))
+    except ValueError:
+        raise invalid from None
+    if kept.get("identity") == comparison.get("challenger") == winner.identity:
+        if comparison.get("verdict") == "promote":
+            return "promote"
+        if comparison.get("verdict") == "promote-cheaper" and comparison.get("incumbent") == seed.identity:
+            return "promote-cheaper"
+    raise invalid
+
+
 def run_gate(state: RunState, built: Callable[[Candidate], Candidate]) -> None:
     """Score baseline and winner on the unseen holdout, `repeats` times per case, then record the verdict."""
+    if state.record.get("partial") is True:
+        raise partial_run()
     holdout = state.cases_for("holdout")
     repeats = int_field(state.record, "repeats")
     seed, record, outcomes, statistics = state.seed, state.record, state.outcomes, state.statistics
@@ -172,6 +192,8 @@ def run_gate(state: RunState, built: Callable[[Candidate], Candidate]) -> None:
                     else _score_retained_baseline(state, holdout, repeats))
         record["gate"] = {**outcome.data(), "repeats": repeats, **retained}
     else:
+        qualification = (_winner_qualification(record, winner, seed)
+                         if implicit_token_policy(record) is not None else None)
         _ = state.budget.remaining()
         rejected = next((item for item in outcomes if item.get("arm") == "baseline" and item.get("split") == "holdout"
                          and item.get("status") == "candidate-contract-rejected" and not timed_out(item)), None)
@@ -192,17 +214,34 @@ def run_gate(state: RunState, built: Callable[[Candidate], Candidate]) -> None:
                        + f"{left} remain in the approved budget after the replay reserve",
                        {"next": "start a new run in a new directory"})
         score_holdout(state, [(arms[arm], case, arm, repeat) for arm, case, repeat in todo], inspect=inspect)
-        paired = holdout_deltas(arm_scores(outcomes, "baseline", repeats), arm_scores(outcomes, "winner", repeats), repeats)
+        baseline_scores, winner_scores = (arm_scores(outcomes, arm, repeats) for arm in arms)
+        paired = holdout_deltas(baseline_scores, winner_scores, repeats)
         lost = [item for item in outcomes if item.get("split") == "holdout" and item.get("arm") in arms and is_failed(item)]
         if lost and not paired.deltas:
             raise CodedError("holdout-faulted", f"no holdout case has a scored baseline and winner pair; {len(lost)} holdout "
                              + f"evaluations failed ({reason_counts(lost)}); wait for the provider, then resume the run")
-        tokens = ({case_id: arms_tokens for case_id, arms_tokens in holdout_tokens(outcomes, repeats).items()
+        tokens = ({case_id: arms_tokens for case_id, arms_tokens in
+                   holdout_tokens(outcomes, repeats, positive_only=qualification is not None).items()
                    if case_id in paired.deltas} if statistics.token_rule else None)
-        outcome = replace(gate_verdict(paired.deltas, thresholds=statistics, families=families,
-                                       tokens=tokens, se_floor=paired.se_floor,
-                                       planned=len(holdout), flips=paired.flips, unscored=paired.unscored),
-                          moves=paired.moves)
+        def judge(*, quality_only: bool = False) -> Verdict:
+            return gate_verdict(paired.deltas, thresholds=frozen_statistics(record) if quality_only else statistics,
+                                families=families, tokens=None if quality_only else tokens, se_floor=paired.se_floor,
+                                planned=len(holdout), flips=paired.flips, unscored=paired.unscored)
+
+        if qualification is None:
+            outcome = judge()
+        else:
+            complete = all(len(scores.get(name, ())) == repeats
+                           for scores in (baseline_scores, winner_scores) for name in families)
+            if not complete:
+                tokens = None
+            if qualification == "promote-cheaper":
+                outcome = judge()
+                if "unknown-usage" in outcome.reasons and (quality := judge(quality_only=True)).verdict == "promote":
+                    outcome = replace(quality, reasons=(*quality.reasons, "unknown-usage", "quality-only"))
+            else:
+                outcome = judge(quality_only=True)
+        outcome = replace(outcome, moves=paired.moves)
         record["gate"] = {**outcome.data(), "repeats": repeats}
     record["winner_hash"] = winner.identity
     record["phase"] = "gated"

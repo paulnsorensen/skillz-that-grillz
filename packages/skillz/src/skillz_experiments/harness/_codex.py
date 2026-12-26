@@ -24,7 +24,7 @@ from skillz_experiments.harness._discovery import discover
 from skillz_experiments.harness._codex_events import parse_events
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo, CheckResult, Reply, Transcript, answer_schema, evaluate, helper_failure, usage
-from skillz_experiments._budget import Budget, BudgetExhausted
+from skillz_experiments._budget import Budget, BudgetExhausted, CallRateLimited
 from skillz_experiments._runtime import SANDBOX_SECONDS, halve_call_slots, model_call, process, reset_call_slots, sandboxed
 from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._check import API_KEY, MISSING_CREDENTIAL, SUBSCRIPTION_LOGIN, Check, credential_row, failed
@@ -271,7 +271,6 @@ class Codex:
                   restage: Callable[[], None]) -> dict[str, object]:
         """Run one claimed call. Each attempt gets the per-call timeout; a rate limit retries within the remaining time."""
         started = time.monotonic()
-
         def attempt() -> _Attempt:
             result = model_call(self.budget, command, cwd=workspace, environment=self._environment(workspace), input_text=prompt)
             events = _events(result.stdout)
@@ -302,13 +301,14 @@ class Codex:
 
         retrying = Retrying(retry=rate_limited, stop=lambda state: delay(state) is None, wait=lambda state: delay(state) or 0.0,
                             before_sleep=prepare_retry, sleep=lambda seconds: _sleep(seconds), retry_error_callback=last)
-        result, events, evidence = retrying(attempt)
-        retries = cast(int, retrying.statistics["attempt_number"]) - 1
+        result, events, evidence = attempt() if self.budget.single_attempt else retrying(attempt)
         if evidence is not None:
+            if self.budget.single_attempt:
+                raise (CallRateLimited if evidence["reason"] == "rate-limited" else RuntimeError)("Codex attempt failed without retry")
             if evidence["reason"] in MODEL_REJECTIONS:
                 raise CodedError("model-unsupported", f"Codex rejected the model {self.model!r} or a feature: "
                                  + _rejection_message(result.stderr, events)[:MESSAGE_LIMIT])
-            evidence["retries"] = retries
+            evidence["retries"] = cast(int, retrying.statistics["attempt_number"]) - 1
             descriptor, filename = tempfile.mkstemp(prefix="skillz-execution-failure-", suffix=".json")
             with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
                 json.dump(evidence, stream, sort_keys=True)

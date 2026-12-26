@@ -7,6 +7,7 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import cast
 
@@ -24,6 +25,8 @@ def sandbox(argv: list[str]) -> int:
         raise ValueError("codex sandbox command must start with /usr/bin/env -i")
     environment, values = parse_env_prefix(values[2:])
     if is_isolation_probe(values):
+        if settings()["mode"].startswith("rerun-"):
+            log({"role": "sandbox-probe"})
         print("isolation-ok")
         return 0
     result = subprocess.run(values, cwd=Path.cwd(), env=environment, capture_output=True, text=True, check=False)
@@ -57,8 +60,15 @@ def execute(argv: list[str]) -> int:
     fields = cast(list[str], schema["required"])
     prompt = sys.stdin.read()
     markers = sorted(workspace.glob(".agents/skills/*/EXPERIMENT_MARKER"))
+    mode = settings()["mode"]
+    if markers and mode in ("rerun-rate-limit", "rerun-timeout"):
+        log({"role": "task"})
+        if mode == "rerun-timeout":
+            time.sleep(30)
+        print("429 Too Many Requests; Retry-After: 0; PRIVATE-RERUN-DIAGNOSTIC", file=sys.stderr)
+        return 1
     if markers:
-        answer, trace = task(workspace, markers[0].parent.name, settings()["mode"])
+        answer, trace = task(workspace, markers[0].parent.name, mode)
         role = "task"
         for item in trace:
             command = cast(list[str], item["argv"])
@@ -71,9 +81,9 @@ def execute(argv: list[str]) -> int:
     elif "criteria" in fields:
         answer, role = judge(prompt, fields), "judge"
     else:
-        answer, role = propose(prompt, fields, settings()["mode"]), "reflection"
+        answer, role = propose(prompt, fields, mode), "reflection"
     _ = Path(argv[argv.index("--output-last-message") + 1]).write_text(json.dumps(answer))
-    usage = task_usage(workspace, markers[0].parent.name, settings()["mode"]) if markers else USAGE
+    usage = task_usage(workspace, markers[0].parent.name, mode) if markers else USAGE
     event: dict[str, object] = {"type": "turn.completed"}
     if usage is not None:
         event["usage"] = usage

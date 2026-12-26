@@ -7,20 +7,22 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, cast, final
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Split, case_criteria, loads_untrusted, mapping, string
-from skillz_experiments._contract import LOCATION, Contract
+from skillz_experiments._contract import Contract
 from skillz_experiments._intake import DraftCase, IntakeCase, load_draft
 from skillz_experiments._records import (
-    DEVELOPMENT, approval_digest, conformance, development_key, grader_fingerprint, proof_problem,
+    DEVELOPMENT, conformance, development_key, grader_fingerprint, proof_problem,
     read_text, required_progress,
 )
+from skillz_experiments.proof._case_replay import replay_case, replay_diagnostics
 from skillz_experiments.proof._fixtures import fixture_files
 from skillz_experiments.proof._git_forms import git_form_findings
 from skillz_experiments.proof._probe import ProofDigests, fixture_digests, probe_case_proofs, selected_kinds
 from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation, within_score_bounds
+from skillz_experiments.proof._review import command_fingerprint, needs_human_review, review_digest, review_finding
 
 _TargetFingerprint = Callable[[Literal["prose", "prose+cli"]], object]
 
@@ -157,23 +159,7 @@ def _previous_journey_scores(baseline: dict[str, object], case: Case | None) -> 
     return observations
 
 
-def _command_fingerprint(contract: Contract, cases: Sequence[IntakeCase]) -> str | None:
-    return grader_fingerprint({case.kind: contract.grader(case.kind).argv for case in cases
-                               if case.scored and contract.grader(case.kind).argv})
-
-
-def _review_finding(error: CodedError) -> dict[str, object]:
-    return {"code": error.code, "severity": "error", "file": LOCATION, "pointer": "", "message": str(error),
-            "fix": "restore the checked grader or repeat plan --multi-pass"}
-
-
-def _review_digest(contract: Contract, cases: Sequence[IntakeCase], controls: Mapping[str, ProofDigests],
-                   graders: str | None) -> str:
-    return approval_digest({"contract": contract.identity, "examples": controls,
-                            **({"graders": graders} if graders is not None else {}),
-                            "cases": [case.data() | {"proof": case.proof} for case in cases]})
-
-
+@final
 @dataclass(frozen=True)
 class CaseProofs:
     """Apply the runner's kind selection to either suite validation or a focused draft check."""
@@ -183,12 +169,15 @@ class CaseProofs:
     chosen: Sequence[str] | None
     _checked: dict[str, ProofDigests] = field(default_factory=dict, init=False, repr=False, compare=False)
     _checked_graders: list[str | None] = field(default_factory=list, init=False, repr=False, compare=False)
-
+    replay = staticmethod(replay_case)
+    replay_diagnostics = staticmethod(replay_diagnostics)
     @staticmethod
     def review_hash(target: Path, contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:
         """Bind the reviewed split, grader and examples. Rechecking the digest never executes a command."""
         controls: dict[str, ProofDigests] = {}
         for case in cases:
+            if needs_human_review(contract, case) and case.human_review is None:
+                raise CodedError("review-changed", f"case {case.identifier} needs human_review; repeat plan --multi-pass")
             if not case.scored or not contract.grader(case.kind).argv:
                 continue
             refs = mapping(case.proof)
@@ -197,8 +186,8 @@ class CaseProofs:
             controls[case.identifier] = {
                 side: fixture_digests(fixture_files(target, string(path, side), case.journey is not None))
                 for side, path in refs.items()}
-        graders = _command_fingerprint(contract, cases)
-        return _review_digest(contract, cases, controls, graders), graders
+        graders = command_fingerprint(contract, cases)
+        return review_digest(contract, cases, controls, graders), graders
 
     def review(self, planned: Sequence[IntakeCase] | None, preview: dict[str, object] | None,
                findings: list[dict[str, object]]) -> None:
@@ -207,8 +196,15 @@ class CaseProofs:
             return
         commands = {case.identifier for case in planned if case.scored and self.contract.grader(case.kind).argv}
         preview["control_cases"] = len(commands)
-        preview["manual_cases"] = sum(case.scored and (case.identifier not in commands or self.contract.judged(case.kind))
-                                      for case in planned)
+        manual = [case for case in planned if needs_human_review(self.contract, case)]
+        preview["manual_cases"] = len(manual)
+        for case in manual:
+            if case.human_review is None:
+                file, pointer = case.proof_origin or ("", "")
+                findings.append({"code": "case-human-review-missing", "severity": "error", "file": file,
+                                 "pointer": pointer.removesuffix("/proof") + "/human_review",
+                                 "message": f"case {case.identifier} needs human sign-off",
+                                 "fix": "Have a human check this case and add a human_review sign-off."})
         for item in findings:
             if item["code"] == "case-proof-missing" and mapping(item["data"])["case_id"] in commands:
                 item["severity"] = "error"
@@ -216,13 +212,13 @@ class CaseProofs:
         if all(sides.keys() == {"pass", "fail"} for sides in controls.values()) and not any(
                 item["severity"] == "error" for item in findings):
             try:
-                graders = _command_fingerprint(self.contract, planned)
+                graders = command_fingerprint(self.contract, planned)
                 if self._checked_graders != [graders]:
                     raise CodedError("review-changed", "command grader changed during proof checks; repeat plan --multi-pass")
             except CodedError as error:
-                findings.append(_review_finding(error))
+                findings.append(review_finding(error))
             else:
-                preview["review_hash"] = _review_digest(self.contract, planned, controls, graders)
+                preview["review_hash"] = review_digest(self.contract, planned, controls, graders)
 
     def validate(self, drafted: Sequence[DraftCase] | None, seeded: Sequence[Mapping[str, object]] | None,
                  origins: Mapping[str, tuple[str, str]], draft: bool, *, multi_pass: bool = False) -> list[dict[str, object]]:
@@ -237,7 +233,7 @@ class CaseProofs:
                 self._checked_graders.append(grader_fingerprint({
                     kind: graders[kind].argv for kind in dict.fromkeys(selected.values()) if graders[kind].argv}))
             except CodedError as error:
-                return [_review_finding(error)]
+                return [review_finding(error)]
         known = set[str]() if draft else {case.identifier for case in scored}
         unscored = [DraftCase(str(case["id"]), str(case["id"]), str(case["kind"]), "", "skill", {}, None,
                               proof=case.get("proof", {}), proof_origin=origins.get(str(case["id"])))

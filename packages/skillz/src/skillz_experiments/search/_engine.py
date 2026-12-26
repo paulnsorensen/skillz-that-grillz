@@ -24,7 +24,7 @@ Evaluate = Callable[[dict[str, str], object], tuple[float, dict[str, object]]]
 Propose = Callable[[dict[str, str], Mapping[str, Sequence[Mapping[str, object]]], list[str]], dict[str, str]]
 Cheaper = Callable[[dict[str, str], dict[str, str], Sequence[object]], bool]
 """Return whether the child (second) has known, lower mean task tokens than the parent (first) on the examples."""
-StopReason = Literal["metric-count", "call-share", "stall", "idle"]
+StopReason = Literal["metric-count", "call-share", "stall", "idle", "perfect-validated-winner"]
 """The stop condition that ended a search. `idle` is `skip_limit` iterations without a new evaluation."""
 
 
@@ -92,7 +92,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
            spent: Callable[[], bool] | None = None, cheaper: Cheaper | None = None,
            validation_repeats: int = 1, val_policy: str = "full", val_subset: tuple[int, ...] = (),
            phases: PhaseSwitch | None = None, journey_progress: bool = False,
-           phase_progress: Callable[[], tuple[int, int]] | None = None) -> StopReason:
+           phase_progress: Callable[[], tuple[int, int]] | None = None,
+           perfect_winner: Callable[[], bool] | None = None) -> StopReason:
     """Run one GEPA search over `seed`, which holds only the editable components.
 
     `metric_calls` bounds the physical runs of the distinct candidate and case evaluations. A new train pair costs 1,
@@ -189,6 +190,8 @@ def search(seed: dict[str, str], edit: Edit, train: list[object], validation: li
             idled, counted = idle >= skip_limit(len(train)), runs >= metric_calls
         live, capacity = phase_progress() if phase_progress is not None else (runs, metric_calls)
         share_spent = (phase_progress is not None and live >= capacity) or (spent is not None and spent())
+        if reason is None and perfect_winner is not None and perfect_winner():
+            reason = "perfect-validated-winner"
         if reason is None and phases is not None and phases.current == "quality":
             # The quality phase ends at its own triggers, not at a stall, so only the hard stops end the search here.
             reason = "metric-count" if counted else "call-share" if share_spent else None

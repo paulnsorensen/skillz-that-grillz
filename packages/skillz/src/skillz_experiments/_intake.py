@@ -1,6 +1,4 @@
-"""Case intake. The outer agent drafts cases; this module validates, splits, freezes, and asks once.
-No function here calls a model. Trigger and near-miss cases stay pending until an activation grader exists.
-"""
+"""Validate, split, and freeze drafted cases without calling a model."""
 from __future__ import annotations
 
 import os
@@ -30,7 +28,7 @@ MINIMUM_FAMILIES = TRAIN_FAMILIES_MINIMUM + 2
 SPLITS: tuple[Split, ...] = ("train", "validation", "holdout")
 TASK_RUBRIC = ("Grade the answer on each criterion. `reference` holds the expected output and the assertions that the "
                "criteria come from. Ignore differences in JSON shape, quoting, or whitespace.")
-DRAFT_FIELDS = {"id", "family", "kind", "request", "files", "expected", "source", "regression", "proof"} | JOURNEY_FIELDS
+DRAFT_FIELDS = {"id", "family", "kind", "request", "files", "expected", "source", "regression", "proof", "human_review"} | JOURNEY_FIELDS
 DRAFT_REQUIRED = {"id", "family", "kind", "request", "source"}
 
 
@@ -47,6 +45,7 @@ class DraftCase:
     regression: bool = False
     proof: object = field(default_factory=dict[str, object], kw_only=True)
     proof_origin: tuple[str, str] | None = field(default=None, kw_only=True)
+    human_review: str | None = field(default=None, kw_only=True)
 
     @property
     def pending(self) -> bool:
@@ -98,7 +97,8 @@ def _case(value: object, position: int, journeys: Collection[str], fixtures: Map
         return DraftCase(string(item["id"], "id"), string(item["family"], "family"), cast(str, kind),
                           string(item["request"], "request"), cast(str, source), files, expected,
                           journey_of(item, kind in journeys), regression_of(item, source, kind not in PENDING_KINDS),
-                          proof=item.get("proof", {}), proof_origin=origin)
+                          proof=item.get("proof", {}), proof_origin=origin,
+                          human_review=string(item["human_review"], "human_review") if "human_review" in item else None)
     except CodedError as error:
         raise CodedError(error.code, f"case {name}: {error}") from None
     except ValueError as error:
@@ -332,7 +332,7 @@ def split_cases(cases: Sequence[DraftCase], seed: int, kind: str | None = "task"
         assigned[family] = rng.choice(SPLITS)
     return [IntakeCase(c.identifier, c.family, kind if scores(c) and c.journey is None and kind is not None else c.kind,
                        c.request, c.source, c.files, c.expected, c.journey, c.regression, proof=c.proof,
-                       proof_origin=c.proof_origin, split=assigned[c.family],
+                       proof_origin=c.proof_origin, human_review=c.human_review, split=assigned[c.family],
                        scored=scores(c) or (not c.pending and c.journey is not None and c.kind in also)) for c in cases]
 
 

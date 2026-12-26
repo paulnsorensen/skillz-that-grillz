@@ -120,7 +120,8 @@ def test_a_saturated_train_family_stops_with_cases_too_easy_and_makes_no_search_
         _ = _go(state, target, out, case_hash, calls)
     assert caught.value.code == "cases-too-easy"
     message = str(caught.value)
-    assert "(train) mean 1.00" in message and "(validation)" not in message and "new run directory" in message
+    assert "Passing families:" in message and "(train) mean 1.00" in message and "new run directory" in message
+    assert "Failing families:" in message and "(validation)" in message
     headroom = _headroom(out)
     assert headroom["verdict"] == "too-easy" and headroom["ceiling"] == 0.9
     train = {str(case["family"]) for case in _cases(out, "train")}
@@ -260,7 +261,8 @@ def test_a_resume_after_a_cut_headroom_pass_scores_only_the_cases_that_the_recor
 
 @pytest.mark.ac("autoimprove-authoring-headroom:AC-12")
 def test_a_resume_of_a_too_easy_run_returns_the_same_stop_with_no_session_and_no_model_call(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
+        capsys: pytest.CaptureFixture[str]) -> None:
     target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals)
     _saturate_train(state)
     with pytest.raises(CodedError) as first:
@@ -277,6 +279,7 @@ def test_a_resume_of_a_too_easy_run_returns_the_same_stop_with_no_session_and_no
         _ = run(target, out, MODEL, search=True, live=True, factory=factory)
     assert (again.value.code, str(again.value)) == (first.value.code, str(first.value))
     assert built == [] and len(state.search_log) == searched and state.invokes == 0
+    assert "no criterion is nominated" not in capsys.readouterr().err
 
 
 @pytest.mark.ac("autoimprove-authoring-headroom:AC-12")

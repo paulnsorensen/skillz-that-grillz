@@ -386,7 +386,7 @@ def test_a_resume_reopens_the_rebuilder_of_a_new_target_run(
     out = prepared(world, tmp_path, write_draft, approvals)
     session = open_session(out, Recorder())
     session.provider.close()
-    assert session.rebuilder is not None and session.rebuilder.capable is not None
+    assert isinstance(session.rebuilder, _wedge_targets.Rebuilder) and session.rebuilder.capable is not None
     recorder = Recorder()
     _ = evaluate(out, recorder, VALUE)
     assert "scripts/hello-cli.pyz" in recorder.seen[0].frozen

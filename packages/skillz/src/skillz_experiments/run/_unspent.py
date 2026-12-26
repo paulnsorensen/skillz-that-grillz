@@ -11,7 +11,7 @@ from skillz_experiments._cases import CodedError
 
 # The `search.stop_trigger` of each engine stop reason. Idle (no new evaluation for `skip_limit` iterations) is not a stall.
 ENGINE_TRIGGERS: Mapping[str, str] = {"metric-count": "metric-count", "call-share": "call-share", "stall": "stall",
-                                     "idle": "idle"}
+                                     "idle": "idle", "perfect-validated-winner": "perfect-validated-winner"}
 
 
 def budget_trigger(budget: Budget, timed_out: bool) -> str:

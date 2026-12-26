@@ -108,6 +108,62 @@ def test_scored_validation_tasks_prevent_nomination(
     assert result["covered_ids"] == []
 
 
+@pytest.mark.ac("gh-811:AC-6")
+def test_nomination_plan_needs_a_draft(tmp_path: Path, capsys: Capture) -> None:
+    assert main(["plan", "--target", str(tmp_path), "--nominate-on", "handoff"]) == 1
+    assert "--nominate-on needs --draft" in capsys.readouterr().err
+
+
+@pytest.mark.ac("gh-811:AC-6")
+@pytest.mark.parametrize(("target_id", "error"), [
+    ("validation-only", "--nominate-on needs the named required criterion in training"),
+    ("one", "--nominate-on needs the same required criterion in at least two validation families"),
+    ("handoff", None),
+])
+def test_plan_checks_the_nominated_criterion_before_measurement(
+    tmp_path: Path, make_target: Callable[..., Path], capsys: Capture, target_id: str, error: str | None,
+) -> None:
+    target = make_target(tmp_path)
+    task_and_journey(target)
+    out = tmp_path / "run"
+    out.mkdir(mode=0o700)
+    draft = out / DRAFT_NAME
+    cases = journeys("journey", "j", families=7)
+    write(draft, cases + tasks(6))
+    rows = cast(list[dict[str, str]], _preview(target, draft, capsys)["assignments"])
+    splits = {row["family"]: row["split"] for row in rows if row["kind"] == "journey"}
+    first = min(family for family, split in splits.items() if split == "validation")
+    for case in cases:
+        family = str(case["family"])
+        names = ["handoff"]
+        if splits[family] == "validation":
+            names.append("validation-only")
+        if splits[family] == "train" or family == first:
+            names.append("one")
+        case["expected"] = {"must": ["preserve the handoff"], "criteria": [
+            {"id": name, "text": f"THE agent SHALL check {name}.", "must": True} for name in names]}
+    write(draft, cases + tasks(6))
+    args = ["plan", "--target", str(target), "--draft", str(draft), *ARGS]
+    assert main([*args, "--nominate-on", target_id]) == (0 if error is None else 1)
+    planned = capsys.readouterr()
+    report = mapping(loads_untrusted(planned.out))
+    assert report["ok"] is (error is None)
+    if error is not None:
+        assert error in planned.out
+    else:
+        assert mapping(report["preview"])["estimate"] is not None
+
+    run = ["run", "--target", str(target), "--out", str(out), "--model", "offline", *ARGS]
+    if error is not None:
+        assert main([*run, "--search", "--nominate-on", target_id]) == 1
+        assert error in capsys.readouterr().err
+    assert main(run) == 1
+    measurement = capsys.readouterr()
+    assert mapping(loads_untrusted(measurement.err))["code"] == "cases-unapproved"
+    assert "case_hash" in mapping(loads_untrusted(measurement.out))
+    assert not (out / "run.json").exists()
+
+
 @pytest.mark.ac("gh-811:AC-4")
 def test_gaps_name_the_missing_side_and_stay_stable_across_runs(
     tmp_path: Path, make_target: Callable[..., Path], capsys: Capture,
@@ -159,11 +215,12 @@ def test_infeasible_design_reports_no_covered_ids(
 
 @pytest.mark.ac("gh-811:AC-3")
 def test_no_nomination_preview_for_task_only_or_plain_plans(
-    tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]], capsys: Capture,
+    tmp_path: Path, make_target: Callable[..., Path], capsys: Capture,
 ) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
-    _ = write_draft(out)
+    out.mkdir(mode=0o700)
     draft = out / DRAFT_NAME
+    write(draft, [case | {"human_review": "Synthetic reviewer checked the reference."} for case in tasks(6)])
     task_plan = plan_multi_pass(target, draft, capsys)
     assert "nomination" not in mapping(task_plan["preview"])
 

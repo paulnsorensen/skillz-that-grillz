@@ -129,11 +129,11 @@ def _gate_findings(target: Path, raw: object, journeys: Sequence[str], drafted: 
 
 def validate(target: Path, draft: Path | None = None, seed: int | None = None,
              kinds: Sequence[str] = (), edit: Edit | None = None, *, preview: bool = False,
-             repeats: int | None = None, planning_call_cap: int | None = None,
-             harness_config: Path | None = None, sandbox_seconds: int | None = None, multi_pass: bool = False) -> dict[str, object]:
+             repeats: int | None = None, planning_call_cap: int | None = None, multi_pass: bool = False,
+             harness_config: Path | None = None, sandbox_seconds: int | None = None, nominate_on: str | None = None) -> dict[str, object]:
     """Report eval problems and the projected split. Trusted gate probes can write files."""
-    if multi_pass and draft is None:
-        raise ValueError("plan --multi-pass needs --draft to review the cases for this run")
+    if draft is None and (multi_pass or nominate_on is not None):
+        raise ValueError("plan --multi-pass needs --draft to review the cases for this run" if multi_pass else "plan --nominate-on needs --draft to check criterion coverage")
     findings: list[Finding] = []
     source = "skill" if os.path.lexists(target / LOCATION) else "intake"
     document = None
@@ -253,8 +253,8 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             sizing_ready = False
             unavailable_reason = "configuration-invalid"
         try:
-            preview_data = plan(target, contract, planned if sizing_ready else None, edit=edit, repeats=repeats,
-                                planning_call_cap=planning_call_cap, options=options, kinds=evaluated, harness=roles, multi_pass=multi_pass)
+            preview_data = plan(target, contract, planned if sizing_ready else None, edit=edit, repeats=repeats, options=options,
+                                planning_call_cap=planning_call_cap, kinds=evaluated, harness=roles, multi_pass=multi_pass, nominate_on=nominate_on)
             if failure := preview_data.pop("_failure", None):
                 detail = cast(dict[str, str], failure)
                 findings.append(_finding(detail["code"], "error", detail.get("file", ""), detail["message"]))

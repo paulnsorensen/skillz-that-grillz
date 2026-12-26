@@ -86,6 +86,27 @@ def frozen_statistics(record: dict[str, object]) -> Statistics:
     return Statistics.parse(recorded)
 
 
+def implicit_token_policy(record: dict[str, object]) -> dict[str, object] | None:
+    """Read the approved policy, never infer it for a historical record."""
+    policy = mapping(record.get("estimate", {})).get("default_token_phase")
+    if not isinstance(policy, dict) or record.get("plan_mode") != "search":
+        return None
+    policy = cast(dict[str, object], policy)
+    return policy if policy.get("status") == "planned" else None
+
+
+def search_statistics(record: dict[str, object], statistics: Statistics) -> Statistics:
+    """Apply the saved search policy without changing the baseline or explicit thresholds."""
+    policy = implicit_token_policy(record)
+    if policy is None:
+        return statistics
+    resolved = Statistics.parse(statistics.data() | {
+        name: policy.get(name) for name in ("min_token_saving", "max_quality_loss")})
+    if resolved.min_token_saving is None or resolved.max_quality_loss is None:
+        raise Stop("run-record-tampered", "the recorded default token policy lacks thresholds; create a new run", {})
+    return resolved
+
+
 def _config_differs(field: str) -> CodedError:
     return CodedError("run-config-differs", f"{field} differs from the frozen record; resume with the first-run value or create a new run")
 

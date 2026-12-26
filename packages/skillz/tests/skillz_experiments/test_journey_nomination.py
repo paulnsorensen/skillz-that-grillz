@@ -16,9 +16,10 @@ from test_run_search import MODEL, Provider, Search
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, Journey, mapping
-from skillz_experiments._intake import DRAFT_NAME
+from skillz_experiments._intake import DRAFT_NAME, load_draft, split_cases
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, run
+from skillz_experiments._cli import main
+from skillz_experiments.run import DEFAULT_SEED, Stop, run
 from skillz_experiments.run._continuation import search_objective
 from skillz_experiments.run._nomination import check_baseline, check_nomination, nomination
 
@@ -90,7 +91,8 @@ def test_only_repeated_misses_count_and_the_target_is_fixed_at_approval() -> Non
 
 
 def _measured(tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
-              monkeypatch: pytest.MonkeyPatch, statistics: Mapping[str, float] | None = None) -> tuple[Path, Path, Search]:
+              monkeypatch: pytest.MonkeyPatch, statistics: Mapping[str, float] | None = None, *,
+              saturated: bool = False) -> tuple[Path, Path, Search]:
     """Measure a journey baseline whose seed misses the handoff on both repeats of each validation case."""
     target, out = make_target(tmp_path), tmp_path / "run"
     set_contract(target, kinds={"journey": journey_kind(JOURNEY_GATE, RUBRIC_B)})
@@ -104,6 +106,8 @@ def _measured(tmp_path: Path, make_target: Callable[..., Path], approvals: Calla
     def judged(provider: Provider, candidate: Candidate, case: Case, *, holdout: bool = False,
                checks: object = None) -> dict[str, object]:
         row = original(provider, candidate, case, holdout=holdout, checks=checks)
+        if saturated:
+            return row | judged_row(case, (4, 4, 4, 4))
         improved = "improved" in candidate.files["SKILL.md"] and case.split != "holdout"
         # One large repair and several small ones do not clear twice the standard error.
         base = 2 if first.setdefault(case.split, case.identifier) == case.identifier else 3
@@ -114,6 +118,24 @@ def _measured(tmp_path: Path, make_target: Callable[..., Path], approvals: Calla
     _ = run(target, out, MODEL, live=True, approve_cases=approved, approve_budget=calls, factory=state.factory,
             statistics=statistics)
     return target, out, state
+
+
+@pytest.mark.ac("gh-811:AC-7")
+@pytest.mark.usefixtures("host_login", "cheap_record_writes")
+def test_journey_search_without_nomination_warns_once(
+        tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    target, out, _ = _measured(tmp_path, make_target, approvals, monkeypatch)
+    warning = "no criterion is nominated; training and validation coverage is not checked"
+    assert warning not in capsys.readouterr().err
+    args = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--search"]
+    assert main(args) == 1
+    result = capsys.readouterr()
+    assert "budget-unapproved" in result.err
+    assert result.err.count(warning) == 1
+    assert main([*args, "--nominate-on", "handoff"]) == 1
+    nominated = capsys.readouterr()
+    assert "budget-unapproved" in nominated.err and warning not in nominated.err
 
 
 @pytest.mark.usefixtures("host_login", "cheap_record_writes")
@@ -161,3 +183,51 @@ def test_a_nomination_search_runs_on_a_seed_that_stops_a_plain_search_as_gain_un
     kept = mapping(record["best_validated"])
     assert kept["identity"] != record["seed_hash"]
     assert mapping(mapping(kept["comparison"])["nomination"])["selected"] is True
+
+@pytest.mark.ac("gh-811:AC-7")
+@pytest.mark.usefixtures("host_login", "cheap_record_writes")
+def test_saturated_journey_search_still_warns_once(
+        tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    target, out, state = _measured(tmp_path, make_target, approvals, monkeypatch, saturated=True)
+    warning = "no criterion is nominated; training and validation coverage is not checked"
+    assert warning not in capsys.readouterr().err
+    args = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--search"]
+    for flags in ([], ["--nominate-on", "handoff"]):
+        assert main([*args, *flags]) == 1
+        result = capsys.readouterr()
+        assert "cases-too-easy" in result.err
+        assert result.err.count(warning) == (0 if flags else 1)
+    assert state.proposals == 0
+
+
+@pytest.mark.ac("gh-811:AC-6")
+@pytest.mark.usefixtures("host_login", "cheap_record_writes")
+def test_prepared_baseline_refuses_validation_only_nomination_before_measurement(
+        tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]]) -> None:
+    target, out = make_target(tmp_path), tmp_path / "run"
+    set_contract(target, kinds={"journey": journey_kind(JOURNEY_GATE, RUBRIC_B)})
+    out.mkdir(mode=0o700)
+    draft = out / DRAFT_NAME
+    cases = [item | {"max_turns": 2, "expected": journey_expected()}
+             for item in journeys("journey", "j", families=14, size=1)]
+    write(draft, cases)
+    validation = {case.identifier for case in split_cases(load_draft(draft), DEFAULT_SEED, None, ("journey",))
+                  if case.split == "validation"}
+    expected = journey_expected()
+    checks = cast(list[dict[str, object]], expected["criteria"])
+    train_expected = expected | {"criteria": [check | {"id": "different"} if check["id"] == "handoff" else check
+                                               for check in checks]}
+    write(draft, [case if case["id"] in validation else case | {"expected": train_expected} for case in cases])
+    approved, calls = approvals(target, out)
+    state = Search(target)
+    with pytest.raises(Stop) as prepared:
+        _ = run(target, out, MODEL, approve_cases=approved, approve_budget=calls, factory=state.factory)
+    assert prepared.value.code == "live-required"
+    before = read(out / "run.json")
+    with pytest.raises(ValueError, match="training"):
+        _ = run(target, out, MODEL, live=True, search=True, nominate_on="handoff", factory=state.factory)
+    assert state.search_calls == state.invokes == state.holdout_calls == 0
+    assert read(out / "run.json") == before
+    _ = run(target, out, MODEL, live=True, factory=state.factory)
+    assert state.search_calls > 0

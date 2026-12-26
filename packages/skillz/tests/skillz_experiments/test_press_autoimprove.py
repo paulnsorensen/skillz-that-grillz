@@ -452,12 +452,13 @@ def test_holdout_ids_requests_and_expected_values_never_reach_search_or_reflecti
                    stalled: Callable[[], bool] | None = None, spent: Callable[[], bool] | None = None,
                    cheaper: Cheaper | None = None, phases: PhaseSwitch | None = None, validation_repeats: int = 1,
                    val_policy: str = "full", val_subset: tuple[int, ...] = (), journey_progress: bool = False,
-                   phase_progress: Callable[[], tuple[int, int]] | None = None) -> object:
+                   phase_progress: Callable[[], tuple[int, int]] | None = None,
+                   perfect_winner: Callable[[], bool] | None = None) -> object:
         seen["train"], seen["validation"] = list(train), list(validation)
         return search(seed, edit_mode, train, validation, evaluate, propose, metric_calls=metric_calls,
                       stalled=stalled, spent=spent, cheaper=cheaper, phases=phases,
                       validation_repeats=validation_repeats, val_policy=val_policy, val_subset=val_subset,
-                      phase_progress=phase_progress, journey_progress=journey_progress)
+                      phase_progress=phase_progress, journey_progress=journey_progress, perfect_winner=perfect_winner)
 
     monkeypatch.setattr(_session, "pareto_search", spy_search)
     spy = Spy()

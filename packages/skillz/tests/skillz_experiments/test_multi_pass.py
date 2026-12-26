@@ -5,6 +5,7 @@ import json
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -31,6 +32,12 @@ from test_search_objective import TOKENS
 pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
 Maker = Callable[..., Path]
 Drafter = Callable[..., list[str]]
+SYNTHETIC_SIGNOFF = {"human_review": "Synthetic reviewer checked the reference."}
+
+
+def _sign_synthetic_draft(draft: Path) -> None:
+    cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
+    write(draft, [case | SYNTHETIC_SIGNOFF for case in cases])
 
 
 def _preview(target: Path, out: Path, capture: Capture) -> dict[str, object]:
@@ -41,6 +48,7 @@ def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms
         tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: Capture) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
+    _sign_synthetic_draft(out / DRAFT_NAME)
     preview = _preview(target, out, capsys)
     review = str(preview["review_hash"])
     assert len(review) == 64
@@ -85,6 +93,7 @@ def test_review_prices_a_short_search_before_any_baseline(
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
     draft = out / DRAFT_NAME
+    _sign_synthetic_draft(draft)
     preview = mapping(_plan(target, draft, capsys, "--repeats", "12")["preview"])
     decision = mapping(preview["search"])
     assert decision["status"] == "search-underpowered"
@@ -123,6 +132,7 @@ def test_both_training_trials_decide_headroom_in_either_order(
         arm: str, repeat: int | None, session_fault: bool) -> None:
     target, out, state, _, _ = start(
         tmp_path, make_target, write_draft, approvals, regression=lambda case: session_fault and str(case["id"]).endswith("-0"))
+    _sign_synthetic_draft(out / DRAFT_NAME)
     with pytest.raises(Stop) as prepared:
         _ = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=False)
     assert prepared.value.code == "live-required"
@@ -180,6 +190,7 @@ def test_equal_means_do_not_mean_equal_trial_counts(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: Capture) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
+    _sign_synthetic_draft(out / DRAFT_NAME)
     state = Search(target)
     attempts: Counter[str] = Counter()
 
@@ -208,6 +219,7 @@ def test_reviewed_run_will_not_pay_twice_for_an_unresolved_attempt(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: Capture) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
+    _sign_synthetic_draft(out / DRAFT_NAME)
     state = Search(target)
     state.evaluate_fault = lambda number: RuntimeError("lost response") if number == 1 else None
     with pytest.raises(CodedError) as first:
@@ -232,6 +244,7 @@ def test_tokens_need_quality_and_usage_and_a_separate_budget(
         quality: float, usage: dict[str, int], step: str) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
+    _sign_synthetic_draft(out / DRAFT_NAME)
     state = Search(target)
     state.score_of = lambda _text, _split: quality
     state.extra = {"task_usage": usage, "usage": {"input_tokens": 500, "output_tokens": 50, "cached_input_tokens": 50}}
@@ -261,6 +274,31 @@ def test_tokens_need_quality_and_usage_and_a_separate_budget(
     assert state.invokes > 0 and state.holdout_calls == 0
 
 
+@pytest.mark.ac("gh-818:AC-4")
+def test_two_judged_zeroes_stop_token_search_without_provider_calls(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: Capture) -> None:
+    target, out = make_target(tmp_path), tmp_path / "run"
+    set_contract(target, kinds={"echo": {"grader": "judge", "rubric": "Grade the answer."}})
+    _ = write_draft(out)
+    _sign_synthetic_draft(out / DRAFT_NAME)
+    state = Search(target)
+    state.score_of = lambda _text, _split: 0.0
+    state.extra = {"scores": {"judge": 0}, "criteria": {"answer": {"level": 1}}, "task_usage": USAGE}
+    baseline = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
+    assert "human_review" not in (out / "cases.json").read_text()
+    assert state.search_calls == 12 and state.holdout_calls == state.invokes == 0
+    cases = mapping(baseline["cases"])
+    assert cases and all(mapping(row)["scores"] == [0, 0] for row in cases.values())
+    trials = mapping(mapping(baseline["passes"])["trials"])
+    assert trials.keys() == cases.keys() and all(pair == ["fail", "fail"] for pair in trials.values())
+
+    search = Search(target)
+    with pytest.raises(Stop) as stopped:
+        _ = run(target, out, MODEL, live=True, search=True, objective="tokens", factory=search.factory)
+    assert stopped.value.code == "tokens-not-ready"
+    assert search.search_calls == search.invokes == search.holdout_calls == 0
+
+
 def _receipt_proof(target: Path) -> dict[str, str]:
     script = ("import json, pathlib\n"
               "event = json.loads(pathlib.Path('trace/events.jsonl').read_text())\n"
@@ -282,14 +320,18 @@ def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
     proof = _receipt_proof(target)
     chain = journeys("journey", "j", families=6)
     draft = out / DRAFT_NAME
-    write(draft, tasks(6) + chain)
+    signed_tasks = [case | SYNTHETIC_SIGNOFF for case in tasks(6)]
+    write(draft, signed_tasks + chain)
     missing = _plan(target, draft, capsys, success=False)
     assert "case-proof-missing" in str(missing) and "review_hash" not in mapping(missing["preview"])
     task_only = mapping(_plan(target, draft, capsys, "--kind", "task")["preview"])
     assert task_only["control_cases"] == 0 and task_only["manual_cases"] == 12 and "review_hash" in task_only
     for case in chain:
         case["proof"] = proof
-    write(draft, tasks(6) + chain)
+    write(draft, signed_tasks + chain)
+    unsigned = _plan(target, draft, capsys, success=False)
+    assert "case-human-review-missing" in str(unsigned) and "review_hash" not in mapping(unsigned["preview"])
+    _sign_synthetic_draft(draft)
     preview = _preview(target, out, capsys)
     assert preview["control_cases"] == 12 and preview["manual_cases"] == 24
     state = Search(target)
@@ -327,6 +369,7 @@ def test_reviewed_history_distinguishes_a_failed_load_from_a_grader_fault(
         {"id": "plan", "text": "THE agent SHALL show a short plan.", "must": True}]}
     chain = [case | {"proof": proof, "expected": required} for case in journeys("journey", "j", families=6)]
     write(draft, tasks(6) + chain)
+    _sign_synthetic_draft(draft)
     state = Search(target)
     state.extra = outcome | {"score": 0.0}
     baseline = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
@@ -397,6 +440,7 @@ def test_review_checks_development_budget_before_search(tmp_path: Path, make_tar
         target, out = make_target(tmp_path), tmp_path / "run"
         _ = write_draft(out, families=families)
         draft = out / DRAFT_NAME
+        _sign_synthetic_draft(draft)
         args: tuple[str, ...] = ()
     else:
         target, draft = proof_target(tmp_path)
@@ -427,6 +471,7 @@ def test_review_sizes_development_without_the_holdout_journey(
     journey = journeys("journey", "j", families=1, size=1)[0] | {"family": "t2", "proof": proof}
     draft = tmp_path / DRAFT_NAME
     write(draft, tasks(75) + [journey])
+    _sign_synthetic_draft(draft)
     args = () if cap is None else ("--planning-call-cap", cap)
     report = _plan(target, draft, capsys, "--edit", "prose", *args, success=error is None)
     preview = mapping(report["preview"])

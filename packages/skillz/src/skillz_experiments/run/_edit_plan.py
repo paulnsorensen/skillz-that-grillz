@@ -15,6 +15,8 @@ from skillz_experiments._budget import ESTIMATE_SECONDS_PER_CALL, PROMPT_CHARS_P
 from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import CodedError
 from skillz_experiments._contract import Contract
+from skillz_experiments._new_cli import offload_sites
+from skillz_experiments.run._auto_cli import available
 from skillz_experiments.run._plan import editable_files
 from skillz_experiments.run._wedge_targets import TargetPlan, plan_targets
 from skillz_experiments.search import Edit
@@ -162,6 +164,7 @@ class FreeEdit:
     wedge: TargetPlan
     skeleton: Candidate
     seed: Candidate
+    auto_cli: bool = False
 
     @property
     def target_hash(self) -> str:
@@ -171,7 +174,7 @@ class FreeEdit:
 
 
 def plan_edit(target: Path, contract: Contract, edit: Edit | None, warnings: list[str] | None = None,
-              stage: list[str] | None = None, skeleton: Candidate | None = None) -> FreeEdit:
+              stage: list[str] | None = None, skeleton: Candidate | None = None, *, auto_cli: bool = False) -> FreeEdit:
     """Plan the edit mode and seed. `stage` receives the input of each step, so a caller can locate a failure.
 
     `skeleton` is the capture of `target` when the caller already holds it.
@@ -182,8 +185,19 @@ def plan_edit(target: Path, contract: Contract, edit: Edit | None, warnings: lis
     mode: Edit = edit or "prose+cli"
     steps.append("wedge")
     wedge = plan_targets(target, skeleton.files, contract, mode)
-    files = skeleton.files | wedge.sources | ({NEW_CLI: ""} if wedge.capable is not None else {})
+    files = skeleton.files | wedge.sources
     frozen = skeleton.frozen | wedge.frozen
     steps.append("contract")
+    setup = False
+    if auto_cli and mode == "prose+cli" and not wedge.targets and available(target):
+        with suppress(CodedError):
+            prose = editable_files(files, contract, "prose", frozen.keys(), wedge)
+            setup = bool(offload_sites(files, prose)) and reflection_excess(editable_chars(files, prose)) is None
+    if (setup and edit == "prose+cli") or wedge.capable is not None:
+        files[NEW_CLI] = ""
     mode, wedge, seed, _ = seed_or_prose(target, skeleton, contract, edit, mode, wedge, files, frozen, warnings)
-    return FreeEdit(mode, wedge, skeleton, seed)
+    if setup:
+        # Reserve the empty component in the seed identity without making it editable before search approval.
+        seed = Candidate(seed.files | {NEW_CLI: ""}, tuple(name for name in seed.editable if name != NEW_CLI),
+                         contract, frozen=seed.frozen)
+    return FreeEdit(mode, wedge, skeleton, seed, auto_cli=setup)

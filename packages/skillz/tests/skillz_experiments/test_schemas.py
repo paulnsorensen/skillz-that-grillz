@@ -160,6 +160,13 @@ def test_the_committed_schema_equals_the_schema_command_output(name: SchemaName,
     assert committed == printed == render(name), f"{FILES[name]} is stale; run: {regenerate_command(name)}"
 
 
+@pytest.mark.parametrize(("marker", "valid"), [("Synthetic sign-off", True), (" \t", False), (True, False)])
+def test_draft_signoff_must_be_nonblank_text(tmp_path: Path, marker: object, valid: bool) -> None:
+    document = [_with(DRAFT, human_review=marker)]
+    assert _schema_accepts("draft", document) is valid
+    assert _python_accepts("draft", document, tmp_path) is valid
+
+
 @pytest.mark.ac("gh-370:AC-13")
 def test_each_generated_object_takes_its_property_names_from_the_field_tuple_of_its_reader() -> None:
     def keys(node: object) -> set[str]:
