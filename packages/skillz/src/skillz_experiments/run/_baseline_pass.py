@@ -18,7 +18,7 @@ from skillz_experiments.run._state import RunState
 _SPLITS: tuple[Split, ...] = ("train", "validation", "holdout")
 
 
-def _slots(case: Case) -> tuple[tuple[str, int | None], tuple[str, int]]:
+def baseline_slots(case: Case) -> tuple[tuple[str, int | None], tuple[str, int]]:
     if case.split == "train":
         return ("search", None), ("baseline", 1)
     arm = "baseline" if case.split == "holdout" else "search"
@@ -49,7 +49,7 @@ def check_development(record: dict[str, object], contract: Contract, cases: Sequ
     visible = [case for case in cases if case.split != "holdout"]
     scored = _scored(record_outcomes(record), text_field(record, "seed_hash"))
     try:
-        measured = {case.identifier: [scored[arm, case.identifier, repeat] for arm, repeat in _slots(case)]
+        measured = {case.identifier: [scored[arm, case.identifier, repeat] for arm, repeat in baseline_slots(case)]
                     for case in visible}
     except KeyError:
         raise CodedError("run-record-tampered", "missing development observation") from None
@@ -72,11 +72,11 @@ def measure_baseline(state: RunState) -> dict[str, object]:
     cases = [case for split in _SPLITS if not reviewed or split != "holdout" for case in state.cases_for(split)]
     with state.lock:
         scored = _scored(state.outcomes, state.seed.identity)
-    score_seed_slots(state, [(case, arm, repeat) for case in cases for arm, repeat in _slots(case)
+    score_seed_slots(state, [(case, arm, repeat) for case in cases for arm, repeat in baseline_slots(case)
                              if (arm, case.identifier, repeat) not in scored])
     with state.lock:
         scored = _scored(state.outcomes, state.seed.identity)
-    measured = {case.identifier: [scored[key] for arm, repeat in _slots(case)
+    measured = {case.identifier: [scored[key] for arm, repeat in baseline_slots(case)
                                   if (key := (arm, case.identifier, repeat)) in scored] for case in cases}
     state.record["exposed"] = sorted(name for name, items in measured.items() if items)
     missing = sum(2 - len(items) for items in measured.values())

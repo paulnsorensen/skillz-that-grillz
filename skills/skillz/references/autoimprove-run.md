@@ -127,6 +127,32 @@ These counts describe training and validation only. They do not confirm an impro
 Search reuses one saved training result per case and both validation results. If the seed wins, no reviewed holdout runs.
 Otherwise both versions run on the reserved cases before replay. Never reuse exposed results as independent confirmation.
 
+### Compare two reviewed baselines privately
+
+Only use this offline comparison if you already have two separately approved development runs, before search or confirmation.
+Keep both original private run directories intact. Use the first authorized measurement of each version. Do not select a better retry.
+For each measurement, record its `seed_hash` from `run.json` privately with the intended version.
+Set `BASE_SEED` and `CANDIDATE_SEED` from those independent notes, not from the directories you are about to compare.
+If you cannot verify which skill ran, report **comparison unavailable**.
+
+Use the installed `RUNNER` from step 1 with Python 3.11 or newer. Set `BASE` and `CANDIDATE` to the two absolute directory paths.
+
+```bash
+PYTHONPATH="$RUNNER/site-packages" python3 -P -S -m skillz_experiments.run._compare_development \
+  "$BASE" "$CANDIDATE" --base-seed "$BASE_SEED" --candidate-seed "$CANDIDATE_SEED"
+```
+
+Keep the JSON local. The tool checks each development index against its run, frozen skill, contract and cases.
+It requires matching reviewed inputs, grader fingerprints, model, harness and settings. It does not run the grader or contact a provider.
+It rejects incompatible, duplicate or reserved observations with **comparison unavailable**. Never substitute a report, export or score history.
+
+- Match `key` to `development.json`. Read both slots: training uses search without a repeat and baseline repeat 1. Validation uses search repeats 0 and 1.
+- Read `loaded`, `helper_executed` and handoff `decision_counts` separately from graded `delivery`. False means not confirmed. Null means no evidence, not a skipped step or a success.
+- Count a fix or regression only for opposite known verdicts. Equal verdicts count as both passed or both failed. A missing observation counts once as missing. An unresolved pair counts once as unknown.
+- Read `pairs` separately for uncached task tokens and task latency in seconds. Each total uses only pairs with valid values on both sides. `delta` is candidate minus base. No pairs means unknown totals. Do not infer judge costs or dollars.
+
+This is development evidence only. It does not change `/skillz test` history checks or confirm an improvement.
+
 ## 4. Decide on search
 
 Before recommending search, review a complete example and a close failure for each required decision.

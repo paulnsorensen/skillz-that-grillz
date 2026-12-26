@@ -41,7 +41,7 @@ def objective_for(record: Mapping[str, object], review: Review | None, given: st
     return given
 
 
-def _grade(case: Case, item: dict[str, object], contract: Contract) -> str:
+def development_grade(case: Case, item: dict[str, object], contract: Contract) -> str:
     """All required checks must pass on the same attempt. A fault is not a behavioral failure."""
     if item.get("gate_fault") or item.get("status") not in (None, "gate-failed", "activation-rejected", "invalid-answer"):
         return "unknown"
@@ -71,7 +71,7 @@ def development_pass(contract: Contract, cases: Sequence[Case], measured: Mappin
     tokens: dict[str, list[int | None]] = {}
     for case in cases:
         pair = measured[case.identifier]
-        trials[case.identifier] = [_grade(case, item, contract) for item in pair]
+        trials[case.identifier] = [development_grade(case, item, contract) for item in pair]
         tokens[case.identifier] = [task_tokens(item) for item in pair]
     unknown = sorted(name for name, pair in trials.items() if "unknown" in pair)
     failed = sorted(name for name, pair in trials.items() if "fail" in pair)
