@@ -214,6 +214,14 @@ class Budget:
             self.calls += 1
             self.calls_by_role[role] = self.calls_by_role.get(role, 0) + 1
 
+    def cancel_unstarted(self, role: str) -> None:
+        """Undo one claim, never a snapshot that could erase another worker's claims."""
+        with self._lock:
+            self.calls_by_role[role] -= 1
+            if not self.calls_by_role[role]:
+                del self.calls_by_role[role]
+            self.calls -= 1
+
     @contextmanager
     def timed(self, role: str) -> Generator[None]:
         """Add the wall seconds of the body to `role`, or to `failed` when the body raises."""

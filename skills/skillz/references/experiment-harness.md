@@ -138,6 +138,12 @@ The runner places only the staged candidate under the workspace skill directory.
 The runner does not use `--restricted`. On Claude Code 2.1.289 and later, `--restricted` drops project skills, so the candidate never loads.
 `--setting-sources project` drops user settings, user skills, and plugins, and keeps the project skill.
 
+On Linux, a sandbox can create `/tmp/.git` between calls, even when your private `TMPDIR` is a subdirectory of `/tmp`.
+For temporary directories under `/tmp`, Skillz prefers a private directory under `/var/tmp` for each Claude workspace.
+It uses that location only if the directory and its parents protect the workspace from replacement by other users.
+It still checks the workspace ancestors for Git entries and Claude memory before it counts a model call.
+To choose another location, set `TMPDIR` outside `/tmp`.
+
 Before any model call, a free skill inventory runs. It sends Claude Code one `initialize` control request, which starts no model turn.
 The response lists every command. Claude Code marks its own commands with `builtin: true`.
 The runner turns off each other name except the candidate with `skillOverrides: off`, then asks again.
