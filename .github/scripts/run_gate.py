@@ -24,7 +24,7 @@ _cancelled = False
 PACKAGE_MODES = frozenset({"fromargs", "agent-session-analytics"})
 LIVE_FLAG = "SKILLZ_LIVE"
 SKIP_VARIABLE = "GATE_SKIP"
-# `skillz` mode only: run one group of each skillz lane, then one group of wedge tests.
+# In `skillz` mode when GATE_SHARD is set, run one group of each skillz lane, then one group of wedge tests.
 SHARD_VARIABLE = "GATE_SHARD"
 # The committed per-test durations that pytest-split balances the shards by (quality-ratchets ADR-004).
 DURATIONS_FILE = ROOT / "packages/skillz/.test_durations"

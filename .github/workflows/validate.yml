@@ -213,7 +213,10 @@ jobs:
 
       - name: Merge shard durations
         # The merged file replaces packages/skillz/.test_durations when the durations are refreshed.
-        run: python .github/scripts/merge_durations.py "$RUNNER_TEMP/durations" "$RUNNER_TEMP/test-durations/.test_durations"
+        run: >-
+          python .github/scripts/merge_durations.py
+          "$RUNNER_TEMP/durations" "$RUNNER_TEMP/test-durations/.test_durations"
+          "$RUNNER_TEMP/coverage" 8
 
       - name: Upload merged durations
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
