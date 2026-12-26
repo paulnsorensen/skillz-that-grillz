@@ -53,7 +53,7 @@ from skillz_experiments.harness._claude._events import (
 )
 from skillz_experiments.harness._claude._git import hide_placeholders
 from skillz_experiments.harness._claude._login import (check_ancestors, login_failed, preflight_leak, keychain_environment, ClaudeLogin,
-                                                        login_credential_kind)
+                                                        login_credential_kind, workspace_directory)
 from skillz_experiments.harness._claude._options import ClaudeOptions, resolve_read_roots
 from skillz_experiments.harness._claude._sandbox import (
     remove_tree,
@@ -71,7 +71,6 @@ from skillz_experiments.harness._claude._settings import declared_names, Invento
 
 
 TOOLS = "Bash,Read,Skill"
-
 
 NETWORK_PROBE = "loopback-dns-nonloopback-v3"
 
@@ -245,8 +244,11 @@ class ClaudeCode:
         return argv, self._environment(workspace)
 
     def _run(self, workspace: Path, prompt: str, schema: dict[str, object] | None,
-             expected: list[str], candidate: Candidate | None = None) -> tuple[int, str, list[dict[str, object]]]:
+             expected: list[str], candidate: Candidate | None = None, *, role: str = "preflight",
+             holdout: bool = False) -> tuple[int, str, list[dict[str, object]]]:
         command, environment = self._start(workspace, schema, expected, candidate)
+        self.budget.claim(holdout=holdout, role=role)
+        self.checkpoint()
         result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt)
         return result.returncode, result.stderr, parse_events(result.stdout)
 
@@ -291,7 +293,7 @@ class ClaudeCode:
         if self._inventory is not None:
             return self.late.merged(self._inventory)
         name = probe_name()
-        with tempfile.TemporaryDirectory(prefix="skillz-inventory-") as directory:
+        with workspace_directory("skillz-inventory-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             probe_skill(workspace, name)
             self._stage(workspace)
@@ -357,7 +359,7 @@ class ClaudeCode:
     def check_helper_sandbox(self) -> None:
         """Run the free helper checks: user memory and the helper sandbox probe. Neither makes a model call."""
         self._check_memory()
-        with tempfile.TemporaryDirectory(prefix="skillz-preflight-") as directory:
+        with workspace_directory("skillz-preflight-") as directory:
             workspace, sealed, _token = self._sealed(Path(directory))
             probe_sandbox(self, workspace, sealed)
 
@@ -396,7 +398,7 @@ class ClaudeCode:
         _ = self.inventory()
         if candidate is not None:
             self.check_name(candidate)
-        with tempfile.TemporaryDirectory(prefix="skillz-task-") as directory:
+        with workspace_directory("skillz-task-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             stage_task(workspace, candidate, case)
             paths: list[str] = []
@@ -407,12 +409,10 @@ class ClaudeCode:
                 paths.append(str(path.resolve()))
             prompt = with_capture_files(prompt, paths)
             expected = [] if candidate is None else [candidate.skill]
-            self.budget.claim(holdout=holdout, role=self.role)
-            self.checkpoint()
             started = time.monotonic()
             sent, names = safe_keys(schema or answer_schema())
             with self.budget.timed(self.role):
-                returncode, stderr, events = self._run(workspace, prompt, sent, expected, candidate)
+                returncode, stderr, events = self._run(workspace, prompt, sent, expected, candidate, role=self.role, holdout=holdout)
                 latency = time.monotonic() - started
                 builtin = self.late.adopt(events, expected, self.inventory(), self.declared).builtin
                 final, unloaded = self._verdict(events, bool(returncode), returncode, stderr, expected, builtin)
@@ -437,7 +437,7 @@ class ClaudeCode:
         builtin = self.inventory().builtin
         self.check_name(candidate)
         expected = [candidate.skill]
-        with tempfile.TemporaryDirectory(prefix="skillz-journey-") as directory:
+        with workspace_directory("skillz-journey-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             stage_task(workspace, candidate, case)
             command, environment = self._start(workspace, None, expected, candidate, stream=True)
@@ -515,7 +515,7 @@ class ClaudeCode:
 
     def check_candidate(self, candidate: Candidate) -> CheckResult:
         self.check_name(candidate)
-        with tempfile.TemporaryDirectory(prefix="skillz-contract-") as directory:
+        with workspace_directory("skillz-contract-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             rules = resolve(candidate.contract)
             root = workspace / ".agents/skills" / rules.skill

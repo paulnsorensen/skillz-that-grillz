@@ -10,7 +10,6 @@ import os
 import secrets
 import shutil
 import sys
-import tempfile
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from functools import partial
@@ -32,7 +31,7 @@ from skillz_experiments.harness._claude._events import (
     tool_transcript,
     write_failure,
 )
-from skillz_experiments.harness._claude._login import login_failed, preflight_leak
+from skillz_experiments.harness._claude._login import login_failed, preflight_leak, workspace_directory
 from skillz_experiments.harness._claude._pairs import tool_pairs
 from skillz_experiments.harness._claude._prompts import read_prompt, sandbox_prompt
 from skillz_experiments.harness._claude._sandbox import (
@@ -152,7 +151,7 @@ class Preflight:
         if not Path(HOST_FILE).is_file():
             raise CodedError("host-not-ready", f"the Read-tool probe needs the host file {HOST_FILE}, and this host has "
                              + "none; no model call ran")
-        with tempfile.TemporaryDirectory(prefix="skillz-preflight-") as directory:
+        with workspace_directory("skillz-preflight-") as directory:
             attempt = self._attempt(Path(directory))
         try:
             self._verify(attempt)
@@ -209,11 +208,8 @@ class Preflight:
                         probing, socket_path, abstract, reached, socket_open, calls)
 
     def _call(self, workspace: Path, check: str, tool: str, prompt: str, name: str) -> _Call:
-        """Claim one preflight call from the budget, then run it. Each call is a separate live model call."""
-        claude = self.claude
-        claude.budget.claim(role="preflight")
-        claude.checkpoint()
-        returncode, stderr, events = claude._run(workspace, prompt, None, [name])  # pyright: ignore[reportPrivateUsage]
+        """Each probe starts a separate model call after the workspace check."""
+        returncode, stderr, events = self.claude._run(workspace, prompt, None, [name])  # pyright: ignore[reportPrivateUsage]
         return _Call(check, tool, returncode, stderr, events)
 
     def _verify(self, attempt: _Attempt) -> None:

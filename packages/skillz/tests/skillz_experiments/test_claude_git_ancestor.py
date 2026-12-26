@@ -6,14 +6,18 @@ runner puts every workspace under the temporary directory, so a shared `/tmp/.gi
 """
 from __future__ import annotations
 
+import json
+import sys
 import tempfile
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from in_process_claude import in_process_claude
 from skillz_experiments._budget import Budget
 from skillz_experiments._cases import CodedError
+from skillz_experiments.harness._claude import _login
 from skillz_experiments.harness._claude._login import check_ancestors
 from skillz_experiments.harness._claude._transport import ClaudeCode
 
@@ -65,3 +69,80 @@ def test_a_git_entry_in_the_workspace_itself_or_none_above_it_passes(tmp_path: P
     with pytest.raises(CodedError, match=str(tmp_path / ".git")) as caught:
         check_ancestors(workspace)
     assert caught.value.code == "preflight-leak"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux shared temporary directory")
+def test_claude_stays_outside_shared_tmp_even_when_git_appears_after_inventory(
+        tmp_path: Path, sandbox_passes: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    del sandbox_passes
+    shared = tmp_path / "shared"
+    scratch = shared / "private"
+    scratch.mkdir(parents=True)
+    alternate = tmp_path / "alternate"
+    alternate.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    monkeypatch.setattr(_login, "SHARED_TMP", shared)
+    monkeypatch.setattr(_login, "ALTERNATE_TMP", alternate)
+    executable = in_process_claude(tmp_path)
+    budget = Budget(10, 120, 0)
+    transport = ClaudeCode("m", budget, lambda: None, executable)
+    try:
+        _ = transport.inventory()
+        (shared / ".git").mkdir()
+        assert transport.preflight()["isolation"] == "passed"
+        _ = transport.invoke("hello")
+    finally:
+        transport.close()
+    assert budget.calls_by_role == {"preflight": 2, "task": 1}
+    for name in ("claude.inventory.log", "claude.log"):
+        for line in executable.with_name(name).read_text().splitlines():
+            assert Path(cast(str, json.loads(line)["cwd"])).is_relative_to(alternate)
+    assert not list(alternate.iterdir()) and not list((shared / ".git").iterdir())
+    assert Path(tempfile.gettempdir()) == scratch
+
+
+@pytest.mark.parametrize("operation", ["preflight", "task"])
+def test_git_appearing_after_inventory_does_not_spend_a_call(
+        tmp_path: Path, sandbox_passes: None, operation: str) -> None:
+    del sandbox_passes
+    executable = in_process_claude(tmp_path)
+    budget = Budget(10, 120, 0)
+    transport = ClaudeCode("m", budget, lambda: None, executable)
+    try:
+        _ = transport.inventory()
+        (Path(tempfile.gettempdir()) / ".git").mkdir()
+        with pytest.raises(CodedError, match=r"\.git") as caught:
+            _ = transport.preflight() if operation == "preflight" else transport.invoke("hello")
+    finally:
+        transport.close()
+    assert caught.value.code == "preflight-leak"
+    assert budget.calls == 0 and not executable.with_name("claude.log").exists()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux shared temporary directory")
+@pytest.mark.parametrize("obstacle", ["missing", "memory", "both", "private"])
+def test_an_unusable_alternate_never_relaxes_isolation(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, obstacle: str) -> None:
+    scratch = Path(tempfile.gettempdir())
+    alternate = tmp_path / "alternate"
+    monkeypatch.setattr(_login, "SHARED_TMP", tmp_path)
+    monkeypatch.setattr(_login, "ALTERNATE_TMP", alternate)
+    if obstacle != "missing":
+        alternate.mkdir()
+    if obstacle == "private":
+        (scratch / ".git").touch()
+    elif obstacle in ("memory", "both"):
+        (alternate / "CLAUDE.md").touch()
+    if obstacle == "both":
+        (tmp_path / ".git").mkdir()
+    transport = ClaudeCode("m", Budget(10, 120, 0), lambda: None, in_process_claude(tmp_path))
+    try:
+        if obstacle in ("both", "private"):
+            with pytest.raises(CodedError, match=r"\.git"):
+                _ = transport.inventory()
+        else:
+            _ = transport.inventory()
+            log = tmp_path / "bin" / "claude.inventory.log"
+            assert Path(cast(str, json.loads(log.read_text())["cwd"])).is_relative_to(scratch)
+    finally:
+        transport.close()
