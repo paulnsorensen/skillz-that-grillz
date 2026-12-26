@@ -115,7 +115,8 @@ def resolve_read_roots(roots: tuple[str, ...], out: Path | None) -> tuple[str, .
 
     Each root must exist, must not be a symlink, and must be quotable in the seatbelt profile.
     A root must not equal, hold, or sit inside the Claude config directory, the temporary directory, or the run directory.
-    The temporary directory holds the workspaces and the login link.
+    The temporary directory holds the login link and most workspaces. Linux Claude workspaces can be in `/var/tmp`
+    instead (`workspace_directory`), which `SOCKET_DENY` covers.
     A root must not equal or hold the home directory.
     A root must not equal, hold, or sit inside a runtime path (`RUNTIME_DENY`, `$XDG_RUNTIME_DIR`) or a home credential path (`HOME_DENY`).
     A root must not be or hold a socket entry. The check walks the tree without following links.
