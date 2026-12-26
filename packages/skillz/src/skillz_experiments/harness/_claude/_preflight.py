@@ -1,8 +1,4 @@
-"""The live preflight of Claude Code: two model calls check Bash reads, writes, network, and the Read tool.
-
-`Preflight` is a thin friend of one `ClaudeCode` instance. It calls the private members `_run`, `_sealed`,
-and `_check_memory`, and the public `late` and `inventory`.
-"""
+"""The live preflight of Claude Code: two model calls check Bash reads, writes, network, and the Read tool."""
 # pyright: reportImportCycles=false
 from __future__ import annotations
 
@@ -10,7 +6,6 @@ import os
 import secrets
 import shutil
 import sys
-import tempfile
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from functools import partial
@@ -32,7 +27,7 @@ from skillz_experiments.harness._claude._events import (
     tool_transcript,
     write_failure,
 )
-from skillz_experiments.harness._claude._login import login_failed, preflight_leak
+from skillz_experiments.harness._claude._login import check_ancestors, login_failed, preflight_leak, workspace_directory
 from skillz_experiments.harness._claude._pairs import tool_pairs
 from skillz_experiments.harness._claude._prompts import read_prompt, sandbox_prompt
 from skillz_experiments.harness._claude._sandbox import (
@@ -137,8 +132,10 @@ def probe_sandbox(claude: ClaudeCode, workspace: Path, sealed: Path) -> None:
 
 @final
 class Preflight:
-    def __init__(self, claude: ClaudeCode) -> None:
+    def __init__(self, claude: ClaudeCode,
+                 run_probe: Callable[[Path, str, None, list[str]], tuple[int, str, list[dict[str, object]]]]) -> None:
         self.claude = claude
+        self.run_probe = run_probe
         # The order decides which reason wins when several fire. The first check that returns an error stops the run.
         # A confirmed leak in either call wins over a call that made no tool call.
         self.checks: tuple[Callable[[_Attempt], CodedError | None], ...] = (
@@ -152,7 +149,7 @@ class Preflight:
         if not Path(HOST_FILE).is_file():
             raise CodedError("host-not-ready", f"the Read-tool probe needs the host file {HOST_FILE}, and this host has "
                              + "none; no model call ran")
-        with tempfile.TemporaryDirectory(prefix="skillz-preflight-") as directory:
+        with workspace_directory("skillz-preflight-") as directory:
             attempt = self._attempt(Path(directory))
         try:
             self._verify(attempt)
@@ -208,12 +205,24 @@ class Preflight:
         return _Attempt(name, sealed, token, control, control_file, protected, wrote, controlled, port, network_token,
                         probing, socket_path, abstract, reached, socket_open, calls)
 
+    @staticmethod
+    def claim(claude: ClaudeCode, workspace: Path, role: str, *, holdout: bool = False) -> None:
+        """Recheck the staged workspace after waiting for the checkpoint lock and disk write."""
+        claude.budget.claim(holdout=holdout, role=role)
+        try:
+            claude.checkpoint()
+            check_ancestors(workspace)
+        except Exception as error:
+            claude.budget.cancel_unstarted(role)
+            try:
+                claude.checkpoint()
+            except Exception as rollback:
+                error.add_note(f"Could not save the corrected call count ({type(rollback).__name__}).")
+            raise
+
     def _call(self, workspace: Path, check: str, tool: str, prompt: str, name: str) -> _Call:
-        """Claim one preflight call from the budget, then run it. Each call is a separate live model call."""
-        claude = self.claude
-        claude.budget.claim(role="preflight")
-        claude.checkpoint()
-        returncode, stderr, events = claude._run(workspace, prompt, None, [name])  # pyright: ignore[reportPrivateUsage]
+        """Each probe starts a separate model call after the workspace check."""
+        returncode, stderr, events = self.run_probe(workspace, prompt, None, [name])
         return _Call(check, tool, returncode, stderr, events)
 
     def _verify(self, attempt: _Attempt) -> None:

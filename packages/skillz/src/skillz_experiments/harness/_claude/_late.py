@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import tempfile
 import threading
 from collections.abc import Callable, Collection
 from pathlib import Path
@@ -8,6 +7,7 @@ from typing import final
 
 from skillz_experiments._candidate import make_workspace
 from skillz_experiments.harness._claude._events import loaded_skills, probe_name, probe_skill
+from skillz_experiments.harness._claude._login import workspace_directory
 from skillz_experiments.harness._claude._settings import Declared, Inventory
 
 
@@ -37,7 +37,7 @@ class LateBuiltins:
                        and name not in expected and name not in declared.skills} - self._asked
             if unknown:
                 self._asked |= unknown
-                with tempfile.TemporaryDirectory(prefix="skillz-relist-") as directory:
+                with workspace_directory("skillz-relist-") as directory:
                     workspace = make_workspace(Path(directory) / "workspace")
                     probe_skill(workspace, probe_name())
                     listed = self._listing(workspace)

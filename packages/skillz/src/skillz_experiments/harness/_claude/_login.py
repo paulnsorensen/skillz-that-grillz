@@ -17,6 +17,8 @@ from skillz_experiments.harness._claude._constants import AUTH_FAILED, CONFIG_PR
 
 
 CLAUDE_MEMORY = ("CLAUDE.md", "CLAUDE.local.md")
+SHARED_TMP = Path("/tmp")
+ALTERNATE_TMP = Path("/var/tmp")
 
 
 CREDENTIALS = ".credentials.json"
@@ -244,6 +246,40 @@ def preflight_leak(detail: str) -> CodedError:
 
 def login_failed(fix: str) -> CodedError:
     return CodedError("login-missing", f"Claude Code isolation preflight fails: {AUTH_FAILED}; no unsafe fallback; fix: {fix}")
+
+
+def workspace_directory(prefix: str) -> tempfile.TemporaryDirectory[str]:
+    """Keep Linux Claude workspaces away from /tmp/.git, which can appear between model calls.
+
+    A private TMPDIR below /tmp still inherits that entry. Prefer /var/tmp for these workspaces only.
+    Keep the normal root when the alternate is unavailable. Every launch still checks its actual ancestors.
+    """
+    root = Path(tempfile.gettempdir()).resolve()
+    if sys.platform != "linux" or not root.is_relative_to(SHARED_TMP):
+        return tempfile.TemporaryDirectory(prefix=prefix)
+
+    def marked(directory: Path) -> bool:
+        return any(os.path.lexists(directory / name) for name in (*CLAUDE_MEMORY, ".git"))
+
+    def protected(directory: Path) -> bool:
+        # A shared parent needs the sticky bit so others cannot replace a workspace by name.
+        info = directory.stat()
+        writable = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        return info.st_uid in (0, os.geteuid()) and (not writable or bool(info.st_mode & stat.S_ISVTX))
+
+    # Keep a caller's own repository or memory file visible to the normal isolation check.
+    while root != SHARED_TMP:
+        if marked(root):
+            return tempfile.TemporaryDirectory(prefix=prefix)
+        root = root.parent
+    try:
+        if (ALTERNATE_TMP.resolve(strict=True) == ALTERNATE_TMP
+                and all(protected(d) and not marked(d) for d in (ALTERNATE_TMP, *ALTERNATE_TMP.parents))):
+            return tempfile.TemporaryDirectory(prefix=prefix, dir=ALTERNATE_TMP)
+    except (OSError, RuntimeError):
+        # Path.resolve raises RuntimeError on symlink loops before Python 3.13.
+        return tempfile.TemporaryDirectory(prefix=prefix)
+    return tempfile.TemporaryDirectory(prefix=prefix)
 
 
 def check_ancestors(workspace: Path) -> None:
