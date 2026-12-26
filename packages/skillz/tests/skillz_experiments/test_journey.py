@@ -5,6 +5,7 @@ from skillz_experiments.evaluation import CheckMemo
 import json
 import shutil
 import stat
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
@@ -12,12 +13,13 @@ from typing import cast
 import pytest
 from typing_extensions import override
 
+from skillz_experiments import _runtime
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, load_cases
 from skillz_experiments._contract import Contract, parse
 from skillz_experiments.evaluation._evaluator import SIMULATOR_SCHEMA, Conversant, Reply, Transcript, task_tokens
 from skillz_experiments.harness import Configuration, Harness
-from skillz_experiments.harness._claude import ClaudeCode
+from skillz_experiments.harness._claude import _login, ClaudeCode
 from skillz_experiments.harness._roles import Role
 from skillz_experiments._budget import Budget
 from fake_provider import FakeProvider
@@ -164,6 +166,40 @@ def test_turn_inventory_changed_in_a_later_init_event_stops_with_isolation_faile
     with pytest.raises(CodedError) as caught:
         _ = run(tmp_path, "journey-init-changes", 5, [Reply("again", False), Reply("again", False)])
     assert caught.value.code == "isolation-failed" and "turn 2" in str(caught.value)
+
+
+@pytest.mark.parametrize("moment", ["between turns", "slot wait"])
+def test_git_appearing_after_turn_1_stops_the_journey_and_counts_only_the_sent_turn(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moment: str) -> None:
+    monkeypatch.setattr(_login, "SHARED_TMP", tmp_path / "other")  # The marker must affect the staged workspace.
+    marker = Path(tempfile.gettempdir()) / ".git"
+    executable = fake_claude(tmp_path)
+    case, candidate = journey_case(tmp_path, contract(), 3)
+    session = harness(tmp_path, executable)
+    slots = _runtime.CallSlots(1)
+    acquire = slots.acquire
+
+    def contended(timeout: float) -> bool:
+        marker.mkdir()  # Another sandbox creates the entry while turn 2 waits for its slot.
+        return acquire(timeout)
+
+    def simulate(_transcript: Transcript) -> Reply:
+        if moment == "slot wait":
+            monkeypatch.setattr(slots, "acquire", contended)
+        else:
+            marker.mkdir()
+        return Reply("again", False)
+
+    try:
+        task = cast(ClaudeCode, session.transports["task"])
+        monkeypatch.setattr(_runtime, "_CHILDREN", slots)
+        with pytest.raises(CodedError, match=r"\.git") as caught:
+            _ = task.converse("go", candidate, case, False, simulate)
+    finally:
+        session.close()
+    assert caught.value.code == "preflight-leak"
+    assert received(executable) == ["go"]
+    assert task.budget.calls_by_role == {"task": 1}
 
 
 class Judge(FakeProvider):
