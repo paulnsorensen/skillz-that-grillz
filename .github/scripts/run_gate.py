@@ -24,7 +24,7 @@ _cancelled = False
 PACKAGE_MODES = frozenset({"fromargs", "agent-session-analytics"})
 LIVE_FLAG = "SKILLZ_LIVE"
 SKIP_VARIABLE = "GATE_SKIP"
-# `skillz` mode only: run one pytest-split group of each skillz lane.
+# In `skillz` mode when GATE_SHARD is set, run one group of each skillz lane, then one group of wedge tests.
 SHARD_VARIABLE = "GATE_SHARD"
 # The committed per-test durations that pytest-split balances the shards by (quality-ratchets ADR-004).
 DURATIONS_FILE = ROOT / "packages/skillz/.test_durations"
@@ -93,18 +93,20 @@ def parse_shard(value: str) -> tuple[int, int]:
     raise ValueError(f"{SHARD_VARIABLE} must be <index>/<count> with 1 <= index <= count: {value!r}")
 
 
-def split_arguments(index: int, count: int, durations: Path) -> list[str]:
-    """Return the pytest-split arguments that run group `index` of `count` and store its durations to `durations`.
+def split_arguments(index: int, count: int, durations: Path | None = None) -> list[str]:
+    """Run group `index` of `count`. Only the skillz lanes read and store durations.
 
     pytest-split reads the split data from the file that it then writes. `--clean-durations` makes it write
     only the tests of this run, so the stored file holds this shard's durations alone.
     """
-    return ["--splits", str(count), "--group", str(index), "--splitting-algorithm", "least_duration",
-            "--durations-path", str(durations), "--store-durations", "--clean-durations"]
+    group = ["--splits", str(count), "--group", str(index), "--splitting-algorithm", "least_duration"]
+    if durations is None:
+        return group
+    return group + ["--durations-path", str(durations), "--store-durations", "--clean-durations"]
 
 
-def _sharded(jobs: list[Job], shard: str, directory: Path) -> list[Job]:
-    """Run one group of each lane; each lane stores its durations to `<directory>/<lane>.<i>of<n>.json`.
+def _sharded(jobs: list[Job], shard: tuple[int, int], directory: Path) -> list[Job]:
+    """Run one group of each skillz lane and store its durations to `<directory>/<lane>.<i>of<n>.json`.
 
     Each lane starts from a copy of the committed durations file, so the split reads the committed data.
     Each lane also writes a JUnit report to `<lane>.<i>of<n>.xml`: its `tests` count is the count of tests that
@@ -112,7 +114,7 @@ def _sharded(jobs: list[Job], shard: str, directory: Path) -> list[Job]:
     Remove the files of an earlier run first: a retry that skips a lane must not leave that lane's stale copy,
     because the merge rejects a test id that two files hold.
     """
-    index, count = parse_shard(shard)
+    index, count = shard
     directory.mkdir(parents=True, exist_ok=True)
     for stale in [*directory.glob("*.json"), *directory.glob("*.xml")]:
         stale.unlink()
@@ -538,11 +540,10 @@ def main(argv: list[str] | None = None) -> int:
         slots = _host_slots()
         _ = _step_seconds()
         skip = _skipped()
-        shard = os.environ.get(SHARD_VARIABLE, "")
-        if shard and args[0] != "skillz":
+        value = os.environ.get(SHARD_VARIABLE, "")
+        if value and args[0] != "skillz":
             raise ValueError(f"{SHARD_VARIABLE} applies only to `run_gate.py skillz`")
-        if shard:
-            _ = parse_shard(shard)
+        shard = parse_shard(value) if value else None
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -570,9 +571,8 @@ def main(argv: list[str] | None = None) -> int:
                 if args[0] in {"test", "skillz"}:
                     # These modes write the lane data but do not check it: CI's coverage job combines the shards.
                     data_dir = coverage_dir(temp_root)
-                    jobs = _test_jobs(test_workers, temp_root, data_dir, unit)
-                    if args[0] == "skillz":
-                        jobs = [job for job in jobs if job[0] in SKILLZ_LANES]
+                    all_jobs = _test_jobs(test_workers, temp_root, data_dir, unit)
+                    jobs = [job for job in all_jobs if job[0] in SKILLZ_LANES] if args[0] == "skillz" else all_jobs
                     jobs = _without(jobs, skip)
                     if shard:
                         # The shard durations sit below the coverage directory, apart from the lane data.
@@ -580,7 +580,12 @@ def main(argv: list[str] | None = None) -> int:
                     if not _prepare():
                         return 1
                     with host_slot(slots):
-                        return 0 if run_jobs(jobs, workers) else 1
+                        passed = run_jobs(jobs, workers)
+                        # Keep wedge off the CPUs while the skillz lanes record test times.
+                        if shard and "wedge-pytest" not in skip:
+                            wedge = dict(all_jobs)["wedge-pytest"] + split_arguments(*shard)
+                            passed = run_step("wedge-pytest", wedge) and passed
+                        return 0 if passed else 1
                 return run_gate(args[0], workers, test_workers, temp_root, skip, slots, unit)
             except KeyboardInterrupt:
                 _stop_children()
