@@ -243,4 +243,3 @@ def test_a_run_with_no_steps_fails_every_kind_of_check() -> None:
     assert options.keys() == KINDS.keys()
     checks = parse_checks([{"name": kind, kind: value} for kind, value in options.items()])
     assert [verdict.passed for _, verdict in decide(Run(BEFORE, BEFORE, []), checks)] == [False] * len(KINDS)
-
