@@ -81,6 +81,7 @@ def test_codex_converse_keeps_one_thread_and_workspace_for_two_turns(
     assert cast(dict[str, object], result["answer"])["load_marker"] == candidate.identity
     assert any(event.get("type") == "item.completed" for event in cast(list[dict[str, object]], result["events"]))
     assert any(event.get("method") == "thread/started" for event in cast(list[dict[str, object]], result["raw_events"]))
+    assert result["unread_files"] == {}
 
 
 @pytest.mark.usefixtures("host_login")

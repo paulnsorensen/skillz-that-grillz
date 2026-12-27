@@ -4,12 +4,12 @@ import base64
 import hashlib
 import json
 import re
-import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from collections.abc import Mapping
 from typing import Literal, cast, get_args
 
+from skillz_experiments._checks import NAME, Check, hidden_character, parse_checks
 Split = Literal["train", "validation", "holdout"]
 Kind = str
 Visibility = Literal["public", "private"]
@@ -173,15 +173,18 @@ class Journey:
     brief: str
     max_turns: int = 8
     requirements: tuple[str, ...] = ()
+    checks: tuple[Check, ...] = ()
 
     def data(self) -> dict[str, object]:
         item: dict[str, object] = {"brief": self.brief, "max_turns": self.max_turns}
         if self.requirements:
             item["requirements"] = list(self.requirements)
+        if self.checks:
+            item["checks"] = [check.data() for check in self.checks]
         return item
 
 
-JOURNEY_FIELDS = {"brief", "max_turns", "requirements"}
+JOURNEY_FIELDS = {"brief", "max_turns", "requirements", "checks"}
 JOURNEY_EXPECTED_FIELDS = {
     "must": "each item is an observable that the transcript must show",
     "must_not": "each item is an observable that the transcript must not show",
@@ -192,14 +195,13 @@ JOURNEY_EXPECTED_FIELDS = {
 }
 CRITERIA_DRAFTING = "skills/skillz/references/criteria-drafting.md"
 CRITERION_FIELDS = {"id", "text", "must", "from"}
-CRITERION_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+CRITERION_ID = NAME
 _EARS = re.compile(r"(?:(?P<trigger>WHEN|WHILE|IF|WHERE)\s+\S.*?\s+)?THE\s+\S.*?\s+SHALL\s+\S.*", re.S)
 _EARS_WORDS = re.compile(r"\b(?:WHEN|WHILE|IF|WHERE|THE|SHALL)\b")
 _QUOTED = re.compile(r"`[^`]*`|\"[^\"]*\"")
 CRITERION_TEXT_LIMIT = 1000
 # A judge level below this is an unmet criterion. Level 4 is `fully met`.
 MET_LEVEL = 4
-_HIDDEN = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 
 
 @dataclass(frozen=True)
@@ -220,17 +222,6 @@ def _ears(text: str) -> bool:
     plain = _QUOTED.sub('""', text).strip()
     match = _EARS.fullmatch(plain)
     return match is not None and _EARS_WORDS.findall(plain) == ([match["trigger"]] if match["trigger"] else []) + ["THE", "SHALL"]
-
-
-def _hidden(value: str) -> str | None:
-    """Return the first hidden character of `value` as `U+XXXX at position N`, or None.
-
-    A value that passes cannot add a line to a prompt or the approval question, or reorder the text that a reader sees.
-    """
-    for position, character in enumerate(value):
-        if unicodedata.category(character) in _HIDDEN:
-            return f"U+{ord(character):04X} at position {position}"
-    return None
 
 
 def case_criteria(value: object, case_id: object) -> tuple[Criterion, ...]:
@@ -256,7 +247,7 @@ def case_criteria(value: object, case_id: object) -> tuple[Criterion, ...]:
         text = item["text"]
         if isinstance(text, str) and len(text) > CRITERION_TEXT_LIMIT:
             raise CodedError(code, f"{where}: text must be at most {CRITERION_TEXT_LIMIT} characters")
-        if isinstance(text, str) and (hidden := _hidden(text)):
+        if isinstance(text, str) and (hidden := hidden_character(text)):
             raise CodedError(code, f"{where}: text must be one EARS statement on one line, and holds a control, format, "
                              + f"surrogate, or line-separator character: {hidden}")
         if not isinstance(text, str) or not _ears(text):
@@ -267,7 +258,7 @@ def case_criteria(value: object, case_id: object) -> tuple[Criterion, ...]:
         source = item.get("from")
         if type(must) is not bool:
             raise CodedError(code, f"{where}: must must be true or false")
-        if isinstance(source, str) and (hidden := _hidden(source)):
+        if isinstance(source, str) and (hidden := hidden_character(source)):
             raise CodedError(code, f"{where}: from must be one line of text, and holds a control, format, surrogate, "
                              + f"or line-separator character: {hidden}")
         if source is not None and (not isinstance(source, str) or not source.strip() or len(source) > CRITERION_TEXT_LIMIT):
@@ -333,7 +324,11 @@ def journey_of(item: dict[str, object], journey: bool) -> Journey | None:
     names = [string(entry, "requirement") for entry in cast(list[object], requirements)]
     if len(set(names)) != len(names):
         raise ValueError("requirements must be unique")
-    return Journey(brief, turns, tuple(names))
+    try:
+        checks = parse_checks(item.get("checks", []))
+    except ValueError as error:
+        raise CodedError("journey-checks-invalid", f"journey case {item.get('id')!r}: {error}") from None
+    return Journey(brief, turns, tuple(names), checks)
 
 
 @dataclass(frozen=True)

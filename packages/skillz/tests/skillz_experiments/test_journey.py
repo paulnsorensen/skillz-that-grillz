@@ -112,6 +112,7 @@ def test_converse_stream_loop_stops_on_done_and_max_turns(
     events = cast(list[dict[str, object]], result["raw_events"])
     assert sum(event.get("type") == "result" for event in events) == turns
     assert sum(event.get("type") == "system" for event in events) == turns
+    assert result["unread_files"] == {}
 
 
 @pytest.mark.ac("gh-319:AC-3")

@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, cast
 
 from skillz_experiments._cases import JOURNEY_EXPECTED_FIELDS, CodedError, digest, mapping, relative, string
+from skillz_experiments._checks import Check, parse_checks
 from skillz_experiments._gate_files import expand_gates
 from skillz_experiments.gate import Statistics
 
@@ -28,7 +29,7 @@ _TOOL = re.compile(TOOL_PATTERN)
 HARNESS_PHRASE_PATTERN = r"\w[\s\S]*\s[\s\S]*\w"
 _HARNESS_PHRASE = re.compile(HARNESS_PHRASE_PATTERN, re.ASCII)
 CONTRACT_FIELDS = ("schema_version", "status", "skill", "invocation", "kinds", "helper", "editable", "surface", "statistics", "harness_phrases")
-GRADER_FIELDS = ("grader", "argv", "gate", "rubric", "capture")
+GRADER_FIELDS = ("grader", "argv", "gate", "checks", "rubric", "capture")
 HELPER_FIELDS = ("path", "input", "fixtures")
 SURFACE_FIELDS = ("tools", "mcp_config", "agents", "companions")
 SCHEMA_KEY = "$schema"
@@ -40,13 +41,14 @@ class Grader:
     """One kind's grader.
 
     `capture` is an argv that runs after the task, in the command grader workspace, and saves files under
-    `capture/` for the judge to view.
+    `capture/` for the judge to view. `checks` apply to every case of a journey kind, and need no argv.
     """
 
     type: GraderType
     argv: tuple[str, ...] = ()
     rubric: str = ""
     capture: tuple[str, ...] = ()
+    checks: tuple[Check, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -141,6 +143,8 @@ class Contract:
                 entry["rubric"] = grader.rubric
             if grader.capture:
                 entry["capture"] = list(grader.capture)
+            if grader.checks or (grader.type == "journey" and not grader.argv):
+                entry["checks"] = [check.data() for check in grader.checks]
             kinds[kind] = entry
         document: dict[str, object] = {"schema_version": 1, "status": "approved", "skill": self.skill,
                                        "invocation": self.invocation, "kinds": kinds,
@@ -201,21 +205,18 @@ def _grader(value: object, kind: str) -> Grader:
     kind_type = item.get("grader")
     if kind_type not in GRADERS:
         raise ValueError(f"kind {kind} needs a grader: {', '.join(GRADERS)}")
-    argv: tuple[str, ...] = ()
-    if kind_type in ARGV_GRADERS:
-        argv = _argv(item.get("argv"), f"kind {kind}")
-    elif "argv" in item:
-        raise ValueError(f"kind {kind} grader does not take argv")
-    rubric = ""
-    capture: tuple[str, ...] = ()
-    if kind_type in RUBRIC_GRADERS:
-        rubric = string(item.get("rubric"), f"kind {kind} rubric")
-        capture = _argv(item["capture"], f"kind {kind} capture") if "capture" in item else ()
-    else:
-        for field in ("rubric", "capture"):
-            if field in item:
-                raise ValueError(f"kind {kind} grader does not take {field}")
-    return Grader(cast(GraderType, item["grader"]), argv, rubric, capture)
+    for field, graders in {"argv": ARGV_GRADERS, "checks": ("journey",), "rubric": RUBRIC_GRADERS, "capture": RUBRIC_GRADERS}.items():
+        if field in item and kind_type not in graders:
+            raise ValueError(f"kind {kind} grader does not take {field}")
+    needs_argv = kind_type in ARGV_GRADERS and "checks" not in item
+    argv = _argv(item.get("argv"), f"kind {kind}") if needs_argv or "argv" in item else ()
+    rubric = string(item.get("rubric"), f"kind {kind} rubric") if kind_type in RUBRIC_GRADERS else ""
+    capture = _argv(item["capture"], f"kind {kind} capture") if "capture" in item else ()
+    try:
+        checks = parse_checks(item.get("checks", []))
+    except ValueError as error:
+        raise CodedError("contract-checks-invalid", f"kind {kind}: {error}") from None
+    return Grader(kind_type, argv, rubric, capture, checks)
 
 
 def _helper(value: object) -> Helper:
@@ -343,12 +344,10 @@ def parse(value: object, source: str) -> Contract:
         if kind == "journey" and grader.type != "journey":
             raise CodedError("contract-kinds", "the kind named journey takes the journey grader; "
                              + "name another kind to use a different grader")
-    for kind, grader in contract.kinds.items():
-        if grader.type == "journey":
-            unknown = sorted(set(re.findall(r"reference\.([a-z_]+)", grader.rubric)) - set(JOURNEY_EXPECTED_FIELDS))
-            if unknown:
-                raise CodedError("contract-rubric-field", f"kind {kind} rubric names reference.{unknown[0]}, which is not a "
-                                 + f"journey expected field; allowed fields: {', '.join(JOURNEY_EXPECTED_FIELDS)}")
+        named = re.findall(r"reference\.([a-z_]+)", grader.rubric) if grader.type == "journey" else []
+        if unknown := sorted(set(named) - set(JOURNEY_EXPECTED_FIELDS)):
+            raise CodedError("contract-rubric-field", f"kind {kind} rubric names reference.{unknown[0]}, which is not a "
+                             + f"journey expected field; allowed fields: {', '.join(JOURNEY_EXPECTED_FIELDS)}")
     for label, names in ("editable", editable), ("helper", (helper.path,) if helper is not None else ()):
         for name in names:
             if contract.read_only(name):

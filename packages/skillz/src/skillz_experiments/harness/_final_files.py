@@ -1,0 +1,61 @@
+"""The final files of a journey: the snapshot that the judge sees, and the files that it leaves out, for the checks."""
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+
+from skillz_experiments._candidate import RUNTIME_OWNED, TEXT_FILE_LIMIT, as_text, snapshot_outputs
+from skillz_experiments._cases import Case, Fixture
+from skillz_experiments.harness._claude._git import PLACEHOLDERS
+
+_HEAD = 8192  # A NUL byte in the head marks a file that is not text, as in Git.
+_HIDDEN_CHARS = 8_000_000  # The text of all hidden files. A tool can leave a large `.venv`.
+_STAGED = (".claude/skills/", ".claude/agents/")  # The runner copies the skill here for Claude Code.
+
+
+def _facts(path: Path, staged: Fixture | None) -> dict[str, bool]:
+    """Return whether the file differs from the staged case file, and whether it can hold text."""
+    if path.is_symlink() or not path.is_file():
+        return {"changed": True, "text": False}
+    data = None if staged is None else staged.encode() if isinstance(staged, str) else base64.b64decode(staged["base64"])
+    try:
+        with path.open("rb") as file:
+            text = b"\0" not in file.read(_HEAD)
+        return {"changed": data is None or path.stat().st_size != len(data) or path.read_bytes() != data, "text": text}
+    except OSError:
+        return {"changed": True, "text": True}
+
+
+def _text(path: Path) -> str | None:
+    try:
+        plain = path.is_file() and not path.is_symlink() and path.stat().st_size <= TEXT_FILE_LIMIT
+        return as_text(path.read_bytes()) if plain else None
+    except OSError:
+        return None
+
+
+def _not_the_agent(path: Path, name: str, parts: tuple[str, ...]) -> bool:
+    """Return whether the runner, Git, Python, or the sandbox of Claude Code made the file."""
+    return (parts[0] in RUNTIME_OWNED or bool({".git", "__pycache__"} & set(parts)) or name.endswith(".pyc") or name.startswith(_STAGED)
+            or (name in PLACEHOLDERS and path.is_file() and path.stat().st_size == 0))
+
+
+def final_files(workspace: Path, case: Case) -> dict[str, object]:
+    """Return `output_files`, the text of `hidden_files`, and facts about `unread_files`, such as a large or binary file."""
+    files = snapshot_outputs(workspace)
+    hidden: dict[str, str] = {}
+    unread: dict[str, dict[str, bool]] = {}
+    room = _HIDDEN_CHARS
+    for path in sorted(workspace.rglob("*")):
+        parts = path.relative_to(workspace).parts
+        name = "/".join(parts)
+        linked = any(workspace.joinpath(*parts[:depth]).is_symlink() for depth in range(1, len(parts)))
+        if name in files or linked or (path.is_dir() and not path.is_symlink()) or _not_the_agent(path, name, parts):
+            continue
+        text = _text(path) if any(part.startswith(".") for part in parts) else None
+        if text is not None and len(text) <= room:
+            hidden[name] = text
+            room -= len(text)
+        else:
+            unread[name] = _facts(path, case.files.get(name))
+    return {"output_files": files, "hidden_files": hidden, "unread_files": unread}

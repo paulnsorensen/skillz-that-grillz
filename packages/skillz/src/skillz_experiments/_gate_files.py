@@ -222,5 +222,5 @@ def probe_gates(root: Path, raw: object, must_kinds: Collection[str]) -> list[Ga
         elif score > 0:
             found.append(GateFinding("gate-null-trace", "warning", gate,
                                      f"the gate {gate} scores {score:g} on a trace with one empty agent turn, yet its cases have must items",
-                                     "check the flow that the must items name, for example with RECEIPTS"))
+                                     "check the flow that the must items name, or declare checks in place of the gate"))
     return found

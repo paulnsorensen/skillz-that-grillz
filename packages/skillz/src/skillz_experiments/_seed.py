@@ -13,7 +13,7 @@ from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from skillz_experiments._cases import CodedError, Fixture, loads_untrusted, relative, text_map
+from skillz_experiments._cases import CodedError, Fixture, Journey, journey_of, loads_untrusted, relative, text_map
 from skillz_experiments._contract import Contract
 from skillz_experiments._evals_format import EvalEntry, parse_evals, parse_journeys
 from skillz_experiments._intake import DRAFT_LIMIT, PENDING_KINDS, DraftCase, IntakeCase, check_helper_input, projection
@@ -209,24 +209,24 @@ def seed_inferred(target: Path) -> dict[str, str]:
 def check_coverage(target: Path, draft: Sequence[DraftCase]) -> None:
     """Raise `cases-uncovered` unless each seed entry is in the draft with its name, kind, and request.
 
-    An entry of `journeys.json` must also keep its `brief`. This reads no fixture.
+    An entry of `journeys.json` must also keep its `brief` and each of its `checks`. The draft can add checks. This reads no fixture.
     """
     drafted = {case.identifier: case for case in draft}
     problems: list[str] = []
     wanted = [(header.identifier, header.kind, header.prompt, None) for header in _entries(target) or []]
-    wanted += [(str(case["id"]), str(case["kind"]), str(case["request"]), str(case["brief"]))
-               for case in _journeys(target) or []]
+    wanted += [(str(case["id"]), str(case["kind"]), str(case["request"]), journey_of(case, True)) for case in _journeys(target) or []]
     check_unique([identifier for identifier, *_ in wanted])
-    for identifier, kind, request, brief in wanted:
+    for identifier, kind, request, journey in wanted:
         case = drafted.get(identifier)
         if case is None:
             problems.append(f"- {identifier}: missing from the draft")
             continue
         changed = [f"kind is {case.kind!r}, not {kind!r}"] if case.kind != kind else []
-        if case.request != request:
-            changed.append("request changed")
-        if brief is not None and (case.journey is None or case.journey.brief != brief):
-            changed.append("brief changed")
+        changed += ["request changed"] if case.request != request else []
+        if journey is not None:
+            kept = case.journey or Journey("")
+            changed += ["brief changed"] if kept.brief != journey.brief else []
+            changed += [f"check {check.name} dropped or changed" for check in journey.checks if check not in kept.checks]
         if changed:
             problems.append(f"- {identifier}: {'; '.join(changed)}")
     if problems:
