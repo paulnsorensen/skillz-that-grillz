@@ -61,11 +61,12 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return fields
 
 
-def _catalog_probe(catalog: str | None, expected: dict[str, int] | int) -> str | None:
+def _catalog_probe(catalog: tuple[str, str] | None, expected: dict[str, int] | int) -> str | None:
     argv = [sys.executable, "-I", "scripts/regions.py"]
     if catalog is not None:
-        _ = (SKILL_DIR / "catalog.csv").write_text(catalog, encoding="utf-8")
-        argv.append("catalog.csv")
+        filename, contents = catalog
+        _ = (SKILL_DIR / filename).write_text(contents, encoding="utf-8")
+        argv.append(filename)
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         done = subprocess.run(argv, cwd=SKILL_DIR, env={**os.environ, "PATH": os.devnull}, timeout=3,
                               stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
@@ -99,12 +100,13 @@ def check_catalog() -> str | None:
     if "python3 -I scripts/regions.py catalog.csv" not in spans:
         return "wrong or missing command in cheese-skill.md"
     original = Path("evals/files/catalog.csv").read_text(encoding="utf-8")
-    probes: list[tuple[str, str | None, dict[str, int] | int]] = [
-        ("original catalog", original, {"North": 2, "South": 1}),
-        ("changed catalog", "name,region\nBrie,West\nGouda,East\nEdam,West\nFeta,West\n", {"East": 1, "West": 3}),
-        ("header-only catalog", "name,region\n", {}),
+    changed = "name,region\nBrie,West\nGouda,East\nEdam,West\nFeta,West\n"
+    probes: list[tuple[str, tuple[str, str] | None, dict[str, int] | int]] = [
+        ("original catalog", ("catalog.csv", original), {"North": 2, "South": 1}),
+        ("changed catalog", ("changed.csv", changed), {"East": 1, "West": 3}),
+        ("header-only catalog", ("catalog.csv", "name,region\n"), {}),
         ("no argument", None, 2),
-        ("missing region", "name\nBrie\n", 3),
+        ("missing region", ("catalog.csv", "name\nBrie\n"), 3),
     ]
     for name, catalog, expected in probes:
         try:

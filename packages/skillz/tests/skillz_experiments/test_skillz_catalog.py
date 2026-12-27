@@ -76,3 +76,10 @@ def test_catalog_uses_trusted_inputs_and_compares_counts_without_key_order(tmp_p
     helper = files / "scripts/regions.py"
     _ = helper.write_text(helper.read_text().replace("sort_keys=True", "sort_keys=False"))
     assert grade(tmp_path) == {"score": 1}
+
+
+def test_catalog_requires_reading_the_supplied_path(tmp_path: Path) -> None:
+    helper = stage(tmp_path, CATALOG, CATALOG) / "evals/files/scripts/regions.py"
+    assert grade(tmp_path) == {"score": 1}
+    _ = helper.write_text(helper.read_text().replace("with catalog.open(", 'with Path("catalog.csv").open('))
+    assert grade(tmp_path) == {"score": 0, "failed": ["changed catalog: wrong counts"]}

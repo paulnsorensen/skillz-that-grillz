@@ -8,6 +8,7 @@ Run local proofs only on reviewed examples. The process limits are not a sandbox
 Only the original `evals/files/catalog-python.txt` input selects `catalog-python`. The two older cheese tasks still go straight to the judge.
 The gate checks the command in the delivered skill and runs a fixed `python3 -I scripts/regions.py catalog.csv` from its directory.
 It checks counts on the original, changed and header-only catalogs, then checks both error streams and statuses.
+For the changed catalog, it passes `changed.csv` and leaves `catalog.csv` in place to catch helpers that ignore the path argument.
 The failing example differs only in returning 2 instead of 3 for a missing region column. `validate` checks both examples.
 
 ## Notes
