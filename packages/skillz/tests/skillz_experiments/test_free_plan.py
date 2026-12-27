@@ -10,9 +10,10 @@ from typing import cast
 import pytest
 from test_journey_kinds import journeys, task_and_journey, tasks
 
+from skillz_experiments import _validate
 from skillz_experiments._cases import load_cases
 from skillz_experiments._cli import main
-from skillz_experiments._contract import load_contract
+from skillz_experiments._contract import load_contract, read_contract
 from skillz_experiments._intake import case_hash, freeze, load_draft, split_cases
 from skillz_experiments.harness import Configuration
 from skillz_experiments.harness._roles import parse_role_offline
@@ -40,6 +41,19 @@ def test_plan_adds_preview_but_validate_keeps_diagnostic_schema(
     code = main(["validate", "--target", str(target), "--edit", "prose"])
     validated = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert code == 0 and set(validated) == {"ok", "contract", "cases", "split", "findings"}
+
+
+def test_validate_reports_one_snapshot_of_the_contract(
+        tmp_path: Path, make_target: Maker, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A contract that changes between two reads must not mix the status of one version with the hash of the other."""
+    target, reads = make_target(tmp_path), list[Path]()
+
+    def read_once(path: Path) -> object:
+        reads.append(path)
+        return read_contract(path)
+
+    monkeypatch.setattr(_validate, "read_contract", read_once)
+    assert _validate.validate(target)["ok"] is True and reads == [target]
 
 
 @pytest.mark.ac("gh-297:AC-7")
@@ -164,8 +178,8 @@ def test_plan_export_only_raises_the_approved_run_surface_cap() -> None:
                    and any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets))
     assert set(cast(list[str], ast.literal_eval(exports))) == {
         "DEFAULT_SEED", "Stop", "audit_targets", "compare", "export", "frozen_targets", "plan",
-        "resolve_statistics", "run", "scored_kinds", "summary", "watch"}
-    assert cast(dict[str, object], cast(dict[str, object], caps["slices"])["run"])["M09.public_surface"] == 12
+        "resolve_statistics", "review", "run", "scored_kinds", "summary", "watch"}
+    assert cast(dict[str, object], cast(dict[str, object], caps["slices"])["run"])["M09.public_surface"] == 13
 
 
 @pytest.mark.ac("gh-297:AC-5")

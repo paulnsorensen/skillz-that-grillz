@@ -78,5 +78,6 @@ When a case proves wrong after the approval, fix it, tell the user, and get one 
 
 **In an `autoimprove` run**, do not run `review`. The `cases-unapproved` stop of `run` writes the page and names it in `page`.
 The user approves its `case_hash` and the budget in one question, and `--approve-cases` takes that hash.
+Until the baseline starts, a change to the draft, a choice, or a wrong answer ends that approval. `run` then stops again with a new page.
 
 **A delegated run** returns the page path and the full hash to its parent. It never records an approval.

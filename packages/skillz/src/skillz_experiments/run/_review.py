@@ -15,7 +15,7 @@ from typing import cast
 
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._contract import LOCATION, Contract, read_contract
-from skillz_experiments._intake import IntakeCase
+from skillz_experiments._intake import IntakeCase, case_hash
 from skillz_experiments._records import approval_digest, read_text, write_bytes
 from skillz_experiments._seed import seed_cases
 from skillz_experiments.run._design import DESIGN, Design, load_design
@@ -53,26 +53,27 @@ def _set_hash(cases: Sequence[Case], contract: Contract, design: Design) -> str:
     return approval_digest({"cases": ordered, "kinds": _kinds(contract), "design": design.data()})
 
 
-def _write_page(path: Path, target: Path, contract: Contract, cases: Sequence[Case], design: Design, case_hash: str,
+def _write_page(path: Path, target: Path, contract: Contract, cases: Sequence[Case], design: Design, approval: str,
                 state: State) -> None:
-    page = Page(contract.skill, cases, _kinds(contract), _gates(target), design, case_hash, state)
+    page = Page(contract.skill, cases, _kinds(contract), _gates(target), design, approval, state)
     _ = write_bytes(path, render(page).encode("utf-8"))
 
 
-def _record(target: Path, case_hash: str) -> None:
+def _record(target: Path, approval: str) -> None:
     """Write the approved hash to the design file and keep its other fields."""
     path = target / DESIGN
     if path.parent.is_symlink():
         raise CodedError("usage", f"{path.parent} is a symlink; review never writes through it")
     raw = mapping(cast(object, json.loads(path.read_text(encoding="utf-8")))) if path.exists() else {"schema_version": 1}
-    _ = write_bytes(path, (json.dumps(raw | {"approved": case_hash}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+    _ = write_bytes(path, (json.dumps(raw | {"approved": approval}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
                     mode=0o644)
 
 
 def review(target: Path, contract: Contract, out: Path, approve_cases: str | None = None) -> dict[str, object]:
     """Write the page of the checked-in eval set to `out`. With `approve_cases`, record that approval in `evals/design.json`.
 
-    A hash that does not match the current files records nothing. The new page is written first, so the user can read it.
+    A hash that does not match the current files records nothing, and the new page still appears, so that the user can read it.
+    A hash that matches is recorded first, so the page says that the set is approved only when the record holds it.
     """
     if is_inside(out, target):
         raise CodedError("usage", f"--out {out} is inside the skill; the page holds the answers of the cases, so write it elsewhere")
@@ -85,25 +86,34 @@ def review(target: Path, contract: Contract, out: Path, approve_cases: str | Non
         raise CodedError("design-invalid", f"{DESIGN}: wrong_answers names no case family: {', '.join(unknown)}; "
                          + f"the families are {', '.join(names)}")
     found = _set_hash(cases, contract, design)
+    if approve_cases == found:
+        _record(target, found)
     approved = design.approved if approve_cases is None else approve_cases
     state: State = "new" if approved is None else "approved" if approved == found else "changed"
     out.parent.mkdir(parents=True, exist_ok=True)
     _write_page(out, target, contract, cases, design, found, state)
-    if approve_cases is not None:
-        if approve_cases != found:
-            raise CodedError("cases-unapproved", "the approved hash does not match the eval set; show the user the new page "
-                             + "and ask again", {"case_hash": found, "page": str(out)})
-        _record(target, found)
+    if approve_cases not in (None, found):
+        raise CodedError("cases-unapproved", "the approved hash does not match the eval set; show the user the new page "
+                         + "and ask again", {"case_hash": found, "page": str(out)})
     return {"page": str(out), "case_hash": found, "approval": state, "cases": len(cases), "families": len(names),
             "no_wrong_answer": [name for name in names if name not in design.wrong_answers]}
 
 
-def case_page(out: Path, target: Path, contract: Contract, cases: Sequence[IntakeCase], case_hash: str) -> str:
-    """Write the page of a run's draft cases beside the draft. Return its path for the `cases-unapproved` stop.
+def run_approval(out: Path, target: Path, cases: Sequence[IntakeCase], seed: int,
+                 statistics: Mapping[str, object]) -> tuple[Design, str, str]:
+    """Return the design behind a run's draft, the hash that freezes its cases, and the hash that the user approves.
 
-    The design comes from `RUN/cases.design.json`, or from the skill when the run has none.
+    The design comes from `RUN/cases.design.json`, or from the skill when the run has none. The approved hash also covers
+    its choices and wrong answers. A run with neither keeps the case hash.
     """
     design = load_design(out, RUN_DESIGN) if os.path.lexists(out / RUN_DESIGN) else load_design(target)
+    frozen = case_hash(cases, seed, statistics)
+    noted = design.choices or design.wrong_answers
+    return design, frozen, approval_digest({"cases": frozen, "design": design.data()}) if noted else frozen
+
+
+def case_page(out: Path, target: Path, contract: Contract, cases: Sequence[IntakeCase], design: Design, approval: str) -> str:
+    """Write the page of a run's draft cases beside the draft. Return its path for the `cases-unapproved` stop."""
     path = out / RUN_PAGE
-    _write_page(path, target, contract, [case.data() for case in cases], design, case_hash, "run")
+    _write_page(path, target, contract, [case.data() for case in cases], design, approval, "run")
     return str(path)

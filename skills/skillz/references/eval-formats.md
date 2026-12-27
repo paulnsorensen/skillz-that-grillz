@@ -350,7 +350,8 @@ The run directory `RUN` holds files that the runner writes. Edit only the draft.
 - `RUN/cases.seed.json` holds the cases that the runner reads from your files. Do not edit it.
 - `RUN/cases.draft.json` holds the cases that the agent drafts. You approve it by its hash. Its schema is `references/schemas/draft-case.schema.json`.
 - `RUN/cases.design.json` is the optional design file of that draft. You write it, not the runner.
-- `RUN/cases.review.html` is the review page of the draft. The runner writes it at the `cases-unapproved` stop. Its hash covers the draft, not the contract.
+- `RUN/cases.review.html` is the review page of the draft. The runner writes it at the `cases-unapproved` stop.
+  Its hash covers the draft, its split, the wrong answers, and the choices, not the contract. The page marks each case that the run does not score.
 - `RUN/cases.json` holds the approved cases with their splits. Do not edit it.
 - `RUN/run.json` holds the frozen settings and the run state. Do not edit it.
 

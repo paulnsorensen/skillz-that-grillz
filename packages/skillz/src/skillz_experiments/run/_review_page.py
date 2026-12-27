@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from html import escape
 from typing import Literal, cast
 
+from skillz_experiments._checks import Check, parse_checks
 from skillz_experiments._contract import JUDGED
 from skillz_experiments._intake import PENDING_KINDS
 from skillz_experiments._seed import seed_family
@@ -29,7 +30,8 @@ _STATES: dict[State, tuple[str, str]] = {
     "changed": ("Changed since the last approval", "The old approval no longer counts. Read the set again, and answer once in the chat."),
     "approved": ("Approved", "You approved this exact set. If a case changes, its hash changes and this approval no longer counts.")}
 _BINDS = "The hash covers the cases, their files, how each kind is graded, the wrong answers, and the choices."
-_RUN_BINDS = "The hash covers the cases, their files, their split, and the promotion thresholds. The contract has its own approval."
+_RUN_BINDS = ("The hash covers the cases, their files, their split, the promotion thresholds, the wrong answers, and the choices. "
+              + "The contract has its own approval.")
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,11 @@ def families(cases: Iterable[Case]) -> dict[str, list[Case]]:
     return found
 
 
+def _scored(case: Case) -> bool:
+    """Return False only for a draft case that its run leaves out."""
+    return case.get("scored") is not False
+
+
 def _text(value: object) -> str:
     """Escape `value`, then show each span in backquotes as code."""
     return _CODE.sub(r"<code>\1</code>", escape(str(value)))
@@ -65,8 +72,13 @@ def _p(value: object, name: str = "") -> str:
     return f'<p class="{name}">{_text(value)}</p>' if name else f"<p>{_text(value)}</p>"
 
 
+def _bullets(items: Iterable[str]) -> str:
+    """Return a list of items that are HTML already."""
+    return "<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>"
+
+
 def _list(items: Iterable[object]) -> str:
-    return "<ul>" + "".join(f"<li>{_text(item)}</li>" for item in items) + "</ul>"
+    return _bullets(_text(item) for item in items)
 
 
 def _fold(summary: str, body: str) -> str:
@@ -114,17 +126,13 @@ def _wrong(case: Case, answer: str | None) -> str:
     return "".join(parts)
 
 
-def _check_line(value: object) -> str:
-    """Show one declared check, `{"name": NAME, KIND: OPTIONS}`, as its name, its kind, and each option."""
-    item = cast(dict[str, object], value)
+def _check_line(check: Check) -> str:
+    """Return the HTML of one declared check: its name, its kind, and each option as code."""
     shown: list[str] = []
-    for kind, options in item.items():
-        if kind != "name":
-            pairs = cast(dict[str, object], options).items() if isinstance(options, dict) else [("value", options)]
-            shown.append(f"{kind}: " + "; ".join(
-                f"{name} {', '.join(f'`{part}`' for part in (cast(list[object], given) if isinstance(given, list) else [given]))}"
-                for name, given in pairs))
-    return f"{item.get('name', 'check')} ({', '.join(shown)})"
+    for name, value in check.options.items():
+        parts = cast(list[object], value) if isinstance(value, list) else [value]
+        shown.append(f"{name} " + ", ".join(f"<code>{escape(part if isinstance(part, str) else json.dumps(part))}</code>" for part in parts))
+    return f"{escape(check.name)} ({check.kind}: {'; '.join(shown)})"
 
 
 def _code(page: Page, case: Case, family: str) -> str:
@@ -148,9 +156,9 @@ def _code(page: Page, case: Case, family: str) -> str:
             parts.append(f'<pre class="rules">{escape(rules)}</pre>' if rules else _p("The file has no text that explains its rules.", "gap"))
     elif argv := cast(list[str], entry.get("argv") or []):
         parts.append(_p(f"The command `{_preview(shlex.join(argv))}` runs on each finished case."))
-    checks = [*cast(list[object], entry.get("checks") or []), *cast(list[object], case.get("checks") or [])]
+    checks = [check for source in (entry, case) for check in parse_checks(source.get("checks") or [])]
     if checks:
-        parts += [_p("One broken check scores the case 0:"), _list(_check_line(check) for check in checks)]
+        parts += [_p("One broken check scores the case 0:"), _bullets(_check_line(check) for check in checks)]
     return "".join(parts) or _p("Nothing. The judge model decides alone.")
 
 
@@ -190,8 +198,15 @@ def _rows(rows: Iterable[tuple[str, str]]) -> str:
     return "<dl>" + "".join(f"<div><dt>{name}</dt><dd>{body}</dd></div>" for name, body in rows) + "</dl>"
 
 
+def _graded(page: Page, case: Case, family: str) -> list[tuple[str, str]]:
+    """Return the rows that say what decides the case. A run does not grade a case of a kind that it leaves out."""
+    if not _scored(case):
+        return [("Checks", _p("This run does not score this case, so nothing checks it.", "gap"))]
+    return [("Code checks", _code(page, case, family)), ("Judge checks", _judge(page, case))]
+
+
 def _same(first: Case, case: Case) -> bool:
-    return all(first.get(name) == case.get(name) for name in ("kind", "expected", "checks"))
+    return all(first.get(name) == case.get(name) for name in ("kind", "expected", "checks", "scored"))
 
 
 def _other(page: Page, first: Case, case: Case, family: str) -> str:
@@ -202,7 +217,7 @@ def _other(page: Page, first: Case, case: Case, family: str) -> str:
     else:
         rows = [("Good answer", _good(case))]
         rows += [("Counts against it", _list(refused))] if (refused := _field(case, "must_not")) else []
-        body += _rows([*rows, ("Code checks", _code(page, case, family)), ("Judge checks", _judge(page, case))])
+        body += _rows([*rows, *_graded(page, case, family)])
     return _fold(f"{case['id']}: {_preview(case['request'])}", body)
 
 
@@ -214,9 +229,10 @@ def _family(page: Page, name: str, cases: Sequence[Case]) -> str:
     first, *rest = cases
     title = f'<h2>{escape(name)} <span class="count">{_count(len(cases), "case")}</span></h2>'
     rows = _rows([("Request", _request(first)), ("Good answer", _good(first)),
-                  ("Wrong answer to catch", _wrong(first, page.design.wrong_answers.get(name))),
-                  ("Code checks", _code(page, first, name)), ("Judge checks", _judge(page, first))])
-    example = _p(f"The example below is `{first['id']}`.", "meta") if rest else ""
+                  ("Wrong answer to catch", _wrong(first, page.design.wrong_answers.get(name))), *_graded(page, first, name)])
+    notes = [f"Split: `{first['split']}`."] if "split" in first else []
+    notes += [f"The example below is `{first['id']}`."] if rest else []
+    example = _p(" ".join(notes), "meta") if notes else ""
     more = (f'<div class="more"><h3>{_count(len(rest), "more case")}</h3>'
             + "".join(_other(page, first, case, name) for case in rest) + "</div>") if rest else ""
     return f'<section id="{_anchor(page, name)}">{title}{example}{rows}{more}</section>'
@@ -241,6 +257,7 @@ def render(page: Page) -> str:
     pending = len(page.cases) - sum(map(len, groups.values()))
     state, action = _STATES[page.state]
     size = f"{_count(len(page.cases) - pending, 'case')} in {_count(len(groups), 'family', 'families')}"
+    size += f", {left_out} not scored in this run" if (left_out := sum(not _scored(case) for case in page.cases)) else ""
     size += f", and {_count(pending, 'start check')}" if pending else ""
     links = "".join(f'<li><a href="#family-{index}">{escape(name)}</a> <span class="count">{_count(len(cases), "case")}</span>'
                     + _wrong_line(page.design.wrong_answers.get(name)) + "</li>" for index, (name, cases) in enumerate(groups.items(), 1))

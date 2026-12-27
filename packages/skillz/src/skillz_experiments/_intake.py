@@ -358,8 +358,8 @@ def _totals(cases: Sequence[IntakeCase], split: Split) -> str:
 
 
 def approval_question(cases: Sequence[IntakeCase], seed: int, contract: Contract | None = None,
-                      statistics: Mapping[str, object] | None = None) -> str:
-    """Return the one approval question. It lists every case and binds approval to the case hash."""
+                      statistics: Mapping[str, object] | None = None, approval: str | None = None) -> str:
+    """Return the one approval question. It lists every case and names the hash to approve: `approval`, or the case hash."""
     lines = [f"Approve these {len(cases)} cases (seed {seed})? Trigger and near-miss cases stay pending, not scored. "
              + "A case of a kind that this run does not score is marked not scored."]
     if statistics is not None:
@@ -379,7 +379,7 @@ def approval_question(cases: Sequence[IntakeCase], seed: int, contract: Contract
                          + f"| from {criterion.source or '-'} | {' '.join(criterion.text.split())}"
                          for criterion in case_criteria(case.expected, case.identifier))
         lines.extend(f"  - check {check.line()}" for check in (case.journey.checks if case.journey is not None else ()))
-    lines.append(f"case hash: {case_hash(cases, seed, statistics)}")
+    lines.append(f"case hash: {approval or case_hash(cases, seed, statistics)}")
     return "\n".join(lines)
 
 

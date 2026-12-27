@@ -17,7 +17,6 @@ from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._intake import (
     DRAFT_NAME,
     approval_question,
-    case_hash,
     check_criteria,
     freeze,
     intake_contract,
@@ -44,7 +43,7 @@ from skillz_experiments.run._resume import (
     check_resume, check_statistics, check_statistics_flags, check_val_policy, frozen_statistics,
     host_not_ready, open_lock, refuse_nono, refuse_terminated, require_private, resolve_statistics, select_install,
 )
-from skillz_experiments.run._review import case_page
+from skillz_experiments.run._review import case_page, run_approval
 from skillz_experiments.run._open import check_engine, engine_hash, validation_policy
 from skillz_experiments.run._ports import HistoryStore, Ports
 from skillz_experiments.run._record_fields import text_field
@@ -115,7 +114,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     shortfall = too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))
     if shortfall is not None:
         raise shortfall
-    expected = case_hash(cases, split_seed, resolved.data())
+    design, frozen_hash, expected = run_approval(out, target, cases, split_seed, resolved.data())
     chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
     if chosen is not None:
         chosen.check_read_roots(out)
@@ -132,15 +131,16 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
                                   **({} if configuration is not None else {"claude_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
-        question = f"Skill snapshot (not locked): {skeleton.identity}\n{approval_question(cases, split_seed, contract, resolved.data())}"
+        question = approval_question(cases, split_seed, contract, resolved.data(), expected)
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
-                   details | {"question": question, "case_hash": expected, "seed": split_seed, "page": case_page(out, target, contract, cases, expected)})
+                   details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected,
+                              "seed": split_seed, "page": case_page(out, target, contract, cases, design, expected)})
     free = plan_edit(target, contract, edit, skeleton=skeleton)
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
     except BudgetUnapproved as error:
         raise Stop(error.code, str(error), details | {"approve": "call run with --approve-budget CALLS"}) from None
-    freeze(out / "cases.json", cases, split_seed, expected, resolved.data())
+    freeze(out / "cases.json", cases, split_seed, frozen_hash, resolved.data())
     mode, wedge, skeleton, seed_candidate = free.mode, free.wedge, free.skeleton, free.seed
     wedge, layers = settle(wedge, out / "site")
     if free.wedge.capable is not None and wedge.capable is None:

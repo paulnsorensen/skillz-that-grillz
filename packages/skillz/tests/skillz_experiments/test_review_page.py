@@ -10,10 +10,13 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from test_contract import echo_skill
+from test_journey_kinds import journeys as draft_journeys
+from test_journey_kinds import task_and_journey, tasks
 
 from skillz_experiments._cli import main
-from skillz_experiments.run._design import Design
-from skillz_experiments.run._review_page import Page, render
+from skillz_experiments._records import write_bytes
+from skillz_experiments.run import _review as page_module
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -111,6 +114,23 @@ def test_the_page_the_report_and_the_approval_name_one_hash(tmp_path: Path, caps
     assert "You approved this exact set" in out.read_text()
 
 
+@pytest.mark.ac("skillz-eval-set-review:AC-3")
+def test_the_page_never_says_approved_when_the_record_fails(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out = _skill(tmp_path), tmp_path / "review.html"
+    shown = str(_review(capsys, target, out)[1]["case_hash"])
+
+    def full_disk(path: Path, data: bytes, *, mode: int = 0o600) -> bool:
+        if path.name == "design.json":
+            raise OSError("No space left on device")
+        return write_bytes(path, data, mode=mode)
+
+    monkeypatch.setattr(page_module, "write_bytes", full_disk)
+    assert main(["review", "--target", str(target), "--out", str(out), "--approve-cases", shown]) != 0
+    assert "No space left" in capsys.readouterr().err
+    assert "You approved" not in out.read_text() and "approved" not in json.loads((target / "evals/design.json").read_text())
+
+
 def _swap(name: str, old: str, new: str) -> Callable[[Path], None]:
     def change(target: Path) -> None:
         text = (target / name).read_text(encoding="utf-8")
@@ -172,21 +192,50 @@ def test_a_run_stops_with_a_page_that_names_the_hash_it_takes(
     html = Path(str(first["page"])).read_text()
     assert code == "cases-unapproved" and first["page"] == str(out / "cases.review.html")
     assert f"<code>{first['case_hash']}</code>" in html and WRONG in html and all(name in html for name in names)
-    draft = out / "cases.draft.json"
-    _ = draft.write_text(draft.read_text().replace("request-t0-0-end", "request-t0-0-changed"))
-    code, second = stop("--approve-cases", str(first["case_hash"]))
-    assert code == "cases-unapproved" and second["case_hash"] != first["case_hash"]
-    assert f"<code>{second['case_hash']}</code>" in Path(str(second["page"])).read_text()
-    assert stop("--approve-cases", str(second["case_hash"]))[0] == "budget-unapproved"
+    assert str(first["question"]).endswith(f"case hash: {first['case_hash']}")
+    draft, seen = out / "cases.draft.json", [str(first["case_hash"])]
+    for file, old, new in ((draft, "request-t0-0-end", "request-t0-0-changed"),
+                           (out / "cases.design.json", WRONG, "The agent never asks.")):
+        _ = file.write_text(file.read_text().replace(old, new))
+        code, second = stop("--approve-cases", seen[-1])
+        assert code == "cases-unapproved" and second["case_hash"] not in seen
+        html = Path(str(second["page"])).read_text()
+        assert f"<code>{second['case_hash']}</code>" in html and new in html
+        seen.append(str(second["case_hash"]))
+    assert stop("--approve-cases", seen[-1])[0] == "budget-unapproved"
+
+
+@pytest.mark.ac("skillz-eval-set-review:AC-13")
+def test_the_page_of_a_run_marks_the_cases_that_the_run_does_not_score(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target, out = echo_skill(tmp_path), tmp_path / "run"
+    task_and_journey(target)
+    out.mkdir(mode=0o700)
+    _write(out / "cases.draft.json", [*tasks(2), *draft_journeys("journey", "j", 5, 3)])
+    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose", "--kind", "journey"]) == 1
+    stop = cast(Json, json.loads(capsys.readouterr().out))
+    html = Path(str(stop["page"])).read_text()
+    left_out, scored = _plain(_family(html, "t0")), _plain(_family(html, "j0"))
+    split = re.search(r"- j0-0 \| family j0 \| split (\w+)", str(stop["question"]))
+    assert "19 cases in 7 families, 4 not scored in this run" in _plain(html)
+    assert "This run does not score this case" in left_out and "The answer must equal" not in left_out and "Judge checks" not in left_out
+    assert "does not score" not in scored and "Judge checks" in scored
+    assert split is not None and f"Split: {split[1]}" in scored
 
 
 @pytest.mark.ac("skillz-eval-set-review:AC-6")
-def test_the_page_shows_the_declared_checks_of_a_kind_and_of_a_case() -> None:
-    """The eval readers do not take `checks` yet, so this test hands the renderer the documented shape."""
-    kinds: dict[str, Json] = {"journey": {"grader": "journey", "rubric": "Judge.", "checks": [{"name": "no-push", "ran": {"never": ["git push"]}}]}}
-    case = _journey("home", checks=[{"name": "asks-first", "before": {"first": ["said:tag"], "then": ["edit:todo.txt"]}}])
-    shown = _plain(render(Page("todo-sort", [case], kinds, {}, Design(), "0" * 64, "new")))
-    assert "One broken check scores the case 0: no-push (ran: never git push ) asks-first (before: first said:tag ; then edit:todo.txt )" in shown
+def test_the_page_shows_the_declared_checks_of_a_kind_and_of_a_case(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target, out = _skill(tmp_path, [_journey("home", checks=[
+        {"name": "asks-first", "before": {"first": ["said:tag`s"], "then": ["edit:todo.txt"]}},
+        {"name": "keeps", "changed": {"never": ["todo.txt"], "existing": True}}])]), tmp_path / "review.html"
+    contract = cast(dict[str, dict[str, Json]], json.loads((target / "evals/autoimprove.json").read_text()))
+    contract["kinds"]["journey"] = {"grader": "journey", "rubric": "Judge.", "checks": [
+        {"name": "no-push", "ran": {"never": ["git push", "git <b>"]}}]}
+    _write(target / "evals/autoimprove.json", contract)
+    assert _review(capsys, target, out)[0] == 0
+    shown = _plain(_family(out.read_text(), "asks"))
+    for part in ("One broken check scores the case 0:", "no-push (ran: never git push , git <b> )", "keeps (changed: never todo.txt ; existing true )",
+                 "asks-first (before: first said:tag`s ; then edit:todo.txt )"):
+        assert part in shown, part
 
 
 @pytest.mark.ac("skillz-eval-set-review:AC-7")
