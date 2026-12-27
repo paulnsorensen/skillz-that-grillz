@@ -6,6 +6,7 @@ The contract lists the checks of every case of a kind, and a case can add its ow
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -60,8 +61,9 @@ class Check:
 
     def line(self) -> str:
         """Return the check as one line of text for the person who approves it."""
-        shown = (f"{name} {', '.join(cast(list[str], value)) if isinstance(value, list) else value}"
-                 for name, value in self.options.items())
+        lists = {name: ", ".join(json.dumps(item, ensure_ascii=False) for item in cast(list[str], value))
+                 for name, value in self.options.items() if isinstance(value, list)}
+        shown = (f"{name} {lists.get(name, value)}" for name, value in self.options.items())
         return f"{self.name} | {self.kind} | {' | '.join(shown)}"
 
 
@@ -86,7 +88,7 @@ def _regex(value: object) -> str | None:
         return "must be a regular expression"
     try:
         _ = re.compile(value)
-    except re.error as error:
+    except (re.error, OverflowError, RecursionError) as error:
         return f"is not a valid regular expression: {error}"
     return _hides(value)
 

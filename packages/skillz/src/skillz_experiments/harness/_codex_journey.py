@@ -11,12 +11,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import final
 from skillz_experiments._budget import Budget, CallTimeout
-from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
+from skillz_experiments._candidate import Candidate, make_workspace, stage_task
 from skillz_experiments._cases import Case, loads_untrusted, mapping, string
 from skillz_experiments._redact import redact
 from skillz_experiments._runtime import kill_group
 from skillz_experiments.evaluation import Reply, Transcript, usage
-
+from skillz_experiments.harness._final_files import final_files
 @final
 class AppServer:
     def __init__(self, child: subprocess.Popen[bytes]) -> None:
@@ -238,7 +238,7 @@ def converse(request: str, candidate: Candidate, case: Case, holdout: bool,
                         "events": events, "usage": usage(events) if any(event.get("type") == "turn.completed" for event in fresh)
                         else {"input_tokens": None, "cached_input_tokens": None, "output_tokens": None},
                         "workspace": str(workspace),
-                        "latency_seconds": time.monotonic() - started, "output_files": snapshot_outputs(workspace),
+                        "latency_seconds": time.monotonic() - started, **final_files(workspace, case),
                         "transcript": transcript, "raw_events": server.raw}
             except RuntimeError as error:
                 # Stdout EOF can precede process exit. Read available stderr without waiting for poll().

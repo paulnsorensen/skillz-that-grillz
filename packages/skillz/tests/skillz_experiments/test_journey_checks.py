@@ -192,7 +192,7 @@ def test_the_approval_question_shows_each_check_and_the_case_hash_covers_it(tmp_
     before = split_cases(load_draft(draft(tmp_path, items)), 7, None, ["journey"])
     items[0]["checks"] = [NO_PUSH]
     after = split_cases(load_draft(draft(tmp_path, items)), 7, None, ["journey"])
-    line = "  - check no-push | ran | never git push"
+    line = '  - check no-push | ran | never "git push"'
     assert line in approval_question(after, 7).split("- j0-0")[1].split("\n- ")[0].splitlines()
     assert line not in approval_question(before, 7) and case_hash(before, 7) != case_hash(after, 7)
 

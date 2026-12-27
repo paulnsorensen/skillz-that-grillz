@@ -119,8 +119,10 @@ def _codex_item(item: dict[str, object]) -> Step | None:
         return {"text": item.get("text")}
     if kind == "commandExecution":
         code = item.get("exitCode")
+        # A command that Codex declined or could not start has no exit code.
+        failed = code != 0 if isinstance(code, int) else True if item.get("status") in ("declined", "failed") else None
         return {"tool": "shell", "input": {"command": item.get("command")}, "output": item.get("aggregatedOutput"),
-                "error": code != 0 if isinstance(code, int) else None, "exit_code": code}
+                "error": failed, "exit_code": code}
     if kind == "fileChange":
         return {"tool": "file_change", "input": {"changes": item.get("changes")}, "output": None,
                 "error": item.get("status") not in (None, "completed")}

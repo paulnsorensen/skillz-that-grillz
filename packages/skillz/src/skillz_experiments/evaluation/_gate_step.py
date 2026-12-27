@@ -33,8 +33,10 @@ def gate_step(task: object, grader: Grader, case: Case, files: dict[str, str] | 
     One failed check scores 0 and skips the gate command. An open check does not fail: `result["checks"]` shows it as null.
     """
     if (checks := case_checks(grader, case)) and journey is not None:
-        before = {name: text for name, text in case.files.items() if isinstance(text, str)}
-        decided = decide(Run(before, files or {}, cast(list[Step], journey["steps"]), str(journey["workspace"])), checks)
+        before = {name: text if isinstance(text, str) else None for name, text in case.files.items()}
+        unread = cast(dict[str, dict[str, bool]], journey["unread"])
+        run = Run(before, files or {}, cast(list[Step], journey["steps"]), str(journey["workspace"]), unread)
+        decided = decide(run, checks)
         result["checks"] = [{"name": check.name, "pass": verdict.passed} for check, verdict in decided]
         if failed := [pair for pair in decided if pair[1].passed is False]:
             result["gate_diagnostic"] = _diagnostic(failed)

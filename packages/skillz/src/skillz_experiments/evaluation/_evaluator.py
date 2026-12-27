@@ -142,7 +142,7 @@ def evaluate(task: _Responder, judge_transport: _Responder, candidate: Candidate
         result = cast(Conversant, task).converse(prompt, candidate, case, holdout, simulate)
         raw = cast(list[dict[str, object]], result.pop("raw_events"))
         journey = {"transcript": result.pop("transcript"), "trace": raw, "steps": None if steps is None else steps(raw),
-                   "workspace": result.get("workspace", "")}
+                   "workspace": result.get("workspace", ""), "unread": result.pop("unread_files", {})}
     else:
         result = task.invoke(prompt, candidate, case, holdout=holdout)
     commands = command_steps(result.get("events")) if case.journey is None else None

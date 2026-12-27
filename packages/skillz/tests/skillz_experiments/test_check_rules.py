@@ -1,16 +1,17 @@
 """The checks of a journey: how a list of checks parses, and how code decides each kind on a Claude and a Codex run."""
 from __future__ import annotations
 
+import time
+
 import pytest
 
-from skillz_experiments._candidate import OUTPUT_FILE_LIMIT
 from skillz_experiments._checks import KINDS, parse_checks
+from skillz_experiments.evaluation import _regex
 from skillz_experiments.evaluation._checks import Run, decide
-from skillz_experiments.evaluation._shell import commands, runs
 from skillz_experiments.harness._steps import claude_steps, codex_steps
 
 Event = dict[str, object]
-Action = tuple[str, str]  # A leading `!` on the kind marks an action that the harness blocked.
+Action = tuple[str, str]  # A leading `!` marks an action that the harness blocked, and `?` one with no logged result.
 ROOT = "/work/space"
 BEFORE = {"src/app.py": "x = 1\n", "README.md": "# App\n"}
 
@@ -22,10 +23,10 @@ def claude(actions: list[Action]) -> list[Event]:
         content: Event = {"type": "text", "text": value}
         if kind != "said":
             name, data = {"ran": ("Bash", {"command": value}), "edit": ("Edit", {"file_path": f"{ROOT}/{value}"}),
-                          "skill": ("Skill", {"skill": value})}[kind.lstrip("!")]
+                          "read": ("Read", {"file_path": f"{ROOT}/{value}"}), "skill": ("Skill", {"skill": value})}[kind.lstrip("!?")]
             content = {"type": "tool_use", "id": f"t{number}", "name": name, "input": data}
         events.append({"type": "assistant", "message": {"role": "assistant", "content": [content]}})
-        if kind != "said":
+        if kind != "said" and not kind.startswith("?"):
             events.append({"type": "user", "message": {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": f"t{number}", "is_error": kind.startswith("!"), "content": ""}]}})
     return events
@@ -35,21 +36,23 @@ def codex(actions: list[Action]) -> list[Event]:
     """Return the raw Codex events of `actions`. Codex loads a skill with a read of its SKILL.md."""
     events: list[Event] = []
     for number, (kind, value) in enumerate(actions):
-        blocked, name = kind.startswith("!"), kind.lstrip("!")
-        command = f"cat .agents/skills/{value}/SKILL.md" if name == "skill" else value
+        blocked, name = kind.startswith("!"), kind.lstrip("!?")
+        command = f"cat .agents/skills/{value}/SKILL.md" if name == "skill" else f"cat {value}" if name == "read" else value
         shown: dict[str, Event] = {
             "said": {"type": "agentMessage", "text": value},
             "edit": {"type": "fileChange", "changes": [{"path": f"{ROOT}/{value}"}], "status": "declined" if blocked else "completed"}}
-        item = shown.get(name, {"type": "commandExecution", "command": command, "exitCode": int(blocked), "aggregatedOutput": ""})
+        item = shown.get(name, {"type": "commandExecution", "command": command, "aggregatedOutput": "",
+                                "exitCode": None if kind.startswith("?") else int(blocked)})
         for method in ("item/started", "item/completed"):
             events.append({"method": method, "params": {"turnId": "one", "item": item | {"id": f"i{number}"}}})
     return events
 
 
-def verdicts(check: dict[str, object], actions: list[Action], after: dict[str, str] | None = None) -> tuple[bool | None, bool | None]:
+def verdicts(check: dict[str, object], actions: list[Action], after: dict[str, str] | None = None,
+             unread: dict[str, dict[str, bool]] | None = None) -> tuple[bool | None, bool | None]:
     """Decide one check on the same flow in both harnesses. `after` holds the final files that differ from `BEFORE`."""
     checks, final = parse_checks([{"name": "rule", **check}]), BEFORE | (after or {})
-    found = [decide(Run(BEFORE, final, steps, ROOT), checks)[0][1].passed
+    found = [decide(Run(BEFORE, final, steps, ROOT, unread or {}), checks)[0][1].passed
              for steps in (claude_steps(claude(actions)), codex_steps(codex(actions)))]
     return found[0], found[1]
 
@@ -61,9 +64,15 @@ def test_a_check_round_trips_and_shows_one_readable_line() -> None:
     checks = parse_checks(raw)
     assert [check.data() for check in checks] == raw
     assert [check.line() for check in checks] == [
-        "no-push | ran | never git push, gh pr create", "app-only | changed | only src/* | existing True"]
+        'no-push | ran | never "git push", "gh pr create"', 'app-only | changed | only "src/*" | existing True']
     assert parse_checks([]) == ()
 
+
+@pytest.mark.ac("journey-checks:AC-1")
+@pytest.mark.parametrize("pattern", ["(", "a{4294967296}"])
+def test_a_bad_pattern_names_the_check_and_the_option(pattern: str) -> None:
+    with pytest.raises(ValueError, match="reply.has is not a valid regular expression"):
+        _ = parse_checks([{"name": "a", "reply": {"has": pattern}}])
 
 @pytest.mark.ac("journey-checks:AC-1")
 @pytest.mark.parametrize(("raw", "message"), [
@@ -75,7 +84,6 @@ def test_a_check_round_trips_and_shows_one_readable_line() -> None:
     ([{"name": "a", "ran": {"not": ["x"]}}], "ran has unknown options not; it takes needs, never, lacks"),
     ([{"name": "a", "file": {"has": "x"}}], "file needs path"),
     ([{"name": "a", "changed": {"existing": True}}], "changed needs only or never"),
-    ([{"name": "a", "reply": {"has": "("}}], "reply.has is not a valid regular expression"),
     ([{"name": "a", "ran": {"never": ["git\u202epush"]}}], r"ran.never holds a control.*U\+202E at position 3"),
     ([{"name": "a", "before": {"first": ["mold"], "then": ["edit:*"]}}], "before.first holds 'mold'; an event is skill:..."),
     ([{"name": "a", "ran": {"never": ["x"]}}, {"name": "a", "ran": {"never": ["y"]}}], "two checks have the name 'a'"),
@@ -130,9 +138,12 @@ def test_file_and_reply_search_the_text(check: dict[str, object], passed: bool) 
     ({"needs": ["gate.py"]}, [("ran", "/usr/bin/python3 -I gate.py")], True),
     ({"needs": ["gate.py"]}, [("!ran", "python3 gate.py")], False),  # A failed run is not a run.
     ({"needs": ["gate.py"]}, [("said", "I ran gate.py.")], False),
+    ({"needs": ["gate.py"]}, [("?ran", "python3 gate.py")], None),  # The log has no result.
     ({"lacks": r"--body\b"}, [("ran", "gh pr create --body x")], False),
+    ({"lacks": "^git push$"}, [("ran", "cd x\ngit push\nls")], False),
+    ({"lacks": "^git push"}, [("ran", "/bin/bash -lc 'git push'")], False),  # Codex logs a command in this form.
 ])
-def test_ran_matches_commands_by_words(options: dict[str, object], actions: list[Action], passed: bool) -> None:
+def test_ran_matches_commands_by_words(options: dict[str, object], actions: list[Action], passed: bool | None) -> None:
     assert verdicts({"ran": options}, actions) == (passed, passed)
 
 
@@ -148,9 +159,22 @@ def test_ran_matches_commands_by_words(options: dict[str, object], actions: list
     ({"before": {"first": ["ran:just test"], "then": ["ran:git push"]}}, [("!ran", "just test"), ("ran", "git push")], False),
     ({"before": {"first": ["ran:just test"], "then": ["ran:git push"]}}, [("ran", "just test && git push")], True),
     ({"before": {"first": [r"said:approve\?"], "then": ["ran:git push"]}}, [("ran", "git push"), ("said", "approve?")], False),
+    ({"before": {"first": ["skill:mold"], "then": ["edit:*"]}}, [("edit", ".cache/state")], True),  # Hidden files need a dot glob.
 ])
 def test_skill_and_before_follow_the_order_of_the_steps(check: dict[str, object], actions: list[Action], passed: bool) -> None:
     assert verdicts(check, actions) == (passed, passed)
+
+
+@pytest.mark.ac("journey-checks:AC-3")
+def test_a_skill_loads_only_when_its_file_is_read() -> None:
+    folder = ".agents/skills/mold"
+    loads: list[Action] = [("skill", "mold"), ("read", f"{folder}/SKILL.md"), ("ran", f"cd {folder} && cat SKILL.md"), ("ran", f"cat {folder}/*.md"),
+                           ("ran", f'sed -n 1,80p "{folder}"/SKILL.md')]
+    others: list[Action] = [("edit", f"{folder}/SKILL.md"), ("ran", f"ls {folder}/SKILL.md"), ("ran", f"rm {folder}/SKILL.md"),
+                            ("ran", f"sed -i s/a/b/ {folder}/SKILL.md"), ("read", f"{folder}/notes.md")]
+    for name in ("mold", "/mold", "easy-cheese:mold"):
+        assert [action for action in loads if verdicts({"skill": {"never": [name]}}, [action]) != (False, False)] == []
+    assert [action for action in others if verdicts({"skill": {"never": ["mold"]}}, [action]) != (True, True)] == []
 
 
 @pytest.mark.ac("journey-checks:AC-4")
@@ -159,9 +183,26 @@ def test_a_check_stays_open_when_the_run_does_not_prove_the_answer() -> None:
     written = {"specs/a.md": "a\n"}
     assert verdicts(order, [("skill", "mold"), ("ran", "make spec")], written) == (None, None)
     assert verdicts(order, [("ran", "make spec")], written) == (False, False)
-    full = {f"out/{number}.txt": "" for number in range(OUTPUT_FILE_LIMIT)}
-    assert verdicts({"changed": {"never": ["src/*"]}}, [("said", "done")], full) == (None, None)
-    assert verdicts({"file": {"path": ["specs/*"], "has": "Goals"}}, [("said", "done")], full) == (None, None)
+    ran_first: dict[str, object] = {"before": {"first": ["ran:just test"], "then": ["said:done"]}}
+    assert verdicts(ran_first, [("?ran", "just test"), ("said", "done")]) == (None, None)
+
+
+@pytest.mark.ac("journey-checks:AC-4")
+def test_a_file_that_the_snapshot_skips_still_counts() -> None:
+    talk: list[Action] = [("said", "done")]
+    large, image = {"specs/a.md": {"changed": True, "text": True}}, {"specs/a.png": {"changed": True, "text": False}}
+    same = {"specs/a.md": {"changed": False, "text": True}}
+    never: dict[str, object] = {"changed": {"never": ["specs/*"]}}
+    assert verdicts(never, talk, unread=large) == verdicts(never, talk, unread=image) == (False, False)
+    has: dict[str, object] = {"file": {"path": ["specs/*"], "has": "Goals"}}
+    lacks: dict[str, object] = {"file": {"path": ["specs/*"], "lacks": "Goals"}}
+    assert verdicts(has, talk, unread=large) == verdicts(lacks, talk, unread=large) == (None, None)
+    assert verdicts(has, talk, {"specs/b.md": "Goals"}, large) == (True, True)
+    assert verdicts(lacks, talk, {"specs/b.md": "Goals"}, large) == (False, False)
+    assert verdicts(has, talk, unread=image) == (False, False) and verdicts(lacks, talk, unread=image) == (True, True)
+    assert verdicts({"file": {"path": ["*"], "lacks": "Goals", "changed": True}}, talk, unread=same) == (True, True)
+    order: dict[str, object] = {"before": {"first": ["skill:mold"], "then": ["edit:specs/*"]}}
+    assert verdicts(order, talk, unread=large) == (False, False)
 
 
 @pytest.mark.ac("journey-checks:AC-4")
@@ -169,11 +210,29 @@ def test_before_stays_open_when_the_log_does_not_prove_the_order() -> None:
     check = parse_checks([{"name": "rule", "before": {"first": ["skill:mold"], "then": ["edit:specs/*"]}}])
     first, second = claude([("skill", "mold")]), claude([("said", ""), ("edit", "specs/a.md")])[1:]
     overlapping = claude_steps([first[0], second[0], first[1], second[1]])
-    events = codex([("skill", "mold"), ("edit", "specs/a.md")])
-    unstarted = codex_steps([event for place, event in enumerate(events) if place != 2])
+    reversed_ = claude_steps([second[0], first[0], second[1], first[1]])
+    events = codex([("skill", "mold"), ("edit", "specs/a.md"), ("edit", "specs/b.md")])
+    unstarted, late = (codex_steps([event for place, event in enumerate(events) if place != gone]) for gone in (2, 4))
     proven = codex_steps([event for place, event in enumerate(events) if place != 0])  # The skill read still ends first.
-    found = [decide(Run(BEFORE, BEFORE, steps, ROOT), check)[0][1].passed for steps in (overlapping, unstarted, proven)]
-    assert found == [None, None, True]
+    found = [decide(Run(BEFORE, BEFORE, steps, ROOT), check)[0][1].passed for steps in (overlapping, reversed_, unstarted, late, proven)]
+    assert found == [None, None, None, None, True]
+
+
+@pytest.mark.ac("journey-checks:AC-3")
+@pytest.mark.parametrize("status", ["declined", "failed"])
+def test_a_codex_command_that_never_ran_is_a_failed_command(status: str) -> None:
+    item: Event = {"id": "i", "type": "commandExecution", "command": "python3 gate.py", "exitCode": None, "status": status}
+    events: list[Event] = [{"method": method, "params": {"turnId": "one", "item": item}} for method in ("item/started", "item/completed")]
+    checks = parse_checks([{"name": "rule", "ran": {"needs": ["gate.py"]}}])
+    assert decide(Run(BEFORE, BEFORE, codex_steps(events), ROOT), checks)[0][1].passed is False
+
+
+@pytest.mark.ac("journey-checks:AC-4")
+def test_a_pattern_that_does_not_finish_leaves_the_check_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_regex, "SECONDS", 1.0)
+    started = time.monotonic()
+    assert verdicts({"reply": {"has": "(a+)+$"}}, [("said", "a" * 60 + "!")]) == (None, None)
+    assert time.monotonic() - started < 20
 
 
 @pytest.mark.ac("journey-checks:AC-4")
@@ -185,10 +244,3 @@ def test_a_run_with_no_steps_fails_every_kind_of_check() -> None:
     checks = parse_checks([{"name": kind, kind: value} for kind, value in options.items()])
     assert [verdict.passed for _, verdict in decide(Run(BEFORE, BEFORE, []), checks)] == [False] * len(KINDS)
 
-
-def test_the_shell_split_reads_each_command_of_a_line() -> None:
-    assert commands("FOO=1 sudo git push|tee log; python3 -I a/gate.py --fast\nbash -c 'x && y z'") == [
-        ["git", "push"], ["tee", "log"], ["gate.py", "--fast"], ["x"], ["y", "z"]]
-    assert commands("git commit -m 'open") == [["git", "commit", "-m", "'open"]]
-    assert runs(["git", "push", "-f"], "git push -f") and not runs(["git", "push"], "git push -f")
-    assert runs(["gh", "pr", "create"], "gh pr *") and not runs(["gh", "issue", "list"], "gh pr *")

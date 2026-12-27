@@ -32,8 +32,8 @@ CLOCK_TOLERANCE = 5.0
 # The modules whose source decides a score, next to every file in `gate/`. Follow a module when a later wave moves it into a slice.
 # Trace rendering, bounds, and redaction shape the evidence that the journey judge sees.
 SCORING_FILES = ("evaluation/_evaluator.py", "evaluation/_memo.py", "evaluation/_scoring.py", "evaluation/_trace.py",
-                 "evaluation/_checks.py", "evaluation/_gate_step.py", "evaluation/_shell.py",
-                 "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py", "_contract.py", "_redact.py")
+                 "evaluation/_checks.py", "evaluation/_gate_step.py", "evaluation/_regex.py", "evaluation/_shell.py",
+                 "harness/_final_files.py", "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py", "_contract.py", "_redact.py")
 
 
 def _source_files(root: Traversable, prefix: str = "") -> Iterator[tuple[str, str]]:

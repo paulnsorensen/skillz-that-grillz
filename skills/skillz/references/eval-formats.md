@@ -131,17 +131,30 @@ Each check has a `name` and exactly one kind. The name is unique in its list and
 Write the options with these rules:
 
 - In a glob, `*` also matches `/`, so `src/*` covers every depth. A hidden file counts only for a glob that starts with a dot.
-- A command is words, such as `git push --force`. It matches inside `&&` lines, pipes, and `bash -c` text, but not inside a quoted argument.
-  A flag can sit anywhere. For a Python script, name the file: `gate.py`, not `python3 gate.py`.
+- A command is words, such as `git push --force`, with no quotes and no operators. Each plain word can be a glob.
+  The plain words must follow the program in order. A flag can sit anywhere, and `rm -rf` also matches `rm -r -f`. `-f` and `--force` are two different flags.
+- A program name matches the program with any path. A path such as `scripts/deploy.sh` matches the end of the path that ran.
+- A script counts by its own name too: `gate.py` matches `python3 gate.py`. So does a command inside `sudo`, `env`, `timeout`, `nice`, `nohup`, `time`, `exec`, `command`, `eval`, `uv run`, or `bash -c`.
 - An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.
+- A skill counts when the agent calls it or reads its `SKILL.md`. A plugin prefix, as in `easy-cheese:mold`, makes no difference.
 - A regex searches the text, and `^` and `$` match at each line. Write a newline as `\\n` in JSON. A hidden character is an error.
 
 The checks of the kind run first, then the checks of the case, then the gate command. One failed check scores the case 0 with `gate-failed`, and no judge grades it.
 The outcome lists each check in `checks` with `pass` as `true`, `false`, or `null`. `gate_diagnostic` names each failed check and shows its evidence.
-A `null` means that the run does not prove the answer, for example when two steps overlap or the file snapshot is full.
+A `null` means that the run does not prove the answer. These are the causes:
+
+- Two steps overlap, so the log does not prove their order.
+- The log has no result for a command that must work.
+- A final file is too large, or over the file count, so the runner does not have its text.
+- A regex search does not finish in 10 seconds.
+
 A `null` does not fail the case. The runner does not send it to the judge, so add a criterion when the rule matters.
 
-The command reader is not a shell. It does not follow variables, aliases, or scripts.
+The command reader reads the text of a shell line, with its quotes, `if` and `for` lines, `$(...)`, redirects, and here-documents. It is not a shell:
+
+- It does not follow variables, aliases, functions, `xargs`, `find -exec`, `npx`, or script files.
+- The log has one result for a whole line. So `just test; echo done` counts as a `just test` that worked.
+
 A check never runs the program that the agent wrote. For that, write a gate file.
 A bad check stops with `contract-checks-invalid` or `journey-checks-invalid`.
 
