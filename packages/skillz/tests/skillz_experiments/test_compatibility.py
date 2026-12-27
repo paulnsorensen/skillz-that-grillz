@@ -159,7 +159,8 @@ def test_an_export_carries_the_fingerprint_and_no_case_text(
 @pytest.mark.ac("gh-235:AC-6")
 def test_the_scoring_files_are_pinned_and_exist() -> None:
     assert SCORING_FILES == ("evaluation/_evaluator.py", "evaluation/_memo.py", "evaluation/_scoring.py", "evaluation/_trace.py",
-                             "harness/_steps.py", "_graders.py", "_audit.py", "_contract.py", "_redact.py")
+                             "evaluation/_checks.py", "evaluation/_gate_step.py", "evaluation/_regex.py", "evaluation/_shell.py", "evaluation/_words.py",
+                             "harness/_final_files.py", "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py", "_contract.py", "_redact.py")
     assert [name for name in SCORING_FILES if not (PACKAGE / name).is_file()] == []
 
 
@@ -171,8 +172,8 @@ def copied(tmp_path: Path) -> Path:
 
 
 @pytest.mark.ac("gh-235:AC-6")
-@pytest.mark.parametrize("module", ["gate/_rules.py", "gate/_statistics.py", "evaluation/_evaluator.py", "evaluation/_memo.py", "evaluation/_scoring.py", "_graders.py",
-                                    "_audit.py", "_contract.py"])
+@pytest.mark.parametrize("module", ["gate/_rules.py", "gate/_statistics.py", "evaluation/_evaluator.py", "evaluation/_memo.py", "evaluation/_scoring.py", "evaluation/_checks.py",
+                                    "evaluation/_shell.py", "_checks.py", "_graders.py", "_audit.py", "_contract.py"])
 def test_a_scoring_module_edit_changes_the_scoring_digest(copied: Path, module: str) -> None:
     before = scoring_digest(copied)
     assert before == scoring_digest(PACKAGE)

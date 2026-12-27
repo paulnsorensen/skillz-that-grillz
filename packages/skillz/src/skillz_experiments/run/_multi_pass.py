@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from skillz_experiments._cases import Case, CodedError, case_criteria, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase
-from skillz_experiments._records import conformance
+from skillz_experiments._records import conformance, open_check
 from skillz_experiments._seed import review_hash
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.run._record_fields import judged_levels
@@ -66,7 +66,8 @@ def development_pass(contract: Contract, cases: Sequence[Case], measured: Mappin
     tokens: dict[str, list[int | None]] = {}
     for case in cases:
         pair = measured[case.identifier]
-        trials[case.identifier] = [_grade(case, item, contract) for item in pair]
+        grades = [_grade(case, item, contract) for item in pair]
+        trials[case.identifier] = ["unknown" if grade == "pass" and open_check(item) else grade for grade, item in zip(grades, pair)]
         tokens[case.identifier] = [task_tokens(item) for item in pair]
     unknown = sorted(name for name, pair in trials.items() if "unknown" in pair)
     failed = sorted(name for name, pair in trials.items() if "fail" in pair)

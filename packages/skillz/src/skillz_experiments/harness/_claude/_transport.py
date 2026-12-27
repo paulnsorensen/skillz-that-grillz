@@ -24,6 +24,7 @@ from skillz_experiments.harness._check import (
     Check, credential_row, failed, MISSING_CREDENTIAL, SUBSCRIPTION_LOGIN, UNVERIFIED_CREDENTIAL,
 )
 from skillz_experiments.harness._executable import installed_cli
+from skillz_experiments.harness._final_files import final_files
 from skillz_experiments.harness._claude._capture import take_stderr
 from skillz_experiments.harness._claude._claim import claimed
 from skillz_experiments.harness._claude._constants import (
@@ -449,8 +450,7 @@ class ClaudeCode:
                 returncode = child.close()
                 stderr = child.stderr
             events, transcript = runner.events, runner.transcript
-            _, unloaded = self._verdict(events, outcome is Exit.PROCESS_DIED, returncode, stderr, expected,
-                                          runner.builtin)
+            _, unloaded = self._verdict(events, outcome is Exit.PROCESS_DIED, returncode, stderr, expected, runner.builtin)
             results = [event for event in events if event.get("type") == "result"]
             trace = event_trace(events) + [token for result in results for token in token_events(result)]
             if unloaded:
@@ -458,7 +458,7 @@ class ClaudeCode:
             marker = candidate.identity if marker_seen(events, candidate.identity) else ""
             return {"answer": {"result_json": transcript[-1]["text"], "load_marker": marker}, "events": trace,
                     "usage": usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
-                    "output_files": snapshot_outputs(workspace), "transcript": transcript, "raw_events": events}
+                    **final_files(workspace, case), "transcript": transcript, "raw_events": events}
 
     def _verdict(self, events: list[dict[str, object]], crashed: bool, returncode: int, stderr: str, expected: list[str],
                  builtin: Collection[str]) -> tuple[dict[str, object], bool]:

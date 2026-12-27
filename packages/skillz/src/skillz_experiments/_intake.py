@@ -378,6 +378,7 @@ def approval_question(cases: Sequence[IntakeCase], seed: int, contract: Contract
             lines.extend(f"  - criterion {criterion.id} | must {str(criterion.must).lower()} "
                          + f"| from {criterion.source or '-'} | {' '.join(criterion.text.split())}"
                          for criterion in case_criteria(case.expected, case.identifier))
+        lines.extend(f"  - check {check.line()}" for check in (case.journey.checks if case.journey is not None else ()))
     lines.append(f"case hash: {case_hash(cases, seed, statistics)}")
     return "\n".join(lines)
 
@@ -397,7 +398,6 @@ def freeze(out: Path, cases: Sequence[IntakeCase], seed: int, approved_hash: str
     if unscored := [data for case, data in zip(cases, shared) if not case.scored and not case.pending]:
         document["not_scored"] = unscored
     write_cases(out, document)
-
 
 
 def skill_facts(target: Path) -> dict[str, object]:
