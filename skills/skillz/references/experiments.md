@@ -140,7 +140,8 @@ The contract helper applies to task cases only. A journey case gets no helper in
 Run journeys from a copy of the skill with `--edit prose`. A frozen helper stops only `--edit prose+cli`.
 `--edit prose` reads only the target names from the skill's own `wedge.toml`. The copy needs no parent `wedge.toml` and no source path, but each `scripts/<name>.pyz` must exist.
 `--seed` sets the split seed. Keep the default unless the user asks.
-`--effort LEVEL` passes `--effort` to every Claude Code call: `low`, `medium`, `high`, `xhigh`, or `max`.
+`--effort LEVEL` sets the reasoning effort of every model call: `low`, `medium`, `high`, `xhigh`, or `max`. Claude Code gets `--effort LEVEL`. Codex gets `-c model_reasoning_effort="LEVEL"`.
+Codex also takes `ultra` and `persistent` on a model that lists them. Without `--effort`, Codex uses the default effort of the model, because the runner ignores the user configuration.
 `--sandbox-read PATH` mounts one absolute host path read-only in the runner's OS sandbox. Repeat it for more paths.
 Use it for a browser install, for example `/opt/pw-browsers`.
 A root must exist, and it must not be a symlink. Give the resolved path.
@@ -159,10 +160,10 @@ A command or capture grader that reaches the limit scores as exit code 124. On t
 Once any scored case uses a command or hybrid grader, this time applies to every evaluation.
 Parallel calls share it. The estimate and the holdout gate reserve include it.
 The search shrinks so that the estimate fits the time cap. A value that is too large stops with `budget-unapproved`.
-The stops that ask for approval echo the options as `claude_options`.
-These three options apply only to an adapter whose `run options` column in the adapter capability table of the harness reference says yes. The first run records them.
+The stops that ask for approval echo the options as `claude_options`, on Codex too.
+The adapter capability table of the harness reference shows which adapter takes `--effort` and which takes the two sandbox options. The first run records them.
 `--min-gain N` and `--min-lower-bound N` set the floors of the gate. `--family-budget N` sets the regression budget of every family. `--max-token-increase-per-gain N`, `--min-token-saving N`, and `--max-quality-loss N` set the token rule. Each value must be at least 0. `--min-token-saving` must also be above 0 and below 1, and it needs `--max-quality-loss`. `--min-coverage N` sets the least share of planned holdout cases that must be scored, from 0 to 1. "Set promotion thresholds" describes them.
-When the run directory already holds a run, the same command resumes it. A resume needs no `--edit`, `--repeats`, `--seed`, Claude option, or threshold flag.
+When the run directory already holds a run, the same command resumes it. A resume needs no `--edit`, `--repeats`, `--seed`, effort, sandbox option, or threshold flag.
 A value that you pass on a resume must match the first run. The target skill directory must also match.
 
 `plan --multi-pass` checks the draft offline and gives separate estimates for development and search.
@@ -217,6 +218,8 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `nono-removed` | A resume found a run that recorded the removed nono backend, or a role file sets `isolation` to `nono`. The message links issue 211. A completed run still returns its summary. | Start a new run directory. |
 | `isolation-removed` | A role file sets the removed `isolation` key. | Delete the key. |
 | `codex-version-unsupported` | The Codex CLI is older than 0.154.0, or its `--version` output is unparsable. No model call ran. | Install Codex 0.154.0 or newer, then run again. |
+| `effort-unsupported` | The model catalog of the installed Codex does not list the effort for the model, or does not list the model. No model call ran. | Start a new run directory with an effort that the message lists, or without an effort. |
+| `codex-catalog-unavailable` | A Codex role sets an effort, and `codex debug models` gives no readable model catalog in 30 seconds. No model call ran. | Update Codex, then start a new run directory. Otherwise start a new run directory without an effort. |
 | `environment-differs` | A resume runs on a different Codex version, or the runtime environment differs from the frozen record. The message names the changed key. No model call ran. | Restore the recorded version or start a new run. |
 | `usage` | `--harness-config`, `--harness`, and `--command` conflict. The message names the conflict. | Fix the options, then run again. |
 | `review-changed` | On `run`, a grader could not be verified, or the inputs no longer match the reviewed plan. | Repeat `plan --multi-pass` and review the plan again. If a grader differs from the one recorded on an existing run, start a new reviewed run directory. |
@@ -1424,6 +1427,7 @@ Exported outcomes carry `scores`.
 Each run freezes a compatibility fingerprint in `run.json` as `compatibility`. `summary` and `report.json` carry it.
 The fingerprint is the digest of `compatibility.fields`. The fields hold no case text.
 The fields are `contract_hash`, `skill`, `adapter`, `task_model`, `judge_model`, `claude_options`, `edit`, `repeats`, `statistics`, `split_digest`, `scoring_digest`, and `leakage_digest`.
+`claude_options` holds the effort of the task role, on Codex too. When the roles have different efforts, `role_efforts` holds the effort of each role.
 `judge_model` is `null` when no case kind is judged.
 `scoring_digest` covers the source of the scoring modules and of the judge trace renderer. Another edit to the search, run, or harness code keeps it.
 `leakage_digest` covers the source of the leakage check. A change to a rule or a threshold starts a new cohort.

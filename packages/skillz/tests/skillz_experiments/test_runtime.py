@@ -124,7 +124,7 @@ def test_candidate_forbidden_change(tmp_path: Path) -> None:
     assert candidate.changed({"SKILL.md": "new"}).files["oracle.json"] == "sealed"
 
 def test_profile_denies_host_and_cleans_tool_environment(tmp_path: Path) -> None:
-    from skillz_experiments.harness._codex import configuration
+    from skillz_experiments.harness._codex_config import configuration
 
     arguments = configuration(tmp_path / "workspace", Path("/usr/bin/codex"), [])
     joined = " ".join(arguments)
