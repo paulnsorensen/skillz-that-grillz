@@ -1,12 +1,58 @@
 """Gate for the /skillz improve journeys. It prints {"score": 1, "failed": []} or {"score": 0, "failed": [...]}.
 
-It compares the final files with the fixtures: the toy `SKILL.md` must change, and its `evals/journeys.json` must be new or changed.
-The judge grades the order of the writes from the trace, because the agent can write a file with any tool.
+It checks two hard rules for each toy skill:
+1. The final `SKILL.md` differs from its fixture, and so does `evals/journeys.json`.
+2. Every write under `evals/` ends before the first write of `SKILL.md` starts. Overlapping calls fail.
+The gate reads the write calls from trace/events.jsonl. It knows the edit tools, Codex file changes, and common shell writes.
+The judge decides the order when one call writes both files, or when the gate does not recognize a write.
 """
 import json
 import pathlib
+import re
+from typing import cast
 
 BEFORE, AFTER = pathlib.Path("toys"), pathlib.Path("output/toys")
+EDITS = {"Write", "Edit", "MultiEdit"}
+
+
+def mapping(value: object) -> dict[str, object]:
+    return cast(dict[str, object], value) if isinstance(value, dict) else {}
+
+
+def items(value: object) -> list[dict[str, object]]:
+    return [mapping(item) for item in cast(list[object], value)] if isinstance(value, list) else []
+
+
+def calls() -> list[tuple[int, int, str]]:
+    """Return the start line, the end line, and the shell text of each call. An edit of PATH reads as `> PATH`."""
+    starts: dict[str, int] = {}
+    ends: dict[str, int] = {}
+    texts: dict[str, str] = {}
+    lines = pathlib.Path("trace/events.jsonl").read_text(encoding="utf-8").splitlines()
+    for place, line in enumerate(lines):
+        event = mapping(cast(object, json.loads(line)))
+        for block in items(mapping(event.get("message")).get("content")):
+            if block.get("type") == "tool_use":
+                key, data = str(block.get("id")), mapping(block.get("input"))
+                starts[key] = place
+                texts[key] = f"> {data.get('file_path')}" if block.get("name") in EDITS else str(data.get("command", ""))
+            elif block.get("type") == "tool_result":
+                ends[str(block.get("tool_use_id"))] = place
+        item = mapping(mapping(event.get("params")).get("item"))
+        if item.get("type") in ("commandExecution", "fileChange"):
+            key = str(item.get("id"))
+            _ = starts.setdefault(key, place)
+            if event.get("method") == "item/completed":
+                ends[key] = place
+                changes = [f"> {change.get('path')}" for change in items(item.get("changes"))]
+                texts[key] = "\n".join([str(item.get("command", "")), *changes])
+    return [(start, ends.get(key, len(lines)), texts.get(key, "")) for key, start in starts.items()]
+
+
+def writes(text: str, toy: str, name: str) -> bool:
+    path = rf"['\"]?(?:[^\s'\"]*toys/{re.escape(toy)}/|\./)?{name}['\"]?"
+    return re.search(rf"(?<![-=])>\s*{path}|\btee\s+(?:-a\s+)?{path}|\bsed\s+-i[^\n]*\s{path}"
+                     + rf"|\b(?:cp|mv)\s[^\n;&|]*\s{path}\s*(?:$|[\n;&|])|{path}\)\.write_text|open\({path},\s*['\"][wax]", text) is not None
 
 
 def text_of(path: pathlib.Path) -> str:
@@ -19,6 +65,10 @@ def main() -> None:
               if text_of(AFTER / toy / name) in ("", text_of(BEFORE / toy / name))]
     if not toys:
         failed.append("no-toy")
+    for toy in toys:
+        skill, evals = ([call for call in calls() if writes(call[2], toy, name)] for name in (r"SKILL\.md", r"evals/[^\s'\"]+"))
+        if skill and any(call[1] >= min(skill)[0] for call in evals if call != min(skill)):
+            failed.append(f"evals-after-skill:{toy}")
     print(json.dumps({"score": 0 if failed else 1, "failed": failed}))
 
 
