@@ -13,15 +13,15 @@ from skillz_experiments._cases import Case, mapping
 from skillz_experiments._contract import load_contract
 from skillz_experiments._intake import load_draft
 from skillz_experiments._records import DEVELOPMENT, development_key, read, write
-from test_case_proof_cli import proof_target
+from test_command_cases import command_target
 from test_development_check import check_draft
 
 
 @pytest.mark.ac("gh-819:AC-1")
 @pytest.mark.ac("gh-819:AC-2")
-@pytest.mark.parametrize("mode", ["mixed-kinds", "proof-order", "case-changed", "skill-or-companion-changed"])
+@pytest.mark.parametrize("mode", ["mixed-kinds", "missing-scores", "case-changed", "skill-or-companion-changed"])
 def test_mixed_history_checks_all_selected_rows_before_running_a_grader(tmp_path: Path, mode: str) -> None:
-    target, draft = proof_target(tmp_path)
+    target, draft = command_target(tmp_path)
     marker = tmp_path / "grader-ran"
     contract_path = target / "evals/autoimprove.json"
     contract_data = read(contract_path)
@@ -56,7 +56,7 @@ def test_mixed_history_checks_all_selected_rows_before_running_a_grader(tmp_path
         skill = target / "SKILL.md"
         _ = skill.write_text(skill.read_text() + "\nNew instructions.\n")
     score = {"required_levels": {"receipt": 4}, "required_progress": 1, "conformance": "pass", "strict_score": 1}
-    if mode != "proof-order":
+    if mode != "missing-scores":
         rows["send"]["journey_scores"] = [score, score]
         key = "a" * 64
         for observations in ([None, None], [key, None]):
@@ -67,15 +67,15 @@ def test_mixed_history_checks_all_selected_rows_before_running_a_grader(tmp_path
         for malformed, error in (([None], "two development observation slots"), ([key, key], "duplicate observation key")):
             rows["send"]["observations"] = malformed
             write(tmp_path / DEVELOPMENT, index)
-            rejected = check_draft(target, draft, *args, "--check-proofs", "--kind", "task", "--kind", "journey", code=1)
+            rejected = check_draft(target, draft, *args, "--kind", "task", "--kind", "journey", code=1)
             assert not marker.exists()
             assert error in str(rejected["error"])
         del rows["send"]["observations"]
     invalid_grade = mode == "skill-or-companion-changed"
     rows["send"]["journey_scores"] = [score, score | {"strict_score": 2}] if invalid_grade else []
     write(tmp_path / DEVELOPMENT, index)
-    rejected = check_draft(target, draft, *args, "--check-proofs", "--kind", "task", "--kind", "journey", code=1)
+    rejected = check_draft(target, draft, *args, "--kind", "task", "--kind", "journey", code=1)
     assert ("invalid journey strict_score" if invalid_grade else "two journey score observations") in str(rejected["error"])
     assert not marker.exists()
-    assert set(mapping(check_draft(target, draft, *args, "--kind", "task", "--check-proofs")["cases"])) == {"a-0"}
-    assert marker.is_file()
+    assert set(mapping(check_draft(target, draft, *args, "--kind", "task")["cases"])) == {"a-0"}
+    assert not marker.exists()

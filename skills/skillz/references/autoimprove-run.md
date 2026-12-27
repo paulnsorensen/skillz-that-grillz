@@ -36,8 +36,8 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
 3. Check the draft against the facts in the stop. Start from `seed_file` when present. Keep seed and regression cases.
    Put variants in one family. Use independent families to check the same rule in each split. Keep reserved cases and evidence away from the optimizer.
 4. For a result that code can check, test the delivered files or command in the task sandbox. Give each judged case its criteria.
-   Use trusted passing and failing examples to check graders offline. Inspect any command before running it.
-   A plain `validate` checks proofs for the cases in a default run, including journeys.
+   Inspect any command before running it. Only a live run tests the skill's instructions.
+   Move fixed work into `scripts/` (see the fromargs guidance in `SKILL.md`) and test that code offline.
 
 Optional: use `/skillz test` on a draft case before the offline plan. Fix known missing instructions first, with permission.
 
@@ -46,8 +46,7 @@ For baseline only, use the ordinary full measurement unless the user chooses dev
 For an ordinary baseline, rerun the preparation command with the draft in place, then check the cost.
 
 Run the reviewed plan only after you review and trust the local graders. Match the run's kinds, edit mode, seed and sizing options.
-Each command grader must accept a good example and reject a close failure for each evaluated case.
-Check the examples and the expected answer yourself for every `manual_cases` entry. A passing command does not verify a judge.
+Check the criteria and the expected answer yourself for every `manual_cases` entry. A passing command does not verify a judge.
 Do not weaken a criterion or drop a difficult case to get a review hash.
 
 ```bash
@@ -61,8 +60,8 @@ For journeys, check `preview.nomination` before proposing `--nominate-on` (see E
 If search does not fit, show the development estimate on its own. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Resolve the review issues and repeat the offline plan.
 Set `REVIEW` to that hash after review. Keep it through baseline approval. This is not the case hash.
-The review binds the resolved executable and any directly invoked absolute Python script.
-Relative paths in the command, Python script, or executable lookup must stay within the proof directory.
+The review binds the cases, split, contract, resolved executable and any directly invoked absolute Python script.
+Relative paths in the command, Python script or executable lookup must stay within the grading workspace.
 The review does not bind imports, modules run with `-m`, or other files the grader opens.
 
 ```bash
@@ -129,9 +128,8 @@ Otherwise both versions run on the reserved cases before replay. Never reuse exp
 
 ## 4. Decide on search
 
-Before recommending search, review a complete example and a close failure for each required decision.
+Before recommending search, review the actual development results for each required decision.
 If a rule is known but missing from the skill, fix the instruction first. Do not pay for search to rediscover it.
-A passing local proof checks the grader, not the agent.
 Keep the same run directory and configuration. When the user requests a patch, get the `--search` estimate without `--live` or budget approval.
 `--objective quality` needs a strict gain. It is the default for reviewed runs and for ordinary runs without `min_token_saving`.
 `--objective tokens` also accepts a tie that saves at least `min_token_saving` of the task tokens. It needs `min_token_saving` in the contract statistics.

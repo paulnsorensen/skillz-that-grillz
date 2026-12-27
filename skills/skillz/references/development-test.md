@@ -10,11 +10,10 @@ Never choose a reserved confirmation case. Use the same `--kind` as the planned 
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" test --target "$TARGET" --draft "$DRAFT" --case "$ID" --kind journey
 ```
 
-A one-case draft is enough. This checks draft structure and proof references, not the full split or suite coverage.
-The default does not read proof trees or run a grader. It does not invoke a model.
+A one-case draft is enough. This checks draft structure, not the full split or suite coverage.
+It does not run a grader or invoke a model. A successful assessment is not a successful trial.
 With a draft contract, use only this single-case check. Report the `contract-unapproved` warning.
-Review and approve the contract before using `--check-proofs`, `--baseline`, `--regrade`, or starting a run.
-Report missing sides by kind. A successful assessment is not a successful trial.
+Review and approve the contract before using `--baseline`, `--regrade`, or starting a run.
 Check setup before spending. `case-fixture-claude-config` flags a possible shell write to `$HOME/.config`, read-only on Claude Code for Linux.
 The check scans direct redirects in `.sh` and `.bash` inputs. It never runs them. Silence does not prove setup works.
 Verify the starting files and diff under the intended restrictions. Fix the fixture, not the sandbox.
@@ -22,18 +21,14 @@ For a Git fixture, compare `git ls-files --stage` and `git status --porcelain --
 Include the installed skill directories in the rehearsal. A matching diff can still hide extra untracked files.
 In a disposable repository at the workspace root, use `.git/info/exclude` for `/.agents/` or `/.claude/` only when the runner owns the entire directory.
 
-## Check the grader
+## What to test offline
 
-Supply `proof.pass` and `proof.fail` as paths to example directories under the skill.
-Only for an explicitly trusted local grader, repeat the command with `--check-proofs`.
-This runs the selected grader on the actual case inputs and each supplied example.
-The process limits are not a sandbox. Inspect the command first. It can access the host and network.
-A complete check needs a pass scoring 1 and a fail scoring 0.
-Missing, unsupported or invalid controls fail this check. A judge still has not run.
-
-Review one complete success and a close failure for **each required behavior** before recommending search.
-For a handoff, check that the receiver got the right scope. Remove that receipt while keeping the final output correct.
-If both examples pass, fix the checker or record the need for human review. Do not call the skill defective.
+Write offline tests only for executable code the skill ships in `scripts/`. The Skillz runner is such code.
+Move fixed work into a script (see the fromargs guidance in `SKILL.md`) and test the actual command.
+Only a live run tests the skill's instructions. Do not write fake transcripts.
+Before recommending search, review the saved development results for **each required behavior**.
+For a handoff, check that the receiver got the right scope.
+If the checker accepts an incorrect result, fix the checker or record the need for human review. Do not call the skill defective.
 Correct a known missing instruction directly. Reserve search for a problem whose fix is unknown.
 
 ## Compare with a baseline
@@ -47,7 +42,6 @@ If a specific case is absent, check the ID, kind and draft. Do not bypass the sp
 Report the original pair only as history, once per case. No other run may spend it as a credit.
 A changed skill, loaded companion or contract invalidates the comparison for all cases.
 A changed request, brief, fixture, expected result or family invalidates that case.
-Proof-only edits do not change an agent attempt. Check the controls again.
 The comparison does not verify the current harness or model. Every current behavior is **not tested**.
 Use the original run directory for an unchanged continuation.
 A fresh measurement requires separate approval. Never turn this report into a release decision.
@@ -68,7 +62,7 @@ Otherwise it can keep numeric grades without the prompt (`grades-only`). Neither
 1. Run `test` with both `--case "$ID"` and `--baseline "$OUT"`. Copy one observation hash.
 2. Put `{"observation":"HASH"}` in a private JSON file, replacing `HASH`.
    To try different grades, add `"levels"` with **every** criterion ID and an integer from 1 to 4.
-3. Repeat the command with `--regrade "$FILE"`, without `--check-proofs`. It verifies that observation against the index.
+3. Repeat the command with `--regrade "$FILE"`. It verifies that observation against the index.
    The result shows the original score and the recalculation. It changes neither the measurement nor the trial count.
    A recalculation from grades alone cannot tell whether the conversation deserved those grades.
 

@@ -268,7 +268,7 @@ _Source: PR #579 guard review and approved repair · Updated: 2026-10-30_
 - **Alternatives:** Keep the inference (the silent trigger default hid the gap). Require `kind` for outside files (breaks ADR-001). Two parsers (they drift).
 - **Consequences:** `skills/skillz/evals/evals.json` holds 8 task entries in 5 families. The toy `todo-sort` sets `kind` on its trigger. A kind-less outside entry with only `expected_output` seeds as `task`, and the summary shows it. A run directory that an older version drafted can stop with `cases-uncovered`: a kind-less entry with no assertions moved from `trigger` to `task`. The fix is to copy the seed again or to set `kind`. The criteria are in `criteria/gh-366.md`. The code is in `packages/skillz/src/skillz_experiments/_evals_format.py` and `_seed.py`.
 
-### ADR-022: Author grader gates as files and resolve them into argv  [status: accepted]
+### ADR-022: Author grader gates as files and resolve them into argv  [status: accepted; example requirements superseded by ADR-056]
 - **Context:** Issue #367. A gate lived inline in `argv` as `python3 -c "<source>"`. It had no type check, no lint, and no editor support. The mode fixtures held eight such scripts inside JSON.
 - **Decision:** A kind can declare `gate: evals/gates/<name>.py` in place of `argv`. `skillz_experiments/_gate_files.py` `expand_gates` runs in `load_contract` before `parse`. It replaces `gate` with `argv` equal to `python3 -I -c` and the file text. A single file gives the same bytes as the inline form, so the identity does not change. A gate with siblings becomes one stub that execs each module in dependency order. The loader stops with `contract-gate-invalid` for a bad path, a symlink, a syntax error, a non-standard import, a shadowing sibling, a mixed `argv`, or a source over 64 KiB. It stops with `contract-gate-editable` when `editable` names a gate file. The run freezes `argv`, never `gate`, in `run.json`. Gate files are not captured. `skills/skillz/evals/gates/mode/` holds the mode graders, with one `longest`. Root basedpyright checks them.
 - **Alternatives:** Keep the inline argv (no tooling). Run the file by path (the identity would not cover its bytes, and the task could read it).
@@ -373,7 +373,7 @@ _Source: PR #579 guard review and approved repair · Updated: 2026-10-30_
 
 _Source: issue #245 and its controlled five-seed study; fresh review and resume regressions · Updated: 2026-11-11_
 
-### ADR-037: Keep per-case proof separate from free planning  [status: accepted]
+### ADR-037: Keep per-case proof separate from free planning  [status: superseded by ADR-056]
 - **Context:** Gate-wide fixtures test a gate path, not each authored case (#657).
 - **Decision:** Check proof per selected case. Preserve the legacy gate-wide probe. Keep #721/#297 separate.
 - **Consequences:** A shared gate can name the case with failed proof.
@@ -381,7 +381,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
   the scored kinds plus every journey kind. A plain `plan` checks the scored kinds only (#738).
 - **Amendment 2026-12-21 (issue #798):** The proof process raises its per-file ceiling from 4 MiB to 64 MiB. A lower inherited hard file-size limit still applies. The `xcrun` shim behind Apple's stock `python3` rewrites a cache file (`xcrun_db`) of about 4.68 MB when it starts, and the kernel killed such a grader. The limit caps one file and never capped total disk use; no total-size check is added. The 20 s time limit and the 64 KiB stdout limit stay. The owner approved the change. The criteria are in `criteria/gh-798.md`.
 
-### ADR-038: Case proof stays optional  [status: accepted]
+### ADR-038: Case proof stays optional  [status: superseded by ADR-056]
 - **Context:** Existing cases have no proof references.
 - **Decision:** Warn for missing pass or fail proof. Reject supplied invalid proof.
 - **Consequences:** Incomplete coverage stays visible without invalidating older cases.
@@ -401,7 +401,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Decision:** Require pass=1 and fail=0 after a valid exit-zero JSON score.
 - **Consequences:** Invalid execution, booleans, and non-finite scores never certify fail proof.
 
-### ADR-042: This case-proof delivery makes no model calls  [status: accepted]
+### ADR-042: This case-proof delivery makes no model calls  [status: accepted; example requirements superseded by ADR-056]
 - **Context:** A local gate result cannot establish a model-judge verdict.
 - **Decision:** Check offline case gates. Defer paid judge checks outside #657.
 - **Consequences:** No model call or judge verdict enters proof validation.
@@ -431,7 +431,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Decision:** Reject malformed proof in validate and strict checks, not normal loading.
 - **Consequences:** Check metadata on every loaded case. Check files and commands only for selected cases. Preserve author pointers.
 
-### ADR-048: Separate draft checks from measurement and confirmation  [status: accepted]
+### ADR-048: Separate draft checks from measurement and confirmation  [status: accepted; example requirements superseded by ADR-056]
 - **Context:** A single case may have a bad grader long before its suite can support a split. A mixed report discloses holdout results (#818, #819).
 - **Decision:** The proof slice exposes one `CaseProofs` facade for existing suite validation and focused development checks. Only an explicit proof check executes trusted graders in `test`. At baseline completion, project the two existing scores per development case into a private index. Bind each pair to the run, measured inputs, original split, loaded candidate and contract. Exclude holdout, evidence text and proof references.
 - **Consequences:** Changing controls alone permits another local check. Historical scores are not new trials or approval to skip them. The index does not prove a matching runtime, so paid runs still resume only in the same compatible directory. No search or promotion rule changes.
@@ -443,7 +443,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Selection:** The default two-standard-error comparison belongs to skillz. GEPA proposes candidates; it does not set this threshold. For full journey validation an author can predeclare a required criterion instead. Require repeated misses and full repairs in two different validation families, with no protected losses. Keep the normal comparison for inspection. Rank eligible edits by strict validation mean and keep the first tie.
 - **Consequences:** Treat a family as an independent scenario only after checking the suite design. The runner can check names, not semantic independence. A nomination spends confirmation budget, not approval to ship. The untouched holdout and replay rules still decide acceptance.
 
-### ADR-050: Review cases and defer confirmation for any skill  [status: experimental]
+### ADR-050: Review cases and defer confirmation for any skill  [status: experimental; example requirements superseded by ADR-056]
 
 - **Context:** Checking examples, measuring a skill and confirming a change answer different questions. An unchanged candidate needs no paired comparison. A saturated family is not evidence that every requirement passed.
 - **Decision:** In `plan --multi-pass`, require both controls for evaluated command checks. Bind the split, contract, example contents, executable resolved by the proof checks and any directly invoked absolute Python script to a review hash. Reject relative executable, Python script, and executable lookup paths that leave the proof directory. Check the command files again before approved spending, including resumed search. This does not bind imported dependencies, modules run with `-m`, or other files opened by the grader. A person must still check the expected answers and judgments. The hash is a change detector, not authority to execute code or spend.
@@ -481,6 +481,13 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Decision:** When `skillz test` names one case and has no baseline, regrade or proof execution, report `contract-unapproved` as a warning and parse the contract as approved for that read only. The schema check is the same as validation, without the executable gate probes. Code: `_inspect_contract` and `assess` in `_validate.py`. Merged in PR #855.
 - **Consequences:** A successful inspection is not a passing trial. Running graders, using saved results, and starting trials still need an approved contract.
 
+### ADR-056: Test scripts offline and instructions live  [status: accepted]
+
+- **Context:** Replacing every tested skill's instructions with “Do nothing” left the example tests green. They exercised graders, not the instructions. ADR-038 made examples optional, but #825 (ADR-050) required them for `plan --multi-pass`. The author guide made that plan the only route to improvement.
+- **Decision:** Offline tests cover only executable code a skill ships in `scripts/`. The Skillz runner is such code. Keep its unit tests. Move fixed work into scripts and test those commands. Only a live run tests instructions. Do not write fake transcripts or supply passing and failing examples for graders.
+- **Consequences:** Ignore legacy `proof` fields and warn once per file on validation. The review hash still binds cases, split, contract and grader files. Keep the built-in null-trace check, live grading, the journey command requirement and regrading of saved attempts. None substitutes for a new trial.
+- **Supersedes:** ADR-037 and ADR-038, and the example parts of ADR-022, ADR-042, ADR-048 and ADR-050. ADR-039–041 and ADR-043–047 describe the retired implementation, not current author requirements.
+
 **Not settled:** #810 (whether a gain confined to one validation case may displace the unchanged skill), #811 (how a run shows that a journey decision is untested in validation) and #747 (what the run does when the family split leaves train and validation with no headroom) stay open. These records do not decide them. See `docs/agents/open-design-questions.md`.
 
-_Source: Mold session 2026-10-03, Mold sessions 2026-10-10, PR #118 Affinage review, PR #203 merge review, the issue #168 and #169 research, and the spec skillz-autoimprove-claims (approved 2026-10-15) · Updated: 2026-12-20 (ADR-031 to ADR-050 are recorded above; ADR-051 to ADR-055 decided in practice, recorded 2026-12-20 from PRs #840, #831, #858, #828 and #855; earlier entries: ADR-005 amendment, inspector path; ADR-007 superseded by the nono removal; ADR-008 to ADR-010; ADR-008 simulator tokens and ADR-009 own wedge targets; ADR-009 nono text amendment; ADR-011 to ADR-013 module layout; ADR-014 run compatibility fingerprint and its 2026-10-14 val_policy and merge amendment; ADR-015 reflection sentence limit, W4.4 attempt history, W4.5 rejected memory and notes, and W4.7 stall focus; ADR-016 stall stop; gh-302 prose+cli policy and default edit mode; ADR-017 three claims and the replay phase; ADR-008 kit families and ADR-010 460-call allowance amendments; ADR-018 headroom stop and the ADR-010 headroom amendment; ADR-019 scaffold and session mining; ADR-020 cross-run attempt history; ADR-021 eval kinds; ADR-022 gate files; ADR-023 typed journey expected; ADR-008 files amendment; ADR-024 journey kinds and run --kind; ADR-025 checked-in journeys; ADR-026 shipped skillz journeys; 2026-10-19 Mold session judge-criteria-verdicts: ADR-027 criteria verdicts, ADR-028 criteria drafting and flags, ADR-029 no kind criteria and pillars removed, ADR-023 criteria amendment; gh-589 ADR-030 image fixtures)_
+_Source: Mold session 2026-10-03, Mold sessions 2026-10-10, PR #118 Affinage review, PR #203 merge review, the issue #168 and #169 research, and the spec skillz-autoimprove-claims (approved 2026-10-15) · Updated: 2026-12-27 (ADR-056; ADR-031 to ADR-050 are recorded above; ADR-051 to ADR-055 decided in practice, recorded 2026-12-20 from PRs #840, #831, #858, #828 and #855; earlier entries: ADR-005 amendment, inspector path; ADR-007 superseded by the nono removal; ADR-008 to ADR-010; ADR-008 simulator tokens and ADR-009 own wedge targets; ADR-009 nono text amendment; ADR-011 to ADR-013 module layout; ADR-014 run compatibility fingerprint and its 2026-10-14 val_policy and merge amendment; ADR-015 reflection sentence limit, W4.4 attempt history, W4.5 rejected memory and notes, and W4.7 stall focus; ADR-016 stall stop; gh-302 prose+cli policy and default edit mode; ADR-017 three claims and the replay phase; ADR-008 kit families and ADR-010 460-call allowance amendments; ADR-018 headroom stop and the ADR-010 headroom amendment; ADR-019 scaffold and session mining; ADR-020 cross-run attempt history; ADR-021 eval kinds; ADR-022 gate files; ADR-023 typed journey expected; ADR-008 files amendment; ADR-024 journey kinds and run --kind; ADR-025 checked-in journeys; ADR-026 shipped skillz journeys; 2026-10-19 Mold session judge-criteria-verdicts: ADR-027 criteria verdicts, ADR-028 criteria drafting and flags, ADR-029 no kind criteria and pillars removed, ADR-023 criteria amendment; gh-589 ADR-030 image fixtures)_
