@@ -150,8 +150,11 @@ metadata:
 
 ## Evals (`add`)
 
+The parent writes these files before the skill text exists.
 `add` writes `evals/evals.json` in the agentskills.io shape.
 Anthropic skill-creator and NVIDIA SkillEvaluator read the same shape.
+When a use takes more than one turn, `add` also writes `evals/journeys.json`.
+The eval formats reference that `SKILL.md` names gives its format.
 The repository validator also requires a unique `name`, an explicit `kind`, and fixtures that exist under `evals/files/`. A file from outside this repository may omit `name` and `kind`; the `id` then names the case.
 
 - `kind`: `trigger`, `near-miss`, or `task`.

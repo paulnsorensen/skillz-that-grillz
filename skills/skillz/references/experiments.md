@@ -315,7 +315,8 @@ Do this even when the target ships cases. Do not wait for `cases-too-easy`.
 
 Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
 Show the pair to the user with the case approval question.
-The agent drafts only. Wait for the user to approve the cases and budget before scoring.
+The agent drafts only. The parent checks the draft and owns it; the skill writer never changes these cases.
+Wait for the user to approve the cases and budget before scoring.
 Write `RUN/cases.draft.json`. It holds a nonempty list of cases, or an object with a `fixtures` map and a nonempty `cases` list.
 Give each judged case its criteria. Follow the criteria drafting reference that `SKILL.md` lists.
 
@@ -487,7 +488,8 @@ The file is a JSON list. Each item has the draft-case shape:
 The first `run` call seeds `RUN/cases.seed.json` from both files. The call writes the seed when either file exists.
 The coverage check also covers `journeys.json`. The draft must keep each journey with its `id`, `kind`, `request`, and `brief`.
 Otherwise the run stops with `cases-uncovered`. To drop a journey, remove it from `journeys.json`.
-The `skills/skillz` skill ships 21 journeys for `$skillz autoimprove`, and a test keeps the file equal to its generator.
+The `skills/skillz` skill ships 21 journeys for `$skillz autoimprove` and one for `$skillz improve`.
+A test keeps the file equal to its generator.
 
 ### Check the files offline
 

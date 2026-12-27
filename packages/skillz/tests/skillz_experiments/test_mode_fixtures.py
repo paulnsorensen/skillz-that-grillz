@@ -505,8 +505,10 @@ WEDGE_BRIEF = SKILL_DIR / "references/wedge-brief.md"
 EXPERIMENTS = SKILL_DIR / "references/experiments.md"
 ADD_NAME = ("1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, "
             "and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.")
+ADD_PARENT = ("3. The parent writes the evals first (§ Evals first). "
+              "Write `evals/evals.json` from `references/harness-layout.md § Evals`.")
 ADD_EVALS = ("Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger. "
-             "Draft at least three task cases from the purpose and the Flow. "
+             "Draft at least three task cases from the purpose. "
              "Give each task case `assertions` that a grader can check in the output.")
 IMPROVE_AUDIT = (
     "1. Get a current audit of the target. "
@@ -518,9 +520,16 @@ IMPROVE_OFFLOAD = ("Recommend `offload` or `decline` for a Deterministic offload
                    "An offload changes protocol semantics, so it needs explicit approval.")
 IMPROVE_ASK = (
     "3. Ask the user one approval question that covers every surfaced finding. "
+    "Before you apply an edit that changes protocol semantics or behavior, write or confirm its eval (§ Evals first). "
     "Apply the approved findings. Implement each approved offload with `references/offload.md`. "
     "Record the declined findings as residuals. "
     "A delegated run returns the findings to its parent, and the parent asks. A PR body or a report is not approval.")
+EVALS_FIRST = (
+    "1. The parent writes or confirms the covering evals before anyone writes or edits the skill's instructions. "
+    "A use that takes more than one turn needs a journey in `evals/journeys.json`.")
+EVALS_UNCHANGED = (
+    "Brief the skill writer: edit the skill, but never write, change, or weaken these evals. "
+    "3. After the edit, run `diff -r <copy> <skill-dir>/evals`. It must print nothing.")
 IMPROVE_NEVER = ("`improve` never edits before the user answers its approval question, "
                  "and it never changes protocol semantics without approval.")
 WEDGE_ASK = (
@@ -539,8 +548,11 @@ STEPS: list[tuple[str, Path, str | None, str]] = [
     ("add", SKILL, "Mode: add",
      "User-only (`§ Rules` 3): set `disable-model-invocation: true` and sidecar `allow_implicit_invocation: false`."),
     ("add", SKILL, "Mode: add", "Register the skill in its repo's index"),
-    ("add", SKILL, "Mode: add", "4. Write `evals/evals.json` from `references/harness-layout.md § Evals`."),
+    ("add", SKILL, "Mode: add", ADD_PARENT),
     ("add", SKILL, "Mode: add", ADD_EVALS),
+    ("add", SKILL, "Mode: add", "4. Write the skill from `references/harness-layout.md § Template`."),
+    ("add", SKILL, "Evals first", EVALS_FIRST),
+    ("add", SKILL, "Evals first", EVALS_UNCHANGED),
     ("add", SKILL, "Mode: add", "The inspector reports an empty `long_sentences` list."),
     ("improve", SKILL, "Mode: improve", IMPROVE_AUDIT),
     ("improve", SKILL, "Mode: improve", IMPROVE_SHOW),
