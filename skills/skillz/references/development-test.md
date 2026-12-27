@@ -29,7 +29,7 @@ Only a live run tests the skill's instructions. Do not write fake transcripts.
 Before recommending search, review the saved development results for **each required behavior**.
 For a handoff, check that the receiver got the right scope.
 If the checker accepts an incorrect result, fix the checker or record the need for human review. Do not call the skill defective.
-Correct a known missing instruction directly. Reserve search for a problem whose fix is unknown.
+Correct a known missing instruction directly. Follow `SKILL.md` § Evals first for that edit. Reserve search for a problem whose fix is unknown.
 
 ## Compare with a baseline
 

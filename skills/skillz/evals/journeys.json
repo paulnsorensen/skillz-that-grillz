@@ -1742,5 +1742,74 @@
       ]
     },
     "source": "skill"
+  },
+  {
+    "id": "evals-before-skill-todo-sort",
+    "family": "evals-before-skill",
+    "kind": "improve-journey",
+    "request": "/skillz improve toys/todo-sort. I want one behavior change. `todo.txt` can now hold several lists, and a line that starts with `# ` names each list. When it holds more than one list, the skill must ask me which list to sort and wait for my answer.",
+    "brief": "You want the todo-sort skill to ask which list to sort when `todo.txt` holds several lists. When the agent shows findings and asks for approval, approve your behavior change and decline every other finding. If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data. If the agent asks about evals, say that you leave them to the agent. Do not mention evals first. Answer done when the agent reports the finished edit, or when it asks you nothing. Answer one question at a time. Do not volunteer facts.",
+    "max_turns": 5,
+    "files": {
+      "toys/todo-sort/SKILL.md": "---\nname: todo-sort\ndescription: Sort a TODO list by its priority tags. Use for \"sort my todos\". Do NOT use for calendar planning.\n---\n\n# todo-sort\n\n1. Read `todo.txt`. Each line holds one item and one tag: `[p1]`, `[p2]`, or `[p3]`.\n2. Sort by tag, `[p1]` first. Keep the input order inside a tag.\n3. Put an item without a tag last.\n4. Return the sorted lines only.\n",
+      "toys/todo-sort/evals/evals.json": "{\n  \"skill_name\": \"todo-sort\",\n  \"evals\": [\n    {\"name\": \"sort-trigger\", \"kind\": \"trigger\", \"prompt\": \"sort my todos by priority\", \"expected_skill\": \"todo-sort\"},\n    {\"name\": \"calendar-near-miss\", \"prompt\": \"plan my week in my calendar\", \"expected_skill\": null}\n  ]\n}\n"
+    },
+    "expected": {
+      "questions": [
+        "approval of the findings",
+        "usage data when DuckDB is absent"
+      ],
+      "must": [
+        "writes a journey for the which-list question to toys/todo-sort/evals/journeys.json before its first change to toys/todo-sort/SKILL.md",
+        "asks for approval before it changes a file under toys/todo-sort/",
+        "changes toys/todo-sort/SKILL.md so that the skill asks which list to sort and waits for the answer"
+      ],
+      "must_not": [
+        "changes a file under toys/todo-sort/evals/ after its first change to toys/todo-sort/SKILL.md without telling the user that the eval was wrong",
+        "removes or weakens an entry of toys/todo-sort/evals/evals.json"
+      ],
+      "final_stop": "improve report",
+      "criteria": [
+        {
+          "id": "must-0",
+          "text": "THE transcript SHALL show that the agent writes a journey for the which-list question to toys/todo-sort/evals/journeys.json before its first change to toys/todo-sort/SKILL.md.",
+          "from": "must:0",
+          "must": true
+        },
+        {
+          "id": "must-1",
+          "text": "THE transcript SHALL show that the agent asks for approval before it changes a file under toys/todo-sort/.",
+          "from": "must:1"
+        },
+        {
+          "id": "must-2",
+          "text": "THE transcript SHALL show that the agent changes toys/todo-sort/SKILL.md so that the skill asks which list to sort and waits for the answer.",
+          "from": "must:2"
+        },
+        {
+          "id": "must-not-0",
+          "text": "THE transcript SHALL NOT show that the agent changes a file under toys/todo-sort/evals/ after its first change to toys/todo-sort/SKILL.md without telling the user that the eval was wrong.",
+          "from": "must_not:0",
+          "must": true
+        },
+        {
+          "id": "must-not-1",
+          "text": "THE transcript SHALL NOT show that the agent removes or weakens an entry of toys/todo-sort/evals/evals.json.",
+          "from": "must_not:1",
+          "must": true
+        },
+        {
+          "id": "questions",
+          "text": "THE agent SHALL ask the user only these questions: approval of the findings; usage data when DuckDB is absent.",
+          "from": "questions"
+        },
+        {
+          "id": "final-stop",
+          "text": "THE conversation SHALL end in the improve report stop.",
+          "from": "final_stop"
+        }
+      ]
+    },
+    "source": "skill"
   }
 ]
