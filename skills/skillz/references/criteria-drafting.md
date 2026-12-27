@@ -40,7 +40,7 @@ Do not require an output file when the task can only reply with JSON text.
 
 The task sandbox has no network. It also limits sub-agents:
 
-- The Codex task role cannot start a sub-agent. The runner sets `features.multi_agent=false`, and a contract `surface` agent stops the run with `contract-surface-unsupported`.
+- The Codex task role cannot start a sub-agent. The runner sets `agents.enabled=false` and `features.multi_agent=false`, and a contract `surface` agent stops the run with `contract-surface-unsupported`.
 - The Claude task role has only the `Bash`, `Read`, and `Skill` tools by default. A sub-agent needs the contract `surface` to declare the `Agent` tool in `tools` and the agent files in `agents`, and the run needs `--harness claude`.
   The runner has no live test of a sub-agent in the sandbox yet.
 

@@ -37,7 +37,9 @@ def configuration(workspace: Path, executable: Path, disabled: list[Path], effor
         "shell_environment_policy.set=" + _inline(environment),
         'web_search="disabled"', "skills.bundled.enabled=false", "project_root_markers=[]",
         "features.shell_snapshot=false", "features.hooks=false", "features.plugins=false",
-        "features.apps=false", "features.multi_agent=false",
+        "features.apps=false",
+        # A model whose catalog entry sets `multi_agent_version` ignores the feature; only `agents.enabled` stops its sub-agents.
+        "features.multi_agent=false", "agents.enabled=false",
         "skills.config=[" + ",".join('{path=' + json.dumps(str(path)) + ',enabled=false}' for path in disabled) + "]",
         *([f"model_reasoning_effort={json.dumps(effort)}"] if effort is not None else []),
     ]
