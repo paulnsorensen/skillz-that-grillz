@@ -64,6 +64,9 @@ def test_each_development_trial_gets_one_private_record_and_a_rerun_adds_none(
     rows = mapping(index["cases"])
     assert saved[0] == saved[1] and len(saved[0]) == 2 * len(rows) < 2 * len(cases)
     assert "ASSISTANT_SENTINEL" not in json.dumps(index)
+    counted = [row["case_id"] for row in cast(list[dict[str, object]], read(out / "run.json")["outcomes"])
+               if row["split"] != "holdout" and row.get("decision_counts") == {"pass": 1}]
+    assert sorted(cast(list[str], counted)) == sorted([*rows] * 2)
     for name, row in rows.items():
         for repeat, key in enumerate(cast(list[str], mapping(row)["observations"])):
             path = out / f"observation-{key}.json"

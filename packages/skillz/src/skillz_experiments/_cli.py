@@ -293,8 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if arguments and arguments[0] in REMOVED_COMMANDS:
             with _coded():
-                raise CodedError("command-removed", f"`{arguments[0]}` is removed; use `validate` to check the files, "
-                                 + "`run` for the whole flow, then `export` to write the patch")
+                raise CodedError("command-removed", f"`{arguments[0]}` is removed; use `validate` to check a skill that you trust "
+                                 + "(it can run the gate files), `run` for the whole flow, then `export` to write the patch")
         return app.run(argv)
     except _Reported:
         return 1

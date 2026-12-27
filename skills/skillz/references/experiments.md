@@ -171,6 +171,9 @@ It gives no review hash. Resolve the change and repeat the plan before asking fo
 On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
 It writes the two scores of each training and validation case to `RUN/development.json`. On a resume, any review hash you pass must match the recorded hash.
 `--record-evidence` saves the judge input of each eligible training and validation journey in a private `RUN/observation-*.json` file.
+It records only the trials that run after you add it. A resume cannot recover the input of a trial that already has a score.
+An attempt gets no file when its gate fails, its kind declares `capture`, or one of its checks is open.
+A file holds only the grades when the input is longer than 65,536 characters, or contains a URL or a credential-like word.
 Ask permission before adding it to the baseline command. The input can include the user conversation, case files and instructions.
 Do not upload it or include it in an issue. No command reads these files.
 `--search --objective journey-progress` uses required levels on training journeys to break score ties. It does not change validation or the final gate.
@@ -282,7 +285,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `export-into-target` | The export destination is inside the target skill directory. | Choose a destination outside the target skill directory. |
 | `out-inside-target` | The `--out` run directory is inside the `--target` skill directory. The stop comes before any model call, at run start and on resume. | Use a private directory outside the skill from `mktemp -d`. |
 | `export-engine-unverified` | An earlier engine build ran the completed run, and its replay recorded no `patch_digest` that equals the rebuilt patch. Export writes nothing. | Start a new run directory. |
-| `command-removed` | The command is `dataset`, `baseline`, `search`, `evaluate`, or `test`. | Use `validate` to check the files, or `run`, then `export`. |
+| `command-removed` | The command is `dataset`, `baseline`, `search`, `evaluate`, or `test`. | Use `validate` to check the files of a skill that you trust, because it can run the gate files. Or use `run`, then `export`. |
 
 Two close codes are warnings, not stops. They never arrive on stderr as `code`:
 

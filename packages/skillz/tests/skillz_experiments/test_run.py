@@ -119,7 +119,7 @@ def test_removed_commands_exit_with_a_coded_error_naming_run(command: str,
     assert main([command, "anything"]) == 1
     error = cast(dict[str, str], json.loads(capsys.readouterr().err))
     assert error["code"] == "command-removed" and command in error["error"]
-    assert "`validate`" in error["error"] and "`run`" in error["error"]
+    assert "`validate` to check a skill that you trust" in error["error"] and "`run`" in error["error"]
 
 
 @pytest.mark.ac("skillz-pragmatic-autoimprove:AC-19")

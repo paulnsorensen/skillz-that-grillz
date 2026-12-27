@@ -136,10 +136,20 @@ A simulated user can give a decision as one complete turn, for example:
 {"decision_id":"review-1","receiver_skill":"cook","selected_ids":["a"],"excluded_ids":["b"]}
 ```
 
+The object must have exactly these four keys. Use each decision ID once in a journey.
+An ID has 1 to 64 ASCII letters, digits, or `.`, `_`, `:`, `-`, and starts with a letter or digit. Do not use a credential-like word such as `key` or `token` in an ID.
+Each list holds at most 64 unique IDs. No ID can be in both lists.
+
 The runner checks a completed Claude `Skill` call. Its skill must match, and its `args` must encode that decision.
 A wrong recipient, changed scope, early call or duplicate delivery fails. Missing or incomplete evidence is unknown.
-A turn with no structured decision gives no receipt. Never treat an assistant's claim as proof of delivery.
-The judge still checks what the assistant told the user.
+The runner ignores a turn in any other form. Then it checks no handoff, and `conformance` can still be `pass`.
+To confirm that it checked the handoff, list the results. An attempt without a row had no check:
+
+```bash
+jq -c '.outcomes[] | select(.split != "holdout" and .decision_counts) | [.case_id, .repeat // 0, .decision_counts]' "$OUT/run.json"
+```
+
+Never treat an assistant's claim as proof of delivery. The judge still checks what the assistant told the user.
 
 Read `journey_scores` in `$OUT/development.json` for each attempt.
 `required_progress` is the average of (level − 1) / 3 for the required criteria.
@@ -214,6 +224,7 @@ For an experiment, name a single required criterion with `--search --nominate-on
 Use the same ID for the same behavior across different scenarios, not for unrelated checks.
 Pass the option from the draft check through search approval. Use full validation and `quality` or `journey-progress`.
 To keep the private judge inputs of the baseline for your own review, add `--record-evidence` to that call. Ask for permission first.
+The option leaves out some inputs. The experiments reference lists them.
 
 In `plan --multi-pass`, `preview.nomination.required_families` counts distinct training and validation families per required ID.
 It excludes holdouts. A zero means the ID is not required on that side.
