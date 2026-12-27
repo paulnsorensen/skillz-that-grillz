@@ -229,9 +229,7 @@ def test_a_request_that_names_a_sibling_fixture_stops_before_the_case_question_a
     warnings = [found for found in findings if found["severity"] == "warning"]
     assert [(found["code"], found["file"]) for found in errors] == [
         ("case-fixture-missing", str(out / DRAFT_NAME))]
-    assert len(warnings) == 24
-    assert all(found["code"] == "case-proof-missing" and found["file"] == str(out / DRAFT_NAME)
-               and cast(dict[str, object], found["data"])["side"] in {"pass", "fail"} for found in warnings)
+    assert warnings == []
 
 
 @pytest.mark.ac("autoimprove-useful-answer:AC-5")

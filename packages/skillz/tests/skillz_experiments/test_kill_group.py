@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from skillz_experiments._gate_files import _score  # pyright: ignore[reportPrivateUsage]
 from skillz_experiments.harness._discovery import discover
-from skillz_experiments.proof._execute import score
 
 SLEEPER = [sys.executable, "-c", "import time;time.sleep(30)"]
 
@@ -56,11 +56,9 @@ def test_discovery_raises_its_own_error_when_the_kill_of_an_exited_child_is_refu
 
 @pytest.mark.ac("gh-568:AC-1")
 @needs_waitid
-def test_proof_score_survives_a_refused_kill_of_an_exited_grader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "home").mkdir()
-    (tmp_path / "tmp").mkdir()
+def test_null_trace_score_survives_a_refused_kill_of_an_exited_grader(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os, "killpg", _refuse_after_exit)
-    assert score(tmp_path, (sys.executable, "-I", "-c", "print('{\"score\": 1}')"), os.defpath) == 1.0
+    assert _score("print('{\"score\": 1}')") == 1.0
 
 
 def test_kill_group_sends_sigkill_to_the_group() -> None:
