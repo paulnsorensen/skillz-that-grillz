@@ -22,7 +22,7 @@
           },
           "checks": {
             "type": "array",
-            "description": "The checks of this case. They run after the checks of the kind.",
+            "description": "The checks of this case. They run after the checks of the kind. The runner also refuses a repeated name, a hidden character, and a regex that does not compile.",
             "items": {
               "type": "object",
               "required": [

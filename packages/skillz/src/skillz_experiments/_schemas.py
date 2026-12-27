@@ -119,7 +119,8 @@ def _checks(description: str) -> Json:
     } | _any_of(*kind.decides) for name, kind in KINDS.items()}
     # In Python, `$` also matches before a final line break. The lookahead refuses it in every regex dialect.
     named: Json = {"type": "string", "pattern": "^" + NAME.pattern + "$(?![\\s\\S])", "description": "Unique name. A failed check shows it."}
-    return {"type": "array", "description": description, "items": {
+    only_reader = " The runner also refuses a repeated name, a hidden character, and a regex that does not compile."
+    return {"type": "array", "description": description + only_reader, "items": {
         "type": "object", "required": ["name"], "minProperties": 2, "maxProperties": 2, "additionalProperties": False,
         "properties": {"name": named, **kinds}}}
 
