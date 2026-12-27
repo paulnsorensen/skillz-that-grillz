@@ -13,8 +13,7 @@ from skillz_experiments._cases import Case, CodedError, digest, mapping, relativ
 from skillz_experiments._contract import LOCATION, SIBLING_PREFIX, Contract, resolve
 from skillz_experiments._records import sibling_trees, write_bytes
 
-OUTPUT_FILE_LIMIT = 64
-OUTPUT_BYTES_LIMIT = 262144
+OUTPUT_FILE_LIMIT, OUTPUT_BYTES_LIMIT, OUTPUT_TOTAL_LIMIT = 64, 262144, 1_000_000  # files, bytes of one file, characters of all
 PACKAGE_LIMIT = 1_000_000
 TEXT_FILE_LIMIT = 262144
 # Frozen bytes never count against PACKAGE_LIMIT. They have their own limits.
@@ -29,7 +28,7 @@ NEW_CLI = "@new-cli"
 HYPOTHESIS = "@hypothesis"
 # The reflection schema key of the proposer's own notes. A contract cannot make it an editable component.
 NOTES = "@notes"
-_RUNTIME_OWNED = {"home", "tmp", ".agents", "answer.json", "response-schema.json"}
+RUNTIME_OWNED = {"home", "tmp", ".agents", "answer.json", "response-schema.json"}
 
 
 def is_skill_file(name: str) -> bool:
@@ -282,7 +281,7 @@ def snapshot_outputs(workspace: Path) -> dict[str, str]:
     total = 0
     for path in sorted(workspace.rglob("*")):
         parts = path.relative_to(workspace).parts
-        if parts[0] in _RUNTIME_OWNED or any(part.startswith(".") for part in parts):
+        if parts[0] in RUNTIME_OWNED or any(part.startswith(".") for part in parts):
             continue
         if path.is_symlink() or not path.is_file() or any(
                 (workspace.joinpath(*parts[:depth])).is_symlink() for depth in range(1, len(parts))):
@@ -294,7 +293,7 @@ def snapshot_outputs(workspace: Path) -> dict[str, str]:
         except (OSError, UnicodeDecodeError):
             continue
         total += len(text)
-        if total > 1_000_000:
+        if total > OUTPUT_TOTAL_LIMIT:
             break
         files["/".join(parts)] = text
     return files

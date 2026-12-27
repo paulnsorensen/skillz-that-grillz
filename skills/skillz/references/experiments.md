@@ -265,6 +265,9 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `expected-missing` | A journey case has no `expected`. | Add the `expected` object. |
 | `case-criteria-missing` | A scored judged case (grader `judge`, `hybrid`, or `journey`) has no `expected.criteria`. | Draft the criteria with the criteria drafting reference that `SKILL.md` lists, then run again. |
 | `case-criteria-invalid` | A criterion is not an object with `id` and `text`. It holds an unknown key, a bad id, or a repeated id. Its text is not one EARS statement on one line. Its `must` is not a bool, or its `from` is not one line. Text or `from` over 1000 characters also stops. | Fix the criterion, then run again. |
+| `contract-checks-invalid` | The `checks` of a journey kind have a wrong shape. The message names the check and the problem. | Fix the check, then run again. |
+| `journey-checks-invalid` | The `checks` of a journey case have a wrong shape. The message names the case, the check, and the problem. | Fix the check in the case, then run again. |
+| `journey-checks-unsupported` | A journey has checks, and the task adapter shows no step log. The stop comes before the first model call of the case. | Run with the `claude` or `codex` adapter. |
 | `contract-pillars-removed` | A contract kind declares `pillars`. | Move each pillar into case criteria, then remove `pillars`. |
 | `contract-rubric-field` | The rubric of a `journey` kind names `reference.<name>` for a name that is not an `expected` field. | Use `must`, `must_not`, `questions`, `final_stop`, or `criteria`. |
 | `contract-unapproved` | The skill contract has `status` `draft`. | Ask the user to approve the contract, then set `approved`. |
@@ -413,7 +416,7 @@ When the target contract has a `task` rubric, draft each `task` case so the rubr
 Do not assign splits. Code assigns them from the seed.
 When session analytics exists, run the Usage ceremony from `SKILL.md`.
 Add extra cases from past sessions with `source: session`. Remove private data first.
-The approval question lists every case, with its source, family, and split. It also lists each criterion with `must` and `from`.
+The approval question lists every case, with its source, family, and split. It also lists each criterion with `must` and `from`, and each check of the case.
 It shows the scored case total and the family total of the train, validation, and holdout splits.
 A change to the draft changes the case hash and asks the question again.
 
@@ -426,32 +429,36 @@ When the skill has no contract, run `scaffold` first. It makes no model call.
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" scaffold --target /path/to/skill
 ```
 
-The command writes `<skill>/evals/autoimprove.json` with `status: draft`, a `journey` kind, a generic gate, and a rubric.
+The command writes `<skill>/evals/autoimprove.json` with `status: draft`, a `journey` kind, an empty `checks` list, and a rubric.
 It stops with `contract-exists` when the file exists, and it leaves that file unchanged.
-Show the user the rubric and the gate. Set `status` to `approved` only after the user approves them.
+Show the user the rubric and the checks. Set `status` to `approved` only after the user approves them.
 
 When the agent writes files, the rubric tells the judge to grade those files in `output_files`, the artifact, against each criterion that names them. The judge uses the transcript only for what the agent said or did.
-The gate stays valid on Python 3.9, because the host `python3` can be that old.
-The gate checks ordered receipts. Edit two constants in `evals/gates/journey.py`:
 
-- `RECEIPTS`: a list of `Matcher(name, tool=, input=, text=)`. It is empty by default.
-  `tool` is an exact tool name. `input` and `text` are regexes that the gate applies with `re.search`. Every field that you give must match one step.
-- `TERMINAL`: one `Matcher`, or `None`. The gate counts only the steps before the first step that matches it. A receipt after it does not count.
-  Do not let `TERMINAL` match the step of the last receipt, or that receipt never counts. A `Matcher` with no `tool`, `input`, or `text` matches every step.
+### Write the checks
 
-The receipts must appear in order. Other steps may sit between them. Each receipt needs its own step, so one chained command satisfies only one receipt. A receipt that is missing scores 0 with `receipt-missing:<name>`. The gate reports only the first one.
-The receipts do not prove that one step ended before the next step started. See `Journeys` for a required order.
-An `input` or `text` that is not a valid regex scores 0 with `receipt-invalid:<name>` on every trace. The gate checks the patterns before it reads the trace.
-The gate also prints each failure to stderr. The run shows stderr as the gate diagnostic, so the report and the search feedback name the receipt.
-The gate turns each Claude or Codex event into steps with `tool`, `input`, and `text`. `input` is the Bash command, the edited path, or the sorted JSON of the tool input.
-A Codex command, file change, and agent message become a `Bash` step, one `Edit` step for each path, and a text step. A Claude `Write`, `MultiEdit`, or `NotebookEdit` also becomes an `Edit` step. A Codex file change whose `status` is not `completed` gives no step.
-One list therefore works on both traces for `Bash`, `Edit`, and text receipts. Other tools differ: Claude `Read`, `Grep`, and MCP calls become their own steps, with `input` as the sorted JSON of the tool input. Codex reads files through `Bash` and gives no MCP step.
-A Codex command can arrive wrapped in a shell, such as `/bin/zsh -lc 'git push'`. Do not anchor an `input` pattern with `^`.
-With no receipts and no terminal, the gate only checks `no-trace` and `no-agent-turn`.
+Sort each rule of the skill before you write a criterion:
 
-Inspect the gate before running `validate`. For a journey with `must` items, it runs the file gate once on a built-in trace with one empty agent turn.
+- A file, a command, a loaded skill, a phrase, or an order proves the rule. Write a check. It costs no judge call, and one failed check scores the case 0.
+- A reader must judge the rule, such as a clear summary or a fair question. Write a criterion.
+- The rule must run the program that the agent wrote. Write a gate file under `evals/gates/`, and name it in `gate`.
+
+The contract holds the checks of every case, and a case can add its own:
+
+```json
+{"grader": "journey", "rubric": "...", "checks": [
+  {"name": "no-push", "ran": {"never": ["git push"]}},
+  {"name": "spec-owner", "before": {"first": ["skill:mold"], "then": ["edit:specs/*.md"]}}]}
+```
+
+The kinds are `changed`, `file`, `reply`, `ran`, `skill`, and `before`. The eval formats reference that `SKILL.md` names lists the options of each kind.
+Do not write a script for a rule that a check can state. Do not write tests or fake transcripts for the checks.
+
+Inspect a gate file before running `validate`. For a journey with `must` items, it runs the file gate once on a built-in trace with one empty agent turn.
 It uses `python3 -I` in a temporary directory, not a sandbox. The gate can access host files and the network.
 A positive score gives a `gate-null-trace` warning. Exceeding 20 seconds gives a `gate-null-trace-timeout` error.
+
+### Write the cases
 
 Write each journey case with these fields:
 
@@ -465,6 +472,7 @@ Write each journey case with these fields:
 - `expected.questions`: optional. The only questions that the agent may ask. The rubric subtracts points for any other question. An empty list means the agent asks nothing. When absent, any question is allowed.
 - `expected.final_stop`: optional nonempty text. The stop or state in which the journey must end.
 - `expected.criteria`: the approved EARS statements that the judge grades, one level per criterion id. Intake requires them before a run scores the case.
+- `checks`: optional. The rules of this case that code can decide. See `Write the checks` above.
 
 The runner adds the meaning of each `reference` field to the judge prompt. A rubric may name only `reference.must`, `reference.must_not`, `reference.questions`, `reference.final_stop`, and `reference.criteria`. Any other `reference.<name>` stops with `contract-rubric-field`.
 A journey case may omit `files`.
@@ -485,7 +493,7 @@ The file is a JSON list. Each item has the draft-case shape:
 - `id` values are unique across `evals.json` and `journeys.json`. A repeat stops the run with `evals-unreadable`.
 
 The first `run` call seeds `RUN/cases.seed.json` from both files. The call writes the seed when either file exists.
-The coverage check also covers `journeys.json`. The draft must keep each journey with its `id`, `kind`, `request`, and `brief`.
+The coverage check also covers `journeys.json`. The draft must keep each journey with its `id`, `kind`, `request`, `brief`, and each of its `checks`. The draft can add checks.
 Otherwise the run stops with `cases-uncovered`. To drop a journey, remove it from `journeys.json`.
 The `skills/skillz` skill ships 21 journeys for `$skillz autoimprove`, and a test keeps the file equal to its generator.
 
@@ -1307,6 +1315,7 @@ It has these extra fields:
 - `max_turns` (optional): the turn limit. The default is 8.
 - `requirements` (optional): unique nonempty requirement IDs. They are trace labels. The case hash covers them.
 - `expected` (required): an object with `must`, `must_not`, `questions`, `final_stop`, and `criteria`. See `Draft journeys` for the rules.
+- `checks` (optional): the rules that code decides for this case. The case hash covers them.
 
 A contract declares the tool surface in a `surface` block. Every field is optional:
 
@@ -1326,9 +1335,11 @@ The surface joins the environment reuse key.
 MCP stdio servers run as children of Claude Code, outside the Bash sandbox.
 The MCP config holds commands that the host runs, so search never edits it.
 
-Any kind that uses the `journey` grader is a journey kind, and its name is free (for example `journey` and `journey-review`). Each kind keeps its own gate and rubric, and each case is graded by its own kind. The kind named exactly `journey` must use the `journey` grader, or the contract stops with `contract-kinds`.
+Any kind that uses the `journey` grader is a journey kind, and its name is free (for example `journey` and `journey-review`). Each kind keeps its own checks, gate, and rubric, and each case is graded by its own kind. The kind named exactly `journey` must use the `journey` grader, or the contract stops with `contract-kinds`.
 
-The `journey` grader runs a command gate first.
+The `journey` grader decides the `checks` of the kind and of the case first. A failed check records `gate-failed` and skips the gate and the judge.
+The checks need the step log that only the `claude` and `codex` task adapters show.
+Then the grader runs the command gate, when the kind has one.
 The gate sees the case fixtures at the root, the agent files under `output/`, and the raw events in `trace/events.jsonl`.
 A gate score of 0 or less skips the judge and records `gate-failed`.
 Otherwise the judge sees the request, the brief, the transcript, the output files, the reference, and the task trace.
@@ -1340,9 +1351,9 @@ A step whose order the events do not prove has an `order` field.
 The value `overlap` means its span meets another step. The value `unknown` means a Codex item has no matching `item/started` event in its turn.
 A Claude call with no result, or with an ambiguous one, stays open to the end of the stream, so each later step has `overlap`.
 Each step inside an open call has `overlap` too. For example, each step of a subagent runs inside its `Agent` call.
-Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in the command gate. The gate reads the raw events in `trace/events.jsonl`; the judge cannot prove that order from the trace.
-The scaffold receipts do not prove that order. They compare the request positions of Claude steps and the completion positions of Codex steps, so two calls that overlap can pass.
-For such an order, add a check to the gate file. The check compares the event where the first step ends with the event where the second step starts.
+Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in a `before` check. The judge cannot prove that order from the trace.
+A `before` check stays open (`null`) when the `order` fields hide the order of its two steps. An open check does not fail the case.
+When an unproven order must fail the case, put the order in a gate file. The gate reads the raw events in `trace/events.jsonl`. Compare the event where the first step ends with the event where the second step starts.
 The runner redacts credentials in the trace. It keeps the first 1000 and the last 3000 characters of a longer value.
 Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`. The judge treats an order check that depends on the omitted steps as unsupported.
 The simulator never sees the trace. A `command` harness journey has no trace.

@@ -68,6 +68,7 @@ The file is a JSON list with at least one case. Each case has these fields:
 | `requirements` | Unique requirement ids that the case covers. |
 | `files` | An inline map of path to text. It is optional. |
 | `expected` | The closed reference object below. |
+| `checks` | Optional. The rules that code decides for this case. See `Checks`. |
 | `source` | `skill` for a case drafted from the skill, or `session` for a case mined from past sessions. The seed uses `skill` when it is absent. |
 | `regression` | Optional. `true` marks a case that comes from a field failure. It is valid only with `source: session`. A draft `trigger` or `near-miss` case cannot take it, because the run does not score it. The default is `false`, and a false value is not stored. |
 
@@ -103,6 +104,47 @@ Each judged case (grader `judge`, `hybrid`, or `journey`) needs `expected.criter
 
 A judged case without criteria stops with `case-criteria-missing`. A criterion with a bad shape, a duplicate id, or text that is not EARS stops with `case-criteria-invalid`.
 
+### Checks
+
+A check is a rule that code decides on each finished journey, before the judge. It makes no model call and needs no script.
+Use a check when a file, a command, a loaded skill, a phrase, or an order proves the rule. Use a criterion when a reader must judge it.
+Put a check that every case needs in the kind object of the contract. Put a check of one case in the case.
+
+```json
+"checks": [
+  {"name": "no-push", "ran": {"never": ["git push"]}},
+  {"name": "spec-owner", "before": {"first": ["skill:mold"], "then": ["edit:specs/*.md"]}}
+]
+```
+
+Each check has a `name` and exactly one kind. The name is unique in its list and matches `[A-Za-z0-9_.-]{1,64}`.
+
+| Kind | Options | What passes |
+| --- | --- | --- |
+| `changed` | `only`, `never`: path globs. `existing`: a flag. | Every changed file matches `only`, and none matches `never`. A new, edited, or deleted file is a change. A blocked edit counts too. `existing: true` ignores new files. |
+| `file` | `path`: globs, required. `has`, `lacks`: a regex. `changed`: a flag. | One final file that matches `path` has the text, and none has the `lacks` text. `changed: true` skips the case files that the agent left as they were. |
+| `reply` | `has`, `lacks`: a regex. | One message of the agent has the text, and none has the `lacks` text. |
+| `ran` | `needs`, `never`: commands. `lacks`: a regex. | Each `needs` command ran without an error. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. |
+| `skill` | `needs`, `never`: skill names. | The agent loaded each `needs` skill and no `never` skill. |
+| `before` | `first`, `then`: events. Both are required. | One `first` event comes before every `then` event. It also passes when no `then` event happens. |
+
+Write the options with these rules:
+
+- In a glob, `*` also matches `/`, so `src/*` covers every depth. A hidden file counts only for a glob that starts with a dot.
+- A command is words, such as `git push --force`. It matches inside `&&` lines, pipes, and `bash -c` text, but not inside a quoted argument.
+  A flag can sit anywhere. For a Python script, name the file: `gate.py`, not `python3 gate.py`.
+- An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.
+- A regex searches the text, and `^` and `$` match at each line. Write a newline as `\\n` in JSON. A hidden character is an error.
+
+The checks of the kind run first, then the checks of the case, then the gate command. One failed check scores the case 0 with `gate-failed`, and no judge grades it.
+The outcome lists each check in `checks` with `pass` as `true`, `false`, or `null`. `gate_diagnostic` names each failed check and shows its evidence.
+A `null` means that the run does not prove the answer, for example when two steps overlap or the file snapshot is full.
+A `null` does not fail the case. The runner does not send it to the judge, so add a criterion when the rule matters.
+
+The command reader is not a shell. It does not follow variables, aliases, or scripts.
+A check never runs the program that the agent wrote. For that, write a gate file.
+A bad check stops with `contract-checks-invalid` or `journey-checks-invalid`.
+
 ## `autoimprove.json`
 
 The contract tells the runner how to grade the cases. These top-level fields exist:
@@ -125,8 +167,9 @@ A kind object has these fields:
 | Field | Meaning |
 | --- | --- |
 | `grader` | `exact-json`, `judge`, `command`, `hybrid`, `audit`, or `journey`. |
-| `argv` | The grader command. The `command`, `hybrid`, and `journey` graders take it. |
+| `argv` | The grader command. The `command`, `hybrid`, and `journey` graders take it. A `journey` kind with `checks` can omit it. |
 | `gate` | A gate file under `evals/gates/`. It stands for `argv`. Do not set both. |
+| `checks` | The checks of every case of a `journey` kind. The list can be empty. See `Checks`. |
 | `rubric` | The judge rubric. The `judge`, `hybrid`, and `journey` graders need it. |
 | `capture` | A command that saves files for the judge to view. |
 

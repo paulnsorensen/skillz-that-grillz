@@ -12,6 +12,7 @@ from dataclasses import fields
 from typing import Literal, cast
 
 from skillz_experiments._cases import CRITERION_ID, CRITERION_TEXT_LIMIT, JOURNEY_EXPECTED_FIELDS
+from skillz_experiments._checks import EVENTS, KINDS, NAME, Shape
 from skillz_experiments._contract import (
     ARGV_GRADERS, CONTRACT_FIELDS, GRADER_FIELDS, GRADERS, HARNESS_PHRASE_PATTERN, HELPER_FIELDS, RUBRIC_GRADERS, SCHEMA_KEY,
     SKILL_PATTERN, SURFACE_FIELDS, TOOL_PATTERN,
@@ -106,6 +107,21 @@ def _expected() -> Json:
             "anyOf": [{"required": [name], "properties": {name: {"minItems": 1}}} for name in ("must", "must_not")]}
 
 
+def _checks(description: str) -> Json:
+    """Describe a list of checks from `KINDS`. Each check has a name and one kind."""
+    shapes: dict[Shape, Json] = {"list": NONEMPTY_LIST | {"minItems": 1}, "regex": {"type": "string", "minLength": 1, "format": "regex"},
+                                 "flag": {"type": "boolean"}}
+    events: Json = {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": f"^(?:{'|'.join(EVENTS)}):[\\s\\S]*\\S"}}
+    kinds: Json = {name: {
+        "type": "object", "description": kind.meaning, "required": list(kind.required), "additionalProperties": False,
+        "properties": {option: events if name == "before" else shapes[shape] for option, shape in kind.options.items()},
+    } | _any_of(*kind.decides) for name, kind in KINDS.items()}
+    named: Json = {"type": "string", "pattern": "^" + NAME.pattern + "$", "description": "Unique name. A failed check shows it."}
+    return {"type": "array", "description": description, "items": {
+        "type": "object", "required": ["name"], "minProperties": 2, "maxProperties": 2, "additionalProperties": False,
+        "properties": {"name": named, **kinds}}}
+
+
 def _journey_properties() -> Json:
     properties: Json = {
         "id": NONEMPTY | {"description": "Unique case id."},
@@ -115,6 +131,7 @@ def _journey_properties() -> Json:
         "brief": NONEMPTY | {"description": "What the simulated user wants and knows."},
         "max_turns": {"type": "integer", "minimum": 1, "default": 8},
         "requirements": {"type": "array", "items": NONEMPTY, "uniqueItems": True},
+        "checks": _checks("The checks of this case. They run after the checks of the kind."),
         "files": TEXT_MAP | {"description": "Inline files: path to text."},
         "expected": _expected(),
         "source": {"enum": list(SOURCES)},
@@ -169,6 +186,9 @@ def _statistics() -> Json:
 
 
 def _kind() -> Json:
+    def when(graders: Sequence[str], then: Json, otherwise: Json) -> Json:
+        return {"if": {"properties": {"grader": {"enum": list(graders)}}, "required": ["grader"]}, "then": then, "else": otherwise}
+
     has_gate: Json = _any_of("argv", "gate")
     return {
         "type": "object",
@@ -177,16 +197,16 @@ def _kind() -> Json:
             "grader": {"enum": list(GRADERS)},
             "argv": {"type": "array", "minItems": 1, "items": NONEMPTY},
             "gate": NONEMPTY | {"description": "A gate file under evals/gates/, as a relative path. It stands for argv."},
+            "checks": _checks("The checks of every case of this journey kind. The list can be empty when each case brings its own."),
             "rubric": NONEMPTY,
             "capture": {"type": "array", "minItems": 1, "items": NONEMPTY},
         }, GRADER_FIELDS),
         "additionalProperties": False,
         "not": {"required": ["argv", "gate"]},
         "allOf": [
-            {"if": {"properties": {"grader": {"enum": list(ARGV_GRADERS)}}, "required": ["grader"]},
-             "then": has_gate, "else": {"not": has_gate}},
-            {"if": {"properties": {"grader": {"enum": list(RUBRIC_GRADERS)}}, "required": ["grader"]},
-             "then": {"required": ["rubric"]}, "else": {"not": _any_of("rubric", "capture")}},
+            when(ARGV_GRADERS, _any_of("argv", "gate", "checks"), {"not": has_gate}),
+            when(("journey",), {}, {"not": _any_of("checks")}),
+            when(RUBRIC_GRADERS, {"required": ["rubric"]}, {"not": _any_of("rubric", "capture")}),
         ],
     }
 
