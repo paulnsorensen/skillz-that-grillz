@@ -75,6 +75,19 @@ def test_sibling_files_enter_the_candidate_hash(tmp_path: Path, make_target: Mak
     assert before.identity != after.identity
 
 
+@pytest.mark.parametrize("name", ["references/notes.md", "data.bin"])
+def test_a_sibling_edit_changes_the_recorded_target_hash(tmp_path: Path, make_target: Maker, name: str) -> None:
+    from skillz_experiments.run._edit_plan import plan_edit
+
+    target = sibling_target(tmp_path, make_target, ["../sibling"])
+    _ = (tmp_path / "sibling/data.bin").write_bytes(b"\xff\x00")
+    before = plan_edit(target, load_contract(target), "prose").target_hash
+    assert plan_edit(target, load_contract(target), "prose").target_hash == before
+    path = tmp_path / "sibling" / name
+    _ = path.write_bytes(path.read_bytes() + b"\n")
+    assert plan_edit(target, load_contract(target), "prose").target_hash != before
+
+
 @pytest.mark.parametrize("change", ["echo-skill/SKILL.md", "sibling/references/notes.md"])
 def test_case_question_distinguishes_skill_snapshots_without_changing_approval(
         tmp_path: Path, make_target: Maker, write_draft: Callable[..., list[str]],

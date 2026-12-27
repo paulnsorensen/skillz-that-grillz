@@ -112,13 +112,14 @@ def test_run_gates_baseline_and_winner_on_unseen_holdout_with_three_repeats(tmp_
     assert not any(f"request-{name}-end" in (destination / "report.json").read_text() for name in holdout)
 
 
-@pytest.mark.parametrize("command", ["dataset", "baseline", "search", "evaluate"])
+@pytest.mark.parametrize("command", ["dataset", "baseline", "search", "evaluate", "test"])
 @pytest.mark.ac("skillz-pragmatic-autoimprove:AC-18")
 def test_removed_commands_exit_with_a_coded_error_naming_run(command: str,
                                                            capsys: pytest.CaptureFixture[str]) -> None:
     assert main([command, "anything"]) == 1
     error = cast(dict[str, str], json.loads(capsys.readouterr().err))
-    assert error["code"] == "command-removed" and "`run`" in error["error"] and command in error["error"]
+    assert error["code"] == "command-removed" and command in error["error"]
+    assert "`validate`" in error["error"] and "`run`" in error["error"]
 
 
 @pytest.mark.ac("skillz-pragmatic-autoimprove:AC-19")

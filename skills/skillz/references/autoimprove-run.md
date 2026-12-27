@@ -41,7 +41,7 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
    Inspect any command before running it. Only a live run tests the skill's instructions.
    Move fixed work into `scripts/` (see the fromargs guidance in `SKILL.md`) and test that code offline.
 
-Optional: use `/skillz test` on a draft case before the offline plan. Fix known missing instructions first, with permission.
+The offline plan below also reports draft errors and setup warnings. Fix known missing instructions first, with permission.
 
 For improvement, currently use the reviewed plan below. It works with tasks, journeys or both.
 For baseline only, use the ordinary full measurement unless the user chooses development only.
@@ -99,7 +99,7 @@ The ordinary baseline scores the seed twice on each scored train, validation, an
 The default run prints the baseline summary, writes `$OUT/report.json`, and exits 0.
 It runs no search, reflection, holdout gate, or replay. Do not run `export` for a baseline-only run.
 Rerunning the default command on a finished baseline prints the saved summary without model calls.
-Optional: use `/skillz test` with `$OUT/development.json` to inspect saved development results. It does not measure the draft edit.
+`$OUT/development.json` holds both scores of each training and validation case. It never holds a holdout case.
 
 Report the family means for the measured splits, the two scores for each case, and the reasons for unmet criteria.
 Show saturated families, `criteria_flags`, `zero_cases`, and calls, seconds, and tokens by role.
@@ -127,6 +127,24 @@ These counts describe training and validation only. They do not confirm an impro
 
 Search reuses one saved training result per case and both validation results. If the seed wins, no reviewed holdout runs.
 Otherwise both versions run on the reserved cases before replay. Never reuse exposed results as independent confirmation.
+
+### Check a structured handoff
+
+A simulated user can give a decision as one complete turn, for example:
+
+```json
+{"decision_id":"review-1","receiver_skill":"cook","selected_ids":["a"],"excluded_ids":["b"]}
+```
+
+The runner checks a completed Claude `Skill` call. Its skill must match, and its `args` must encode that decision.
+A wrong recipient, changed scope, early call or duplicate delivery fails. Missing or incomplete evidence is unknown.
+A turn with no structured decision gives no receipt. Never treat an assistant's claim as proof of delivery.
+The judge still checks what the assistant told the user.
+
+Read `journey_scores` in `$OUT/development.json` for each attempt.
+`required_progress` is the average of (level − 1) / 3 for the required criteria.
+`conformance` is `pass` only with a passing command, every required level at 4, no `null` check and no failed or unresolved decision.
+A strict score can be positive without conformance. Neither measure is a release verdict.
 
 ## 4. Decide on search
 
@@ -195,7 +213,7 @@ This is a skillz comparison of paired case means, not a separate margin on every
 For an experiment, name a single required criterion with `--search --nominate-on ID`.
 Use the same ID for the same behavior across different scenarios, not for unrelated checks.
 Pass the option from the draft check through search approval. Use full validation and `quality` or `journey-progress`.
-For offline recalculation with `/skillz test`, ask for permission to retain private judge inputs before adding `--record-evidence` to baseline measurement.
+To keep the private judge inputs of the baseline for your own review, add `--record-evidence` to that call. Ask for permission first.
 
 In `plan --multi-pass`, `preview.nomination.required_families` counts distinct training and validation families per required ID.
 It excludes holdouts. A zero means the ID is not required on that side.

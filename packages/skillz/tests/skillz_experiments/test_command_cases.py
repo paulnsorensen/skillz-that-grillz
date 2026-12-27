@@ -72,6 +72,17 @@ def test_validate_reports_a_setup_risk(tmp_path: Path) -> None:
     assert alerts[0]["data"] == {"case_id": "b-1", "fixture": "init.bash", "line": 1}
 
 
+def test_validate_reads_a_draft_contract_with_a_warning(tmp_path: Path) -> None:
+    target, draft = command_target(tmp_path)
+    contract = read(target / "evals/autoimprove.json")
+    write(target / "evals/autoimprove.json", contract | {"status": "draft"})
+    code, result = validate_target(target, draft)
+    findings = cast(list[dict[str, object]], result["findings"])
+    assert code == 0 and result["ok"], findings
+    finding, = [row for row in findings if row["code"] == "contract-unapproved"]
+    assert finding["severity"] == "warning" and finding["pointer"] == "/status"
+
+
 JOURNEY: dict[str, object] = {"id": "one", "family": "f", "kind": "journey", "request": "Do one.",
                                "brief": "Do one.", "expected": {"must": ["done"]}, "source": "skill"}
 

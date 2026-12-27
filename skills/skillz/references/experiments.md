@@ -169,8 +169,10 @@ A value that you pass on a resume must match the first run. The target skill dir
 A successful review gives `preview.review_hash`. If the runner cannot verify a command grader, the plan reports a `review-changed` finding in its JSON on stdout.
 It gives no review hash. Resolve the change and repeat the plan before asking for approval.
 On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
-It writes `RUN/development.json` for `/skillz test`. On a resume, any review hash you pass must match the recorded hash.
-`--record-evidence` retains private judge inputs for offline recalculation. Ask permission before adding it to the baseline command.
+It writes the two scores of each training and validation case to `RUN/development.json`. On a resume, any review hash you pass must match the recorded hash.
+`--record-evidence` saves the judge input of each eligible training and validation journey in a private `RUN/observation-*.json` file.
+Ask permission before adding it to the baseline command. The input can include the user conversation, case files and instructions.
+Do not upload it or include it in an issue. No command reads these files.
 `--search --objective journey-progress` uses required levels on training journeys to break score ties. It does not change validation or the final gate.
 `--search --nominate-on ID` can nominate a repair of one required journey criterion for confirmation.
 It requires full validation and the `quality` or `journey-progress` objective.
@@ -280,7 +282,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `export-into-target` | The export destination is inside the target skill directory. | Choose a destination outside the target skill directory. |
 | `out-inside-target` | The `--out` run directory is inside the `--target` skill directory. The stop comes before any model call, at run start and on resume. | Use a private directory outside the skill from `mktemp -d`. |
 | `export-engine-unverified` | An earlier engine build ran the completed run, and its replay recorded no `patch_digest` that equals the rebuilt patch. Export writes nothing. | Start a new run directory. |
-| `command-removed` | The command is `dataset`, `baseline`, `search`, or `evaluate`. | Use `run`, then `export`. |
+| `command-removed` | The command is `dataset`, `baseline`, `search`, `evaluate`, or `test`. | Use `validate` to check the files, or `run`, then `export`. |
 
 Two close codes are warnings, not stops. They never arrive on stderr as `code`:
 
@@ -404,6 +406,9 @@ Each case has these fields:
     `sandbox-git-config` marks a `git config` write without `--global` or `--file` after the `git init` command; use `git config --global`.
     `sandbox-git-hooks` marks a path into `.git/hooks`; use `core.hooksPath`. `sandbox-git-add-all` marks `git add -A`, `git add --all`, or `git add .`; stage each path by name.
     Each finding is a warning, so `validate` still accepts the case. A form can still work, for example a `git config` in a script that runs once, in one Bash command, before the repository exists.
+  `validate` also warns with `case-fixture-claude-config` when a `.sh` or `.bash` fixture redirects output into `$HOME/.config`. It never runs the script.
+  No warning does not prove that setup works. Rehearse it under the intended restrictions before you spend, with the installed skill directories in place.
+  Compare `git ls-files --stage` and `git status --porcelain --untracked-files=all` with the intended starting state. Fix the fixture, not the sandbox.
 - `expected`: the reference answer as JSON. A `task` case needs it.
   A scored case whose kind uses a `judge`, `hybrid`, or `journey` grader also needs `expected.criteria`. Draft them with the criteria drafting reference that `SKILL.md` lists.
 - `source`: `skill` for a case that you drafted from the skill, or `session` for one from past analytics.

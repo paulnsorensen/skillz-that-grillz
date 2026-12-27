@@ -1,4 +1,4 @@
-"""Opt-in evidence for offline regrading of text-only journey judgments."""
+"""Opt-in private evidence of text-only journey judgments."""
 from __future__ import annotations
 
 import json
