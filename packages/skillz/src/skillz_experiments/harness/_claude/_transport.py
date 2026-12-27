@@ -56,7 +56,7 @@ from skillz_experiments.harness._claude._events import (
 from skillz_experiments.harness._claude._git import hide_placeholders
 from skillz_experiments.harness._claude._login import (check_ancestors, login_failed, preflight_leak, keychain_environment, ClaudeLogin,
                                                         login_credential_kind, workspace_directory)
-from skillz_experiments.harness._claude._options import ClaudeOptions, resolve_read_roots
+from skillz_experiments.harness._claude._options import EFFORTS, ClaudeOptions, resolve_read_roots
 from skillz_experiments.harness._claude._sandbox import (
     remove_tree,
     sandbox_fix,
@@ -98,7 +98,7 @@ MCP_FILE = "mcp.json"
 @final
 class ClaudeCode:
     capabilities: ClassVar[Capabilities] = Capabilities(
-        surface_tools=None, capture=True, conversation=True, steps="claude", run_options=True)
+        surface_tools=None, capture=True, conversation=True, steps="claude", efforts=EFFORTS, sandbox_options=True)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], executable: Path | None = None,

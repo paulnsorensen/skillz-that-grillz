@@ -12,7 +12,7 @@ from typing import TextIO, cast
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments.gate import DEFAULT_STATISTICS, Statistics
-from skillz_experiments.harness import CONFIGURED_SELECTIONS, NONO_REMOVED, ClaudeOptions, Configuration, stop_kind
+from skillz_experiments.harness import CONFIGURED_SELECTIONS, NONO_REMOVED, Configuration, stop_kind
 from skillz_experiments.run._attainable import no_gain_stop
 from skillz_experiments.run._baseline import baseline_finished, too_easy_stop
 from skillz_experiments.run._record_fields import judge_flag, text_field
@@ -178,7 +178,7 @@ def check_resume(record: dict[str, object], target: Path, edit: Edit | None, rep
                   seed: int | None, model: str, adapter: HarnessName, given: Mapping[str, object],
                   configured: bool, judge_model: str | None, history: bool | None = None,
                   val_policy: str | None = None) -> None:
-    """Stop when a resume names another model, judge model, adapter, target, edit, repeats, seed, Claude option, or history
+    """Stop when a resume names another model, judge model, adapter, target, edit, repeats, seed, role option, or history
     setting than the first run. A resume that omits `judge_model` or `history` keeps the recorded value.
     A run that froze a harness configuration resumes only with a configuration.
     """
@@ -202,7 +202,7 @@ def check_resume(record: dict[str, object], target: Path, edit: Edit | None, rep
     for flag, value, field in ("--edit", edit, "edit"), ("--repeats", repeats, "repeats"), ("--seed", seed, "split_seed"):
         if value is not None and value != record.get(field) and not (open_repeats and flag == "--repeats"):
             raise _config_differs(flag)
-    recorded = ClaudeOptions.parse(mapping(record.get("claude_options", {})))
+    recorded = Configuration.options(recorded_adapter, mapping(record.get("claude_options", {})))
     for flag, field in _OPTION_FLAGS:
         if field in given and given[field] != getattr(recorded, field):
             raise _config_differs(flag)

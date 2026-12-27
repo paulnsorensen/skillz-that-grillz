@@ -13,7 +13,7 @@ Set `HARNESS` once to the flags of the selected harness. Pass `"${HARNESS[@]}"` 
 - A role file: `HARNESS=(--harness-config /absolute/path/to/harness.json)`.
 - Your own command: `HARNESS=(--harness command --command /absolute/path/to/wrapper)`.
 
-Only the `claude` adapter takes `--effort`, `--sandbox-read`, and `--sandbox-seconds`. Add them to `HARNESS`.
+The `claude` and `codex` adapters take `--effort`. Only the `claude` adapter takes `--sandbox-read` and `--sandbox-seconds`. Add them to `HARNESS`.
 A role file sets them per role instead. The adapter capability table in the harness reference lists what each adapter runs.
 
 ```bash

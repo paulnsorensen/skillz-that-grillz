@@ -8,19 +8,24 @@ import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from skillz_experiments._cases import CodedError, digest, mapping, string
 from skillz_experiments._contract import Surface
 from skillz_experiments._records import read
 from skillz_experiments.harness._capabilities import Capabilities, Feature, run_with
 from skillz_experiments._budget import Budget
-from skillz_experiments.harness._claude import OPTION_FIELDS, ClaudeCode, ClaudeLogin, ClaudeOptions
+from skillz_experiments.harness._claude import OPTION_FIELDS, ClaudeCode, ClaudeEffort, ClaudeLogin, ClaudeOptions
 from skillz_experiments.harness._codex import CODEX_IDENTITY, Codex
+from skillz_experiments.harness._codex_config import CodexEffort
 from skillz_experiments.harness._command import Command
 from skillz_experiments.harness._transport import Transport
 
 HarnessName = str
+Effort = Literal[ClaudeEffort, CodexEffort]
+"""Every effort that some adapter takes. `role_options` checks the value against one adapter."""
+_OPTION_FEATURES: tuple[tuple[Feature, tuple[str, ...]], ...] = (
+    ("efforts", ("effort",)), ("sandbox_options", ("sandbox_read", "sandbox_seconds")))
 CLAUDE_IDENTITY = "claude-code-restricted"
 ROLES = ("task", "reflection", "judge")
 BUILTIN_ADAPTERS = ("claude", "codex")
@@ -63,7 +68,24 @@ def capabilities(adapter: str) -> Capabilities:
 
 def supporting(feature: Feature) -> list[str]:
     """Return each adapter, in `ADAPTERS` order, whose declared capabilities include `feature`."""
-    return [name for name in ADAPTERS if getattr(capabilities(name), feature) is True]
+    return [name for name in ADAPTERS if getattr(capabilities(name), feature)]
+
+
+def role_options(adapter: str, value: Mapping[str, object], *, flags: bool = False) -> ClaudeOptions:
+    """Read the option fields of a role mapping, a run record, or the `run` flags for `adapter`.
+
+    Raise `ValueError` for an option or an effort that the adapter does not take. With `flags`, the message names the
+    `run` flags. A mapping without an option gives the defaults for any adapter label.
+    """
+    if not value.keys() & OPTION_FIELDS:
+        return ClaudeOptions()
+    for feature, fields in _OPTION_FEATURES:
+        if value.keys() & set(fields) and adapter not in supporting(feature):
+            names = " and ".join("--" + name.replace("_", "-") if flags else name for name in fields)
+            verb = "apply" if len(fields) > 1 else "applies"
+            adapters = " or ".join(supporting(feature))
+            raise ValueError(f"{names} {verb} only to {f'--harness {adapters}' if flags else f'a {adapters} role'}")
+    return ClaudeOptions.parse(value, capabilities(adapter).efforts)
 
 
 def runs_claude_preflight(adapter: str) -> bool:
@@ -163,12 +185,17 @@ class Role:
                        "identity": self.identity, "files": files}
                       | ({"options": options} if options else {}))
 
+    def frozen(self, hash_file: Callable[[Path], str]) -> dict[str, object]:
+        """Return the identity that a run record freezes. The fingerprint covers every option, and `effort` is also readable."""
+        return {"adapter": self.adapter, "model": self.model, "fingerprint": self.fingerprint(hash_file),
+                **({} if self.options.effort is None else {"effort": self.options.effort})}
+
     def create(self, budget: Budget, checkpoint: Callable[[], None], out: Path | None = None,
                login: ClaudeLogin | None = None, surface: Surface | None = None,
                files: Mapping[str, str] | None = None) -> Transport:
         if self.adapter == "claude":
             return ClaudeCode(self.model, budget, checkpoint, Path(self.command[0]), out, login, self.options, surface, files)
-        return (Codex(self.model, budget, checkpoint, self.command[0]) if self.adapter == "codex"
+        return (Codex(self.model, budget, checkpoint, self.command[0], self.options.effort) if self.adapter == "codex"
                 else Command(self.command, self.model, budget, checkpoint))
 
 
@@ -205,11 +232,10 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
     adapter = value.get("adapter", "codex")
     selected_model = string(value["model"], "role model") if "model" in value else None
     if adapter == "codex" and set(value) - {"adapter", "model", *OPTION_FIELDS}:
-        raise ValueError("Codex role accepts only adapter and model")
-    if adapter in ("codex", "command") and set(value) & OPTION_FIELDS:
-        raise ValueError(f"effort, sandbox_read, and sandbox_seconds apply only to a {' or '.join(supporting('run_options'))} role")
+        raise ValueError("Codex role accepts only adapter, model, and effort")
+    options = role_options(cast(str, adapter), value) if adapter in ADAPTERS else ClaudeOptions()
     if adapter == "codex":
-        return OfflineRole("codex", selected_model, _command(["codex"], root, offline=True), CODEX_IDENTITY)
+        return OfflineRole("codex", selected_model, _command(["codex"], root, offline=True), CODEX_IDENTITY, options)
     if adapter == "claude":
         if set(value) - {"adapter", "model", "command", *OPTION_FIELDS}:
             raise ValueError("Claude role accepts only adapter, model, command, effort, sandbox_read, "
@@ -218,7 +244,7 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
         if not isinstance(parts, list) or len(cast(list[object], parts)) != 1:
             raise ValueError("Claude command must name only the executable")
         return OfflineRole("claude", selected_model, _command(cast(list[object], parts), root, offline=True),
-                           CLAUDE_IDENTITY, ClaudeOptions.parse(value))
+                           CLAUDE_IDENTITY, options)
     if adapter != "command":
         raise ValueError("harness adapter must be codex, claude, or command")
     return OfflineRole("command", selected_model, _command(value.get("command"), root, offline=True),

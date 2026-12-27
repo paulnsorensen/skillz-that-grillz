@@ -887,11 +887,6 @@ def test_a_first_run_records_the_claude_options_and_a_resume_must_match_them(
     assert "--sandbox-seconds" in str(seconds.value) and "--effort" in str(effort.value)
 
 
-def test_claude_options_are_refused_for_the_codex_harness(tmp_path: Path, make_target: Maker) -> None:
-    with pytest.raises(ValueError, match="only to --harness claude"):
-        _ = run(make_target(tmp_path), tmp_path / "run", MODEL, adapter="codex", effort="high")
-
-
 def _claude_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     executable = tmp_path / "bin" / "claude"
     executable.parent.mkdir()

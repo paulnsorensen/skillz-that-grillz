@@ -13,10 +13,10 @@ from skillz_experiments._runtime import SANDBOX_SECONDS
 from skillz_experiments.harness._claude._login import host_config_dir
 
 
-Effort = Literal["low", "medium", "high", "xhigh", "max"]
+ClaudeEffort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
-EFFORTS = get_args(Effort)
+EFFORTS: tuple[str, ...] = get_args(ClaudeEffort)
 
 
 # Host paths that hold sockets or runtime state. A read root must not equal, hold, or sit inside one.
@@ -44,9 +44,9 @@ OPTION_FIELDS = frozenset({"effort", "sandbox_read", "sandbox_seconds"})
 
 @dataclass(frozen=True)
 class ClaudeOptions:
-    """Optional Claude role settings. The defaults keep the original behavior.
+    """Optional role settings. The defaults keep the original behavior. A Codex role takes only `effort`.
 
-    `effort` passes `--effort` to every Claude Code call of the role. `sandbox_read` lists host paths that the
+    `effort` is the reasoning effort of every model call of the role. `sandbox_read` lists host paths that the
     runner's OS sandbox mounts read-only, for example a browser install. `sandbox_seconds` is the time limit of
     one OS sandbox command.
     """
@@ -56,14 +56,15 @@ class ClaudeOptions:
     sandbox_seconds: int = SANDBOX_SECONDS
 
     @classmethod
-    def parse(cls, value: Mapping[str, object]) -> ClaudeOptions:
+    def parse(cls, value: Mapping[str, object], efforts: Sequence[str] = EFFORTS) -> ClaudeOptions:
         """Read the option fields of a role mapping or a run record. The caller checks the other fields.
 
+        `efforts` holds the efforts that the adapter of the role takes.
         The read roots become normalized, unique, and sorted, so a reordered or aliased list gives the same options.
         """
         effort = value.get("effort")
-        if effort is not None and effort not in EFFORTS:
-            raise ValueError(f"effort must be one of {', '.join(EFFORTS)}")
+        if effort is not None and effort not in efforts:
+            raise ValueError(f"effort must be one of {', '.join(efforts)}")
         roots = value.get("sandbox_read", ())
         if not isinstance(roots, (list, tuple)) or not all(
                 isinstance(root, str) and Path(root).is_absolute() for root in cast(Sequence[object], roots)):
