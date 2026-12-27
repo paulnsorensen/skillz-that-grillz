@@ -102,7 +102,7 @@ The control arm listed zero skills in 12 of 12 trials, and the skill arm loaded 
 - The Codex control and its zero-skill listing check. No Codex call ran.
 - The Claude path on macOS, the command adapter, journeys, and the judged kinds. The proof used two `command` kinds on Linux.
 - The effect of `--disallowedTools Skill` on a model call. Only the free `/context` probe ran.
-- An interval. The proof has one case per family, so its Sonnet finding is `too-few-cases` with a raw difference.
+- An interval. The proof has one case per family. Under the ADR-003 order, each of its four families reports `saturated`: the lowest arm means are 0.908 (Sonnet skill arm, `tests`) and 0.917 (Sonnet control arm, `cleanup`), and both are above the 0.9 ceiling. The Sonnet differences show only as the raw `effect`.
 - Other effort settings, long sessions, and a skill that needs companions.
 
 [^1]: packages/skillz/src/skillz_experiments/evaluation/_evaluator.py:86
