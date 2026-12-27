@@ -34,7 +34,7 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+                  "pattern": "^[A-Za-z0-9_.-]{1,64}$(?![\\s\\S])",
                   "description": "Unique name. A failed check shows it."
                 },
                 "changed": {
@@ -402,7 +402,28 @@
             ]
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "kind": {
+              "enum": [
+                "trigger",
+                "near-miss",
+                "task"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "then": {
+          "not": {
+            "required": [
+              "checks"
+            ]
+          }
+        }
       }
     }
   },

@@ -28,7 +28,7 @@ def claude(actions: list[Action]) -> list[Event]:
         events.append({"type": "assistant", "message": {"role": "assistant", "content": [content]}})
         if kind != "said" and not kind.startswith("?"):
             events.append({"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": f"t{number}", "is_error": kind.startswith("!"), "content": ""}]}})
+                {"type": "tool_result", "tool_use_id": f"t{number}", "is_error": kind.startswith("!"), "content": "text"}]}})
     return events
 
 
@@ -41,7 +41,7 @@ def codex(actions: list[Action]) -> list[Event]:
         shown: dict[str, Event] = {
             "said": {"type": "agentMessage", "text": value},
             "edit": {"type": "fileChange", "changes": [{"path": f"{ROOT}/{value}"}], "status": "declined" if blocked else "completed"}}
-        item = shown.get(name, {"type": "commandExecution", "command": command, "aggregatedOutput": "",
+        item = shown.get(name, {"type": "commandExecution", "command": command, "aggregatedOutput": "text",
                                 "exitCode": None if kind.startswith("?") else int(blocked)})
         for method in ("item/started", "item/completed"):
             events.append({"method": method, "params": {"turnId": "one", "item": item | {"id": f"i{number}"}}})
@@ -188,6 +188,35 @@ def test_a_check_stays_open_when_the_run_does_not_prove_the_answer() -> None:
 
 
 @pytest.mark.ac("journey-checks:AC-4")
+def test_a_command_that_the_line_can_skip_does_not_prove_that_it_ran() -> None:
+    needs: dict[str, object] = {"ran": {"needs": ["just test"]}}
+    assert verdicts(needs, [("ran", "true || just test")]) == verdicts(needs, [("ran", "if true; then just test; fi")]) == (None, None)
+    assert verdicts(needs, [("!ran", "true || just test")]) == (False, False)
+    assert verdicts({"ran": {"never": ["just test"]}}, [("ran", "true || just test")]) == (False, False)
+    order: dict[str, object] = {"before": {"first": ["ran:just test"], "then": ["ran:git push"]}}
+    assert verdicts(order, [("ran", "true || just test; git push")]) == (None, None)
+
+
+@pytest.mark.ac("journey-checks:AC-4")
+def test_a_read_that_shows_no_text_does_not_prove_that_a_skill_loaded() -> None:
+    line = "head -n 0 .agents/skills/mold/SKILL.md"
+    needs: dict[str, object] = {"skill": {"needs": ["mold"]}}
+    empty = [step | {"output": output} for output in ("", None) for step in claude_steps(claude([("ran", line)]))]
+    assert [decide(Run({}, {}, [step], ROOT), parse_checks([{"name": "rule", **needs}]))[0][1].passed for step in empty] == [None, None]
+    assert verdicts(needs, [("ran", line.replace("head -n 0", "cat"))]) == (True, True)
+
+
+@pytest.mark.ac("journey-checks:AC-3")
+def test_a_skill_read_keeps_its_place_in_the_shell_line() -> None:
+    order: dict[str, object] = {"before": {"first": ["skill:mold"], "then": ["ran:git push"]}}
+    read = "cat .agents/skills/mold/SKILL.md"
+    assert verdicts(order, [("ran", f"echo ready; git push; {read}")]) == (False, False)
+    assert verdicts(order, [("ran", f"echo ready; {read}; git push")]) == (True, True)
+    both: dict[str, object] = {"before": {"first": ["skill:mold", "ran:cat"], "then": ["ran:git push"]}}
+    assert verdicts(both, [("ran", f"{read}; git push")]) == (True, True)  # Two events at one place.
+
+
+@pytest.mark.ac("journey-checks:AC-4")
 def test_a_file_that_the_snapshot_skips_still_counts() -> None:
     talk: list[Action] = [("said", "done")]
     large, image = {"specs/a.md": {"changed": True, "text": True}}, {"specs/a.png": {"changed": True, "text": False}}
@@ -239,14 +268,23 @@ def test_a_hidden_final_file_counts_only_for_a_glob_with_a_hidden_part() -> None
         ({"before": {"first": ["said:approved"], "then": ["edit:.cheese/specs/*"]}}, False)]
     assert [(check, verdicts(check, made, after)) for check, _ in cases] == [(check, (passed, passed)) for check, passed in cases]
 
+
 @pytest.mark.ac("journey-checks:AC-4")
-def test_a_pattern_that_does_not_finish_leaves_the_check_open(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_slow_pattern_leaves_only_its_own_text_open(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_regex, "SECONDS", 1.0)
+    slow, text = "^(a+)+$", "a" * 60 + "!"
+    talk: list[Action] = [("said", text), ("said", "aaa")]
     started = time.monotonic()
-    assert verdicts({"reply": {"has": "(a+)+$"}}, [("said", "a" * 60 + "!")]) == (None, None)
-    never: dict[str, object] = {"ran": {"never": ["git push"], "lacks": "(a+)+$"}}
-    assert verdicts(never, [("ran", "git push " + "a" * 60 + "!")]) == (False, False)  # The slow pattern does not hide the push.
-    assert time.monotonic() - started < 20
+    assert verdicts({"reply": {"has": slow}}, talk[:1]) == verdicts({"reply": {"lacks": slow}}, talk[:1]) == (None, None)
+    assert verdicts({"reply": {"has": slow}}, talk) == (True, True) and verdicts({"reply": {"lacks": slow}}, talk) == (False, False)
+    assert verdicts({"reply": {"has": slow, "lacks": "!"}}, talk[:1]) == (False, False)  # The other pattern still fails.
+    files: dict[str, object] = {"file": {"path": ["specs/*"], "has": "Goals", "lacks": slow}}
+    assert verdicts(files, talk, {"specs/a.md": text}) == (False, False)
+    assert verdicts({"ran": {"never": ["git push"], "lacks": "(a+)+$"}}, [("ran", f"git push {text}")]) == (False, False)
+    order: dict[str, object] = {"before": {"first": ["skill:mold"], "then": [f"said:{slow}"]}}
+    assert verdicts(order, talk[:1]) == (None, None) and verdicts(order, talk) == (False, False)
+    assert verdicts({"before": {"first": [f"said:{slow}"], "then": ["ran:ls"]}}, [*talk[:1], ("ran", "ls")]) == (None, None)
+    assert time.monotonic() - started < 60
 
 
 @pytest.mark.ac("journey-checks:AC-4")

@@ -1,8 +1,9 @@
 """JSON Schemas (draft 2020-12) for the author files, generated from the Python constants.
 
 The Python readers stay the source of truth. A schema gives an editor completion and a first check.
-Rules that a schema cannot express (a duplicate id, a family count, a missing file) need
-`skillz-experiment.pyz validate`. The committed copies live in `skills/skillz/references/schemas/`.
+Rules that a schema cannot express need `skillz-experiment.pyz validate`: a duplicate id or check name, a family count, a
+missing file, a check pattern that does not compile, or a hidden character. The committed copies live in
+`skills/skillz/references/schemas/`.
 """
 from __future__ import annotations
 
@@ -116,7 +117,8 @@ def _checks(description: str) -> Json:
         "type": "object", "description": kind.meaning, "required": list(kind.required), "additionalProperties": False,
         "properties": {option: events if name == "before" else shapes[shape] for option, shape in kind.options.items()},
     } | _any_of(*kind.decides) for name, kind in KINDS.items()}
-    named: Json = {"type": "string", "pattern": "^" + NAME.pattern + "$", "description": "Unique name. A failed check shows it."}
+    # In Python, `$` also matches before a final line break. The lookahead refuses it in every regex dialect.
+    named: Json = {"type": "string", "pattern": "^" + NAME.pattern + "$(?![\\s\\S])", "description": "Unique name. A failed check shows it."}
     return {"type": "array", "description": description, "items": {
         "type": "object", "required": ["name"], "minProperties": 2, "maxProperties": 2, "additionalProperties": False,
         "properties": {"name": named, **kinds}}}
@@ -161,8 +163,9 @@ def draft() -> Json:
     properties["expected"] = {"description": "The reference. A journey case takes the typed object. A judged task case "
                               + "takes an object with criteria, next to its expected_output and assertions.",
                               "properties": {"criteria": _criteria()}}
+    no_checks: Json = {"if": {"properties": {"kind": {"enum": list(EVAL_KINDS)}}, "required": ["kind"]}, "then": {"not": {"required": ["checks"]}}}
     cases: Json = {"type": "array", "minItems": 1, "items": {"type": "object", "required": sorted(DRAFT_REQUIRED),
-                                                              "properties": properties, "additionalProperties": False}}
+                                                              "properties": properties, "additionalProperties": False} | no_checks}
     shared: Json = {"type": "object", "required": ["cases"], "additionalProperties": False, "properties": {
         "fixtures": TEXT_MAP | {"description": "Shared files: path to text or an image marker, stored once."}, "cases": {"$ref": "#/$defs/cases"}}}
     legacy: Json = {"$ref": "#/$defs/cases", "items": {"properties": {

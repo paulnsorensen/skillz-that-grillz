@@ -13,6 +13,7 @@ from skillz_experiments._contract import Contract, resolve
 from skillz_experiments.evaluation._scoring import executed, grade, usage, witnessed_events
 from skillz_experiments._budget import Budget
 from skillz_experiments._protocol import LEDGER_KEY
+from skillz_experiments._records import open_check
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation._evidence import judge_evidence, observe_decisions
 from skillz_experiments.evaluation._gate_step import case_checks, gate_step
@@ -278,7 +279,7 @@ def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contr
                 return result
             result["capture_files"] = sorted(attachments)
         retain = (judge_evidence(case, journey) if not holdout and not grader.capture and scores.get("command") == 1
-                  else None)
+                  and not open_check(result) else None)
         score, verdicts, judge = _graders.judge(judge_transport, grader, case, answer.get("result_json"), files,
                                                 attachments, holdout=holdout, journey=judge_data(case, journey, commands),
                                                 retain=retain)

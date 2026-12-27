@@ -1,4 +1,4 @@
-"""Read a shell line into the commands that it runs, and match them by words.
+"""Read a shell line into the commands that it runs. `_words.py` matches a command with the words of a check.
 
 This reads the text of a line. It is not a shell: it does not follow variables, aliases, functions, `xargs`, or script files.
 A rule that needs more belongs to the judge or to a gate file.
@@ -7,25 +7,30 @@ from __future__ import annotations
 
 import re
 import shlex
-from fnmatch import fnmatchcase
-from posixpath import basename, normpath
+from posixpath import basename
+from typing import NamedTuple
+
+from skillz_experiments.evaluation._words import ASSIGNMENT, flags_of
 
 _BLANK = re.compile(r"(?:[ \t\r]|\\\n)+")
 _REDIRECT = re.compile(r"(?:\d+|&)?(<<<|<<-?|<>|[<>]&|>>|>\||[<>])(?!\()")
-_CONTROL = re.compile(r"&&|\|\||[;&|()\n]")
+_CONTROL = re.compile(r"&&|\|\||\|&|[;&|()\n]")
+_BREAK = re.compile(r"(?:\s+|#[^\n]*\n)+")
 _PLAIN = re.compile(r"""[^\s;&|()<>'"\\$`]+""")
 _QUOTED = re.compile(r'[^"\\$`]+')
 _ANSI = re.compile(r"\$'((?:\\.|[^'\\])*)'", re.DOTALL)
+_ESCAPE = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|(.))", re.DOTALL)
+_ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "e": "\x1b", "E": "\x1b",
+            "\\": "\\", "'": "'", '"': '"', "?": "?"}
 _STOPS = frozenset(" \t\r\n;&|()<>")
-_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
-_PATH = re.compile(r"[./]")
-_LONG, _GROUP = 5, 7  # A pattern option over `_LONG` characters is one name. A word over `_GROUP` is not a group such as `-fsSLk`.
 _DEPTH = 8  # How deep a command inside a command is read. The agent writes the text, so the depth needs a limit.
 
-_KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "!", "{"})
+_OPENS, _BRANCHES = frozenset({"if", "{", "for", "while", "until", "case"}), frozenset({"then", "elif", "else"})
+_CLOSES = frozenset({"fi", "}", "done", "esac"})
+_KEYWORDS = (_OPENS | _BRANCHES | _CLOSES | {"do", "!"}) - {"for", "case"}  # The words that are not part of a command.
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
 _PYTHON = re.compile(r"python[\d.]*")
-# The programs that run the command in their arguments, each with its options that take a separate value.
+# The programs that run the command in their arguments, each with its options that take a value.
 _WRAPPERS = {program: frozenset(options.split()) for program, options in {
     "sudo": "-u -g -h -p -C -D -R -T -U -r -t --user --group --host --prompt --chdir", "env": "-u -C --unset --chdir",
     "timeout": "-k -s --kill-after --signal", "nice": "-n --adjustment", "time": "-f -o --format --output", "exec": "-a",
@@ -33,24 +38,41 @@ _WRAPPERS = {program: frozenset(options.split()) for program, options in {
     "node": "-r -C --require --import --loader --conditions",
     "uv run": "-p -w --python --with --with-editable --with-requirements --project --directory --package --extra --group "
               + "--only-group --no-group --env-file --index --default-index --cache-dir --config-file"}.items()}
-# The option letters that run no script: they take code text, check the syntax, or ask about a command.
-_NO_SCRIPT = {"python": "c", "node": "cep", "shell": "n", "command": "vV"}
-# The options of `git` before its subcommand that take a separate value.
-_GIT_VALUES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
+# The options that run no script: they take code text, check the syntax, or only print an answer.
+_NO_SCRIPT = {program: frozenset(["--help", "--version", *options.split()]) for program, options in (dict.fromkeys(_WRAPPERS, "") | {
+    "python": "-c -V -h -?", "node": "-c -e -p -v -h --check --eval --print", "shell": "-n", "command": "-v -V",
+    "sudo": "-l -v -V -e --list --validate --edit"}).items()}
+
+
+class Command(NamedTuple):
+    """The words of one command. `certain` is False when the line can skip it: after `||`, or in a branch of an `if`."""
+
+    words: list[str]
+    certain: bool = True
+
+
+def _unescape(match: re.Match[str]) -> str:
+    """Return the character of one escape inside `$'...'`."""
+    if match[5]:
+        return _ESCAPED.get(match[5], match[0])
+    code = int(match[4], 8) if match[4] else int(match[1] or match[2] or match[3], 16)
+    return chr(code) if code < 0x110000 else ""
 
 
 class _Reader:
-    """Read shell text into commands, each a list of words. The words have no quotes.
+    """Read shell text into commands. The words have no quotes.
 
     A redirect with its target, a comment, and the text of a here-document are not words. A command inside `$(...)`,
     backticks, or parentheses is a command of its own, before the command that uses it.
     """
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, certain: bool = True) -> None:
         self.text: str = text
         self.at: int = 0
-        self.found: list[list[str]] = []
+        self.found: list[Command] = []
         self.open_quote: bool = False
+        self.certain: bool = certain  # Whether the line surely reaches the command at this place.
+        self.blocks: list[bool] = [certain]  # The same for the next command of each open block, the innermost last.
 
     def _take(self, pattern: re.Pattern[str]) -> re.Match[str] | None:
         if match := pattern.match(self.text, self.at):
@@ -59,9 +81,11 @@ class _Reader:
 
     def read(self, close: str = "", depth: int = 0) -> None:
         """Read commands up to `close`, or to the end of the text."""
+        certain, blocks = self.certain, self.blocks
+        self.blocks = [certain]
         words: list[str] = []
         redirect = ""  # The redirect that takes the next word.
-        documents: list[tuple[str, list[str]]] = []  # The end word and the command of each here-document on this line.
+        documents: list[tuple[str, bool, Command]] = []  # The end word, whether it has quotes, and the command of each here-document.
         while self.at < len(self.text):
             start = self.at
             if self.text[start] == close:
@@ -74,38 +98,73 @@ class _Reader:
             elif match := self._take(_REDIRECT):
                 redirect = str(match[1])
             elif match := self._take(_CONTROL):
-                self.found.append(words)
+                self.found.append(Command(words, self.certain))
                 if match[0] == "\n":
                     self._skip(documents, depth)
                     documents = []
                 elif match[0] == "(" and depth < _DEPTH:
                     self.read(")", depth + 1)
+                self._next(match[0], bool(documents))
                 words, redirect = [], ""
             else:
                 word = self._word(close, depth)
                 self.at = max(self.at, start + 1)
                 if redirect in ("<<", "<<-"):
-                    documents.append((word, words))
+                    quoted = any(mark in self.text[start:self.at] for mark in "'\"\\")
+                    documents.append((word, quoted, Command(words, self.certain)))
                 elif not redirect:
-                    words.append(word)
+                    if not words:
+                        self._keyword(word)
+                    if words or word not in _KEYWORDS:
+                        words.append(word)
                 redirect = ""
-        self.found.append(words)
+        self.found.append(Command(words, self.certain))
+        self.certain, self.blocks = certain, blocks
+
+    def _next(self, operator: str, waits: bool) -> None:
+        """Set whether the line surely reaches the command after `operator`. `waits` tells that a here-document starts below."""
+        if operator not in ("|", "|&", "("):
+            self.certain = self.blocks[-1] and operator != "||"
+        if operator in ("&&", "||", "|", "|&") and not waits:  # The line goes on after a line break.
+            _ = self._take(_BREAK)
+
+    def _keyword(self, word: str) -> None:
+        """Follow the blocks of the line. The first word of a command can open or close one, or start a branch."""
+        if word in _OPENS:
+            self.blocks.append(self.certain and word != "case")
+        elif word in _BRANCHES:
+            self.certain = self.blocks[-1] = False
+        elif word in _CLOSES and len(self.blocks) > 1:
+            self.certain = self.blocks.pop()
+
+    def expand(self, depth: int) -> None:
+        """Read only the commands inside the text of a here-document, where a quote is plain text."""
+        while self.at < len(self.text):
+            if self.text[self.at] == "\\":
+                self.at += 2
+            elif not self._substitution(("$(",), depth):
+                self.at += 1
 
     def _find(self, mark: str) -> int:
         found = self.text.find(mark, self.at)
         return len(self.text) if found < 0 else found
 
-    def _skip(self, documents: list[tuple[str, list[str]]], depth: int) -> None:
-        """Move past the here-documents that start on this line. A here-document of a shell with no script is a script, so read it."""
-        for end, words in documents:
+    def _skip(self, documents: list[tuple[str, bool, Command]], depth: int) -> None:
+        """Move past the here-documents that start on this line.
+
+        A here-document of a shell with no script is a script, so read it. The shell runs each `$(...)` in another one too,
+        unless its end word has quotes.
+        """
+        for end, quoted, command in documents:
             match = re.compile(rf"^\t*{re.escape(end)}$", re.MULTILINE).search(self.text, self.at)
             body = self.text[self.at:match.start() if match else len(self.text)]
             self.at = min(match.end() + 1, len(self.text)) if match else len(self.text)
-            wrapped = _readings(words, depth)[-1:]
-            if wrapped and basename(wrapped[0][0]) in _SHELLS and depth < _DEPTH:
-                inner = _Reader(body)
+            inner = _Reader(body, command.certain)
+            if depth < _DEPTH and _reads_script(_readings(command, depth)[-1:]):
                 inner.read(depth=depth + 1)
-                self.found.extend(inner.found)
+            elif not quoted:
+                inner.expand(depth + 1)
+            self.found.extend(inner.found)
 
     def _word(self, close: str, depth: int) -> str:
         parts: list[str] = []
@@ -129,7 +188,7 @@ class _Reader:
                 parts.append(self.text[self.at:end])
                 self.at = end + 1
             elif match := self._take(_ANSI):
-                parts.append(match[1])
+                parts.append(_ESCAPE.sub(_unescape, match[1]))
             elif char == '"':
                 self.at += 1
                 parts.append(self._double(depth))
@@ -167,55 +226,63 @@ class _Reader:
         return True
 
 
-def _operands(words: list[str], valued: frozenset[str]) -> tuple[list[str], list[str]]:
-    """Return the leading options, and the words after them. An option in `valued` takes the next word with it."""
-    options: list[str] = []
+def _options(words: list[str], valued: frozenset[str]) -> tuple[set[str], list[str]]:
+    """Return the options before the first plain word, and the words after them."""
+    options: set[str] = set()
     at = 0
     while at < len(words) and len(words[at]) > 1 and words[at].startswith("-"):
-        option = words[at]
         at += 1
-        if option == "--":
+        if words[at - 1] == "--":
             break
-        options.append(option)
-        # The last letter of a group such as `-euo` can take the value.
-        at += option in valued or (option[1] != "-" and f"-{option[-1]}" in valued)
+        found, takes = flags_of(words[at - 1], valued)
+        options.update(found)
+        at += takes
     return options, words[at:]
 
 
-def _readings(words: list[str], depth: int) -> list[list[str]]:
+def _reads_script(last: list[Command]) -> bool:
+    """Return whether the innermost command of a reading is a shell that runs the text of its here-document."""
+    if not last or basename(last[0].words[0]) not in _SHELLS:
+        return False
+    options, script = _options(last[0].words[1:], _WRAPPERS["shell"])
+    return not script and not options & _NO_SCRIPT["shell"]
+
+
+def _readings(command: Command, depth: int) -> list[Command]:
     """Return the command as written, then the command that it wraps. A shell with `-c TEXT` gives only the commands of TEXT."""
-    while words and (words[0] in _KEYWORDS or _ASSIGNMENT.match(words[0])):
+    words, certain = command
+    while words and (words[0] in _KEYWORDS or ASSIGNMENT.match(words[0])):
         words = words[1:]
     if not words:
         return []
+    command = Command(words, certain)
     name, rest = basename(words[0]), words[1:]
     if name == "eval" and depth < _DEPTH:
-        return commands(" ".join(rest), depth + 1)
-    if name == "uv" and (after := _operands(rest, _WRAPPERS["uv run"])[1])[:1] == ["run"]:
+        return commands(" ".join(rest), depth + 1, certain)
+    if name == "uv" and (after := _options(rest, _WRAPPERS["uv run"])[1])[:1] == ["run"]:
         name, rest = "uv run", after[1:]
     name = "shell" if name in _SHELLS else "python" if _PYTHON.fullmatch(name) else name
     if name not in _WRAPPERS or depth >= _DEPTH:
-        return [words]
-    options, rest = _operands(rest, _WRAPPERS[name])
-    letters = "".join(option[1:] for option in options if not option.startswith("--"))
-    if name == "shell" and "c" in letters and rest:
-        return commands(rest[0], depth + 1)
-    if set(letters) & set(_NO_SCRIPT.get(name, "")) or "--check" in options:
-        return [words]
-    return [words, *_readings(rest[1:] if name == "timeout" else rest, depth + 1)]
+        return [command]
+    options, rest = _options(rest, _WRAPPERS[name])
+    if options & _NO_SCRIPT[name]:
+        return [command]
+    if name == "shell" and "-c" in options and rest:
+        return commands(rest[0], depth + 1, certain)
+    return [command, *_readings(Command(rest[1:] if name == "timeout" else rest, certain), depth + 1)]
 
 
-def commands(text: str, depth: int = 0) -> list[list[str]]:
-    """Return the words of each command, in order. A wrapped command comes after its wrapper.
+def commands(text: str, depth: int = 0, certain: bool = True) -> list[Command]:
+    """Return each command, in order. A wrapped command comes after its wrapper.
 
     `sudo git push` gives itself and `git push`. `python3 x.py` gives itself and `x.py`. `bash -c TEXT` gives the commands of TEXT.
     """
-    reader = _Reader(text)
+    reader = _Reader(text, certain)
     reader.read(depth=depth)
     found = reader.found
     if reader.open_quote:  # The quotes do not pair, so read plain words. Then a command after the open quote still counts.
-        found = [part.split() for part in re.split(r"[;&|()\n]+", text)]
-    return [reading for words in found for reading in _readings(words, depth)]
+        found = [Command(part.split(), False) for part in re.split(r"[;&|()\n]+", text)]
+    return [reading for command in found for reading in _readings(command, depth)]
 
 
 def script(line: str) -> str:
@@ -225,50 +292,3 @@ def script(line: str) -> str:
     except ValueError:
         return line
     return words[2] if len(words) == 3 and basename(words[0]) in _SHELLS and words[1] in ("-c", "-lc") else line
-
-
-def _letters(word: str) -> str:
-    """Return the short options in a word. A longer word, such as `-maxdepth` or `-mtext`, gives only its first letter."""
-    match = re.match(r"-([A-Za-z0-9]+)", word)
-    return "" if match is None else match[1] if len(word) <= _GROUP and match[0] == word else match[1][0]
-
-
-def _has_option(option: str, arguments: list[str]) -> bool:
-    if option in arguments or any(word.split("=", 1)[0] == option for word in arguments):
-        return True
-    # Two dashes, or a long name such as `-delete`, must match in full.
-    return not option.startswith("--") and len(option) <= _LONG and set(option[1:]) <= set("".join(map(_letters, arguments)))
-
-
-def _same(word: str, pattern: str) -> bool:
-    """Match one plain word. `./.env` and `.env` are the same path."""
-    return fnmatchcase(word, pattern) or (word != "" and fnmatchcase(normpath(word), normpath(pattern)))
-
-def runs(command: list[str], pattern: str) -> bool:
-    """Match a command with words such as `git push --force`. Each plain word can be a glob.
-
-    An option can sit anywhere, and `-rf` also matches `-r -f`. The plain words must follow the program in order. Between them
-    only an option with the word after it or `NAME=value` can sit, so `git -C dir push` matches `git push` and `git stash push`
-    does not. A word with `/` or `.` is a path and can sit at any later place, so `git add a.txt .env` matches `git add .env`.
-    """
-    program, *words = pattern.split()
-    name, arguments = basename(command[0]), command[1:]
-    # A program with a path matches the end of the path that ran.
-    ran = (fnmatchcase(f"/{normpath(command[0])}", f"*/{normpath(program).lstrip('/')}") if "/" in program
-           else fnmatchcase(name, program))
-    if not ran or not all(_has_option(word, arguments) for word in words if word.startswith("-")):
-        return False
-    plain = [word for word in words if not word.startswith("-")]
-    matched, value = 0, False  # `value` tells whether the next word can be the value of an option.
-    for word in arguments:
-        if matched == len(plain):
-            break
-        if word.startswith("-"):
-            value = "=" not in word and (name != "git" or matched > 0 or word in _GIT_VALUES)
-        elif _same(word, plain[matched]):
-            matched, value = matched + 1, False
-        elif value or _ASSIGNMENT.match(word) or _PATH.search(plain[matched]):
-            value = False
-        else:
-            return False
-    return matched == len(plain)

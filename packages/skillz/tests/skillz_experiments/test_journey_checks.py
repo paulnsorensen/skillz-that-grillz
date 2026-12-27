@@ -5,13 +5,14 @@ import json
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from test_check_rules import Action, claude, codex
 from test_graders import CRITERIA, JOURNEY_BRIEF, RUBRIC, FakeJudge, FakeTask, JourneyTask, harness, journey_contract
 from test_journey_kinds import journeys, tasks
-from test_schemas import CONTRACT, JOURNEY, python_accepts, schema_accepts
+from test_schemas import CONTRACT, DRAFT, JOURNEY, python_accepts, schema_accepts
 from typing_extensions import override
 
 from skillz_experiments._candidate import Candidate
@@ -23,7 +24,9 @@ from skillz_experiments._seed import check_coverage
 from skillz_experiments.evaluation import CheckMemo, evaluate
 from skillz_experiments.harness._steps import claude_steps, codex_steps
 from skillz_experiments.run._export_outcome import export_outcome
+from skillz_experiments.run._multi_pass import development_pass
 from skillz_experiments.run._outcomes import feedback_for
+from skillz_experiments.run._record_fields import journey_scores
 from skillz_experiments.search import HarnessText
 
 CheckData = dict[str, object]
@@ -129,6 +132,24 @@ def test_an_open_check_shows_null_and_the_judge_still_grades(tmp_path: Path) -> 
     result, judge = grade(tmp_path, [("said", "I take notes."), ("ran", "make result")], rules([ORDER]))
     assert result["checks"] == [{"name": "notes-first", "pass": None}]
     assert result["score"] == 1 and len(judge.prompts) == 1 and "gate_diagnostic" not in result
+
+
+@pytest.mark.ac("journey-checks:AC-13")
+@pytest.mark.parametrize(("check", "verdict", "step"), [(NO_PUSH, "pass", "development-complete"), (ORDER, "unknown", "check-evidence")])
+def test_an_attempt_with_an_open_check_is_not_a_pass(tmp_path: Path, check: CheckData, verdict: str, step: str) -> None:
+    contract, retained = rules([check]), list[object]()
+    case, candidate = load(tmp_path, contract)
+    case = replace(case, expected={"must": ["a plan"], "criteria": [CRITERIA[0] | {"must": True}]})
+    events = claude([("said", "I take notes."), ("ran", "make result")])
+    with evaluate.record_evidence(lambda payload, _transcript, _steps: retained.append(payload)):
+        result = evaluate(Conversation(events), FakeJudge(4), candidate, case, checks=CheckMemo(), steps=claude_steps)
+    assert result["score"] == 1 and journey_scores(case, result)["conformance"] == verdict
+    reviewed = development_pass(contract, [case], {"one": [result, result]}, saving=None)
+    assert reviewed["trials"] == {"one": [verdict] * 2} and reviewed["next"] == step
+    assert len(retained) == (verdict == "pass")  # A regrade of the judge levels alone could turn the attempt into a pass.
+    lowered = result | {"scores": {"command": 1, "judge": 0.0}, "score": 0.0, "criteria": {"readable": {"level": 1}}}
+    assert journey_scores(case, lowered)["conformance"] == "fail"
+    assert development_pass(contract, [case], {"one": [lowered, result]}, saving=None)["trials"] == {"one": ["fail", verdict]}
 
 
 @pytest.mark.ac("journey-checks:AC-12")
@@ -245,15 +266,25 @@ def _case(check: object) -> list[object]:
     ("contract", _kind(checks=[]), True),
     ("contract", _kind(checks=[NO_PUSH, NOTES, ASKS, ORDER], argv=["x"]), True),
     ("contract", _kind(), False),
-    ("contract", _kind(checks=[{"name": "a", "changed": {"existing": True}}]), False),
     ("contract", _kind(checks=[{"name": "a", "before": {"first": ["mold"], "then": ["edit:x"]}}]), False),
     ("contract", _kind(grader="judge", checks=[]), False),
-    ("journeys", _case(NO_PUSH), True),
+    ("contract", _kind(checks=[{"name": "a", "changed": {"existing": True}}]), False),
     ("journeys", _case(NO_PUSH | {"skill": {"never": ["x"]}}), False),
     ("journeys", _case({"name": "a", "file": {"has": "x"}}), False),
+    ("journeys", _case(NO_PUSH | {"name": "a\n"}), False),
     ("draft", _case(NO_PUSH), True),
     ("draft", _case({"name": "a", "ran": {"never": []}}), False),
+    ("draft", [DRAFT | {"checks": [NO_PUSH]}], False),
 ])
-def test_schema_and_python_reader_agree_on_checks(name: SchemaName, document: object, good: bool, tmp_path: Path) -> None:
+def test_schema_and_python_reader_agree_on_the_shape_of_checks(name: SchemaName, document: object, good: bool, tmp_path: Path) -> None:
     assert schema_accepts(name, document) is good
     assert python_accepts(name, document, tmp_path) is good
+
+
+@pytest.mark.ac("journey-checks:AC-8")
+def test_only_the_python_reader_refuses_a_pattern_a_hidden_character_and_a_repeated_name(tmp_path: Path) -> None:
+    bad: list[list[CheckData]] = [[{"name": "a", "reply": {"has": "("}}], [{"name": "a", "before": {"first": ["said:("], "then": ["edit:x"]}}],
+                                  [{"name": "a", "ran": {"never": ["git\u202epush"]}}], [NO_PUSH, NO_PUSH]]
+    documents: list[object] = [[JOURNEY | {"checks": checks}] for checks in bad]
+    assert [schema_accepts("journeys", document) for document in documents] == [True] * 4
+    assert [python_accepts("journeys", document, tmp_path) for document in documents] == [False] * 4

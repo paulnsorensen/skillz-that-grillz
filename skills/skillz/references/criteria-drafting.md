@@ -52,7 +52,9 @@ Otherwise, grade what the skill can show without one, such as a declared inline 
 
 1. **Convert the source fields.** Turn each `assertions` item, the `expected_output`, and each journey `must`, `must_not`, `questions`, and `final_stop` item into a criterion.
    Set `from` to the source item. Keep the source fields verbatim. Do not delete or reword them.
-   For a journey, first write a check for each item that code can decide. The `Write the checks` section of the experiments reference explains the sort. Such an item needs no criterion.
+   For a journey, first write a check for each item that code can decide. The `Write the checks` section of the experiments reference explains the sort.
+   Such an item needs no criterion, with two exceptions. Each scored journey needs at least one criterion.
+   A rule that must hold needs a criterion or a gate file too, because a check that the run cannot prove is `null` and does not fail the case.
 2. **Read the skill files.** Read `SKILL.md` and each reference that it routes to. Add a criterion for each rule that a case can refute.
 3. **Mine past sessions for friction.** Follow the session-mining steps in the `Check the files offline` section of the experiments reference.
    Turn each correction, retry, or failed tool call into a criterion.

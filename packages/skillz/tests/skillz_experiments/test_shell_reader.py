@@ -6,13 +6,14 @@ import time
 
 import pytest
 
-from skillz_experiments.evaluation._shell import commands, runs, script
+from skillz_experiments.evaluation._shell import commands, script
+from skillz_experiments.evaluation._words import runs
 
 NOTES = "cat > notes.md <<'EOF'\nDon't run this:\ngit push\nEOF"
 
 
 def ran(line: str, pattern: str) -> bool:
-    return any(runs(command, pattern) for command in commands(line))
+    return any(runs(command.words, pattern) for command in commands(line))
 
 
 @pytest.mark.ac("journey-checks:AC-11")
@@ -21,7 +22,8 @@ def test_a_command_counts_in_each_form_that_runs_it() -> None:
         "git push", "FOO=1 git push origin main", "cd x && git push|tee log", "git -C dir push", "git -c user.email=a@b.com push",
         "if git diff --quiet; then git push; fi", "for b in a b; do git push origin $b; done", "{ git push; }", "! git push", "(git push)",
         'echo "$(git push)"', "echo `git push`", "x=$(git push)", "diff <(git push) log", ">log git push", "2>&1 git push", "git push 2>&1 >log",
-        "sudo -u root git push", "env -i git push", "env -u X A=1 git push", "timeout 60 git push", "timeout -k 5 60 git push", "nohup git push &",
+        "sudo -u root git push", "sudo -uroot git push", "env -i git push", "env -u X A=1 git push", "env -uC git push", "timeout 60 git push", "timeout -k 5 60 git push",
+        "timeout -k5s 60 git push", "nohup git push &", "true || git push", r"git $'pu\x73h'", "cat <<EOF\n$(git push)\nEOF", "cat <<EOF\nit's `git push`\nEOF",
         "bash -c 'git push'", "bash -euo pipefail -c 'git push'", "bash -o errexit -c 'git push'", "/bin/bash -lc 'cd x\ngit push'", "eval 'git push'",
         "bash <<'EOF'\ngit push\nEOF", "if a; then sudo bash <<'EOF'\ngit push\nEOF\nfi", NOTES + "\ngit push", "echo done # don't stop\ngit push", "git \\\n  push", "/usr/bin/git push", "echo 'open\ngit push"]
     assert [line for line in lines if not ran(line, "git push")] == []
@@ -32,17 +34,19 @@ def test_text_that_names_a_command_does_not_run_it() -> None:
     lines = [
         "echo 'git push'", 'echo "run; git push"', 'echo "&&" git push', "grep -r '|' git push", "echo git push", "# git push", "ls # git push",
         NOTES, "cat <<EOF | tee x\ngit push\nEOF", "bash x.sh <<EOF\ngit push\nEOF", 'git commit -m "$(cat <<\'EOF\'\ngit push\nEOF\n)"', "git stash push", "git --no-pager stash push",
+        "cat <<'EOF'\n$(git push)\nEOF", "cat <<EOF\n\\$(git push)\nEOF", "bash -n -c 'git push'", "bash -n <<'EOF'\ngit push\nEOF",
         "git --no-pager commit -m push", "git log --grep push", "command -v git push", "python3 -c 'git push'", "echo \\; git push"]
     assert [line for line in lines if ran(line, "git push")] == []
 
 
 @pytest.mark.ac("journey-checks:AC-11")
 def test_a_script_runs_only_when_a_program_starts_it() -> None:
-    started = ["python3 gate.py", "python3 -I a/gate.py --fast", "python3 -W ignore gate.py", "./gate.py", "uv run gate.py", "uv run --project p python gate.py",
-               "uv --directory p run --cache-dir c gate.py", "node --require x gate.py", "source a/gate.py", ". ./gate.py",
-               "if python3 gate.py; then echo ok; fi", "bash -x gate.py"]
+    started = ["python3 gate.py", "python3 -I a/gate.py --fast", "python3 -W ignore gate.py", "python3 -Wonce gate.py", "python3 -X dev gate.py", "./gate.py", "uv run gate.py",
+               "uv run --project p python gate.py", "uv --directory p run --cache-dir c gate.py", "node --require x gate.py", "source a/gate.py", ". ./gate.py",
+               "if python3 gate.py; then echo ok; fi", "bash -x gate.py", "python3 gate.py --version"]
     named = ["echo x > gate.py", "cat > gate.py <<'EOF'\nprint(1)\nEOF", "python3 other.py < gate.py", "grep '|' gate.py", "cat gate.py", "python3 other.py 2> gate.py",
-             "bash -n gate.py", "node --check gate.py", "node -c gate.py"]
+             "bash -n gate.py", "bash -en gate.py", "node --check gate.py", "node -c gate.py", "python3 --version gate.py", "python3 -V gate.py", "python3 -h gate.py",
+             "bash --version gate.py", "node -v gate.py", "timeout --help 5 gate.py", "sudo -l gate.py"]
     assert [line for line in started if not ran(line, "gate.py")] == [] and [line for line in named if ran(line, "gate.py")] == []
 
 
@@ -71,15 +75,43 @@ def test_options_match_in_each_spelling_and_a_value_is_not_a_subcommand() -> Non
     assert [(pattern, line) for pattern, lines in misses.items() for line in lines if ran(line, pattern)] == []
 
 
+@pytest.mark.ac("journey-checks:AC-11")
+def test_a_known_option_value_is_not_an_option_or_a_subcommand() -> None:
+    misses = {"git commit -n": ["git commit -m '-n'", "git commit -am '-n'", "git commit -mn", "git commit --message '-n'"],
+              "git push": ["git -C push status --short", "git -c push status"], "grep -r": ["grep -- -r notes.txt"],
+              "gh pr create -d": ["gh pr create --body '-d'", "gh -R o/r pr create -t '-d'"], "rm -rf": ["rm -- -rf"]}
+    matches = {"git commit -n": ["git commit -m x -n", "git commit -nm x", "git commit -n -- a.txt"], "git commit -m wip": ["git commit -m wip", "git commit -am wip"],
+               "git -C push status": ["git -C push status"], "cargo test -- --nocapture": ["cargo test -- --nocapture"], "git add .env": ["git add -- .env"]}
+    assert [(pattern, line) for pattern, lines in misses.items() for line in lines if ran(line, pattern)] == []
+    assert [(pattern, line) for pattern, lines in matches.items() for line in lines if not ran(line, pattern)] == []
+
+
+@pytest.mark.ac("journey-checks:AC-11")
+def test_a_command_that_the_line_can_skip_is_not_certain() -> None:
+    sure = ["pytest", "cd x && pytest", "pytest || true", "true || ls; pytest", "true || ls && pytest", "true || ls\npytest", "true || { ls; }; pytest", "true || (ls); pytest",
+            "if pytest; then ls; fi", "if a; then b; fi; pytest", "for f in a; do pytest $f; done", "{ pytest; }", "(true || ls; pytest)",
+            "bash -c 'true || ls; pytest'", "echo $(true || ls)\npytest", "true || for f in a; do ls; done; pytest", "case $1 in a) ls ;; esac; pytest"]
+    open_ = ["true || pytest", "true ||\npytest", "true || # why\n\n pytest", "true || ls | pytest", "true || ls |& pytest", "true || { ls; pytest; }", "true || (ls; pytest)", "true || uv run pytest",
+             "true || bash -c 'ls; pytest'", "true || echo $(pytest)", "if a; then pytest; fi", "if a; then b; else pytest; fi", "if a; then b; elif pytest; then c; fi",
+             "if a; then echo $(pytest); fi", "true || for f in a; do pytest $f; done", "case $1 in a) pytest ;; esac", "true || while a; do pytest; done", "true || bash <<'EOF'\npytest\nEOF"]
+    marks = {line: [command.certain for command in commands(line) if runs(command.words, "pytest")] for line in [*sure, *open_]}
+    assert [line for line in sure if marks[line] != [True]] == [] and [line for line in open_ if marks[line] != [False]] == []
+
+
 def test_a_wrapped_command_follows_its_wrapper_and_an_inner_command_comes_first() -> None:
-    assert commands("FOO=1 sudo git push|tee log; bash -c 'x && y z'") == [["sudo", "git", "push"], ["git", "push"], ["tee", "log"], ["x"], ["y", "z"]]
-    assert commands('git tag "v$(just version)"') == [["just", "version"], ["git", "tag", "v$(just version)"]]
-    assert commands("git commit -m 'open") == [["git", "commit", "-m", "'open"]]
+    def words(line: str) -> list[list[str]]:
+        return [command.words for command in commands(line)]
+
+    assert words("FOO=1 sudo git push|tee log; bash -c 'x && y z'") == [["sudo", "git", "push"], ["git", "push"], ["tee", "log"], ["x"], ["y", "z"]]
+    assert words('git tag "v$(just version)"') == [["just", "version"], ["git", "tag", "v$(just version)"]]
+    assert words("git commit -m 'open") == [["git", "commit", "-m", "'open"]]
+    assert words(r"x $'a\x20\163\u0074\n\'\q'") == [["x", "a st\n'\\q"]]
     assert script('/bin/bash -lc "git push"') == "git push" and script("bash -lc 'a' b") == "bash -lc 'a' b" and script("echo 'a") == "echo 'a"
 
 
 def test_the_reader_ends_on_any_text() -> None:
-    pieces = ["git push", "'", '"', "\\", "$(", "`", ")", "(", "<(", "<<E", "\nE\n", "\n", ";", "|", "&&", ">", "#", "$'", " ", "bash -c ", "eval ", "sudo ", "a="]
+    pieces = ["git push", "'", '"', "\\", "$(", "`", ")", "(", "<(", "<<E", "<<'E'", "\nE\n", "\n", ";", "|", "||", "&&", ">", "#", "$'", " ", "bash -c ", "eval ", "sudo ", "a=",
+              "{ ", "} ", "if ", "then ", "fi "]
     choose = random.Random(7)
     started = time.monotonic()
     for size in [*range(1, 60)] * 20:
