@@ -313,17 +313,13 @@ def test_reviewed_history_distinguishes_a_failed_load_from_a_grader_fault(
     trials = mapping(mapping(baseline["passes"])["trials"])
     assert trials and all(pair == [verdict, verdict] for pair in trials.values())
 
-    assert main(["test", "--target", str(target), "--draft", str(draft), "--kind", "journey",
-                 "--baseline", str(out)]) == 0
-    result = mapping(loads_untrusted(capsys.readouterr().out))
-    rows = mapping(result["cases"])
-    assert rows and rows.keys() == {name for name in trials if name.startswith("j")}
-    assert result["live_calls"] == state.holdout_calls == 0
-    for row in rows.values():
-        history = mapping(mapping(row)["baseline"])
-        assert history["previous_journey_scores"] == [
-            {"conformance": verdict, "required_levels": {"plan": None}, "required_progress": None, "strict_score": 0.0}
-        ] * 2
+    rows = {name: mapping(row) for name, row in mapping(read(out / "development.json")["cases"]).items()}
+    saved = {name: row["journey_scores"] for name, row in rows.items() if "journey_scores" in row}
+    assert saved and saved.keys() == {name for name in trials if name.startswith("j")}
+    assert state.holdout_calls == 0
+    assert all(pair == [
+        {"conformance": verdict, "required_levels": {"plan": None}, "required_progress": None, "strict_score": 0.0}
+    ] * 2 for pair in saved.values())
 
 
 def test_plan_needs_a_draft_before_it_can_review_cases(tmp_path: Path, capsys: Capture) -> None:

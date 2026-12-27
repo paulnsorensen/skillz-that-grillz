@@ -114,7 +114,6 @@ def test_journey_judge_with_attachments_does_not_emit_text_only_evidence(tmp_pat
     assert result["capture_files"] == ["result.txt"]
 
 
-@pytest.mark.ac("gh-819:AC-2")
 @pytest.mark.parametrize(("split", "enabled"), [("train", True), ("train", False), ("validation", False), ("holdout", True)])
 @pytest.mark.parametrize("capture", [False, True], ids=["redacted-id", "capture"])
 def test_receipts_survive_private_evidence_rejection(
