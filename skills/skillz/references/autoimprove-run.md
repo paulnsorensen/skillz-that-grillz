@@ -36,7 +36,7 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
 3. Check the draft against the facts in the stop. Start from `seed_file` when present. Keep seed and regression cases.
    Put variants in one family. Use independent families to check the same rule in each split. Keep reserved cases and evidence away from the optimizer.
 4. For a result that code can check, test the delivered files or command in the task sandbox. Give each judged case its criteria.
-   Inspect local commands before running them. Only a live run tests the skill's instructions.
+   Inspect any command before running it. Only a live run tests the skill's instructions.
    Move fixed work into `scripts/` (see the fromargs guidance in `SKILL.md`) and test that code offline.
 
 Optional: use `/skillz test` on a draft case before the offline plan. Fix known missing instructions first, with permission.
@@ -46,7 +46,7 @@ For baseline only, use the ordinary full measurement unless the user chooses dev
 For an ordinary baseline, rerun the preparation command with the draft in place, then check the cost.
 
 Run the reviewed plan only after you review and trust the local graders. Match the run's kinds, edit mode, seed and sizing options.
-Review the criteria and expected results for the `manual_cases` that need judgment. The plan does not verify a judge.
+Check the criteria and the expected answer yourself for every `manual_cases` entry. A passing command does not verify a judge.
 Do not weaken a criterion or drop a difficult case to get a review hash.
 
 ```bash

@@ -10,6 +10,8 @@ and only the required wheels in `/opt/skillz-evals/wheels/`. Use `--sandbox-read
 Do not mount a personal cache. A harness that already exposes `uv` with its offline dependencies needs no extra mount.
 If the trusted import probe fails, the runner records an unscored `evaluation-failed` outcome and skips the judge.
 Restore the offline runtime and resume to retry the missing slot. A broken helper still scores zero.
+The live runner stages fresh fixtures and captured files in a separate sandbox.
+Do not share holdout results with a candidate or optimizer.
 
 Only a live run tests the skill's instructions. Do not write fake transcripts.
 Move fixed work into `scripts/` (see [fromargs](../references/fromargs.md)) and test that code offline.

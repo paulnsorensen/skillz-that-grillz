@@ -1,11 +1,7 @@
 """Seed the case draft from the skill's own `evals/evals.json` and `evals/journeys.json`.
 
-The runner never writes the draft. It maps each eval entry and each journey case to a seed case and writes
-the map to `RUN/cases.seed.json`, with each fixture text once under `fixtures`. The `cases-missing` stop names
-that file and shows only counts, because the fixtures can be large. The coverage check stops the run when the
-draft drops or changes an entry. The fixture check stops the run when a request names a known fixture that its
-case does not stage. `check_draft` runs the draft checks before the case question.
-To drop an entry, remove it from its file.
+The runner writes `RUN/cases.seed.json` with one copy of each fixture, never the draft.
+Before approval, `check_draft` rejects dropped or changed cases and missing fixtures.
 """
 from __future__ import annotations
 
@@ -13,6 +9,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from typing import cast
 
@@ -135,12 +132,15 @@ def seed_size(cases: Sequence[Mapping[str, object]]) -> int:
 
 def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = None,
                findings: list[dict[str, object]] | None = None) -> list[dict[str, object]] | None:
-    """Return the eval and journey cases, or None if neither file exists.
-
-    Reject unsafe or malformed inputs, duplicate IDs and seeds larger than SEED_LIMIT.
-    Shared fixtures count once. Record each case's file and pointer when requested.
-    """
-    entries = _entries(target, findings)
+    """Read both seed files, recording origins and warnings on request. Return None if both files are absent."""
+    try:
+        entries = _entries(target, findings)
+    except CodedError:
+        if findings is not None:
+            # Collect journey warnings without masking the first blocking error.
+            with suppress(CodedError):
+                _ = _journeys(target, findings=findings)
+        raise
     journey_indices: list[int] = []
     journeys = _journeys(target, journey_indices, findings)
     if entries is None and journeys is None:

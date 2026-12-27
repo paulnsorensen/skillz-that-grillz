@@ -313,8 +313,8 @@ Do this even when the target ships cases. Do not wait for `cases-too-easy`.
    Only a live run tests instructions. Do not write fake transcripts.
    Leave judgments such as the explanation of a trade-off to the judge.
 
-Show the user the two requests that differ by one constraint. Explain what should change and how to check it.
-Ask for case approval.
+Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
+Show the pair to the user with the case approval question.
 The agent drafts only. Wait for the user to approve the cases and budget before scoring.
 Write `RUN/cases.draft.json`. It holds a nonempty list of cases, or an object with a `fixtures` map and a nonempty `cases` list.
 Give each judged case its criteria. Follow the criteria drafting reference that `SKILL.md` lists.

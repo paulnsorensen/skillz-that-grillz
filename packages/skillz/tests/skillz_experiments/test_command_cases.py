@@ -110,3 +110,17 @@ def test_validate_ignores_retired_fields_once_per_file(tmp_path: Path, file: str
     assert finding["code"] == "ignored-proof" and finding["severity"] == "warning"
     assert finding["file"] == (str(path) if path == draft else f"evals/{file}")
     assert "ignores" in str(finding["message"]) and "proof" in str(finding["message"])
+
+
+@pytest.mark.parametrize("journey", [JOURNEY, {}])
+def test_invalid_evals_do_not_hide_a_retired_journey_field(tmp_path: Path, journey: dict[str, object]) -> None:
+    target, _ = command_target(tmp_path)
+    write(target / "evals/evals.json", {"evals": [dict[str, object]()]})
+    write(target / "evals/journeys.json", [journey | {"proof": None}])
+    code, result = validate_target(target, None, "--edit", "prose")
+    assert code == 1 and not result["ok"]
+    findings = cast(list[dict[str, object]], result["findings"])
+    assert [(row["code"], row["file"]) for row in findings if row["severity"] == "error"] == [
+        ("evals-unreadable", "evals/evals.json")]
+    assert [(row["code"], row["file"]) for row in findings if row["severity"] == "warning"] == [
+        ("ignored-proof", "evals/journeys.json")]

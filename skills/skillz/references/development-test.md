@@ -11,7 +11,7 @@ python3 "$SKILLZ/scripts/skillz-experiment.pyz" test --target "$TARGET" --draft 
 ```
 
 A one-case draft is enough. This checks draft structure, not the full split or suite coverage.
-It does not run a grader or invoke a model. A valid draft is not a successful trial.
+It does not run a grader or invoke a model. A successful assessment is not a successful trial.
 With a draft contract, use only this single-case check. Report the `contract-unapproved` warning.
 Review and approve the contract before using `--baseline`, `--regrade`, or starting a run.
 Check setup before spending. `case-fixture-claude-config` flags a possible shell write to `$HOME/.config`, read-only on Claude Code for Linux.
@@ -26,7 +26,9 @@ In a disposable repository at the workspace root, use `.git/info/exclude` for `/
 Write offline tests only for executable code the skill ships in `scripts/`. The Skillz runner is such code.
 Move fixed work into a script (see the fromargs guidance in `SKILL.md`) and test the actual command.
 Only a live run tests the skill's instructions. Do not write fake transcripts.
-Use saved development results to inspect what the agent actually did, including any handoff.
+Before recommending search, review the saved development results for **each required behavior**.
+For a handoff, check that the receiver got the right scope.
+If the checker accepts an incorrect result, fix the checker or record the need for human review. Do not call the skill defective.
 Correct a known missing instruction directly. Reserve search for a problem whose fix is unknown.
 
 ## Compare with a baseline
