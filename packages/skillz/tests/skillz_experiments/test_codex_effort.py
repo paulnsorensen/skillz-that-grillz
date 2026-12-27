@@ -27,9 +27,10 @@ MODEL = "gpt-6.2-sol"
 HIGH = 'model_reasoning_effort="high"'
 CATALOG = {"models": [
     {"slug": MODEL, "supported_reasoning_levels": [{"effort": level} for level in ("low", "high", "ultra")]},
-    {"slug": "gpt-6-luna", "supported_reasoning_levels": [{"effort": level} for level in ("low", "high")]}]}
+    {"slug": "gpt-6-luna", "supported_reasoning_levels": [{"effort": level} for level in ("low", "high", "later")]},
+    {"slug": "no-levels"}]}
 FAKE = """#!/usr/bin/python3
-import json, sys
+import json, sys, time
 from pathlib import Path
 here, argv = Path(__file__).parent, sys.argv[1:]
 with (here / "calls.log").open("a") as log:
@@ -38,6 +39,8 @@ if argv == ["--version"]:
     print("codex-cli 0.180.0")
 elif argv == ["debug", "models"]:
     print("WARNING: a notice on stderr", file=sys.stderr)
+    if (here / "hang").exists():
+        time.sleep(60)
     print((here / "catalog.json").read_text())
 elif argv[0] == "exec":
     _ = Path(argv[argv.index("--output-last-message") + 1]).write_text("{}")
@@ -116,7 +119,7 @@ def test_a_journey_gives_the_effort_to_the_app_server(tmp_path: Path, monkeypatc
 
 @pytest.mark.ac("codex-effort:AC-3")
 @pytest.mark.parametrize("model, effort, message", [
-    ("gpt-6-luna", "ultra", "'gpt-6-luna' does not support effort 'ultra'; choose one of low, high"),
+    ("gpt-6-luna", "ultra", "'gpt-6-luna' does not support effort 'ultra'; choose one of low, high$"),
     ("gpt-0", "high", "does not list the model 'gpt-0'")])
 def test_an_effort_that_the_model_lacks_stops_the_preflight_before_any_model_call(
         tmp_path: Path, fake: Path, model: str, effort: str, message: str) -> None:
@@ -144,6 +147,20 @@ def test_an_unreadable_catalog_stops_an_effort_and_leaves_a_plain_role_alone(fak
         assert getattr(caught.value, "code", None) == expected
     assert _calls(fake).count(["debug", "models"]) == 1  # Without an effort, the preflight reads no catalog.
 
+
+@pytest.mark.ac("codex-effort:AC-3")
+@pytest.mark.parametrize("limit, seconds, code", [(0.5, 120, "codex-catalog-unavailable"), (30, 1, "budget-exhausted")])
+def test_a_catalog_command_that_hangs_is_a_catalog_stop_unless_the_run_is_out_of_time(
+        fake: Path, monkeypatch: pytest.MonkeyPatch, limit: float, seconds: float, code: str) -> None:
+    _ = (fake / "hang").write_text("")
+    monkeypatch.setattr("skillz_experiments.harness._codex_config.CATALOG_SECONDS", limit)
+    transport = Codex(MODEL, Budget(10, seconds, 0), lambda: None, effort="high")
+    try:
+        with pytest.raises(CodedError) as caught:
+            _ = transport.preflight()
+    finally:
+        transport.close()
+    assert caught.value.code == code
 
 @pytest.mark.usefixtures("host_login")
 @pytest.mark.ac("codex-effort:AC-3")

@@ -196,7 +196,7 @@ class Codex:
             raise CodedError("codex-version-unsupported", f"unsupported Codex version {observed[:80]!r}; "
                              + f"install Codex {MINIMUM_TEXT} or newer (`codex --version` must print `codex-cli X.Y.Z`)")
         if self.effort is not None:
-            check_effort(self.executable, self.codex_home, self.model, self.effort, min(30, self.budget.remaining()))
+            check_effort(self.executable, self.codex_home, self.model, self.effort, self.budget)
         with tempfile.TemporaryDirectory(prefix="skillz-preflight-") as directory:
             root = Path(directory)
             workspace = root / "workspace"

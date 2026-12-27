@@ -219,7 +219,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `isolation-removed` | A role file sets the removed `isolation` key. | Delete the key. |
 | `codex-version-unsupported` | The Codex CLI is older than 0.154.0, or its `--version` output is unparsable. No model call ran. | Install Codex 0.154.0 or newer, then run again. |
 | `effort-unsupported` | The model catalog of the installed Codex does not list the effort for the model, or does not list the model. No model call ran. | Start a new run directory with an effort that the message lists, or without an effort. |
-| `codex-catalog-unavailable` | A Codex role sets an effort, and `codex debug models` gives no readable model catalog. No model call ran. | Update Codex, then run again. Otherwise start a new run directory without an effort. |
+| `codex-catalog-unavailable` | A Codex role sets an effort, and `codex debug models` gives no readable model catalog in 30 seconds. No model call ran. | Update Codex, then start a new run directory. Otherwise start a new run directory without an effort. |
 | `environment-differs` | A resume runs on a different Codex version, or the runtime environment differs from the frozen record. The message names the changed key. No model call ran. | Restore the recorded version or start a new run. |
 | `usage` | `--harness-config`, `--harness`, and `--command` conflict. The message names the conflict. | Fix the options, then run again. |
 | `review-changed` | On `run`, a grader could not be verified, or the inputs no longer match the reviewed plan. | Repeat `plan --multi-pass` and review the plan again. If a grader differs from the one recorded on an existing run, start a new reviewed run directory. |

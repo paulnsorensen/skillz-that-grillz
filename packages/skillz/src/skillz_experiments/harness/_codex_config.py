@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Literal, cast, get_args
 
+from skillz_experiments._budget import Budget, BudgetExhausted
 from skillz_experiments._cases import CodedError, loads_untrusted, mapping
 from skillz_experiments._runtime import process
 from skillz_experiments.harness._isolation import task_tmpdir
@@ -12,6 +13,7 @@ from skillz_experiments.harness._isolation import task_tmpdir
 CodexEffort = Literal["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
 """Every effort that a model of the Codex 0.180.0 catalog supports. Each model supports a subset: see `check_effort`."""
 CODEX_EFFORTS: tuple[str, ...] = get_args(CodexEffort)
+CATALOG_SECONDS = 30
 
 
 def _inline(values: dict[str, str]) -> str:
@@ -42,21 +44,30 @@ def configuration(workspace: Path, executable: Path, disabled: list[Path], effor
     return [part for setting in settings for part in ("-c", setting)]
 
 
-def check_effort(executable: Path, codex_home: Path, model: str, effort: str, timeout: float) -> None:
+def check_effort(executable: Path, codex_home: Path, model: str, effort: str, budget: Budget) -> None:
     """Stop unless the model catalog of the installed Codex lists `effort` for `model`. It makes no model call."""
-    result = process([str(executable), "debug", "models"], cwd=Path("/tmp"), timeout=timeout,
-                     environment={"PATH": "/usr/bin:/bin", "CODEX_HOME": str(codex_home)})
+    try:
+        result = process([str(executable), "debug", "models"], cwd=Path("/tmp"), timeout=min(CATALOG_SECONDS, budget.remaining()),
+                         environment={"PATH": "/usr/bin:/bin", "CODEX_HOME": str(codex_home)})
+    except BudgetExhausted:
+        _ = budget.remaining()  # The run itself is out of time: keep the budget stop.
+        raise _unavailable(f"no answer in {CATALOG_SECONDS} seconds") from None
     try:
         if result.returncode:
             raise ValueError(f"exit {result.returncode}")
-        models = {item["slug"]: [mapping(level)["effort"] for level in cast(list[object], item["supported_reasoning_levels"])]
-                  for item in map(mapping, cast(list[object], mapping(loads_untrusted(result.stdout))["models"]))}
+        models = {item["slug"]: item for item in map(mapping, cast(list[object], mapping(loads_untrusted(result.stdout))["models"]))}
+        levels = None if model not in models else [
+            mapping(level)["effort"] for level in cast(list[object], models[model]["supported_reasoning_levels"])]
     except (KeyError, TypeError, ValueError) as error:
-        raise CodedError("codex-catalog-unavailable", "cannot check the effort: `codex debug models` gave no readable model "
-                         + f"catalog ({type(error).__name__}: {error}); update Codex, or run without an effort") from None
-    if model not in models:
+        raise _unavailable(f"{type(error).__name__}: {error}") from None
+    if levels is None:
         raise CodedError("effort-unsupported", f"cannot check effort {effort!r}: the Codex model catalog does not list the model "
                          + f"{model!r}; choose a listed model, or run without an effort")
-    if effort not in models[model]:
+    if effort not in levels:
         raise CodedError("effort-unsupported", f"the Codex model {model!r} does not support effort {effort!r}; "
-                         + f"choose one of {', '.join(map(str, models[model]))}")
+                         + f"choose one of {', '.join(level for level in CODEX_EFFORTS if level in levels)}")
+
+
+def _unavailable(reason: str) -> CodedError:
+    return CodedError("codex-catalog-unavailable", "cannot check the effort: `codex debug models` gave no readable model "
+                      + f"catalog ({reason}); update Codex, or run without an effort")
