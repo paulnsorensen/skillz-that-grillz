@@ -52,22 +52,6 @@ def _inspect_contract(target: Path, document: object, findings: list[Finding]) -
     return parse(raw, "skill")
 
 
-def assess(target: Path, draft: Path, case: str | None, kinds: Sequence[str], baseline: Path | None,
-           regrade: Path | None) -> dict[str, object]:
-    """Only a named static case may use an unapproved contract."""
-    static = case is not None and baseline is None and regrade is None
-    findings: list[Finding] = []
-    contract = (_inspect_contract(target, read_contract(target), findings)
-                if static and os.path.lexists(target / LOCATION) else intake_contract(target))
-    chosen = scored_kinds(contract, kinds, include_implicit_journeys=True)
-
-    def fingerprint(edit: Edit) -> object:
-        return plan(target, contract, None, edit=edit, include_target_hash=True).get("target_hash")
-
-    return CaseProofs(target, contract, chosen).test(draft, case, baseline, regrade,
-                                                     fingerprint=fingerprint, warnings=findings)
-
-
 def _from_seed(seeded: Sequence[Mapping[str, object]], journeys: Sequence[str], findings: list[Finding],
                scores_task: bool = True, origins: Mapping[str, tuple[str, str]] | None = None) -> list[DraftCase]:
     """Map the seed cases to draft cases, the way an agent copies them into the draft.
@@ -264,7 +248,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
                 findings.append(_finding("edit-warning", "warning", "wedge.toml", warning))
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
-    checks = CaseProofs(target, contract, evaluated if multi_pass or not preview else chosen)
+    checks = CaseProofs(contract, evaluated if multi_pass or not preview else chosen)
     findings.extend(checks.validate(drafted or []))
     if contract is not None and document is not None:
         findings.extend(_gate_findings(target, document, journeys, drafted))
