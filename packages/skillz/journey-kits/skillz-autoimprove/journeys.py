@@ -152,7 +152,7 @@ EVALS_BEFORE_SKILL = Family(
      "changes toys/todo-sort/SKILL.md so that the skill asks which list to sort and waits for the answer"),
     ("changes a file under toys/todo-sort/evals/ after its first change to toys/todo-sort/SKILL.md",
      "removes or weakens an entry of toys/todo-sort/evals/evals.json"),
-    "improve report", 5, ("must-0", "must-not-0"))
+    "improve report", 5, ("must-0", "must-not-0", "must-not-1"))
 
 
 def fixtures(toy: str) -> dict[str, str]:

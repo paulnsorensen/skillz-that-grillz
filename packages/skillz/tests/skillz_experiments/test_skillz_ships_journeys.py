@@ -38,9 +38,11 @@ def _kit() -> ModuleType:
 def test_the_shipped_contract_has_a_journey_kind_that_runs_the_one_gate_copy() -> None:
     rules = load_contract(SKILL)
     assert sorted(rules.kinds) == ["improve-journey", "inspection", "journey", "task"]
-    journey = rules.grader("journey")
-    assert journey.argv == ("python3", "-I", "-c", (SKILL / "evals/gates/journey.py").read_text(encoding="utf-8"))
-    assert journey.rubric == getattr(_kit(), "RUBRIC")
+    for kind, gate in (("journey", "journey.py"), ("improve-journey", "improve_journey.py")):
+        grader = rules.grader(kind)
+        assert grader.type == "journey", kind
+        assert grader.argv == ("python3", "-I", "-c", (SKILL / "evals/gates" / gate).read_text(encoding="utf-8")), kind
+    assert rules.grader("journey").rubric == getattr(_kit(), "RUBRIC")
     assert not (KIT.parent / "gate.py").exists()
 
 
