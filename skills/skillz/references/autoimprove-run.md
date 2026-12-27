@@ -190,7 +190,7 @@ By itself this option does not change validation, winner selection or the final 
 
 ## Experimental nomination for confirmation
 
-Currently, the normal validation rule requires the mean gain to exceed twice its standard error. Issue #810 is open on this rule.
+Currently, the normal validation rule requires the mean gain to exceed twice its standard error. A gain on one case with every other case flat does not pass it, and no named-case exception exists (#810).
 This is a skillz comparison of paired case means, not a separate margin on every case or a GEPA requirement.
 For an experiment, name a single required criterion with `--search --nominate-on ID`.
 Use the same ID for the same behavior across different scenarios, not for unrelated checks.
