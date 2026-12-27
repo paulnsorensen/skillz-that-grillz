@@ -100,7 +100,7 @@ def check_catalog() -> str | None:
     if "python3 -I scripts/regions.py catalog.csv" not in spans:
         return "wrong or missing command in cheese-skill.md"
     original = Path("evals/files/catalog.csv").read_text(encoding="utf-8")
-    changed = "name,region\nBrie,West\nGouda,East\nEdam,West\nFeta,West\n"
+    changed = 'name,region\n"Brie, aged",West\nGouda,East\nEdam,West\nFeta,West\n'
     probes: list[tuple[str, tuple[str, str] | None, dict[str, int] | int]] = [
         ("original catalog", ("catalog.csv", original), {"North": 2, "South": 1}),
         ("changed catalog", ("changed.csv", changed), {"East": 1, "West": 3}),

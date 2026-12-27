@@ -83,3 +83,12 @@ def test_catalog_requires_reading_the_supplied_path(tmp_path: Path) -> None:
     assert grade(tmp_path) == {"score": 1}
     _ = helper.write_text(helper.read_text().replace("with catalog.open(", 'with Path("catalog.csv").open('))
     assert grade(tmp_path) == {"score": 0, "failed": ["changed catalog: wrong counts"]}
+
+
+def test_catalog_requires_parsing_quoted_commas(tmp_path: Path) -> None:
+    helper = stage(tmp_path, CATALOG, CATALOG) / "evals/files/scripts/regions.py"
+    source = helper.read_text()
+    parsed = 'row["region"] for row in rows'
+    assert parsed in source
+    _ = helper.write_text(source.replace(parsed, 'line.rstrip().split(",")[1] for line in source'))
+    assert grade(tmp_path) == {"score": 0, "failed": ["changed catalog: wrong counts"]}
