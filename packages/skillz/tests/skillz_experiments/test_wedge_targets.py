@@ -34,6 +34,7 @@ from skillz_experiments.harness import Configuration
 from skillz_experiments._records import read, write
 from skillz_experiments._budget import Budget
 from skillz_experiments.search import Edit
+from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._wedge_fit import WEDGE_EDIT_LIMIT
 from skillz_experiments.run._wedge_targets import plan_targets
 from skillz_experiments.run import Stop, export, run
@@ -321,6 +322,15 @@ def test_a_helper_that_names_an_own_pyz_is_not_a_missing_file(
     with pytest.raises(CodedError) as caught:
         _ = _plan.editable_files(skeleton.files, contract, "prose+cli", skeleton.frozen.keys(), plan)
     assert caught.value.code == "helper-file-missing"
+
+
+def test_the_recorded_target_hash_follows_an_editable_wedge_source(world: World) -> None:
+    contract, archive = world.contract("scripts/beta.pyz"), world.pyz("beta")
+    before = plan_edit(world.skill, contract, "prose+cli").target_hash
+    assert plan_edit(world.skill, contract, "prose+cli").target_hash == before
+    world.put("beta/__init__.py", BETA_SOURCE.replace("v1", "v2"))
+    assert plan_edit(world.skill, contract, "prose+cli").target_hash != before
+    assert world.pyz("beta") == archive
 
 
 def test_a_project_outside_the_repo_root_keeps_its_targets_frozen(world: World) -> None:

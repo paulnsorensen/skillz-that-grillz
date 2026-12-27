@@ -45,3 +45,16 @@ def test_validate_warns_about_a_claude_setup_write_without_running_it(tmp_path: 
     rows[0]["files"] = {"evals/files/input.txt": "real\n", "setup.sh": safe, "example.md": setup}
     write(draft, rows)
     assert _alerts(target, draft) == []
+
+
+@pytest.mark.ac("gh-818:AC-1")
+def test_validate_does_not_warn_about_the_setup_of_an_unscored_case(tmp_path: Path) -> None:
+    target, draft = command_target(tmp_path)
+    setup = {"evals/files/input.txt": "real\n", "setup.sh": 'echo x > "$HOME/.config/tool"\n'}
+    rows = cast(list[dict[str, object]], json.loads(draft.read_text()))
+    pending = {"id": "t-0", "family": "t-0", "kind": "trigger", "request": "Do it.", "source": "skill", "files": setup}
+    write(draft, [*rows, pending])
+    assert _alerts(target, draft) == []
+    rows[0]["files"] = setup
+    write(draft, [*rows, pending])
+    assert [row["data"] for row in _alerts(target, draft)] == [{"case_id": "a-0", "fixture": "setup.sh", "line": 1}]

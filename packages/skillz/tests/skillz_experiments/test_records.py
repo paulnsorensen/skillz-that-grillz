@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from skillz_experiments._cases import CodedError, Fixture, text_map
-from skillz_experiments._records import SCHEMA_VERSION, open_record, read, share_files, write, write_bytes
+from skillz_experiments._cases import Case, CodedError, Fixture, Journey, text_map
+from skillz_experiments._records import SCHEMA_VERSION, development_key, open_record, read, share_files, write, write_bytes
 
 
 @pytest.mark.usefixtures("umask_022")
@@ -88,3 +89,13 @@ def test_later_sharing_does_not_rebind_existing_fixture_references() -> None:
     assert fixtures == {"input.txt": "first"}
     assert text_map(first[0]["files"], fixtures) == {"input.txt": "first"}
     assert all(text_map(case["files"], fixtures) == {"input.txt": "b" * 100} for case in later)
+
+
+def test_a_development_key_changes_with_each_scored_input_of_a_case() -> None:
+    case = Case("a-0", "a", "train", "Do it.", {"input.txt": "real\n"}, {"answer": "yes"}, "skill", True, kind="task")
+    same = replace(case, files=dict(case.files))
+    changed = [replace(case, request="Do another."), replace(case, expected={"answer": "no"}),
+               replace(case, files={"input.txt": "other\n"}), replace(case, family="b"), replace(case, split="validation"),
+               replace(case, kind="rewrite"), replace(case, journey=Journey("Plan.")), replace(case, regression=True)]
+    assert development_key(same) == development_key(case)
+    assert len({development_key(item) for item in (case, *changed)}) == 1 + len(changed)

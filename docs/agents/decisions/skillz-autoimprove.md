@@ -483,7 +483,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Decision:** When `skillz test` names one case and has no baseline, regrade or proof execution, report `contract-unapproved` as a warning and parse the contract as approved for that read only. The schema check is the same as validation, without the executable gate probes. Code: `_inspect_contract` and `assess` in `_validate.py`. Merged in PR #855.
 - **Consequences:** A successful inspection is not a passing trial. Running graders, using saved results, and starting trials still need an approved contract.
 
-### ADR-056: Test scripts offline and instructions live  [status: accepted]
+### ADR-056: Test scripts offline and instructions live  [status: accepted; regrading superseded by ADR-059]
 
 - **Context:** Replacing every tested skill's instructions with “Do nothing” left the example tests green. They exercised graders, not the instructions. ADR-038 made examples optional, but #825 (ADR-050) required them for `plan --multi-pass`. The author guide made that plan the only route to improvement.
 - **Decision:** Offline tests cover only executable code a skill ships in `scripts/`. The Skillz runner is such code. Keep its unit tests. Move fixed work into scripts and test those commands. Only a live run tests instructions. Do not write fake transcripts or supply passing and failing examples for graders.
