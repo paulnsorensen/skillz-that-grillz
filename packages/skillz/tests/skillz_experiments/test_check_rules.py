@@ -169,9 +169,11 @@ def test_skill_and_before_follow_the_order_of_the_steps(check: dict[str, object]
 def test_a_skill_loads_only_when_its_file_is_read() -> None:
     folder = ".agents/skills/mold"
     loads: list[Action] = [("skill", "mold"), ("read", f"{folder}/SKILL.md"), ("ran", f"cd {folder} && cat SKILL.md"), ("ran", f"cat {folder}/*.md"),
-                           ("ran", f'sed -n 1,80p "{folder}"/SKILL.md')]
+                           ("ran", f'sed -n 1,80p "{folder}"/SKILL.md'), ("ran", "cat .agents/skills/{cook,mold}/SKILL.md"),
+                           ("ran", "cat .agents/{x,skills/{cook,mold}}/{notes,SKILL}.md")]
     others: list[Action] = [("edit", f"{folder}/SKILL.md"), ("ran", f"ls {folder}/SKILL.md"), ("ran", f"rm {folder}/SKILL.md"),
-                            ("ran", f"sed -i s/a/b/ {folder}/SKILL.md"), ("read", f"{folder}/notes.md")]
+                            ("ran", f"sed -i s/a/b/ {folder}/SKILL.md"), ("read", f"{folder}/notes.md"),
+                            ("ran", "cat .agents/skills/{mold}/SKILL.md"), ("ran", "cat " + "{a,b}" * 90), ("ran", "cat {" + "," * 1000 + "}")]
     for name in ("mold", "/mold", "easy-cheese:mold"):
         assert [action for action in loads if verdicts({"skill": {"never": [name]}}, [action]) != (False, False)] == []
     assert [action for action in others if verdicts({"skill": {"never": ["mold"]}}, [action]) != (True, True)] == []

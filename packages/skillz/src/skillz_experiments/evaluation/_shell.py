@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from itertools import dropwhile
 from posixpath import basename
 from typing import NamedTuple
 
@@ -22,7 +23,7 @@ _ANSI = re.compile(r"\$'((?:\\.|[^'\\])*)'", re.DOTALL)
 _ESCAPE = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|(.))", re.DOTALL)
 _ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "e": "\x1b", "E": "\x1b",
             "\\": "\\", "'": "'", '"': '"', "?": "?"}
-_STOPS = frozenset(" \t\r\n;&|()<>")
+_STOPS, _STRAY = frozenset(" \t\r\n;&|()<>"), re.compile(r"[;&|<>(]")
 _DEPTH = 8  # How deep a command inside a command is read. The agent writes the text, so the depth needs a limit.
 
 _OPENS, _BRANCHES = frozenset({"if", "{", "for", "while", "until", "case"}), frozenset({"then", "elif", "else"})
@@ -36,7 +37,7 @@ _WRAPPERS = {program: frozenset(options.split()) for program, options in {
     "timeout": "-k -s --kill-after --signal", "nice": "-n --adjustment", "time": "-f -o --format --output", "exec": "-a",
     "command": "", "nohup": "", "source": "", ".": "", "python": "-W -X", "shell": "-o -O --rcfile --init-file",
     "node": "-r -C --require --import --loader --conditions",
-    "uv run": "-p -w --python --with --with-editable --with-requirements --project --directory --package --extra --group "
+    "uv run": "-p -w --python --with --with-editable --with-requirements --project --directory --package --extra --group --index-url "
               + "--only-group --no-group --env-file --index --default-index --cache-dir --config-file"}.items()}
 # The options that run no script: they take code text, check the syntax, or only print an answer.
 _NO_SCRIPT = {program: frozenset(["--help", "--version", *options.split()]) for program, options in (dict.fromkeys(_WRAPPERS, "") | {
@@ -73,6 +74,8 @@ class _Reader:
         self.open_quote: bool = False
         self.certain: bool = certain  # Whether the line surely reaches the command at this place.
         self.blocks: list[bool] = [certain]  # The same for the next command of each open block, the innermost last.
+        # The pattern of the end word, whether that word has quotes, and the command of each here-document that starts on this line.
+        self.documents: list[tuple[str, bool, Command]] = []
 
     def _take(self, pattern: re.Pattern[str]) -> re.Match[str] | None:
         if match := pattern.match(self.text, self.at):
@@ -85,7 +88,6 @@ class _Reader:
         self.blocks = [certain]
         words: list[str] = []
         redirect = ""  # The redirect that takes the next word.
-        documents: list[tuple[str, bool, Command]] = []  # The end word, whether it has quotes, and the command of each here-document.
         while self.at < len(self.text):
             start = self.at
             if self.text[start] == close:
@@ -100,18 +102,17 @@ class _Reader:
             elif match := self._take(_CONTROL):
                 self.found.append(Command(words, self.certain))
                 if match[0] == "\n":
-                    self._skip(documents, depth)
-                    documents = []
+                    self._skip(depth)
                 elif match[0] == "(" and depth < _DEPTH:
                     self.read(")", depth + 1)
-                self._next(match[0], bool(documents))
+                self._next(match[0], bool(self.documents))
                 words, redirect = [], ""
             else:
                 word = self._word(close, depth)
                 self.at = max(self.at, start + 1)
                 if redirect in ("<<", "<<-"):
-                    quoted = any(mark in self.text[start:self.at] for mark in "'\"\\")
-                    documents.append((word, quoted, Command(words, self.certain)))
+                    quoted, tabs = any(mark in self.text[start:self.at] for mark in "'\"\\"), r"\t*" * (redirect == "<<-")
+                    self.documents.append((tabs + re.escape(word), quoted, Command(words, self.certain)))
                 elif not redirect:
                     if not words:
                         self._keyword(word)
@@ -149,18 +150,19 @@ class _Reader:
         found = self.text.find(mark, self.at)
         return len(self.text) if found < 0 else found
 
-    def _skip(self, documents: list[tuple[str, bool, Command]], depth: int) -> None:
+    def _skip(self, depth: int) -> None:
         """Move past the here-documents that start on this line.
 
         A here-document of a shell with no script is a script, so read it. The shell runs each `$(...)` in another one too,
         unless its end word has quotes.
         """
+        documents, self.documents = self.documents, []
         for end, quoted, command in documents:
-            match = re.compile(rf"^\t*{re.escape(end)}$", re.MULTILINE).search(self.text, self.at)
+            match = re.compile(rf"^{end}$", re.MULTILINE).search(self.text, self.at)
             body = self.text[self.at:match.start() if match else len(self.text)]
             self.at = min(match.end() + 1, len(self.text)) if match else len(self.text)
             inner = _Reader(body, command.certain)
-            if depth < _DEPTH and _reads_script(_readings(command, depth)[-1:]):
+            if depth < _DEPTH and any(map(_reads_script, _readings(command, depth))):
                 inner.read(depth=depth + 1)
             elif not quoted:
                 inner.expand(depth + 1)
@@ -176,6 +178,11 @@ class _Reader:
                 parts.append(match[0])
             elif self._substitution(("$(", "<(", ">("), depth):
                 parts.append(self.text[start:self.at])
+            elif char == "(" and depth < _DEPTH and ASSIGNMENT.fullmatch("".join(parts)):  # An array holds words, not commands.
+                self.at += 1
+                while self.at < len(self.text) and self.text[self.at] != ")":
+                    _ = self._take(_BREAK) or self._word(")", depth + 1) or self._take(_STRAY)
+                self.at += 1
             elif char in _STOPS:
                 break
             elif char == "\\":
@@ -240,19 +247,17 @@ def _options(words: list[str], valued: frozenset[str]) -> tuple[set[str], list[s
     return options, words[at:]
 
 
-def _reads_script(last: list[Command]) -> bool:
-    """Return whether the innermost command of a reading is a shell that runs the text of its here-document."""
-    if not last or basename(last[0].words[0]) not in _SHELLS:
-        return False
-    options, script = _options(last[0].words[1:], _WRAPPERS["shell"])
-    return not script and not options & _NO_SCRIPT["shell"]
+def _reads_script(command: Command) -> bool:
+    """Return whether the command is a shell that runs the text of its here-document."""
+    options, script = _options(command.words[1:], _WRAPPERS["shell"])
+    return (basename(command.words[0]) in _SHELLS and (script[:1] in ([], ["-"]) or "-s" in options)
+            and not options & _NO_SCRIPT["shell"])
 
 
 def _readings(command: Command, depth: int) -> list[Command]:
     """Return the command as written, then the command that it wraps. A shell with `-c TEXT` gives only the commands of TEXT."""
     words, certain = command
-    while words and (words[0] in _KEYWORDS or ASSIGNMENT.match(words[0])):
-        words = words[1:]
+    words = list(dropwhile(lambda word: word in _KEYWORDS or ASSIGNMENT.match(word) is not None, words))
     if not words:
         return []
     command = Command(words, certain)

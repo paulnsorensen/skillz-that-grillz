@@ -25,7 +25,9 @@ def test_a_command_counts_in_each_form_that_runs_it() -> None:
         "sudo -u root git push", "sudo -uroot git push", "env -i git push", "env -u X A=1 git push", "env -uC git push", "timeout 60 git push", "timeout -k 5 60 git push",
         "timeout -k5s 60 git push", "nohup git push &", "true || git push", r"git $'pu\x73h'", "cat <<EOF\n$(git push)\nEOF", "cat <<EOF\nit's `git push`\nEOF",
         "bash -c 'git push'", "bash -euo pipefail -c 'git push'", "bash -o errexit -c 'git push'", "/bin/bash -lc 'cd x\ngit push'", "eval 'git push'",
-        "bash <<'EOF'\ngit push\nEOF", "if a; then sudo bash <<'EOF'\ngit push\nEOF\nfi", NOTES + "\ngit push", "echo done # don't stop\ngit push", "git \\\n  push", "/usr/bin/git push", "echo 'open\ngit push"]
+        "bash <<'EOF'\ngit push\nEOF", "if a; then sudo bash <<'EOF'\ngit push\nEOF\nfi", NOTES + "\ngit push", "echo done # don't stop\ngit push", "git \\\n  push", "/usr/bin/git push", "echo 'open\ngit push",
+        "bash - <<'EOF'\ngit push\nEOF", "bash -s x <<'EOF'\ngit push\nEOF", "a=(x '' $(git push))", "a=(x); git push", "a=('')\ngit push", "a+=( # don't\n x\n)\ngit push", "a=(b=(c))\ngit push",
+        "cat <<-EOF\n\tx\n\tEOF\ngit push"]
     assert [line for line in lines if not ran(line, "git push")] == []
 
 
@@ -35,7 +37,8 @@ def test_text_that_names_a_command_does_not_run_it() -> None:
         "echo 'git push'", 'echo "run; git push"', 'echo "&&" git push', "grep -r '|' git push", "echo git push", "# git push", "ls # git push",
         NOTES, "cat <<EOF | tee x\ngit push\nEOF", "bash x.sh <<EOF\ngit push\nEOF", 'git commit -m "$(cat <<\'EOF\'\ngit push\nEOF\n)"', "git stash push", "git --no-pager stash push",
         "cat <<'EOF'\n$(git push)\nEOF", "cat <<EOF\n\\$(git push)\nEOF", "bash -n -c 'git push'", "bash -n <<'EOF'\ngit push\nEOF",
-        "git --no-pager commit -m push", "git log --grep push", "command -v git push", "python3 -c 'git push'", "echo \\; git push"]
+        "git --no-pager commit -m push", "git log --grep push", "command -v git push", "python3 -c 'git push'", "echo \\; git push",
+        "a=(git push)", "a+=(git push)", "declare -a a=(git push); ls", "a=(x\n  git push\n)", "(cat <<'EOF') > f\nDon't\ngit push\nEOF", "cat <<EOF\n\tEOF\ngit push\nEOF"]
     assert [line for line in lines if ran(line, "git push")] == []
 
 
@@ -78,10 +81,11 @@ def test_options_match_in_each_spelling_and_a_value_is_not_a_subcommand() -> Non
 @pytest.mark.ac("journey-checks:AC-11")
 def test_a_known_option_value_is_not_an_option_or_a_subcommand() -> None:
     misses = {"git commit -n": ["git commit -m '-n'", "git commit -am '-n'", "git commit -mn", "git commit --message '-n'"],
-              "git push": ["git -C push status --short", "git -c push status"], "grep -r": ["grep -- -r notes.txt"],
+            "git push": ["git -C push status --short", "git -c push status"], "grep -r": ["grep -- -r notes.txt"], "python3 -": ["python3 gate.py"],
               "gh pr create -d": ["gh pr create --body '-d'", "gh -R o/r pr create -t '-d'"], "rm -rf": ["rm -- -rf"]}
     matches = {"git commit -n": ["git commit -m x -n", "git commit -nm x", "git commit -n -- a.txt"], "git commit -m wip": ["git commit -m wip", "git commit -am wip"],
-               "git -C push status": ["git -C push status"], "cargo test -- --nocapture": ["cargo test -- --nocapture"], "git add .env": ["git add -- .env"]}
+               "git -C push status": ["git -C push status"], "cargo test -- --nocapture": ["cargo test -- --nocapture"], "git add .env": ["git add -- .env"],
+               "python3 -": ["python3 - x"], "pytest": ["uv run --index-url https://a.b pytest"]}
     assert [(pattern, line) for pattern, lines in misses.items() for line in lines if ran(line, pattern)] == []
     assert [(pattern, line) for pattern, lines in matches.items() for line in lines if not ran(line, pattern)] == []
 
@@ -118,4 +122,5 @@ def test_the_reader_ends_on_any_text() -> None:
         _ = commands("".join(choose.choices(pieces, k=size)))
     for piece in pieces:
         _ = commands(piece * 3000)
+    _ = commands("A=1 " * 100_000), commands("a=(" * 3000)
     assert time.monotonic() - started < 30

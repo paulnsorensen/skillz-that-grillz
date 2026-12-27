@@ -15,7 +15,7 @@ from skillz_experiments._candidate import RUNTIME_OWNED
 from skillz_experiments._checks import Check
 from skillz_experiments.evaluation._regex import search
 from skillz_experiments.evaluation._shell import commands, script
-from skillz_experiments.evaluation._words import runs
+from skillz_experiments.evaluation._words import braces, runs
 
 Step = Mapping[str, object]
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
@@ -110,7 +110,7 @@ def _reads(line: str) -> list[tuple[int, bool, str]]:
     """
     base, found = "", list[tuple[int, bool, str]]()
     for place, (words, certain) in enumerate(commands(line)):
-        operands = [posixpath.join(base, word) for word in words[1:] if not word.startswith("-")]
+        operands = [posixpath.join(base, path) for word in words[1:] if not word.startswith("-") for path in braces(word)]
         if words[0] == "cd" and operands:
             base = operands[0]
         elif posixpath.basename(words[0]) in READERS and not runs(words, "sed -i"):

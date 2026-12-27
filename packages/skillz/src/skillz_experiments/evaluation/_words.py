@@ -9,6 +9,7 @@ from posixpath import basename, normpath
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 _PATH = re.compile(r"[./]")
 _LONG, _GROUP = 5, 7  # A pattern option over `_LONG` characters is one name. A word over `_GROUP` is not a group such as `-fsSLk`.
+_BRACES, _BRACED, _MADE = re.compile(r"\{([^{},]*(?:,[^{},]*)+)\}"), 500, 100
 # The options of a program, or of its subcommand, that take a value which can look like a flag or a subcommand.
 _MESSAGE, _BODY = "-m --message -F --file", "-t --title -b --body -F --body-file"
 _VALUES = {command: frozenset(options.split()) for command, options in {
@@ -28,6 +29,15 @@ def flags_of(word: str, valued: frozenset[str]) -> tuple[list[str], bool]:
     end = next((place for place, letter in enumerate(letters, 1) if letter in valued), 0)
     return letters[:end or None], end == len(letters)
 
+
+def braces(word: str) -> list[str]:
+    """Return the words that the shell makes from `a/{b,c}`. The agent writes the text, so its length and the count have a limit."""
+    words = [word]
+    while len(word) <= _BRACED and len(words) <= _MADE and _BRACES.search(words[0]):
+        split = [_BRACES.split(item, maxsplit=1) for item in words]  # Each word has its braces in the same order.
+        words = [before + part + after for before, group, after in split for part in group.split(",")]
+    return words
+
 def _letters(word: str) -> str:
     """Return the short options in a word. A longer word, such as `-maxdepth` or `-mtext`, gives only its first letter."""
     match = re.match(r"-([A-Za-z0-9]+)", word)
@@ -37,8 +47,8 @@ def _letters(word: str) -> str:
 def _has_option(option: str, arguments: Sequence[str]) -> bool:
     if option in arguments or any(word.split("=", 1)[0] == option for word in arguments):
         return True
-    # Two dashes, or a long name such as `-delete`, must match in full.
-    return not option.startswith("--") and len(option) <= _LONG and set(option[1:]) <= set("".join(map(_letters, arguments)))
+    # Two dashes, or a long name such as `-delete`, must match in full. So must a lone `-`, which has no letter.
+    return not option.startswith("--") and 1 < len(option) <= _LONG and set(option[1:]) <= set("".join(map(_letters, arguments)))
 
 
 def _same(word: str, pattern: str) -> bool:

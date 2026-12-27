@@ -168,6 +168,10 @@ In a reviewed development check, an attempt with a `null` cannot pass: it counts
 The command reader reads the text of a shell line, with its quotes, `if` and `for` lines, `$(...)`, redirects, and here-documents. It is not a shell:
 
 - It does not follow variables, aliases, functions, `xargs`, `find -exec`, `npx`, or script files.
+- It does not read a script that a pipe or `<<<` gives to a shell, as in `echo 'git push' | bash`.
+- It expands `{a,b}` only in the path of a skill read. A rule of `ran` sees the braces as text.
+- It reads a joined value as single letters, so `-uno` has an `-n`, and `python3 -mpytest` does not count as `pytest`.
+- A `cd` in parentheses holds for the rest of the line.
 - The log has one result for a whole line. So `just test; echo done` counts as a `just test` that worked. A command after `&&` and the body of a loop count too.
 
 A check never runs the program that the agent wrote. For that, write a gate file.
