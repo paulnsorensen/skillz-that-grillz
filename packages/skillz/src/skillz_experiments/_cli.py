@@ -107,11 +107,11 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     edit
         prose+cli edits helpers and own wedge sources; prose edits Markdown. Omitted mode can fall back.
     effort
-        Claude Code effort level for every role (claude harness only).
+        Reasoning effort for every role (claude or codex harness). ultra and persistent need a codex model that lists them.
     sandbox_read
-        Absolute host path that the runner's OS sandbox mounts read-only. Repeat for more paths.
+        Absolute host path that the runner's OS sandbox mounts read-only (claude harness only). Repeat for more paths.
     sandbox_seconds
-        Time limit of one OS sandbox command, in seconds.
+        Time limit of one OS sandbox command, in seconds (claude harness only).
     min_gain
         Smallest mean holdout delta that can promote. At least 0. Overrides the contract value.
     min_lower_bound

@@ -221,17 +221,17 @@ def test_claude_options_are_normalized_unique_and_sorted() -> None:
     assert ClaudeOptions.parse(parsed.data()) == parsed
 
 
-def test_claude_options_are_refused_for_another_adapter(tmp_path: Path) -> None:
+def test_options_are_refused_for_an_adapter_that_does_not_take_them(tmp_path: Path) -> None:
     config = tmp_path / "harness.json"
     _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "command", "identity": "w",
                                       "command": [str(in_process_claude(tmp_path))], "effort": "high"}))
+    with pytest.raises(ValueError, match="effort applies only to a claude or codex role"):
+        _ = Configuration.load(config, "m")
+    _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "codex", "sandbox_seconds": 30}))
     with pytest.raises(ValueError, match="only to a claude role"):
         _ = Configuration.load(config, "m")
-    _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "codex", "effort": "high"}))
     with pytest.raises(ValueError, match="only to a claude role"):
-        _ = Configuration.load(config, "m")
-    with pytest.raises(ValueError, match="only to a claude role"):
-        _ = Configuration.single("codex", "m", options=ClaudeOptions(effort="high"))
+        _ = Configuration.single("codex", "m", options=ClaudeOptions(sandbox_seconds=30))
 
 
 def test_sandbox_read_roots_that_overlap_the_login_temp_home_or_run_directory_are_refused(

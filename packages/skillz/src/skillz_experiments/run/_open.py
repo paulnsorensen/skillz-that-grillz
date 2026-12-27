@@ -167,6 +167,10 @@ def freeze_compatibility(record: dict[str, object], cases: list[Case], contract:
         "validation_policy": field(record, "validation_policy"), "val_policy": field(record, "val_policy"),
         "split_digest": digest(splits), "scoring_digest": scoring_digest(files("skillz_experiments")),
         "leakage_digest": leakage_digest(files("skillz_experiments"))}
+    # `claude_options` holds the task effort. A run whose roles have different efforts is another environment.
+    efforts = {name: role.options.effort for name, role in configuration.roles.items()} if configuration is not None else {}
+    if len(set(efforts.values())) > 1:
+        fields["role_efforts"] = efforts
     for key in ("nominate_on", "reviewed_plan"):
         if key in record:
             fields[key] = record[key]

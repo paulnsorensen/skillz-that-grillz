@@ -174,19 +174,17 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
 def _check_arguments(adapter: HarnessName, configuration: Configuration | Callable[[], Configuration] | None, factory: Factory | None,
                      edit: Edit | None, repeats: int | None,
                      values: Mapping[str, object]) -> tuple[ClaudeOptions, dict[str, object]]:
-    """Check the run arguments before any work. Return the requested Claude options and the fields that the caller gave."""
+    """Check the run arguments before any work. Return the requested role options and the fields that the caller gave."""
     check_selection(adapter, configuration is not None)
     if edit is not None and edit not in get_args(Edit):
         raise ValueError("edit must be prose or prose+cli")
     if repeats is not None and repeats < 1:
         raise ValueError("repeats must be at least 1")
     given = {field: value for field, value in values.items() if value is not None}
-    if given and configuration is None and adapter not in supporting("run_options"):
-        raise ValueError(f"--effort, --sandbox-read, and --sandbox-seconds apply only to --harness {' or '.join(supporting('run_options'))}")
     if given and (configuration is not None or factory is not None):
         raise ValueError("--effort, --sandbox-read, and --sandbox-seconds apply only to the built-in harness; "
                          + "set them in the supplied configuration")
-    requested = ClaudeOptions.parse(given)
+    requested = Configuration.options(adapter, given, flags=True)
     return requested, {field: getattr(requested, field) for field in given}
 
 
