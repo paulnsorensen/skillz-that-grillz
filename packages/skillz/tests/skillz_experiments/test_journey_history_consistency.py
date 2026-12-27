@@ -1,4 +1,4 @@
-"""Reject contradictory journey history before checking proofs."""
+"""Reject contradictory journey history without invoking a grader."""
 from __future__ import annotations
 
 import json
@@ -17,7 +17,7 @@ from skillz_experiments._records import DEVELOPMENT, read, write
 @pytest.mark.ac("gh-819:AC-2")
 @pytest.mark.parametrize("changed", ["neither", "case", "skill"])
 @pytest.mark.parametrize("field", ["strict_score", "required_progress", "conformance"])
-def test_inconsistent_journey_history_stops_before_proofs(tmp_path: Path, changed: str, field: str) -> None:
+def test_inconsistent_journey_history_stops_before_grading(tmp_path: Path, changed: str, field: str) -> None:
     target, draft = write_scored_history(tmp_path, (4, 3, 4, 4), 11 / 12)
     if changed == "case":
         cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
@@ -36,6 +36,6 @@ def test_inconsistent_journey_history_stops_before_proofs(tmp_path: Path, change
     else:
         last[field] = "pass"
     write(tmp_path / DEVELOPMENT, data)
-    result = check_draft(target, draft, "--baseline", str(tmp_path), "--check-proofs", code=1)
+    result = check_draft(target, draft, "--baseline", str(tmp_path), code=1)
     assert field in str(result["error"])
     assert not (tmp_path / "grader-ran").exists()

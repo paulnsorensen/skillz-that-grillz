@@ -1,36 +1,31 @@
 """Keep review, development, optional search and independent confirmation separate."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from pathlib import Path
+from collections.abc import Mapping, Sequence
 
 from skillz_experiments._cases import Case, CodedError, case_criteria, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase
 from skillz_experiments._records import conformance
+from skillz_experiments._seed import review_hash
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.run._record_fields import judged_levels
 from skillz_experiments.run._stop import Stop
 
-# The app supplies the proof reader. The runner never invokes an author command to verify a review.
-Review = tuple[str, Callable[[Path, Contract, Sequence[IntakeCase]], tuple[str, str | None]]]
 
-
-def reviewed_inputs(review: Review | None, target: Path, contract: Contract,
-                    cases: Sequence[IntakeCase]) -> dict[str, object]:
+def reviewed_inputs(review: str | None, contract: Contract, cases: Sequence[IntakeCase]) -> dict[str, object]:
     if review is None:
         return {}
-    expected, fingerprint = review
-    actual, graders = fingerprint(target, contract, cases)
-    if actual != expected:
-        raise CodedError("review-changed", "the cases, split, contract, graders or examples differ from the reviewed plan; "
-                         + "repeat plan --multi-pass and review the controls again")
-    return {"reviewed_plan": expected, **({"reviewed_graders": graders} if graders is not None else {})}
+    actual, graders = review_hash(contract, cases)
+    if actual != review:
+        raise CodedError("review-changed", "the cases, split, contract or graders differ from the reviewed plan; "
+                         + "repeat plan --multi-pass and review the new plan")
+    return {"reviewed_plan": review, **({"reviewed_graders": graders} if graders is not None else {})}
 
 
-def objective_for(record: Mapping[str, object], review: Review | None, given: str | None, search: bool) -> str | None:
+def objective_for(record: Mapping[str, object], review: str | None, given: str | None, search: bool) -> str | None:
     """Never silently pool the quality and token budgets of a reviewed run."""
-    if record and review is not None and record.get("reviewed_plan") != review[0]:
+    if record and review is not None and record.get("reviewed_plan") != review:
         raise CodedError("run-config-differs", "--reviewed-plan differs from this run")
     if review is None and "reviewed_plan" not in record:
         return given

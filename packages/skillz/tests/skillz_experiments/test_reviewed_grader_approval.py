@@ -12,9 +12,8 @@ import pytest
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
-from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import Stop, run
-from test_case_proof_cli import SCRIPT, proof_target
+from test_command_cases import SCRIPT, command_target
 from test_reviewed_graders import Capture, plan_review as _plan
 from test_run_search import MODEL, Search
 
@@ -24,17 +23,14 @@ pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
 @pytest.mark.parametrize("mode", ["executable", "path", "script", "warnings", "xoption"])
 def test_review_rejects_replaced_command_before_approval_and_search(
         tmp_path: Path, capsys: Capture, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
-    target, draft = proof_target(tmp_path)
+    target, draft = command_target(tmp_path)
     cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
-    for case in cases:
-        case["proof"] = cases[0]["proof"]
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     write(out / DRAFT_NAME, cases)
     script = tmp_path / "grader"
     log = tmp_path / "grader-runs"
-    source = (f"#!{sys.executable}\n" + SCRIPT + f"with Path({str(log)!r}).open('a') as stream:\n"
-              + "    stream.write('scored\\n')\n")
+    source = f"#!{sys.executable}\nfrom pathlib import Path\nPath({str(log)!r}).touch()\n" + SCRIPT
     _ = script.write_text(source)
     script.chmod(0o700)
     if mode in {"script", "warnings", "xoption"}:
@@ -55,8 +51,8 @@ def test_review_rejects_replaced_command_before_approval_and_search(
     kinds["rewrite"] = {"grader": "command", "argv": [str(tmp_path / "unselected")]}
     write(path, contract)
     preview = mapping(_plan(target, out / DRAFT_NAME, capsys)["preview"])
-    executions = log.read_bytes()
-    review = str(preview["review_hash"]), CaseProofs.review_hash
+    assert not log.exists()
+    review = str(preview["review_hash"])
     state = Search(target)
     state.score_of = lambda _text, _split: 0.0
     state.extra = {"scores": {"command": 0.0}}
@@ -66,7 +62,7 @@ def test_review_rejects_replaced_command_before_approval_and_search(
         _ = run(target, out, MODEL, review=review, factory=state.factory)
     assert refused.value.code == "review-changed"
     assert not (out / "run.json").exists()
-    assert log.read_bytes() == executions
+    assert not log.exists()
 
     _ = script.write_text(source)
     with pytest.raises(Stop) as pending:
@@ -75,14 +71,14 @@ def test_review_rejects_replaced_command_before_approval_and_search(
     calls = int(str(mapping(pending.value.data["estimate"])["calls"]))
     _ = run(target, out, MODEL, live=True, review=review, factory=state.factory,
             approve_cases=str(pending.value.data["case_hash"]), approve_budget=calls)
-    assert log.read_bytes() == executions
+    assert not log.exists()
     calls = state.search_calls
     _ = script.write_text(replaced)
     with pytest.raises(CodedError) as refused:
         _ = run(target, out, MODEL, search=True, factory=state.factory)
     assert refused.value.code == "review-changed"
     assert state.search_calls == calls
-    assert log.read_bytes() == executions
+    assert not log.exists()
 
     _ = script.write_text(source)
     search_calls = int(str(mapping(preview["estimate"])["calls"]))
@@ -95,4 +91,4 @@ def test_review_rejects_replaced_command_before_approval_and_search(
         _ = run(target, out, MODEL, search=True, live=True, factory=state.factory)
     assert refused.value.code == "review-changed"
     assert state.search_calls == calls
-    assert log.read_bytes() == executions
+    assert not log.exists()

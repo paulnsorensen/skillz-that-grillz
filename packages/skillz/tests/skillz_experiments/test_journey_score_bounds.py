@@ -28,7 +28,7 @@ def assert_impossible_score_rejected(
     assert trial["required_progress"] is not None
     cast(list[float], row["scores"])[1] = trial["strict_score"] = forged
     write(tmp_path / DEVELOPMENT, data)
-    rejected = check_draft(target, draft, *args, "--check-proofs", code=1)
+    rejected = check_draft(target, draft, *args, code=1)
     assert "strict_score" in str(rejected["error"])
     assert not (tmp_path / "grader-ran").exists()
 
@@ -42,7 +42,7 @@ def assert_impossible_score_rejected(
     ((4, 4, 4, 2), 5 / 6, 0.8),
     ((4, 4, 4, 3), 11 / 12, 0.9),
 ])
-def test_impossible_strict_score_stops_before_proofs(
+def test_impossible_strict_score_stops_before_grading(
         tmp_path: Path, levels: tuple[int, ...], score: float, forged: float) -> None:
     target, draft = write_scored_history(tmp_path, levels, score)
     assert_impossible_score_rejected(tmp_path, target, draft, forged, status="recorded")

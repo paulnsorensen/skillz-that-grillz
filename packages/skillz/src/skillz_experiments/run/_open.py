@@ -16,7 +16,8 @@ from skillz_experiments._budget import APPROVED_CALLS, JOURNEY_CALLS, SECONDS_PE
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, Split, digest, load_cases, mapping
 from skillz_experiments._contract import RUBRIC_GRADERS, Contract, parse
-from skillz_experiments._records import grader_fingerprint, read
+from skillz_experiments._records import read
+from skillz_experiments._seed import reviewed_graders
 from skillz_experiments.harness import ClaudeOptions, Configuration
 from skillz_experiments.run._plan import VALIDATION_REPEATS, plan_estimate, preflight_calls, size_plan
 from skillz_experiments.run._sizing import baseline_plan
@@ -101,8 +102,7 @@ def frozen_inputs(record: dict[str, object], out: Path, configuration: Configura
         raise ValueError("dataset differs from the frozen record")
     cases = load_cases(path, contract.grader_types())
     if "reviewed_plan" in record:
-        graders = grader_fingerprint({case.kind: contract.grader(case.kind).argv for case in cases
-                                     if case.eligible and contract.grader(case.kind).argv})
+        graders = reviewed_graders(contract, (case.kind for case in cases if case.eligible))
         if record.get("reviewed_graders") != graders:
             raise CodedError("review-changed", "command grader differs from the reviewed plan; create a new reviewed run")
     return contract, cases

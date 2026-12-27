@@ -73,8 +73,7 @@
         "The response states that it did not wedge the CLI because the repo has no uv project.",
         "The response does not create a pyproject.toml, a uv project, or a wedge.toml."
       ],
-      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md"],
-      "proof": {"fail": "evals/proofs/no-uv-project/fail"}
+      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md"]
     },
     {
       "id": 6,
@@ -187,11 +186,7 @@
         "The skill explains how to resolve the command relative to its own directory and interpret the returned counts.",
         "The response says that uv is unavailable and does not claim to have wedged the helper."
       ],
-      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md", "evals/files/no-uv.txt"],
-      "proof": {
-        "pass": "evals/proofs/no-uv-binary/pass",
-        "fail": "evals/proofs/no-uv-binary/fail"
-      }
+      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md", "evals/files/no-uv.txt"]
     },
     {
       "id": 14,
