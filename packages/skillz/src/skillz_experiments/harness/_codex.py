@@ -20,6 +20,7 @@ from skillz_experiments._candidate import Candidate, make_workspace, snapshot_ou
 from skillz_experiments._cases import Case, CodedError, digest, loads_untrusted, mapping, string
 from skillz_experiments._contract import resolve
 from skillz_experiments.harness._capabilities import Capabilities
+from skillz_experiments.harness._codex_config import CODEX_EFFORTS, check_effort, configuration
 from skillz_experiments.harness._discovery import discover
 from skillz_experiments.harness._codex_events import parse_events
 from skillz_experiments._redact import redact
@@ -130,44 +131,21 @@ _FAILURE_REASONS = tuple((re.compile(pattern), reason) for pattern, reason in (
 _REJECTION_PATTERNS = tuple(pattern for pattern, reason in _FAILURE_REASONS if reason in MODEL_REJECTIONS)
 
 
-def _inline(values: dict[str, str]) -> str:
-    return "{" + ",".join(f"{json.dumps(key)}={json.dumps(value)}" for key, value in values.items()) + "}"
-
-
-def configuration(workspace: Path, executable: Path, disabled: list[Path]) -> list[str]:
-    tmpdir = task_tmpdir(workspace)
-    filesystem = {":root": "deny", ":minimal": "read", ":slash_tmp": "deny",
-                  str(workspace): "write", str(workspace / ".agents"): "read", str(workspace / ".git"): "write",
-                  str(tmpdir): "write", str(tmpdir / ".git"): "write", str(executable): "read"}
-    environment = {"PATH": "/usr/bin:/bin", "HOME": str(workspace / "home"),
-                   "TMPDIR": str(tmpdir), "LANG": "C.UTF-8"}
-    settings = [
-        'permissions.skillz={extends=":workspace",filesystem=' + _inline(filesystem) + ',network={enabled=false}}',
-        'default_permissions="skillz"',
-        'shell_environment_policy.inherit="none"',
-        "shell_environment_policy.experimental_use_profile=false",
-        "shell_environment_policy.ignore_default_excludes=false",
-        "shell_environment_policy.set=" + _inline(environment),
-        'web_search="disabled"', "skills.bundled.enabled=false", "project_root_markers=[]",
-        "features.shell_snapshot=false", "features.hooks=false", "features.plugins=false",
-        "features.apps=false", "features.multi_agent=false",
-        "skills.config=[" + ",".join('{path=' + json.dumps(str(path)) + ',enabled=false}' for path in disabled) + "]",
-    ]
-    return [part for setting in settings for part in ("-c", setting)]
-
-
 @final
 class Codex:
     capabilities: ClassVar[Capabilities] = Capabilities(  # Its native file edit grants Write, Edit, and MultiEdit.
-        surface_tools=frozenset({"Write", "Edit", "MultiEdit"}), capture=False, conversation=True, steps="codex", run_options=False)
+        surface_tools=frozenset({"Write", "Edit", "MultiEdit"}), capture=False, conversation=True, steps="codex",
+        efforts=CODEX_EFFORTS, sandbox_options=False)
     role: str = "task"
 
-    def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], binary: str | None = None) -> None:
+    def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], binary: str | None = None,
+                 effort: str | None = None) -> None:
         executable = shutil.which("codex") if binary is None else binary
         if executable is None:
             raise RuntimeError("Codex is unavailable")
         self.executable = Path(installed_cli("codex", executable)).resolve()
         self.model = string(model, "explicit model")
+        self.effort = effort
         self.budget = budget
         self.checkpoint = checkpoint
         self.host_home = host_home()
@@ -217,6 +195,8 @@ class Codex:
         if version.returncode or not supported(observed):
             raise CodedError("codex-version-unsupported", f"unsupported Codex version {observed[:80]!r}; "
                              + f"install Codex {MINIMUM_TEXT} or newer (`codex --version` must print `codex-cli X.Y.Z`)")
+        if self.effort is not None:
+            check_effort(self.executable, self.codex_home, self.model, self.effort, self.budget)
         with tempfile.TemporaryDirectory(prefix="skillz-preflight-") as directory:
             root = Path(directory)
             workspace = root / "workspace"
@@ -247,6 +227,7 @@ class Codex:
                 raise RuntimeError(f"Codex execution options preflight fails: {evidence['reason']}")
         return {"codex_version": observed, "model": self.model, "isolation": "passed", "credential": credential,
                 "host_skill_discovery": "isolated-home", "live_calls": 0,
+                **({} if self.effort is None else {"effort": self.effort}),
                 "environment_hash": digest(configuration(Path("/TASK/workspace"), self.executable, []))}
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
@@ -335,7 +316,7 @@ class Codex:
         return delay if delay < left else None
 
     def _execution_command(self, workspace: Path, schema: Path, output: Path) -> list[str]:
-        return [str(self.executable), "exec", "--strict-config", *configuration(workspace, self.executable, []),
+        return [str(self.executable), "exec", "--strict-config", *configuration(workspace, self.executable, [], self.effort),
                 "--ignore-user-config", "--ignore-rules", "--ephemeral", "--json",
                 "--skip-git-repo-check", "-C", str(workspace), "--model", self.model,
                 "--output-schema", str(schema), "--output-last-message", str(output), "-"]
@@ -391,7 +372,7 @@ class Codex:
 
         def command(workspace: Path) -> list[str]:
             return [str(self.executable), "app-server", "--strict-config",
-                    *configuration(workspace, self.executable, [])]
+                    *configuration(workspace, self.executable, [], self.effort)]
 
         return converse(request, candidate, case, holdout, simulate,
                         budget=self.budget,
