@@ -1,4 +1,4 @@
-"""Offline case diagnostics, plan review and regrading of saved attempts."""
+"""Offline case diagnostics and plan review."""
 
 from skillz_experiments.proof._assessment import CaseProofs
 
