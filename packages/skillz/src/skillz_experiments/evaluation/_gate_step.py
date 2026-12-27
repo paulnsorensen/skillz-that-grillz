@@ -34,8 +34,9 @@ def gate_step(task: object, grader: Grader, case: Case, files: dict[str, str] | 
     """
     if (checks := case_checks(grader, case)) and journey is not None:
         before = {name: text if isinstance(text, str) else None for name, text in case.files.items()}
+        after = (files or {}) | cast(dict[str, str], journey["hidden"])
         unread = cast(dict[str, dict[str, bool]], journey["unread"])
-        run = Run(before, files or {}, cast(list[Step], journey["steps"]), str(journey["workspace"]), unread)
+        run = Run(before, after, cast(list[Step], journey["steps"]), str(journey["workspace"]), unread)
         decided = decide(run, checks)
         result["checks"] = [{"name": check.name, "pass": verdict.passed} for check, verdict in decided]
         if failed := [pair for pair in decided if pair[1].passed is False]:

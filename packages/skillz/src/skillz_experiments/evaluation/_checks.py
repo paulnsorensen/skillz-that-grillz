@@ -40,16 +40,16 @@ def _matches(path: str, globs: Iterable[str]) -> bool:
 
 
 def _listed(path: str, globs: Iterable[str]) -> bool:
-    """Match a changed path. The snapshot has no hidden files, so only a glob that starts with a dot matches a hidden path."""
-    return _matches(path, [glob for glob in globs if glob.startswith(".")] if _hidden(path) else globs)
+    """Match a path of the run. Only a glob with a hidden part matches a hidden path, so a tool cache does not fail `*`."""
+    return _matches(path, [glob for glob in globs if _hidden(glob)] if _hidden(path) else globs)
 
 
 @dataclass(frozen=True)
 class Run:
     """The facts of one run. `root` is the task workspace.
 
-    `before` maps each case file to its text, or to None for an image. `after` maps each final file in the snapshot to its
-    text. `unread` names each final file that the snapshot skips: whether it is `changed`, and whether it can hold `text`.
+    `before` maps each case file to its text, or to None for an image. `after` maps each final file to its text, hidden files
+    too. `unread` names each final file with no text here: whether it is `changed`, and whether it can hold `text`.
     """
 
     before: Mapping[str, str | None]
@@ -137,11 +137,11 @@ def _changed(run: Run, *, only: Sequence[str] = (), never: Sequence[str] = (), e
 
 def _file(run: Run, *, path: Sequence[str], has: str | None = None, lacks: str | None = None, changed: bool = False) -> Verdict:
     files = {name: text for name, text in run.after.items()
-             if _matches(name, path) and not (changed and run.before.get(name) == text)}
+             if _listed(name, path) and not (changed and run.before.get(name) == text)}
     if lacks is not None and (bad := [name for name, match in zip(files, search(lacks, list(files.values()))) if match is not None]):
         return Verdict(False, tuple(bad))
-    unread = [f"the snapshot does not hold the text of {name}" for name, facts in run.unread.items()
-              if facts["text"] and _matches(name, path) and (facts["changed"] or not changed)]
+    unread = [f"the runner did not read the text of {name}" for name, facts in run.unread.items()
+              if facts["text"] and _listed(name, path) and (facts["changed"] or not changed)]
     if has is not None and all(match is None for match in search(has, list(files.values()))):
         return Verdict(None, tuple(unread)) if unread else Verdict(
             False, (f"no final file that matches {', '.join(path)} has the text",))
@@ -196,10 +196,12 @@ def _needed(run: Run, events: Sequence[str], bad: list[str], missing: str) -> Ve
 
 def _ran(run: Run, *, needs: Sequence[str] = (), never: Sequence[str] = (), lacks: str | None = None) -> Verdict:
     lines = [line for step in run.steps if (line := _command(step)) is not None]
-    found = search(lacks, lines) if lacks is not None else [None] * len(lines)
-    bad = [line for line, match in zip(lines, found) if match is not None
-           or any(runs(command, pattern) for command in commands(line) for pattern in never)]
-    return _needed(run, [f"ran:{pattern}" for pattern in needs], bad, "never ran")
+    bad = [line for line in lines if any(runs(command, pattern) for command in commands(line) for pattern in never)]
+    verdict = _needed(run, [f"ran:{pattern}" for pattern in needs], bad, "never ran")
+    if lacks is None or verdict.passed is False:
+        return verdict
+    found = [line for line, match in zip(lines, search(lacks, lines)) if match is not None]
+    return Verdict(False, tuple(found)) if found else verdict
 
 
 def _skill(run: Run, *, needs: Sequence[str] = (), never: Sequence[str] = ()) -> Verdict:

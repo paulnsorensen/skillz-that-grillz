@@ -121,7 +121,7 @@ Each check has a `name` and exactly one kind. The name is unique in its list and
 
 | Kind | Options | What passes |
 | --- | --- | --- |
-| `changed` | `only`, `never`: path globs. `existing`: a flag. | Every changed file matches `only`, and none matches `never`. A new, edited, or deleted file is a change. A blocked edit counts too. `existing: true` ignores new files. |
+| `changed` | `only`, `never`: path globs. `existing`: a flag. | Every changed file that is not hidden matches `only`, and no changed file matches `never`. A new, edited, or deleted file is a change. A blocked edit counts too. `existing: true` ignores new files. |
 | `file` | `path`: globs, required. `has`, `lacks`: a regex. `changed`: a flag. | One final file that matches `path` has the text, and none has the `lacks` text. `changed: true` skips the case files that the agent left as they were. |
 | `reply` | `has`, `lacks`: a regex. | One message of the agent has the text, and none has the `lacks` text. |
 | `ran` | `needs`, `never`: commands. `lacks`: a regex. | Each `needs` command ran without an error. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. |
@@ -130,13 +130,21 @@ Each check has a `name` and exactly one kind. The name is unique in its list and
 
 Write the options with these rules:
 
-- In a glob, `*` also matches `/`, so `src/*` covers every depth. A hidden file counts only for a glob that starts with a dot.
+- In a glob, `*` also matches `/`, so `src/*` covers every depth. A hidden file counts only for a glob with a hidden part, such as `.cheese/*`.
+  `only` never checks a hidden file, because many tools leave a hidden cache. Name a hidden file such as `.env` in `never`.
+- The checks ignore the files that the runner, Git, and Python make: `home/`, `tmp/`, `.agents/`, `.claude/skills/`, `.claude/agents/`, `.git/`, `__pycache__/`, and `*.pyc`.
+  They also ignore an empty file that the Claude Code sandbox leaves, such as `.mcp.json`. Each other file that a command makes is a change.
 - A command is words, such as `git push --force`, with no quotes and no operators. Each plain word can be a glob.
-  The plain words must follow the program in order. A flag can sit anywhere, and `rm -rf` also matches `rm -r -f`. `-f` and `--force` are two different flags.
+- A plain word such as `push` comes right after the word before it. Only an option with the word after it, or `NAME=value`, can sit between.
+  So `git push` matches `git -C dir push`, and `just test` does not match `just lint test`.
+  A word with `/` or `.` is a path. Other words can sit before it, so `git add .env` matches `git add README.md .env`.
+- A flag can sit anywhere, and `rm -rf` also matches `rm -r -f`. `-f` and `--force` are two different flags.
+  A flag of more than four letters, such as `find -delete`, must match in full.
 - A program name matches the program with any path. A path such as `scripts/deploy.sh` matches the end of the path that ran.
-- A script counts by its own name too: `gate.py` matches `python3 gate.py`. So does a command inside `sudo`, `env`, `timeout`, `nice`, `nohup`, `time`, `exec`, `command`, `eval`, `uv run`, or `bash -c`.
+- A script counts by its own name too: `gate.py` matches `python3 gate.py`. So does a script after `node`, `bash`, or `source`,
+  and a command inside `sudo`, `env`, `timeout`, `nice`, `nohup`, `time`, `exec`, `command`, `eval`, `uv run`, or `bash -c`.
 - An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.
-- A skill counts when the agent calls it or reads its `SKILL.md`. A plugin prefix, as in `easy-cheese:mold`, makes no difference.
+- A skill counts when the agent calls it, or reads its `SKILL.md` by a path that names the skill folder. A plugin prefix, as in `easy-cheese:mold`, makes no difference.
 - A regex searches the text, and `^` and `$` match at each line. Write a newline as `\\n` in JSON. A hidden character is an error.
 
 The checks of the kind run first, then the checks of the case, then the gate command. One failed check scores the case 0 with `gate-failed`, and no judge grades it.

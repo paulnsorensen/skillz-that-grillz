@@ -26,17 +26,35 @@ def staged(tmp_path: Path) -> tuple[Path, Case]:
 @pytest.mark.ac("journey-checks:AC-4")
 def test_each_skipped_file_says_whether_it_changed_and_whether_it_can_hold_text(tmp_path: Path) -> None:
     workspace, case = staged(tmp_path)
-    assert final_files(workspace, case) == {"output_files": {"input.txt": "hello\n"}, "unread_files": {
+    assert final_files(workspace, case) == {"output_files": {"input.txt": "hello\n"}, "hidden_files": {}, "unread_files": {
         "image.png": {"changed": False, "text": False}, "large.txt": {"changed": False, "text": True}}}
     _ = (workspace / "large.txt").write_text(LARGE[:-1] + "y")
     _ = (workspace / "image.png").write_bytes(PNG + b"\0")
     (workspace / "link").symlink_to(workspace / "home")
     os.mkfifo(workspace / "pipe")
-    (workspace / ".hidden").mkdir()
-    _ = (workspace / ".hidden/new.bin").write_bytes(PNG)
     assert final_files(workspace, case)["unread_files"] == {
         "image.png": {"changed": True, "text": False}, "large.txt": {"changed": True, "text": True},
         "link": {"changed": True, "text": False}, "pipe": {"changed": True, "text": False}}
+
+
+@pytest.mark.ac("journey-checks:AC-12")
+def test_a_hidden_file_shows_and_a_file_that_the_agent_did_not_write_does_not(tmp_path: Path) -> None:
+    workspace, case = staged(tmp_path)
+    before = final_files(workspace, case)
+    not_the_agent = {"src/__pycache__/app.cpython-314.pyc": PNG, "old.pyc": PNG, ".git/index": PNG, "sub/.git/HEAD": b"ref\n", ".agents/skills/a/SKILL.md": b"a\n",
+                     ".claude/skills/a/SKILL.md": b"a\n", ".claude/agents/b.md": b"b\n", ".vscode": b"", ".mcp.json": b""}
+    for name, data in not_the_agent.items():
+        (workspace / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (workspace / name).write_bytes(data)
+    assert final_files(workspace, case) == before
+    for name, data in {".cheese/specs/a.md": b"# A\n", ".env": b"", ".claude/settings.json": b"{}\n", ".cache/x": PNG, ".big": LARGE.encode()}.items():
+        (workspace / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (workspace / name).write_bytes(data)
+    found = final_files(workspace, case)
+    assert found["output_files"] == before["output_files"]
+    assert found["hidden_files"] == {".cheese/specs/a.md": "# A\n", ".env": "", ".claude/settings.json": "{}\n"}
+    unread = found["unread_files"]
+    assert isinstance(unread, dict) and unread[".big"] == {"changed": True, "text": True} and unread[".cache/x"] == {"changed": True, "text": False}
 
 
 @pytest.mark.ac("journey-checks:AC-4")

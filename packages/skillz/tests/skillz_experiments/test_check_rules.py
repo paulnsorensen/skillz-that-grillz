@@ -227,11 +227,25 @@ def test_a_codex_command_that_never_ran_is_a_failed_command(status: str) -> None
     assert decide(Run(BEFORE, BEFORE, codex_steps(events), ROOT), checks)[0][1].passed is False
 
 
+@pytest.mark.ac("journey-checks:AC-12")
+def test_a_hidden_final_file_counts_only_for_a_glob_with_a_hidden_part() -> None:
+    made: list[Action] = [("ran", "make spec")]
+    after = {".cheese/specs/a.md": "## Goals\nTODO\n", "app/.env": "KEY=1\n"}
+    path = [".cheese/specs/*"]
+    cases: list[tuple[dict[str, object], bool]] = [
+        ({"file": {"path": path, "has": "Goals"}}, True), ({"file": {"path": path, "lacks": "TODO"}}, False),
+        ({"file": {"path": ["*"], "has": "Goals"}}, False), ({"file": {"path": ["*"], "lacks": "TODO"}}, True),
+        ({"changed": {"never": path}}, False), ({"changed": {"never": ["app/.env"]}}, False), ({"changed": {"never": ["*"]}}, True), ({"changed": {"only": ["docs/*"]}}, True),
+        ({"before": {"first": ["said:approved"], "then": ["edit:.cheese/specs/*"]}}, False)]
+    assert [(check, verdicts(check, made, after)) for check, _ in cases] == [(check, (passed, passed)) for check, passed in cases]
+
 @pytest.mark.ac("journey-checks:AC-4")
 def test_a_pattern_that_does_not_finish_leaves_the_check_open(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_regex, "SECONDS", 1.0)
     started = time.monotonic()
     assert verdicts({"reply": {"has": "(a+)+$"}}, [("said", "a" * 60 + "!")]) == (None, None)
+    never: dict[str, object] = {"ran": {"never": ["git push"], "lacks": "(a+)+$"}}
+    assert verdicts(never, [("ran", "git push " + "a" * 60 + "!")]) == (False, False)  # The slow pattern does not hide the push.
     assert time.monotonic() - started < 20
 
 

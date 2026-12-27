@@ -12,6 +12,7 @@ from test_check_rules import Action, claude, codex
 from test_graders import CRITERIA, JOURNEY_BRIEF, RUBRIC, FakeJudge, FakeTask, JourneyTask, harness, journey_contract
 from test_journey_kinds import journeys, tasks
 from test_schemas import CONTRACT, JOURNEY, python_accepts, schema_accepts
+from typing_extensions import override
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, load_cases
@@ -51,6 +52,14 @@ class Sandboxed(Conversation):
     def sandbox(self, workspace: Path, argv: list[str]) -> tuple[int, str, str]:
         done = subprocess.run(argv, cwd=workspace, capture_output=True, text=True, timeout=20, check=False)
         return done.returncode, done.stdout, done.stderr
+
+class Leftovers(Conversation):
+    """The same transport after a run that leaves a hidden file and a large file."""
+
+    @override
+    def converse(self, request: str, candidate: Candidate, case: Case, holdout: bool, simulate: object) -> dict[str, object]:
+        return super().converse(request, candidate, case, holdout, simulate) | {
+            "hidden_files": {".cheese/plan.md": "## Goals"}, "unread_files": {"large.txt": {"changed": True, "text": True}}}
 
 
 def rules(checks: Sequence[CheckData] = (), gate: str | None = None) -> Contract:
@@ -121,6 +130,13 @@ def test_an_open_check_shows_null_and_the_judge_still_grades(tmp_path: Path) -> 
     assert result["checks"] == [{"name": "notes-first", "pass": None}]
     assert result["score"] == 1 and len(judge.prompts) == 1 and "gate_diagnostic" not in result
 
+
+@pytest.mark.ac("journey-checks:AC-12")
+def test_the_checks_see_a_hidden_file_and_the_judge_and_the_record_do_not(tmp_path: Path) -> None:
+    checks: list[CheckData] = [{"name": name, "file": {"path": [path], "has": "Goals"}} for name, path in (("plan", ".cheese/*"), ("large", "large.txt"))]
+    result, judge = grade(tmp_path, [("said", "Done.")], rules(checks), task=Leftovers)
+    assert result["checks"] == [{"name": "plan", "pass": True}, {"name": "large", "pass": None}]
+    assert len(judge.prompts) == 1 and ".cheese" not in judge.prompts[0] + json.dumps(result)
 
 @pytest.mark.ac("journey-checks:AC-5")
 @pytest.mark.parametrize("in_case", [True, False])

@@ -18,6 +18,8 @@ _QUOTED = re.compile(r'[^"\\$`]+')
 _ANSI = re.compile(r"\$'((?:\\.|[^'\\])*)'", re.DOTALL)
 _STOPS = frozenset(" \t\r\n;&|()<>")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
+_PATH = re.compile(r"[./]")
+_LONG, _GROUP = 5, 7  # A pattern option over `_LONG` characters is one name. A word over `_GROUP` is not a group such as `-fsSLk`.
 _DEPTH = 8  # How deep a command inside a command is read. The agent writes the text, so the depth needs a limit.
 
 _KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "!", "{"})
@@ -27,9 +29,12 @@ _PYTHON = re.compile(r"python[\d.]*")
 _WRAPPERS = {program: frozenset(options.split()) for program, options in {
     "sudo": "-u -g -h -p -C -D -R -T -U -r -t --user --group --host --prompt --chdir", "env": "-u -C --unset --chdir",
     "timeout": "-k -s --kill-after --signal", "nice": "-n --adjustment", "time": "-f -o --format --output", "exec": "-a",
-    "command": "", "nohup": "", "python": "-W -X", "shell": "-o -O --rcfile --init-file",
+    "command": "", "nohup": "", "source": "", ".": "", "python": "-W -X", "shell": "-o -O --rcfile --init-file",
+    "node": "-r -C --require --import --loader --conditions",
     "uv run": "-p -w --python --with --with-editable --with-requirements --project --directory --package --extra --group "
-              + "--only-group --no-group --env-file --index --default-index"}.items()}
+              + "--only-group --no-group --env-file --index --default-index --cache-dir --config-file"}.items()}
+# The option letters that run no script: they take code text, check the syntax, or ask about a command.
+_NO_SCRIPT = {"python": "c", "node": "cep", "shell": "n", "command": "vV"}
 # The options of `git` before its subcommand that take a separate value.
 _GIT_VALUES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
 
@@ -186,8 +191,8 @@ def _readings(words: list[str], depth: int) -> list[list[str]]:
     name, rest = basename(words[0]), words[1:]
     if name == "eval" and depth < _DEPTH:
         return commands(" ".join(rest), depth + 1)
-    if name == "uv" and rest[:1] == ["run"]:
-        name, rest = "uv run", rest[1:]
+    if name == "uv" and (after := _operands(rest, _WRAPPERS["uv run"])[1])[:1] == ["run"]:
+        name, rest = "uv run", after[1:]
     name = "shell" if name in _SHELLS else "python" if _PYTHON.fullmatch(name) else name
     if name not in _WRAPPERS or depth >= _DEPTH:
         return [words]
@@ -195,8 +200,8 @@ def _readings(words: list[str], depth: int) -> list[list[str]]:
     letters = "".join(option[1:] for option in options if not option.startswith("--"))
     if name == "shell" and "c" in letters and rest:
         return commands(rest[0], depth + 1)
-    if (name == "python" and letters.endswith("c")) or (name == "command" and set("vV") & set(letters)):
-        return [words]  # Code text, or a question about a command.
+    if set(letters) & set(_NO_SCRIPT.get(name, "")) or "--check" in options:
+        return [words]
     return [words, *_readings(rest[1:] if name == "timeout" else rest, depth + 1)]
 
 
@@ -222,18 +227,29 @@ def script(line: str) -> str:
     return words[2] if len(words) == 3 and basename(words[0]) in _SHELLS and words[1] in ("-c", "-lc") else line
 
 
-def _has_option(option: str, arguments: list[str]) -> bool:
-    if option.startswith("--"):
-        return any(word.split("=", 1)[0] == option for word in arguments)
-    letters = {letter for word in arguments if word.startswith("-") and not word.startswith("--") for letter in word[1:]}
-    return set(option[1:]) <= letters
+def _letters(word: str) -> str:
+    """Return the short options in a word. A longer word, such as `-maxdepth` or `-mtext`, gives only its first letter."""
+    match = re.match(r"-([A-Za-z0-9]+)", word)
+    return "" if match is None else match[1] if len(word) <= _GROUP and match[0] == word else match[1][0]
 
+
+def _has_option(option: str, arguments: list[str]) -> bool:
+    if option in arguments or any(word.split("=", 1)[0] == option for word in arguments):
+        return True
+    # Two dashes, or a long name such as `-delete`, must match in full.
+    return not option.startswith("--") and len(option) <= _LONG and set(option[1:]) <= set("".join(map(_letters, arguments)))
+
+
+def _same(word: str, pattern: str) -> bool:
+    """Match one plain word. `./.env` and `.env` are the same path."""
+    return fnmatchcase(word, pattern) or (word != "" and fnmatchcase(normpath(word), normpath(pattern)))
 
 def runs(command: list[str], pattern: str) -> bool:
     """Match a command with words such as `git push --force`. Each plain word can be a glob.
 
     An option can sit anywhere, and `-rf` also matches `-r -f`. The plain words must follow the program in order. Between them
-    only an option and its value can sit, so `git -C dir push` matches `git push` and `git stash push` does not.
+    only an option with the word after it or `NAME=value` can sit, so `git -C dir push` matches `git push` and `git stash push`
+    does not. A word with `/` or `.` is a path and can sit at any later place, so `git add a.txt .env` matches `git add .env`.
     """
     program, *words = pattern.split()
     name, arguments = basename(command[0]), command[1:]
@@ -249,9 +265,9 @@ def runs(command: list[str], pattern: str) -> bool:
             break
         if word.startswith("-"):
             value = "=" not in word and (name != "git" or matched > 0 or word in _GIT_VALUES)
-        elif fnmatchcase(word, plain[matched]):
+        elif _same(word, plain[matched]):
             matched, value = matched + 1, False
-        elif value:
+        elif value or _ASSIGNMENT.match(word) or _PATH.search(plain[matched]):
             value = False
         else:
             return False

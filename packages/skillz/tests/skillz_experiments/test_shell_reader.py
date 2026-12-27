@@ -39,14 +39,17 @@ def test_text_that_names_a_command_does_not_run_it() -> None:
 @pytest.mark.ac("journey-checks:AC-11")
 def test_a_script_runs_only_when_a_program_starts_it() -> None:
     started = ["python3 gate.py", "python3 -I a/gate.py --fast", "python3 -W ignore gate.py", "./gate.py", "uv run gate.py", "uv run --project p python gate.py",
+               "uv --directory p run --cache-dir c gate.py", "node --require x gate.py", "source a/gate.py", ". ./gate.py",
                "if python3 gate.py; then echo ok; fi", "bash -x gate.py"]
-    named = ["echo x > gate.py", "cat > gate.py <<'EOF'\nprint(1)\nEOF", "python3 other.py < gate.py", "grep '|' gate.py", "cat gate.py", "python3 other.py 2> gate.py"]
+    named = ["echo x > gate.py", "cat > gate.py <<'EOF'\nprint(1)\nEOF", "python3 other.py < gate.py", "grep '|' gate.py", "cat gate.py", "python3 other.py 2> gate.py",
+             "bash -n gate.py", "node --check gate.py", "node -c gate.py"]
     assert [line for line in started if not ran(line, "gate.py")] == [] and [line for line in named if ran(line, "gate.py")] == []
 
 
 @pytest.mark.ac("journey-checks:AC-11")
 @pytest.mark.parametrize("line", ["npm run test:unit", "git push origin +main", "npm i left-pad@1.2.0", "sudo ls", "./deploy.sh --now", "scripts/deploy.sh",
-                                  "/usr/bin/git push", "python3 -m pytest -q", "uv run pytest", "rm -rf build", "gh -R owner/repo pr create"])
+                                  "/usr/bin/git push", "python3 -m pytest -q", "uv run pytest", "rm -rf build", "gh -R owner/repo pr create",
+                                  "gh pr create --base=main"])
 def test_a_pattern_matches_its_own_line(line: str) -> None:
     assert ran(line, line)
 
@@ -55,8 +58,14 @@ def test_a_pattern_matches_its_own_line(line: str) -> None:
 def test_options_match_in_each_spelling_and_a_value_is_not_a_subcommand() -> None:
     matches = {"rm -rf": ["rm -r -f x", "rm -fr x"], "git push --force": ["git push origin --force"], "pytest": ["python3 -m pytest -q", "uv run pytest"],
                "gh pr *": ["gh pr create", "gh -R owner/repo pr view"], "git push origin main": ["git push -o ci.skip origin main"],
-               "scripts/deploy.sh": ["bash scripts/deploy.sh", "/work/scripts/deploy.sh"], "docker compose up": ["docker compose -f a.yml up"]}
+               "git commit -m": ["git commit -am x", "git commit -mtext"], "find -delete": ["find . -name x -delete"],
+               "scripts/deploy.sh": ["bash scripts/deploy.sh", "/work/scripts/deploy.sh"], "docker compose up": ["docker compose -f a.yml up"],
+               "git add .env": ["git add README.md .env", "git add -f .env", "git add ./.env"], "pytest tests/b.py": ["pytest tests/a.py tests/b.py"],
+               "make test": ["make V=1 test"], "git add .": ["git add src ./"], "curl -k": ["curl -fsSLk https://a.b"], "git push*": ["git push"]}
     misses = {"rm -rf": ["rm -r x"], "git push --force": ["git push origin main", "git push --force-with-lease"], "gh pr *": ["gh issue list", "gh pr"],
+              "find -delete": ["find . -maxdepth 2 -type f -exec ls -l {} +"], "git commit -n": ["git commit -m 'fix: x' -m '- handle null'", "git commit -mtext"],
+              "gh pr create -d": ["gh pr create --title x --body '- adds draft mode'"], "just test": ["just lint test"], "git add .env": ["git add .env.example"],
+              "git push*": ["git stash push", "git checkout -b push-fix", "git checkout main push-fix"], "just test*": ["just lint tests"],
               "scripts/deploy.sh": ["other/deploy.sh"], "git": ["gitk"]}
     assert [(pattern, line) for pattern, lines in matches.items() for line in lines if not ran(line, pattern)] == []
     assert [(pattern, line) for pattern, lines in misses.items() for line in lines if ran(line, pattern)] == []
