@@ -20,6 +20,7 @@ from skillz_experiments.harness._codex import Codex
 from skillz_experiments._records import read
 from skillz_experiments._budget import Budget
 from fake_provider import FakeRunProvider
+from _need_skill import write_skill
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EXPECTED = {"criteria": [{"id": "answer", "text": "THE answer SHALL meet the request."}]}
@@ -80,6 +81,29 @@ def test_run_accepts_only_claude_or_codex_and_launches_headless(tmp_path: Path, 
     finally:
         adapter.close()
     assert log.read_text().split()[0] == "exec"
+
+
+@pytest.mark.ac("gh-933:AC-4")
+def test_need_completes_through_the_built_in_claude_harness(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    claude = _executable(tmp_path / "claude-bin/claude", (FIXTURES / "fake_claude.py").read_text())
+    _ = claude.with_name("claude.mode").write_text("control")
+    monkeypatch.setenv("PATH", f"{claude.parent}:{os.environ['PATH']}")
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    arguments = ["need", "--target", str(target), "--out", str(out), "--model", "claude-test-model",
+                 "--harness", "claude"]
+    assert main(arguments) == 1
+    asked = cast(dict[str, object], json.loads(capsys.readouterr().out))
+
+    code = main([*arguments, "--live", "--approve-cases", cast(str, asked["suite_hash"]),
+                 "--approve-budget", str(cast(dict[str, int], asked["estimate"])["calls"])])
+
+    assert code == 0, capsys.readouterr().err
+    stored = read(out / "need.json")
+    record = cast(dict[str, object], stored["record"])
+    assert stored["phase"] == "complete"
+    assert [row["status"] for row in cast(list[dict[str, object]], stored["trials"])] == ["scored"] * 4
+    assert (record["cli_version"], record["observed_model"]) == ("9.8.7", "claude-observed")
 
 
 @final

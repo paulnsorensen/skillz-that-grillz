@@ -1,0 +1,209 @@
+"""The `need` workflow: measure the task cases of a skill with the skill and with no skill.
+
+It opens no `Session` and writes nothing into the skill directory. The run directory holds one record, `need.json`.
+There is no resume: a run that did not complete needs a new directory.
+"""
+from __future__ import annotations
+
+import fcntl
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import cast
+
+from skillz_experiments._budget import Budget, BudgetUnapproved, Estimate, approve, estimate
+from skillz_experiments._candidate import Candidate
+from skillz_experiments._cases import CodedError, loads_untrusted, mapping
+from skillz_experiments.evaluation import CheckMemo
+from skillz_experiments.harness import Configuration, check_selection, run_with, supporting
+from skillz_experiments.run._export import is_inside
+from skillz_experiments.run._need_report import TRIALS, answer, compare, cost, family_rows, render
+from skillz_experiments.run._need_suite import Suite, earlier_records, load
+from skillz_experiments.run._need_trials import ARMS, NeedFactory, NeedHarness, run_trials
+from skillz_experiments.run._open import engine_hash
+from skillz_experiments.run._plan import case_calls, preflight_calls
+from skillz_experiments.run._resume import open_lock, require_private, select_install
+from skillz_experiments.run._sizing import raised_cap
+from skillz_experiments.run._state import HarnessName
+from skillz_experiments.run._stop import Stop, baseline_rejected, check_timeout
+from skillz_experiments._records import read, write
+
+RECORD = "need.json"
+# Each value that a stored result must share with the current call, as `(name, record key)`.
+_REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("effort", "effort"), ("suite", "suite_hash"),
+              ("skill", "skill_hash"))
+
+
+def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
+         approve_cases: str | None = None, approve_budget: int | None = None, judge_model: str | None = None,
+         effort: str | None = None, configuration: Configuration | None = None,
+         factory: NeedFactory | None = None) -> dict[str, object]:
+    """Score each task case in both arms and return the record. Each Stop carries the question data."""
+    check_selection(adapter, configuration is not None)
+    supplied = configuration is not None or factory is not None
+    if judge_model is not None and (not judge_model.strip() or supplied):
+        raise ValueError("--judge-model must name a model, and it applies only to the built-in harness")
+    if effort is not None and supplied:
+        raise ValueError("--effort applies only to the built-in harness; set it in the supplied configuration")
+    options = Configuration.options(adapter, {} if effort is None else {"effort": effort}, flags=True)
+    if is_inside(out, target):
+        raise CodedError("out-inside-target", f"{out} is inside the target skill directory; "
+                         + "use a private directory outside the skill from `mktemp -d`")
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require_private(out)
+    with open_lock(out) as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Stop("run-in-progress", "another run holds this run directory",
+                       {"next": "wait for the other run to finish, then call need again"}) from None
+        if (out / "run.json").exists():
+            raise CodedError("run-directory-in-use", f"{out} holds a measurement run; give `need` its own directory")
+        stored = read(path) if (path := out / RECORD).exists() else None
+        if stored is not None and stored.get("phase") != "complete":
+            raise CodedError("need-run-incomplete",
+                             "this `need` run did not complete and cannot resume; use a new directory from `mktemp -d`")
+        suite = load(target)
+        task = configuration.roles["task"].adapter if configuration else adapter
+        candidate = Candidate.capture(target, [], suite.contract)
+        if stored is not None:
+            return _stored(stored, {"requested_model": model, "harness": task, "effort": effort,
+                                    "suite_hash": suite.identity, "skill_hash": candidate.identity})
+        records = earlier_records(target)
+        _check_control(task)
+        chosen = configuration
+        if factory is None:
+            chosen = select_install(configuration or Configuration.split(adapter, model, judge_model, options), target)
+            chosen.check_read_roots(out)
+        shown, budget = _approve(suite, candidate, chosen if configuration else None, approve_cases, approve_budget)
+        if not live:
+            raise Stop("live-required", "live model calls require --live", {"next": "call need again with --live"})
+        head: dict[str, object] = {"schema_version": 1, "estimate": shown, "suite_hash": suite.identity}
+        write(path, head | {"phase": "prepared"})
+        trials: list[dict[str, object]] = []
+        try:
+            harness = _open(factory, chosen, model, budget, out, suite, candidate)
+            try:
+                harness.check_name(candidate)
+                checks = CheckMemo()
+                _check_candidate(harness, candidate, checks)
+                _ = harness.preflight()
+                fact = harness.run_facts.get(f"{task}_version")  # The task role only: a judge has its own CLI.
+                run_trials(harness, candidate, suite, trials, checks)
+            except BaseException as error:
+                try:
+                    harness.close()
+                except Exception as second:
+                    raise error from second  # The first error stays the recorded and the raised one.
+                raise
+            harness.close()
+        except BaseException as error:
+            code = error.code if isinstance(error, CodedError) else type(error).__name__
+            write(path, head | {"phase": "failed", "error": code, "trials": trials})
+            raise
+        cli_version = _joined(trials, "cli_version") or cast("str | None", fact)
+        record = _record(suite, candidate, trials, harness=task, model=model, effort=effort, cli_version=cli_version)
+        comparison = compare(record, records)
+        result: dict[str, object] = {
+            "schema_version": 1, "phase": "complete", "estimate": shown, "record": record, "trials": trials,
+            "report": render(record, comparison), "comparison": comparison}
+        write(path, result)
+        return result
+
+
+def _stored(document: dict[str, object], requested: Mapping[str, object]) -> dict[str, object]:
+    """Return a completed result, only when the current call asks for what it measured."""
+    record = mapping(document.get("record"))
+    differs = [name for name, key in _REQUESTED if record.get(key) != requested[key]]
+    if differs:
+        raise CodedError("run-directory-in-use", "the directory holds another `need` run; these differ: "
+                         + f"{', '.join(differs)}; give this call its own directory")
+    return document
+
+
+def _check_candidate(harness: NeedHarness, candidate: Candidate, checks: CheckMemo) -> None:
+    """Stop as a baseline run does when the candidate fails the local contract check. It makes no model call."""
+    checked = checks.check(harness, candidate)
+    if checked.kind == "timeout":
+        stop = check_timeout("baseline", checked.reason)
+        stop.data["next"] = "call need again in a new directory; it retries the check"  # `need` has no resume.
+        raise stop
+    if not checked.passed:
+        raise baseline_rejected(checked.reason)
+
+
+def _check_control(adapter: str) -> None:
+    capable = supporting("control")
+    if adapter not in capable:
+        raise CodedError("control-unsupported",
+                         "a control trial needs a task adapter that can run with no skill; " + run_with(capable))
+
+
+def _approve(suite: Suite, candidate: Candidate, supplied: Configuration | None, approve_cases: str | None,
+             approve_budget: int | None) -> tuple[dict[str, object], Budget]:
+    """Size the run and check both approvals. Return the shown estimate and the budget that caps the run."""
+    arm = TRIALS * sum(case_calls(suite.contract, case) for case in suite.cases)
+    preflight = preflight_calls(supplied.identity() if supplied else None)
+    approved = approve_cases == suite.identity
+    sized: Estimate = estimate(preflight_calls=preflight, search_calls=len(ARMS) * arm,
+                               cap=raised_cap(approve_budget if approved else None, suite.cases))
+    shown: dict[str, object] = {name: {"calls": arm} for name in ARMS}
+    shown |= {"preflight": {"calls": preflight}, "calls": sized.calls, "seconds": sized.seconds}
+    data: dict[str, object] = {"question": _question(suite, candidate, sized.calls), "suite_hash": suite.identity,
+                               "estimate": shown}
+    if not approved:
+        raise Stop("cases-unapproved", "approve the suite before any model call",
+                   data | {"approve": "call need with --approve-cases HASH --approve-budget CALLS"})
+    try:
+        return shown, approve(sized, approve_budget, reserve=0)
+    except BudgetUnapproved as error:
+        raise Stop(error.code, str(error), data | {"approve": "call need with --approve-budget CALLS"}) from None
+
+
+def _question(suite: Suite, candidate: Candidate, calls: int) -> str:
+    cases = [f"{case.identifier} (family {case.family}"
+             + (", control prompt)" if case.identifier in suite.control_prompts else ")") for case in suite.cases]
+    skipped = [f"{case['case_id']} ({case['reason']})" for case in suite.skipped]
+    return (f"Run {', '.join(cases)} with and without skill snapshot {candidate.identity}, "
+            + f"{TRIALS} trials per arm, at most {calls} model calls? "
+            + f"Skipped: {', '.join(skipped) or 'none'}.")
+
+
+def _open(factory: NeedFactory | None, chosen: Configuration | None, model: str, budget: Budget, out: Path,
+          suite: Suite, candidate: Candidate) -> NeedHarness:
+    if factory is not None:
+        return factory(model, budget, lambda: None)
+    assert chosen is not None
+    return chosen.create(model, budget, lambda: None, out, suite.contract.surface, candidate.files)
+
+
+def _joined(trials: Sequence[Mapping[str, object]], key: str) -> str | None:
+    """Join the distinct values that the trials report for `key`, or return None when none reports one."""
+    return "+".join(sorted({cast(str, value) for trial in trials if (value := trial.get(key)) is not None})) or None
+
+
+def _skill_only(suite: Suite, candidate: Candidate) -> list[str]:
+    """Name each part of the contract surface that the skill arm gets and the control arm does not."""
+    surface = suite.contract.surface
+    if surface is None:
+        return []
+    parts = [f"companion {PurePosixPath(path).name}" for path in surface.companions]
+    parts += [f"agent {PurePosixPath(path).stem}" for path in surface.agents]
+    if surface.mcp_config is not None:
+        config = mapping(loads_untrusted(candidate.files[surface.mcp_config]))
+        parts += [f"mcp server {name}" for name in mapping(config.get("mcpServers", {}))]
+    return parts
+
+
+def _record(suite: Suite, candidate: Candidate, trials: list[dict[str, object]], *, harness: str, model: str,
+            effort: str | None, cli_version: str | None) -> dict[str, object]:
+    families = family_rows(trials)
+    verdict, reason = answer(families)
+    spent = cost(trials)
+    skipped: list[Mapping[str, str]] = list(suite.skipped)
+    return {
+        "harness": harness, "cli_version": cli_version, "engine_hash": engine_hash(), "requested_model": model,
+        "observed_model": _joined(trials, "model"), "effort": effort, "suite_hash": suite.identity,
+        "skill_hash": candidate.identity, "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "trials_per_arm": TRIALS, "families": families, "answer": verdict, "reason": reason,
+        "skipped": skipped, "cost": spent, "controls": spent["controls"], "skill_only": _skill_only(suite, candidate)}

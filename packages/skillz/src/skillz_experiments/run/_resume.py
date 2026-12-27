@@ -100,6 +100,13 @@ def require_private(out: Path) -> None:
                          + "use a private directory from `mktemp -d`")
 
 
+def require_run_directory(out: Path) -> None:
+    """Stop unless `out` is private and holds no `need` record: a measurement run never continues a `need` run."""
+    require_private(out)
+    if (out / "need.json").exists():
+        raise CodedError("need-run-closed", f"{out} holds a `need` run; give `run` its own directory from `mktemp -d`")
+
+
 def _login_stop(record: dict[str, object]) -> Stop:
     """Use only known reason tags. Older close messages can contain a private login path."""
     match record.get("close_failure"):

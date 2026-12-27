@@ -10,29 +10,24 @@ from typing import cast, final
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, digest, mapping, string
-from skillz_experiments._contract import Surface
+from skillz_experiments._contract import Contract, Surface
 from skillz_experiments.evaluation import CheckMemo, CheckResult, evaluate
 from skillz_experiments._budget import Budget
-from skillz_experiments.harness._claude import (NOTICE_CODES, TERMINAL_CODES, ClaudeLogin, ClaudeOptions,
-                                              resolve_read_roots)
+from skillz_experiments.harness._claude import ClaudeLogin, ClaudeOptions, resolve_read_roots
 from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
 from skillz_experiments.harness._capabilities import run_with
+from skillz_experiments.harness._control import control_trial
 from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES, Role, capabilities, command_paths,
                                                file_digest, parse_role, parse_role_offline, role_values, runs_claude_preflight,
                                                role_options, supporting, surface_hint, unsupported_surface)
 from skillz_experiments.harness._steps import journey_steps
+from skillz_experiments.harness._stops import EnvironmentDiffers, severity
 from skillz_experiments.harness._transport import Transport
 
 JOURNEY_UNSUPPORTED = "a journey case needs a task transport that can hold a conversation; "
 CAPTURE_UNSUPPORTED = "the selected kind declares capture, and the judge role cannot show capture files to the judge; "
 
-
-class EnvironmentDiffers(CodedError):
-    """The runtime environment differs from the frozen record. The run stays resumable after the user restores the environment."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__("environment-differs", message)
 
 @dataclass(frozen=True)
 class Configuration:
@@ -184,11 +179,6 @@ class Configuration:
         return Harness(self, budget, checkpoint, out, surface, files)
 
 
-def _severity(error: Exception) -> int:
-    code = error.code if isinstance(error, CodedError) else None
-    return 0 if code in TERMINAL_CODES else 2 if code in NOTICE_CODES else 1
-
-
 @final
 class Harness:
     def __init__(self, configuration: Configuration, budget: Budget, checkpoint: Callable[[], None],
@@ -267,7 +257,7 @@ class Harness:
             except Exception as error:
                 errors.append(error)
         if errors:
-            raise min(errors, key=_severity)
+            raise min(errors, key=severity)
 
     def check_name(self, candidate: Candidate) -> None:
         """Stop when the task role cannot load the candidate under its name. It makes no model call."""
@@ -293,6 +283,13 @@ class Harness:
         return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,
                         simulator=self.transports.get("simulator"), checks=checks,
                         steps=journey_steps(declared.steps if declared is not None else None))
+
+    def control(self, case: Case, *, contract: Contract, prompt: str | None = None, holdout: bool = False,
+                checks: CheckMemo) -> dict[str, object]:
+        """Run `case` with no skill staged, under the grader of `contract`. See `control_trial`."""
+        self._unchanged()
+        return control_trial(self.configuration.roles["task"].adapter, self.transports["task"], self.transports["judge"],
+                             contract, case, prompt=prompt, holdout=holdout, checks=checks)
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
                *, holdout: bool = False, schema: dict[str, object] | None = None) -> dict[str, object]:

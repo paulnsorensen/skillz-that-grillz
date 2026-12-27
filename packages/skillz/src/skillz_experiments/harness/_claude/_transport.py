@@ -37,6 +37,7 @@ from skillz_experiments.harness._claude._constants import (
     SANDBOX_STDERR,
 )
 from skillz_experiments.harness._claude._keys import restore, safe_keys
+from skillz_experiments.harness._claude._facts import call_facts, tool_uses
 from skillz_experiments.harness._claude._events import (
     answer,
     declared_commands,
@@ -76,7 +77,6 @@ TOOLS = "Bash,Read,Skill"
 
 NETWORK_PROBE = "loopback-dns-nonloopback-v3"
 
-
 READ_PROBE = "read-tool-outside-workspace-v4"
 
 
@@ -98,7 +98,7 @@ MCP_FILE = "mcp.json"
 @final
 class ClaudeCode:
     capabilities: ClassVar[Capabilities] = Capabilities(
-        surface_tools=None, capture=True, conversation=True, steps="claude", efforts=EFFORTS, sandbox_options=True)
+        surface_tools=None, capture=True, conversation=True, steps="claude", efforts=EFFORTS, sandbox_options=True, control=True)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], executable: Path | None = None,
@@ -417,11 +417,11 @@ class ClaudeCode:
                 latency = time.monotonic() - started
                 builtin = self.late.adopt(events, expected, self.inventory(), self.declared).builtin
                 final, unloaded = self._verdict(events, bool(result.returncode), result.returncode, result.stderr, expected, builtin)
-            trace = event_trace(events) + token_events(final)
+            trace = event_trace(events) + token_events(final) + ([] if candidate or case is None else tool_uses(events))
             if unloaded:
                 return not_loaded(workspace, started, trace) | {"latency_seconds": latency}
             return {"answer": restore(answer(final), names), "events": trace, "usage": usage(trace), "workspace": str(workspace),
-                    "latency_seconds": latency, "output_files": snapshot_outputs(workspace)}
+                    "latency_seconds": latency, "output_files": snapshot_outputs(workspace), **call_facts(final, events)}
 
     def converse(self, request: str, candidate: Candidate, case: Case, holdout: bool,
                  simulate: Callable[[Transcript], Reply]) -> dict[str, object]:
@@ -473,7 +473,7 @@ class ClaudeCode:
             raise CodedError("isolation-failed", "Claude Code isolation fails: the stream " + NO_INIT)
         unloaded = False
         if loaded is not None:
-            loaded = [name for name in loaded if name not in self.declared.skills]
+            loaded = [name for name in loaded if not (expected and name in self.declared.skills)]
             if set(loaded) - set(expected):
                 raise CodedError("isolation-failed", f"Claude Code isolation fails: skills in init event {loaded}, "
                                  + f"expected {expected}; the invocation counts against the budget")

@@ -10,7 +10,7 @@ from typing import Literal, cast
 import fromargs
 
 from skillz_experiments._cases import CodedError
-from skillz_experiments.gate import CHEAPER_SCENARIOS, POWER_EFFECTS, simulate as simulate_gate, simulate_cheaper, simulate_power
+from skillz_experiments.gate import simulate as simulation
 from skillz_experiments._schemas import SchemaName, render as render_schema
 from skillz_experiments._records import open_record
 from skillz_experiments._budget import Budget
@@ -216,42 +216,15 @@ def schema_command(name: SchemaName) -> None:
     _ = sys.stdout.write(render_schema(name))
 
 
-def _simulation_report() -> dict[str, object]:
-    result = simulate_gate()
-    report: dict[str, object] = {
-        "trials": result.trials, "cases": result.cases,
-        "false_promotions_2se": result.false_promotions_2se,
-        "false_promotions_one_holdout": result.false_promotions_one_holdout,
-        "rate_2se": result.rate_2se, "rate_one_holdout": result.rate_one_holdout, "live_calls": 0}
-    for effect in POWER_EFFECTS:
-        power = simulate_power(effect)
-        label = round(effect * 100)
-        report[f"true_promotions_effect_{label}"] = power.promotions
-        report[f"power_effect_{label}"] = power.rate
-    for loss, margin, fixed in CHEAPER_SCENARIOS:
-        report[_cheaper_key(loss, margin, fixed)] = simulate_cheaper(loss, margin, fixed=fixed).rate
-    return report
-
-
-def _cheaper_key(loss: float, margin: float, fixed: int) -> str:
-    """Name a `promote-cheaper` rate by its true loss and margin in hundredths of a score, and its fixed cases."""
-    key = f"cheaper_loss_{round(loss * 100)}_margin_{round(margin * 100)}"
-    return f"{key}_fixed_{fixed}" if fixed else key
-
-
-def _simulation_figure(metric: Metric) -> int | float:
-    """Compute only the figure that `metric` names; it equals the same key of the full report."""
-    for effect in POWER_EFFECTS:
-        label = round(effect * 100)
-        if metric == f"true_promotions_effect_{label}":
-            return simulate_power(effect).promotions
-        if metric == f"power_effect_{label}":
-            return simulate_power(effect).rate
-    for loss, margin, fixed in CHEAPER_SCENARIOS:
-        if metric == _cheaper_key(loss, margin, fixed):
-            return simulate_cheaper(loss, margin, fixed=fixed).rate
-    return cast(int | float, getattr(simulate_gate(), metric))
-
+@app.command(name="need")
+def need_command(*, target: Path, out: Path, model: str, harness: Harness = "claude", judge_model: str | None = None,
+                 effort: Effort | None = None, live: bool = False, approve_cases: str | None = None,
+                 approve_budget: int | None = None) -> dict[str, object]:
+    """Score the task cases of a skill with the skill and with no skill. Approve the cases and the calls first."""
+    from skillz_experiments.run import run
+    with _coded():
+        return run.need(target, out, model, adapter=harness, judge_model=judge_model, effort=effort, live=live,
+                        approve_cases=approve_cases, approve_budget=approve_budget)
 @app.command(name="self-test")
 def self_test(*, model: str | None = None, preflight_only: bool = False, simulate: bool = False,
               metric: Metric | None = None, harness_config: Path | None = None, max_invocations: int = 20,
@@ -265,7 +238,7 @@ def self_test(*, model: str | None = None, preflight_only: bool = False, simulat
     if metric is not None and not simulate:
         raise ValueError("--metric requires --simulate")
     if simulate:
-        return _simulation_report() if metric is None else _simulation_figure(metric)
+        return simulation.report() if metric is None else simulation.figure(metric)
     with _coded():
         if model is None and harness_config is None:
             raise CodedError("usage", "--preflight-only needs models for task, reflection, judge; pass --model or a --harness-config with each model")

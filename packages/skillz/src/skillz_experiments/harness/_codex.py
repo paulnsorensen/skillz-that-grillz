@@ -22,7 +22,7 @@ from skillz_experiments._contract import resolve
 from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._codex_config import CODEX_EFFORTS, check_effort, configuration
 from skillz_experiments.harness._discovery import discover
-from skillz_experiments.harness._codex_events import parse_events
+from skillz_experiments.harness._codex_events import error_messages, last_turn_failed, parse_events
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo, CheckResult, Reply, Transcript, answer_schema, evaluate, helper_failure, usage
 from skillz_experiments._budget import Budget, BudgetExhausted
@@ -135,7 +135,7 @@ _REJECTION_PATTERNS = tuple(pattern for pattern, reason in _FAILURE_REASONS if r
 class Codex:
     capabilities: ClassVar[Capabilities] = Capabilities(  # Its native file edit grants Write, Edit, and MultiEdit.
         surface_tools=frozenset({"Write", "Edit", "MultiEdit"}), capture=False, conversation=True, steps="codex",
-        efforts=CODEX_EFFORTS, sandbox_options=False)
+        efforts=CODEX_EFFORTS, sandbox_options=False, control=True)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], binary: str | None = None,
@@ -235,6 +235,8 @@ class Codex:
         with tempfile.TemporaryDirectory(prefix="skillz-task-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             stage_task(workspace, candidate, case)
+            if candidate is None and case is not None and not self._discover(workspace, None):
+                raise CodedError("isolation-failed", "Codex isolation fails: the control workspace lists a skill")
             schema_path = Path(directory) / "response-schema.json"
             _ = schema_path.write_text(json.dumps(schema or answer_schema()))
             output = Path(directory) / "answer.json"
@@ -321,7 +323,7 @@ class Codex:
                 "--skip-git-repo-check", "-C", str(workspace), "--model", self.model,
                 "--output-schema", str(schema), "--output-last-message", str(output), "-"]
 
-    def _discover(self, workspace: Path, skill: str) -> bool:
+    def _discover(self, workspace: Path, skill: str | None) -> bool:
         command = [str(self.executable), "app-server", "--strict-config", *configuration(workspace, self.executable, [])]
         return discover(command, workspace, self._environment(workspace), min(30, self.budget.remaining()), skill)
 
@@ -384,20 +386,8 @@ class Codex:
         return evaluate(self, self, candidate, case, holdout=holdout, checks=checks)
 
 
-def _error_messages(events: list[dict[str, object]]) -> list[str]:
-    messages: list[str] = []
-    for event in events:
-        if event.get("type") not in {"error", "turn.failed"}:
-            continue
-        error = event.get("error")
-        message = mapping(cast(object, error)).get("message") if isinstance(error, dict) else event.get("message")
-        if isinstance(message, str):
-            messages.append(message)
-    return messages
-
-
 def _rejection_message(stderr: str, events: list[dict[str, object]]) -> str:
-    for message in _error_messages(events):
+    for message in error_messages(events):
         if any(pattern.search(message.lower()) for pattern in _REJECTION_PATTERNS):
             return message
     return stderr.strip()
@@ -445,22 +435,10 @@ def _until(text: str) -> float:
     return max((moment - datetime.now(timezone.utc)).total_seconds(), 0.0)
 
 
-def _last_turn_failed(events: list[dict[str, object]]) -> str | None:
-    """Return the message of the last `turn.failed` event, or None when there is none."""
-    for event in reversed(events):
-        if event.get("type") != "turn.failed":
-            continue
-        error = event.get("error")
-        message = mapping(cast(object, error)).get("message") if isinstance(error, dict) else event.get("message")
-        if isinstance(message, str):
-            return message
-    return None
-
-
 def failure_details(returncode: int, stderr: str, events: list[dict[str, object]]) -> dict[str, object]:
-    messages = [message[:2048] for message in _error_messages(events)]
+    messages = [message[:2048] for message in error_messages(events)]
     # Error and retry notices can fill every slot. The last `turn.failed` message always classifies and stays in the evidence.
-    last = _last_turn_failed(events)
+    last = last_turn_failed(events)
     final = last[:2048] if last is not None else None
     classified = [stderr[:8192], *messages][:5]
     recorded = messages[:MESSAGE_RECORD_COUNT]

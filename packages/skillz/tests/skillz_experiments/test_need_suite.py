@@ -1,0 +1,182 @@
+"""The suite of a `need` run: which cases run, what grades them, what stops the run, and what the suite hash covers."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from _need_skill import CRITERION, entry, grading, write_grading, write_json, write_skill
+from skillz_experiments._cases import CodedError
+from skillz_experiments._contract import Contract
+from skillz_experiments._intake import intake_contract
+from skillz_experiments.run import _need_report, _need_suite
+
+
+def stopped(target: Path) -> CodedError:
+    with pytest.raises(CodedError) as error:
+        _ = _need_suite.load(target)
+    return error.value
+
+
+@pytest.mark.ac("gh-933:AC-16")
+def test_a_case_with_no_family_counts_in_the_family_default(tmp_path: Path) -> None:
+    target = write_skill(tmp_path, [entry("c1"), entry("c2", family="notes"),
+                                    {"name": "t1", "prompt": "hi", "kind": "trigger"}])
+
+    suite = _need_suite.load(target)
+
+    assert [(case.identifier, case.family) for case in suite.cases] == [("c1", "default"), ("c2", "notes")]
+
+
+@pytest.mark.ac("gh-933:AC-10")
+def test_a_judged_case_holds_the_committed_criteria_and_no_assertion(tmp_path: Path) -> None:
+    [case] = _need_suite.load(write_skill(tmp_path)).cases
+
+    assert case.expected == {"expected_output": "A report.", "criteria": [CRITERION]}
+
+
+@pytest.mark.ac("gh-933:AC-9")
+@pytest.mark.parametrize("row", [None, {"criteria": []}, {}], ids=["no-row", "empty", "no-criteria"])
+def test_a_judged_case_with_no_criteria_stops(tmp_path: Path, row: dict[str, object] | None) -> None:
+    target = write_skill(tmp_path)
+    current = grading(target)["c1"]["input_hash"]
+    write_grading(target, {} if row is None else {"c1": {"input_hash": current} | row})
+
+    error = stopped(target)
+
+    assert error.code == "case-criteria-missing"
+    assert error.details == {"cases": [{"case_id": "c1", "input_hash": current}]}
+
+
+@pytest.mark.ac("gh-933:AC-9")
+@pytest.mark.parametrize("row", [{"criteria": [CRITERION]}, {"control_prompt": "Write it."}], ids=["criteria", "prompt-only"])
+def test_a_row_of_another_input_is_stale(tmp_path: Path, row: dict[str, object]) -> None:
+    target = write_skill(tmp_path)
+    current = grading(target)["c1"]["input_hash"]
+    write_grading(target, {"c1": {"input_hash": "old"} | row})
+
+    error = stopped(target)
+
+    assert error.code == "grading-stale"
+    assert error.details == {"cases": [{"case_id": "c1", "input_hash": current}]}
+
+
+@pytest.mark.parametrize("document", [
+    [], {"version": 2, "cases": {}}, {"version": 1}, {"version": 1, "cases": {"c1": {"criteria": []}}},
+    {"version": 1, "cases": {"c1": {"input_hash": "x", "extra": 1}}},
+    {"version": 1, "cases": {"c1": {"input_hash": "x", "control_prompt": " "}}},
+], ids=["list", "version", "no-cases", "no-hash", "unknown-key", "blank-prompt"])
+def test_a_malformed_grading_file_stops(tmp_path: Path, document: object) -> None:
+    target = write_skill(tmp_path)
+    write_json(target / "evals/grading.json", document)
+
+    assert stopped(target).code == "grading-unreadable"
+
+
+@pytest.mark.ac("gh-933:AC-13")
+@pytest.mark.parametrize("prompt", ["Run /skillz now.", "Use $skillz here."])
+def test_a_control_prompt_that_calls_the_skill_stops(tmp_path: Path, prompt: str) -> None:
+    target = write_skill(tmp_path, prompts={"c1": prompt})
+
+    assert stopped(target).code == "control-prompt-names-skill"
+
+
+@pytest.mark.ac("gh-933:AC-13")
+def test_a_bare_name_in_a_control_prompt_does_not_stop(tmp_path: Path) -> None:
+    suite = _need_suite.load(write_skill(tmp_path, prompts={"c1": "Write about skillz."}))
+
+    assert suite.control_prompts == {"c1": "Write about skillz."}
+
+
+@pytest.mark.ac("gh-933:AC-12")
+@pytest.mark.parametrize("prompt, named", [
+    ("Run /skillz on this.", True), ("Use $skillz.", True), ("Ask skillz, then stop.", True),
+    ("Run skillz-pro on this.", False), ("Run my-skillz.", False), ("The skillzed report.", False),
+])
+def test_a_case_that_names_the_skill_with_no_control_prompt_is_skipped(tmp_path: Path, prompt: str, named: bool) -> None:
+    suite = _need_suite.load(write_skill(tmp_path, [entry("c1", prompt), entry("c2")]))
+
+    assert [case.identifier for case in suite.cases] == (["c2"] if named else ["c1", "c2"])
+    assert list(suite.skipped) == ([{"case_id": "c1", "reason": "not-applicable"}] if named else [])
+
+
+@pytest.mark.parametrize("entries", [
+    [{"name": "t1", "prompt": "hi", "kind": "trigger"}], [entry("c1", "Run /skillz.")],
+], ids=["no-task-case", "all-skipped"])
+def test_an_empty_selection_stops(tmp_path: Path, entries: list[dict[str, object]]) -> None:
+    error = stopped(write_skill(tmp_path, entries))
+
+    assert error.code == "cases-missing" and "evals/evals.json" in str(error)
+
+
+def test_a_contract_with_no_task_kind_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = write_skill(tmp_path)
+    _regrade(monkeypatch, replace(intake_contract(target), kinds={}))
+
+    assert stopped(target).code == "contract-kinds"
+
+
+def _regrade(monkeypatch: pytest.MonkeyPatch, contract: Contract) -> None:
+    def read(_target: Path) -> Contract:
+        return contract
+
+    monkeypatch.setattr(_need_suite, "intake_contract", read)
+
+
+def _change_request(target: Path) -> None:
+    write_json(target / "evals/evals.json", {"evals": [entry("c1", "Write the monthly report.")]})
+    row = grading(target)["c1"] | {"input_hash": _need_suite.input_hash("Write the monthly report.", {})}
+    write_grading(target, {"c1": row})
+
+
+def _change_row(**changes: object) -> Callable[[Path], None]:
+    return lambda target: write_grading(target, {"c1": grading(target)["c1"] | changes})
+
+
+@pytest.mark.ac("gh-933:AC-3")
+@pytest.mark.parametrize("change", [
+    _change_request, _change_row(criteria=[CRITERION | {"text": "THE answer SHALL name the month"}]),
+    _change_row(control_prompt="Write it."), "grader", "statistics",
+], ids=["input", "criterion", "control-prompt", "grader", "statistics"])
+def test_the_suite_hash_covers_what_the_result_depends_on(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: object) -> None:
+    target = write_skill(tmp_path)
+    before = _need_suite.load(target).identity
+    assert _need_suite.load(target).identity == before
+
+    if change == "grader":
+        contract = intake_contract(target)
+        other = replace(contract.grader("task"), rubric="Grade harder.")
+        _regrade(monkeypatch, replace(contract, kinds={"task": other}))
+    elif change == "statistics":
+        monkeypatch.setitem(_need_report.SETTINGS, "trials", 3)
+    else:
+        cast(Callable[[Path], None], change)(target)
+
+    assert _need_suite.load(target).identity != before
+
+
+@pytest.mark.ac("gh-933:AC-20")
+def test_the_earlier_records_are_read_from_the_skill(tmp_path: Path) -> None:
+    target = write_skill(tmp_path)
+    assert _need_suite.earlier_records(target) == []
+
+    write_json(target / "evals/need.json", {"version": 1, "records": []})
+
+    assert _need_suite.earlier_records(target) == []
+
+
+@pytest.mark.parametrize("document", [
+    [], {"version": 2, "records": []}, {"version": 1, "records": {}}, {"version": 1, "records": [{"harness": "claude"}]},
+], ids=["list", "version", "records", "record"])
+def test_a_malformed_record_file_stops(tmp_path: Path, document: object) -> None:
+    target = write_skill(tmp_path)
+    write_json(target / "evals/need.json", document)
+
+    with pytest.raises(CodedError) as error:
+        _ = _need_suite.earlier_records(target)
+
+    assert error.value.code == "need-records-unreadable"

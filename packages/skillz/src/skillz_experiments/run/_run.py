@@ -42,7 +42,7 @@ from skillz_experiments.run._plan import plan_estimate, preflight_calls, scored_
 from skillz_experiments.run._sizing import baseline_plan, budget_data, raised_cap
 from skillz_experiments.run._resume import (
     check_resume, check_statistics, check_statistics_flags, check_val_policy, frozen_statistics,
-    host_not_ready, open_lock, refuse_nono, refuse_terminated, require_private, resolve_statistics, select_install,
+    host_not_ready, open_lock, refuse_nono, refuse_terminated, require_run_directory, resolve_statistics, select_install,
 )
 from skillz_experiments.run._open import check_engine, engine_hash, validation_policy
 from skillz_experiments.run._ports import HistoryStore, Ports
@@ -300,7 +300,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
     if not out.exists():
         _ = configured()
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require_private(out)
+    require_run_directory(out)
     with open_lock(out) as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

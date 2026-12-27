@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-Feature = Literal["capture", "conversation", "efforts", "sandbox_options"]
+Feature = Literal["capture", "conversation", "efforts", "sandbox_options", "control"]
 """A capability that a stop message can ask about. An adapter has it when its declared value is true or not empty."""
 
 
@@ -31,6 +31,8 @@ class Capabilities:
     """The `--effort` values that the adapter takes, or an empty tuple when it takes no effort."""
     sandbox_options: bool
     """The adapter takes the run-level `--sandbox-read` and `--sandbox-seconds` flags."""
+    control: bool
+    """As task, the adapter can run a case with no skill staged."""
 
 
 def run_with(adapters: Iterable[str]) -> str:

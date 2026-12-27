@@ -1,13 +1,6 @@
 from skillz_experiments.gate._rules import Verdict, close, verdict
-from skillz_experiments.gate._simulate import (
-    CHEAPER_SCENARIOS,
-    POWER_EFFECTS,
-    Cheaper,
-    Power,
-    simulate,
-    simulate_cheaper,
-    simulate_power,
-)
+from skillz_experiments.gate._report import simulate
+from skillz_experiments.gate._simulate import Cheaper, Power
 from skillz_experiments.gate._statistics import (
     DEFAULT_STATISTICS,
     HoldoutDeltas,
@@ -16,6 +9,5 @@ from skillz_experiments.gate._statistics import (
     holdout_deltas,
 )
 
-__all__ = ["CHEAPER_SCENARIOS", "DEFAULT_STATISTICS", "Cheaper", "HoldoutDeltas", "POWER_EFFECTS", "Power",
-           "Statistics", "Verdict", "case_deltas", "close", "holdout_deltas", "simulate", "simulate_cheaper",
-           "simulate_power", "verdict"]
+__all__ = ["DEFAULT_STATISTICS", "Cheaper", "HoldoutDeltas", "Power", "Statistics", "Verdict", "case_deltas", "close",
+           "holdout_deltas", "simulate", "verdict"]
