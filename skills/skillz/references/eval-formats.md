@@ -3,6 +3,7 @@
 This page is the one reference for the files that you write for an autoimprove run.
 Read it before you edit `evals/evals.json`, `evals/journeys.json`, or `evals/autoimprove.json`.
 The run steps are in the `autoimprove` workflow that `SKILL.md` names.
+The parent writes and owns these eval files. The skill writer never writes, changes, or weakens them.
 
 ## The files you write
 
