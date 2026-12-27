@@ -119,7 +119,7 @@ A pass and a failure count as one successful trial but no case passing twice.
 For a journey, check the required handoffs and end state on the same attempt. Do not combine successes from different attempts.
 These counts describe training and validation only. They do not confirm an improvement.
 
-- `check-evidence`: resolve missing or inconsistent grades or receipts. On `development-unresolved`, check provider charges. Never automatically retry an unanswered attempt.
+- `check-evidence`: resolve missing or inconsistent grades or receipts, and each check with the verdict `null`. On `development-unresolved`, check provider charges. Never automatically retry an unanswered attempt.
 - `repair-or-search-quality`: inspect the failed cases. Fix a known rule directly or request a quality search for an unknown fix.
 - `development-complete`: report the result. This is not a release verdict.
 - `check-task-usage`: missing or zero usage cannot establish savings.

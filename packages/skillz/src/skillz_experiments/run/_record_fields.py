@@ -7,7 +7,7 @@ from typing import cast
 
 from skillz_experiments._cases import MET_LEVEL, Case, Criterion, case_criteria, mapping
 from skillz_experiments._graders import score_levels
-from skillz_experiments._records import conformance as required_result, required_progress
+from skillz_experiments._records import conformance as required_result, open_check, required_progress
 
 # The phases in order. The phase of a record is one of them.
 PHASES = ("prepared", "searched", "gated", "replayed", "complete")
@@ -154,6 +154,8 @@ def journey_scores(case: Case, item: dict[str, object]) -> dict[str, object]:
             progress = required_progress(observed)
             if command == 1:
                 conformance = required_result(observed, mapping(item.get("decision_counts", {})))
+                if conformance == "pass" and open_check(item):
+                    conformance = "unknown"
     return {"required_levels": required, "required_progress": progress,
             "conformance": conformance, "strict_score": score}
 

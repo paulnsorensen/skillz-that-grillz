@@ -33,6 +33,11 @@ def conformance(levels: Collection[int], decisions: Mapping[str, object]) -> str
     return "unknown" if decisions.get("unknown") else "pass"
 
 
+def open_check(item: Mapping[str, object]) -> bool:
+    """Return whether a declared check of an outcome stayed open. The run does not prove that such an attempt passed."""
+    return any(mapping(check).get("pass") is None for check in cast(list[object], item.get("checks", [])))
+
+
 def warn_legacy_proof(rows: object, file: str, findings: list[dict[str, object]] | None) -> None:
     """Report retired metadata once per input file, without interpreting any reference."""
     if findings is not None and isinstance(rows, list) and any(

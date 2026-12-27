@@ -16,21 +16,20 @@ import pytest
 from skillz_experiments import _gate_files
 from skillz_experiments._validate import validate
 
-ROOT = Path(__file__).resolve().parents[4]
 JOURNEY_KIT = Path(__file__).parent / "fixtures/culture-journey"
 GATE = "evals/gates/journey.py"
-BASE = (ROOT / "packages/skillz/src/skillz_experiments/_journey_gate.py").read_text(encoding="utf-8")
-RECEIPTS = 'RECEIPTS: list[Matcher] = [Matcher("checked", tool="Bash", input="validate")]'
+READ = "import json\nimport pathlib\ntext = pathlib.Path('trace/events.jsonl').read_text()\n"
+ANY_TURN = READ + "print(json.dumps({'score': int('\"assistant\"' in text)}))\n"
+NEEDS_VALIDATE = READ + "print(json.dumps({'score': int('\"Bash\"' in text and 'validate' in text)}))\n"
 Finding = dict[str, object]
 
 
-def _journey(tmp_path: Path, receipts: bool = True, gate: str | None = None) -> Path:
+def _journey(tmp_path: Path, gate: str) -> Path:
     target = tmp_path / "culture"
     _ = shutil.copytree(JOURNEY_KIT, target)
     _ = (target / "SKILL.md.fixture").rename(target / "SKILL.md")
     (target / "evals/gates/journey.py.fixture").unlink()
-    source = gate or (BASE.replace("RECEIPTS: list[Matcher] = []", RECEIPTS) if receipts else BASE)
-    _ = (target / GATE).write_text(source, encoding="utf-8")
+    _ = (target / GATE).write_text(gate, encoding="utf-8")
     return target
 
 
@@ -52,14 +51,15 @@ def _gate_findings(target: Path) -> list[Finding]:
 @pytest.mark.ac("gh-657:AC-3")
 @pytest.mark.ac("gh-657:AC-30")
 def test_a_journey_gate_that_scores_a_null_trace_above_zero_warns(tmp_path: Path) -> None:
-    target = _journey(tmp_path, receipts=False)
+    target = _journey(tmp_path, gate=ANY_TURN)
     found = [item for item in _gate_findings(target) if item["code"] == "gate-null-trace"]
     assert len(found) == 1 and found[0]["severity"] == "warning" and found[0]["file"] == GATE
+    assert "declare checks" in str(found[0]["fix"])
 
 
 @pytest.mark.ac("gh-657:AC-3")
-def test_a_journey_gate_with_receipts_scores_a_null_trace_zero(tmp_path: Path) -> None:
-    assert not [item for item in _gate_findings(_journey(tmp_path)) if item["code"] == "gate-null-trace"]
+def test_a_journey_gate_that_needs_a_tool_call_scores_a_null_trace_zero(tmp_path: Path) -> None:
+    assert not [item for item in _gate_findings(_journey(tmp_path, gate=NEEDS_VALIDATE)) if item["code"] == "gate-null-trace"]
 
 
 @pytest.mark.ac("gh-657:AC-3")
@@ -150,7 +150,7 @@ def test_a_null_trace_probe_that_raises_does_not_crash_validate(tmp_path: Path, 
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise OSError("no process slot")
 
-    target = _journey(tmp_path, receipts=False)
+    target = _journey(tmp_path, gate=ANY_TURN)
     monkeypatch.setattr(subprocess, "Popen", refuse)
     assert [item["code"] for item in _gate_findings(target)] == []
 
