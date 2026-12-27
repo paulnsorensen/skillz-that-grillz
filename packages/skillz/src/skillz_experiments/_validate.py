@@ -53,9 +53,9 @@ def _inspect_contract(target: Path, document: object, findings: list[Finding]) -
 
 
 def assess(target: Path, draft: Path, case: str | None, kinds: Sequence[str], baseline: Path | None,
-           check_proofs: bool, regrade: Path | None) -> dict[str, object]:
+           regrade: Path | None) -> dict[str, object]:
     """Only a named static case may use an unapproved contract."""
-    static = case is not None and baseline is None and regrade is None and not check_proofs
+    static = case is not None and baseline is None and regrade is None
     findings: list[Finding] = []
     contract = (_inspect_contract(target, read_contract(target), findings)
                 if static and os.path.lexists(target / LOCATION) else intake_contract(target))
@@ -64,7 +64,7 @@ def assess(target: Path, draft: Path, case: str | None, kinds: Sequence[str], ba
     def fingerprint(edit: Edit) -> object:
         return plan(target, contract, None, edit=edit, include_target_hash=True).get("target_hash")
 
-    return CaseProofs(target, contract, chosen).test(draft, case, baseline, check_proofs, regrade,
+    return CaseProofs(target, contract, chosen).test(draft, case, baseline, regrade,
                                                      fingerprint=fingerprint, warnings=findings)
 
 
@@ -94,7 +94,7 @@ def _from_seed(seeded: Sequence[Mapping[str, object]], journeys: Sequence[str], 
                                      + "refuses its case", TASK_FIXTURE))
         drafted.append(DraftCase(str(case["id"]), family, kind, str(case["request"]), "skill",
                                  text_map(item.get("files", {})), case.get("expected"), journey_of(item, kind in journeys),
-                                 proof=case.get("proof", {}), proof_origin=(origins or {}).get(str(case["id"]))))
+                                 origin=(origins or {}).get(str(case["id"]))))
     return drafted
 
 def _fixture_findings(target: Path, drafted: Sequence[DraftCase], file_of: Callable[[DraftCase], str],
@@ -121,7 +121,7 @@ def _criteria_findings(contract: Contract, cases: Sequence[IntakeCase], file: st
 
 
 def _gate_findings(target: Path, raw: object, journeys: Sequence[str], drafted: Sequence[DraftCase] | None) -> list[Finding]:
-    """Run each gate file of the contract on its fixtures and on a null trace; see `probe_gates`."""
+    """Check journey gates with required items against a null trace."""
     must = {case.kind for case in drafted or [] if case.kind in journeys and isinstance(case.expected, dict)
             and cast(dict[str, object], case.expected).get("must")}
     return [_finding(item.code, item.severity, item.gate, item.message, item.fix) for item in probe_gates(target, raw, must)]
@@ -159,7 +159,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
     seeded: list[dict[str, object]] | None = None
     origins: dict[str, tuple[str, str]] = {}
     try:
-        seeded = seed_cases(target, origins=origins)
+        seeded = seed_cases(target, origins=origins, findings=findings)
     except FAILURES as error:
         findings.append(_failure(error, JOURNEYS if str(error).startswith(JOURNEYS) else EVALS))
 
@@ -168,7 +168,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
     if draft is not None:
         origin = "draft"
         try:
-            drafted = load_draft(draft, journeys, scores_task)
+            drafted = load_draft(draft, journeys, scores_task, findings=findings)
         except FAILURES as error:
             findings.append(_failure(error, str(draft)))
         if drafted is not None:
@@ -231,7 +231,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
     sizing_ready = draft is not None and planned is not None and blocking is None
     preview_data: dict[str, object] | None = None
     unavailable_reason = "valid-draft-required" if draft is None else blocking or "sizing-prerequisite-failed"
-    # Without `--kind`, run also evaluates every journey kind. The preview and the proof check use that set; a plain `plan` checks `chosen` (#738).
+    # Without --kind, run also evaluates every journey kind.
     evaluated = tuple(dict.fromkeys((*(chosen or ()), *(() if kinds or chosen is None else journeys))))
     if contract is not None:
         options, roles = ClaudeOptions(), None
@@ -264,13 +264,12 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
                 findings.append(_finding("edit-warning", "warning", "wedge.toml", warning))
         except FAILURES as error:
             findings.append(_failure(error, "wedge.toml"))
-    # Proof findings come after the preview: run ignores proof, so a proof error does not withhold the estimate.
-    proofs = CaseProofs(target, contract, evaluated if multi_pass or not preview else chosen)
-    findings.extend(proofs.validate(drafted, seeded, origins, draft is not None, multi_pass=multi_pass))
+    checks = CaseProofs(target, contract, evaluated if multi_pass or not preview else chosen)
+    findings.extend(checks.validate(drafted or []))
     if contract is not None and document is not None:
         findings.extend(_gate_findings(target, document, journeys, drafted))
     if multi_pass:
-        proofs.review(planned, preview_data, findings)
+        checks.review(drafted or [], planned, preview_data, findings)
     used = None if seeded is None else seed_size(seeded)
     capacity = None if used is None else {"bytes": used, "limit": SEED_LIMIT, "remaining": SEED_LIMIT - used}
     if capacity is not None and capacity["remaining"] * 10 < SEED_LIMIT:

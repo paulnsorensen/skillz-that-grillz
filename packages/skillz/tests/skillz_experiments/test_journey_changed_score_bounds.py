@@ -21,7 +21,7 @@ from skillz_experiments._records import write
     ((4, 2, 4, 4), 0.0, 0.5),
     ((4, 3, 4, 4), 11 / 12, 1.0),
 ])
-def test_impossible_strict_score_stops_before_proofs_after_rubric_change(
+def test_impossible_strict_score_stops_before_grading_after_rubric_change(
         tmp_path: Path, levels: tuple[int, ...], score: float, forged: float) -> None:
     target, draft = write_scored_history(tmp_path, levels, score)
     cases = cast(list[dict[str, object]], json.loads(draft.read_text()))

@@ -9,13 +9,13 @@ import pytest
 
 from skillz_experiments._cases import mapping
 from skillz_experiments._records import read, write
-from test_case_proof_cli import proof_target
+from test_command_cases import command_target
 from test_development_check import check_draft
 
 
 @pytest.mark.ac("gh-818:AC-1")
 def test_draft_contract_allows_only_static_inspection_of_one_case(tmp_path: Path) -> None:
-    target, draft = proof_target(tmp_path)
+    target, draft = command_target(tmp_path)
     contract = target / "evals/autoimprove.json"
     marker = tmp_path / "grader-ran"
     gate = target / "evals/gates/check.py"
@@ -23,14 +23,14 @@ def test_draft_contract_allows_only_static_inspection_of_one_case(tmp_path: Path
     write(contract, read(contract) | {"status": "draft"})
     original = contract.read_bytes()
     case = ("--case", "a-0")
-    for flags in ((), (*case, "--check-proofs"), (*case, "--baseline", "missing"),
+    for flags in ((), (*case, "--baseline", "missing"),
                   (*case, "--regrade", "missing"), (*case, "--baseline", "missing", "--regrade", "missing")):
         assert check_draft(target, draft, *flags, code=1)["code"] == "contract-unapproved"
     report = check_draft(target, draft, *case)
     assert report["ok"] is True and report["live_calls"] == 0 and report["baseline_run"] is None
     assert list(mapping(report["cases"])) == ["a-0"]
     row = mapping(mapping(report["cases"])["a-0"])
-    assert row["controls"] == "not-checked" and row["behavior"] == "not-tested"
+    assert row["behavior"] == "not-tested"
     assert row["baseline"] == {"status": "not-recorded"}
     [warning] = cast(list[dict[str, object]], report["findings"])
     assert warning["code"] == "contract-unapproved" and warning["severity"] == "warning"
@@ -40,7 +40,7 @@ def test_draft_contract_allows_only_static_inspection_of_one_case(tmp_path: Path
 
 @pytest.mark.ac("gh-818:AC-1")
 def test_unapproved_journey_keeps_fixture_diagnostics_and_contract_errors(tmp_path: Path) -> None:
-    target, draft = proof_target(tmp_path)
+    target, draft = command_target(tmp_path)
     contract = target / "evals/autoimprove.json"
     journey = {"grader": "journey", "rubric": "Check the reply.", "argv": [sys.executable, "-I", "-c", "raise SystemExit(1)"]}
     doc = read(contract) | {"status": "draft", "kinds": {"journey": journey}}

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import shlex
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from typing import Literal, cast
@@ -13,13 +13,9 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Split, case_criteria, loads_untrusted, mapping, string
 from skillz_experiments._contract import LOCATION, Contract
 from skillz_experiments._intake import DraftCase, IntakeCase, load_draft
-from skillz_experiments._records import (
-    DEVELOPMENT, approval_digest, conformance, development_key, grader_fingerprint, proof_problem,
-    read_text, required_progress,
-)
-from skillz_experiments.proof._fixtures import fixture_files
+from skillz_experiments._records import DEVELOPMENT, conformance, development_key, read_text, required_progress
+from skillz_experiments._seed import review_hash, reviewed_graders
 from skillz_experiments.proof._git_forms import git_form_findings
-from skillz_experiments.proof._probe import ProofDigests, fixture_digests, probe_case_proofs, selected_kinds
 from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation, within_score_bounds
 
 _TargetFingerprint = Callable[[Literal["prose", "prose+cli"]], object]
@@ -45,14 +41,14 @@ def _config_redirect(line: str) -> bool:
 
 def _fixture_warnings(case: DraftCase) -> Iterator[dict[str, object]]:
     """Report the first suspect line of each setup script. Never execute a case input."""
-    file, pointer = case.proof_origin or ("", "")
+    file, pointer = case.origin or ("", "")
     for name, script in case.files.items():
         if not name.endswith((".sh", ".bash")) or not isinstance(script, str):
             continue
         for number, line in enumerate(script.splitlines(), 1):
             if _config_redirect(line):
                 yield {"code": "case-fixture-claude-config", "severity": "warning", "file": file,
-                       "pointer": pointer.removesuffix("/proof") + "/files",
+                       "pointer": pointer + "/files",
                        "message": f"case {case.identifier}: {name}:{number} may write to $HOME/.config, read-only in Claude Code on Linux",
                        "fix": "keep setup writes in the workspace; for a Git identity use git -c user.name=... -c user.email=... commit",
                        "data": {"case_id": case.identifier, "fixture": name, "line": number}}
@@ -157,21 +153,9 @@ def _previous_journey_scores(baseline: dict[str, object], case: Case | None) -> 
     return observations
 
 
-def _command_fingerprint(contract: Contract, cases: Sequence[IntakeCase]) -> str | None:
-    return grader_fingerprint({case.kind: contract.grader(case.kind).argv for case in cases
-                               if case.scored and contract.grader(case.kind).argv})
-
-
 def _review_finding(error: CodedError) -> dict[str, object]:
     return {"code": error.code, "severity": "error", "file": LOCATION, "pointer": "", "message": str(error),
             "fix": "restore the checked grader or repeat plan --multi-pass"}
-
-
-def _review_digest(contract: Contract, cases: Sequence[IntakeCase], controls: Mapping[str, ProofDigests],
-                   graders: str | None) -> str:
-    return approval_digest({"contract": contract.identity, "examples": controls,
-                            **({"graders": graders} if graders is not None else {}),
-                            "cases": [case.data() | {"proof": case.proof} for case in cases]})
 
 
 @dataclass(frozen=True)
@@ -181,86 +165,63 @@ class CaseProofs:
     target: Path
     contract: Contract | None
     chosen: Sequence[str] | None
-    _checked: dict[str, ProofDigests] = field(default_factory=dict, init=False, repr=False, compare=False)
-    _checked_graders: list[str | None] = field(default_factory=list, init=False, repr=False, compare=False)
 
-    @staticmethod
-    def review_hash(target: Path, contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:
-        """Bind the reviewed split, grader and examples. Rechecking the digest never executes a command."""
-        controls: dict[str, ProofDigests] = {}
+    def _selected(self, cases: Sequence[DraftCase]) -> dict[str, str]:
+        """Map each scored, non-pending case to the kind that `run` scores it as."""
+        if self.contract is None or self.chosen is None:
+            return {}
+        journeys = self.contract.journey_kinds()
+        plain = next((kind for kind in self.chosen if kind not in journeys), None)
+        selected: dict[str, str] = {}
         for case in cases:
-            if not case.scored or not contract.grader(case.kind).argv:
-                continue
-            refs = mapping(case.proof)
-            if proof_problem(refs) or set(refs) != {"pass", "fail"}:
-                raise ValueError(f"review needs both proof sides for {case.identifier}")
-            controls[case.identifier] = {
-                side: fixture_digests(fixture_files(target, string(path, side), case.journey is not None))
-                for side, path in refs.items()}
-        graders = _command_fingerprint(contract, cases)
-        return _review_digest(contract, cases, controls, graders), graders
+            kind = case.kind if case.journey is not None and case.kind in self.chosen else plain if case.journey is None else None
+            if not case.pending and kind is not None:
+                selected[case.identifier] = kind
+        return selected
 
-    def review(self, planned: Sequence[IntakeCase] | None, preview: dict[str, object] | None,
-               findings: list[dict[str, object]]) -> None:
-        """An executable control must discriminate. Other graders require explicit human review."""
-        if self.contract is None or not planned or preview is None or "development" not in preview:
+    def review(self, drafted: Sequence[DraftCase], planned: Sequence[IntakeCase] | None,
+               preview: dict[str, object] | None, findings: list[dict[str, object]]) -> None:
+        if self.contract is None:
+            return
+        try:
+            if not planned:
+                # Report unsafe grader paths even when there are too few families to split.
+                _ = reviewed_graders(self.contract, self._selected(drafted).values())
+                return
+            digest, _ = review_hash(self.contract, planned)
+        except CodedError as error:
+            findings.append(_review_finding(error))
+            return
+        if preview is None or "development" not in preview:
             return
         commands = {case.identifier for case in planned if case.scored and self.contract.grader(case.kind).argv}
-        preview["control_cases"] = len(commands)
+        preview["command_cases"] = len(commands)
         preview["manual_cases"] = sum(case.scored and (case.identifier not in commands or self.contract.judged(case.kind))
                                       for case in planned)
-        for item in findings:
-            if item["code"] == "case-proof-missing" and mapping(item["data"])["case_id"] in commands:
-                item["severity"] = "error"
-        controls = {name: self._checked.get(name, {}) for name in commands}
-        if all(sides.keys() == {"pass", "fail"} for sides in controls.values()) and not any(
-                item["severity"] == "error" for item in findings):
-            try:
-                graders = _command_fingerprint(self.contract, planned)
-                if self._checked_graders != [graders]:
-                    raise CodedError("review-changed", "command grader changed during proof checks; repeat plan --multi-pass")
-            except CodedError as error:
-                findings.append(_review_finding(error))
-            else:
-                preview["review_hash"] = _review_digest(self.contract, planned, controls, graders)
+        if not any(item["severity"] == "error" for item in findings):
+            preview["review_hash"] = digest
 
-    def validate(self, drafted: Sequence[DraftCase] | None, seeded: Sequence[Mapping[str, object]] | None,
-                 origins: Mapping[str, tuple[str, str]], draft: bool, *, multi_pass: bool = False) -> list[dict[str, object]]:
-        """Check unselected seed metadata, then run the selected draft proofs for validate."""
-        self._checked.clear()
-        self._checked_graders.clear()
-        scored = drafted or []
-        graders = self.contract.kinds if self.contract is not None else {}
-        selected = selected_kinds(self.contract, self.chosen, scored)
-        if multi_pass:
-            try:
-                self._checked_graders.append(grader_fingerprint({
-                    kind: graders[kind].argv for kind in dict.fromkeys(selected.values()) if graders[kind].argv}))
-            except CodedError as error:
-                return [_review_finding(error)]
-        known = set[str]() if draft else {case.identifier for case in scored}
-        unscored = [DraftCase(str(case["id"]), str(case["id"]), str(case["kind"]), "", "skill", {}, None,
-                              proof=case.get("proof", {}), proof_origin=origins.get(str(case["id"])))
-                    for case in seeded or [] if str(case["id"]) not in known]
-        findings = probe_case_proofs(self.target, unscored, {}, {})
-        findings.extend(git_form_findings(scored))
-        findings.extend(warning for case in scored if case.identifier in selected for warning in _fixture_warnings(case))
-        return findings + probe_case_proofs(self.target, scored, graders, selected, checked=self._checked)
+    def validate(self, cases: Sequence[DraftCase]) -> list[dict[str, object]]:
+        selected = self._selected(cases)
+        findings = git_form_findings(cases)
+        findings.extend(warning for case in cases if case.identifier in selected for warning in _fixture_warnings(case))
+        return findings
 
-    def test(self, draft: Path, case_id: str | None, baseline: Path | None, execute: bool,
+    def test(self, draft: Path, case_id: str | None, baseline: Path | None,
              regrade: Path | None = None, *, fingerprint: _TargetFingerprint,
              warnings: Sequence[dict[str, object]] = ()) -> dict[str, object]:
         """Explicit authoring names one case. With a baseline, use its fixed development membership."""
-        if regrade is not None and (case_id is None or baseline is None or execute):
-            raise ValueError("--regrade requires --case and --baseline without --check-proofs")
+        if regrade is not None and (case_id is None or baseline is None):
+            raise ValueError("--regrade requires --case and --baseline")
         if case_id is None and baseline is None:
             raise ValueError("name one development --case or supply a --baseline directory")
         if self.contract is None or self.chosen is None:
             raise ValueError("test requires a valid contract and scored kinds")
         prior = _Baseline.load(baseline, self.target, self.contract, fingerprint) if baseline is not None else None
         journeys = self.contract.journey_kinds()
-        cases = load_draft(draft, journeys, any(kind not in journeys for kind in self.chosen))
-        selected = selected_kinds(self.contract, self.chosen, cases)
+        findings = list(warnings)
+        cases = load_draft(draft, journeys, any(kind not in journeys for kind in self.chosen), findings=findings)
+        selected = self._selected(cases)
         visible = [c for c in cases if c.identifier in selected and (case_id is None or c.identifier == case_id)
                    and (prior is None or c.identifier in prior.cases)]
         if not visible:
@@ -268,33 +229,16 @@ class CaseProofs:
         rows: dict[str, dict[str, object]] = {}
         histories = ({case.identifier: prior.history(case, selected[case.identifier], regrade) for case in visible}
                      if prior else {})
-        counts: dict[str, Counter[str]] = {}
-        findings = list(warnings)
+        counts: Counter[str] = Counter()
         for case in visible:
             name = case.identifier
             kind = selected[name]
             findings.extend(_fixture_warnings(case))
             findings.extend(git_form_findings([case]))
-            problems = probe_case_proofs(self.target, [case], self.contract.kinds, {name: kind}, execute=execute)
-            findings.extend(problems)
-            codes = {problem["code"] for problem in problems}
-            missing = [mapping(item["data"])["side"] for item in problems if item["code"] == "case-proof-missing"]
-            totals = counts.setdefault(kind, Counter({"cases": 0, "missing_pass": 0, "missing_fail": 0}))
-            totals["cases"] += 1
-            for side in missing:
-                totals[f"missing_{side}"] += 1
-            status = "checked" if execute else "not-checked"
-            if codes - {"case-proof-missing"}:
-                status = "error"
-            elif not self.contract.grader(kind).argv:
-                status = "unsupported"
-            elif missing:
-                status = "incomplete"
+            counts[kind] += 1
             history = histories.get(name, {"status": "not-recorded"})
-            rows[name] = {"kind": kind, "controls": status, "missing": missing, "baseline": history,
+            rows[name] = {"kind": kind, "baseline": history,
                           "behavior": "not-tested", "requires_judge": self.contract.judged(kind)}
         ok = not any(p["severity"] == "error" for p in findings)
-        if execute:
-            ok = ok and all(row["controls"] == "checked" for row in rows.values())
         return {"ok": ok, "scope": "development", "live_calls": 0, "baseline_run": prior.run_id if prior else None,
-                "cases": rows, "by_kind": counts, "findings": findings}
+                "cases": rows, "by_kind": {kind: {"cases": count} for kind, count in counts.items()}, "findings": findings}

@@ -7,15 +7,14 @@ from typing import cast
 
 import pytest
 
-from skillz_experiments._cases import mapping
 from skillz_experiments._records import write
-from test_case_proof_cli import proof_target
+from test_command_cases import command_target
 from test_development_check import check_draft
 
 
 @pytest.mark.ac("gh-818:AC-1")
 def test_development_check_reports_sandbox_git_only_for_the_selected_case(tmp_path: Path) -> None:
-    target, draft = proof_target(tmp_path)
+    target, draft = command_target(tmp_path)
     rows = cast(list[dict[str, object]], json.loads(draft.read_text()))
     rows[0]["files"] = {"setup.sh": "git init\ngit config user.name Fixture\n"}
     write(draft, rows)
@@ -27,7 +26,7 @@ def test_development_check_reports_sandbox_git_only_for_the_selected_case(tmp_pa
 
 @pytest.mark.ac("gh-818:AC-1")
 def test_offline_check_warns_about_a_claude_setup_write_without_running_it(tmp_path: Path) -> None:
-    target, draft = proof_target(tmp_path)
+    target, draft = command_target(tmp_path)
     marker = tmp_path / "executed"
     setup = f'touch "{marker}"\nprintf private-input > "$HOME/.config/git/config"\n'
     rows = cast(list[dict[str, object]], json.loads(draft.read_text()))
@@ -42,9 +41,6 @@ def test_offline_check_warns_about_a_claude_setup_write_without_running_it(tmp_p
     assert warning["pointer"] == "/cases/0/files" and warning["file"] == str(draft)
     assert warning["data"] == {"case_id": "a-0", "fixture": "setup.sh", "line": 2}
     assert "read-only" in str(warning["message"]) and "git -c" in str(warning["fix"])
-    checked = check_draft(target, draft, "--case", "a-0", "--check-proofs")
-    assert mapping(mapping(checked["cases"])["a-0"])["controls"] == "checked"
-    assert checked["findings"] == [warning] and not marker.exists()
     assert check_draft(target, draft, "--case", "a-1")["findings"] == []
 
     for destination in ("$HOME/.config/git/config", "${HOME}/.config/tool", "~/.config/tool"):

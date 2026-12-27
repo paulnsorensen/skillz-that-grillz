@@ -139,10 +139,9 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     statistics = {name: value for name, value in flags.items() if value is not None}
     with _coded():
         from skillz_experiments.run import run
-        from skillz_experiments.proof import CaseProofs
         adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
         return run(target, out, model, adapter=cast(RunHarness, adapter), configuration=configuration, live=live, edit=edit,
-                   review=(reviewed_plan, CaseProofs.review_hash) if reviewed_plan is not None else None,
+                   review=reviewed_plan,
                    repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], objective=objective,
                    sandbox_seconds=sandbox_seconds, statistics=statistics or None, judge_model=judge_model, history=history,
@@ -196,11 +195,11 @@ def _checked(report: dict[str, object]) -> dict[str, object]:
 
 @app.command(name="test")
 def test_command(*, target: Path, draft: Path, case: str | None = None, baseline: Path | None = None,
-                 kind: list[str] | None = None, check_proofs: bool = False, regrade: Path | None = None) -> dict[str, object]:
-    """Inspect one draft case offline. Grading proofs or using saved observations requires an approved contract."""
+                 kind: list[str] | None = None, regrade: Path | None = None) -> dict[str, object]:
+    """Inspect a draft case offline. Using saved observations requires an approved contract."""
     from skillz_experiments._validate import assess
     with _coded():
-        return _checked(assess(target, draft, case, kind or (), baseline, check_proofs, regrade))
+        return _checked(assess(target, draft, case, kind or (), baseline, regrade))
 
 
 @app.command(name="validate")
@@ -215,7 +214,7 @@ def plan_command(*, target: Path, draft: Path | None = None, seed: int | None = 
                  kind: list[str] | None = None, edit: Edit | None = None, repeats: int | None = None,
                  planning_call_cap: int | None = None, harness_config: Path | None = None,
                  sandbox_seconds: int | None = None, multi_pass: bool = False) -> dict[str, object]:
-    """Preview a free run. --multi-pass checks trusted controls and prices development separately from confirmation."""
+    """Preview a free run. --multi-pass binds the reviewed inputs and prices development separately from confirmation."""
     from skillz_experiments._validate import validate as check_target
     return _checked(check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats, multi_pass=multi_pass,
                                  planning_call_cap=planning_call_cap, harness_config=harness_config, sandbox_seconds=sandbox_seconds))

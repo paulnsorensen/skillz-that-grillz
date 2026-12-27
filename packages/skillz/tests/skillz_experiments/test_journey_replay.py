@@ -94,7 +94,6 @@ def test_regrade_one_recorded_trial_without_opening_holdout_or_repeating_the_pro
         write(request, bad)
         assert "error" in check_draft(target, draft, *args, code=1)
     write(request, {"observation": key})
-    assert "error" in check_draft(target, draft, *args, "--check-proofs", code=1)
     write(path, entry | {"repeat": 1})
     assert "differs" in str(check_draft(target, draft, *args, code=1)["error"])
     write(draft, [item | {"brief": "different"} for item in cases])

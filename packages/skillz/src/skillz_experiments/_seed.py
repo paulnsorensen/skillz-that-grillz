@@ -1,26 +1,23 @@
 """Seed the case draft from the skill's own `evals/evals.json` and `evals/journeys.json`.
 
-The runner never writes the draft. It maps each eval entry and each journey case to a seed case and writes
-the map to `RUN/cases.seed.json`, with each fixture text once under `fixtures`. The `cases-missing` stop names
-that file and shows only counts, because the fixtures can be large. The coverage check stops the run when the
-draft drops or changes an entry. The fixture check stops the run when a request names a known fixture that its
-case does not stage. `check_draft` runs the draft checks before the case question.
-To drop an entry, remove it from its file.
+The runner writes `RUN/cases.seed.json` with one copy of each fixture, never the draft.
+Before approval, `check_draft` rejects dropped or changed cases and missing fixtures.
 """
 from __future__ import annotations
 
 import json
 import re
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from typing import cast
 
 from skillz_experiments._cases import CodedError, Fixture, loads_untrusted, relative, text_map
 from skillz_experiments._contract import Contract
 from skillz_experiments._evals_format import EvalEntry, parse_evals, parse_journeys
-from skillz_experiments._intake import DRAFT_LIMIT, PENDING_KINDS, DraftCase, check_helper_input, projection
-from skillz_experiments._records import fixture_from_bytes, read_bytes, read_text, share_files
+from skillz_experiments._intake import DRAFT_LIMIT, PENDING_KINDS, DraftCase, IntakeCase, check_helper_input, projection
+from skillz_experiments._records import approval_digest, fixture_from_bytes, grader_fingerprint, read_bytes, read_text, share_files, warn_legacy_proof
 
 EVALS = "evals/evals.json"
 JOURNEYS = "evals/journeys.json"
@@ -36,8 +33,6 @@ def _case(entry: EvalEntry) -> dict[str, object]:
         case["family"] = entry.family
     elif entry.kind != "task":
         case["family"] = entry.identifier
-    if entry.proof != {}:
-        case["proof"] = entry.proof
     return case
 
 
@@ -47,12 +42,15 @@ def seed_family(case: Mapping[str, object]) -> str | None:
     return None if family is None else str(family)
 
 
-def _entries(target: Path) -> list[EvalEntry] | None:
+def _entries(target: Path, findings: list[dict[str, object]] | None = None) -> list[EvalEntry] | None:
     """Return the validated entries in file order, or None when the skill has no `evals.json`."""
     if not (target / EVALS).is_symlink() and not (target / EVALS).exists():
         return None
     try:
-        parsed = parse_evals(loads_untrusted(read_text(target, EVALS, READ_LIMIT)), strict=False)
+        document = loads_untrusted(read_text(target, EVALS, READ_LIMIT))
+        parsed = parse_evals(document, strict=False)
+        if isinstance(document, dict):
+            warn_legacy_proof(cast(dict[str, object], document).get("evals"), EVALS, findings)
     except ValueError as error:
         raise CodedError("evals-unreadable", f"{EVALS} cannot seed the cases: {error}") from None
     if parsed.errors:
@@ -60,12 +58,15 @@ def _entries(target: Path) -> list[EvalEntry] | None:
     return list(parsed.entries)
 
 
-def _journeys(target: Path, indices: list[int] | None = None) -> list[dict[str, object]] | None:
+def _journeys(target: Path, indices: list[int] | None = None,
+              findings: list[dict[str, object]] | None = None) -> list[dict[str, object]] | None:
     """Return the validated journey cases in file order, or None when the skill has no `journeys.json`."""
     if not (target / JOURNEYS).is_symlink() and not (target / JOURNEYS).exists():
         return None
     try:
-        parsed = parse_journeys(loads_untrusted(read_text(target, JOURNEYS, READ_LIMIT)), strict=False, indices=indices)
+        document = loads_untrusted(read_text(target, JOURNEYS, READ_LIMIT))
+        warn_legacy_proof(document, JOURNEYS, findings)
+        parsed = parse_journeys(document, strict=False, indices=indices)
     except ValueError as error:
         raise CodedError("evals-unreadable", f"{JOURNEYS} cannot seed the cases: {error}") from None
     if parsed.errors:
@@ -129,16 +130,19 @@ def seed_size(cases: Sequence[Mapping[str, object]]) -> int:
     return len((json.dumps(seed_document(cases), sort_keys=True, indent=2) + "\n").encode("utf-8"))
 
 
-def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = None) -> list[dict[str, object]] | None:
-    """Return one seed case per eval entry, then one per journey, or None when the skill has neither file.
-
-    A task case also holds its fixtures and reference. Raise `CodedError` `evals-unreadable` when a
-    file or a fixture it lists is unsafe or malformed, when an id repeats across the files, or when the
-    `seed_document` passes `SEED_LIMIT` bytes of JSON. A fixture that many cases list counts once.
-    """
-    entries = _entries(target)
+def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = None,
+               findings: list[dict[str, object]] | None = None) -> list[dict[str, object]] | None:
+    """Read both seed files, recording origins and warnings on request. Return None if both files are absent."""
+    try:
+        entries = _entries(target, findings)
+    except CodedError:
+        if findings is not None:
+            # Collect journey warnings without masking the first blocking error.
+            with suppress(CodedError):
+                _ = _journeys(target, findings=findings)
+        raise
     journey_indices: list[int] = []
-    journeys = _journeys(target, journey_indices)
+    journeys = _journeys(target, journey_indices, findings)
     if entries is None and journeys is None:
         return None
     cases: list[dict[str, object]] = []
@@ -146,7 +150,7 @@ def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = Non
     for header in entries or []:
         case = _case(header)
         if origins is not None:
-            origins[header.identifier] = (EVALS, f"/evals/{header.index}/proof")
+            origins[header.identifier] = (EVALS, f"/evals/{header.index}")
         if header.kind == "task":
             try:
                 case["files"] = text_map({path: _fixture(target, path, cache, journeys) for path in header.files})
@@ -157,7 +161,7 @@ def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = Non
     cases.extend(journeys or [])
     if origins is not None:
         for case, index in zip(journeys or [], journey_indices):
-            origins[str(case["id"])] = (JOURNEYS, f"/{index}/proof")
+            origins[str(case["id"])] = (JOURNEYS, f"/{index}")
     check_unique([case["id"] for case in cases])
     size = seed_size(cases)
     if size > SEED_LIMIT:
@@ -284,3 +288,13 @@ def check_draft(contract: Contract, target: Path, draft: Sequence[DraftCase]) ->
     misses = fixture_misses(target, draft)
     if misses:
         raise fixture_error(misses)
+
+
+def reviewed_graders(contract: Contract, kinds: Iterable[str]) -> str | None:
+    return grader_fingerprint({kind: argv for kind in dict.fromkeys(kinds) if (argv := contract.grader(kind).argv)})
+
+
+def review_hash(contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:
+    """Bind the split, cases, contract and external grader files without running a command."""
+    graders = reviewed_graders(contract, (case.kind for case in cases if case.scored))
+    return approval_digest({"contract": contract.identity, "graders": graders, "cases": [c.data() for c in cases]}), graders

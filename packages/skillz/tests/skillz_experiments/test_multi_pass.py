@@ -1,7 +1,6 @@
 """Exercise the reviewed workflow through the real CLI, runner, optimizer and replay."""
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -13,7 +12,6 @@ from skillz_experiments._cases import Case, CodedError, loads_untrusted, mapping
 from skillz_experiments._cli import main
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
-from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import Stop, run
 from skillz_experiments.run._baseline_report import development_reliability
 from skillz_experiments.run._headroom import score_seed_slots
@@ -21,10 +19,10 @@ from skillz_experiments.run._multi_pass import development_pass
 from skillz_experiments.run._resume import frozen_statistics
 from skillz_experiments.run._session import Session
 from skillz_experiments.run._record_fields import record_outcomes
-from test_case_proof_cli import proof_target
-from test_contract import echo_skill, set_contract
-from test_journey_kinds import RUBRIC_B, journey_kind, journeys, tasks
-from test_multi_pass_proofs import Capture, plan_multi_pass as _plan
+from test_command_cases import command_target
+from test_contract import echo_skill
+from test_journey_kinds import journeys, task_and_journey, tasks
+from test_reviewed_plan import Capture, plan_multi_pass as _plan
 from test_run_search import MODEL, Search
 from test_search_objective import TOKENS
 
@@ -56,7 +54,7 @@ def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms
     assert mapping(approval["estimate"])["calls"] == seed["calls"]
     state = Search(target)
     state.score_of = lambda text, _split: 1.0 if "improved" in text else 0.0
-    baseline = run(target, out, MODEL, live=True, factory=state.factory, review=(review, CaseProofs.review_hash),
+    baseline = run(target, out, MODEL, live=True, factory=state.factory, review=review,
                    approve_cases=str(approval["case_hash"]), approve_budget=int(str(seed["calls"])))
     assert mapping(baseline["passes"])["next"] == "repair-or-search-quality"
     assert state.holdout_calls == state.invokes == 0
@@ -104,7 +102,7 @@ def test_review_prices_a_short_search_before_any_baseline(
 
 def _reviewed_baseline(target: Path, out: Path, state: Search, preview: dict[str, object],
                        *, live: bool) -> dict[str, object]:
-    review = str(preview["review_hash"]), CaseProofs.review_hash
+    review = str(preview["review_hash"])
     with pytest.raises(Stop) as approval:
         _ = run(target, out, MODEL, review=review, statistics=TOKENS, factory=state.factory)
     assert approval.value.code == "cases-unapproved"
@@ -242,7 +240,7 @@ def test_tokens_need_quality_and_usage_and_a_separate_budget(
     with pytest.raises(ValueError, match="separate"):
         _ = run(target, out, MODEL, search=True, factory=state.factory, objective="quality-then-tokens")
     with pytest.raises(CodedError) as stale:
-        _ = run(target, out, MODEL, factory=state.factory, review=("another", CaseProofs.review_hash))
+        _ = run(target, out, MODEL, factory=state.factory, review="another")
     assert stale.value.code == "run-config-differs"
     with pytest.raises(Stop) as stopped:
         _ = run(target, out, MODEL, search=True, factory=state.factory, objective="tokens")
@@ -261,37 +259,19 @@ def test_tokens_need_quality_and_usage_and_a_separate_budget(
     assert state.invokes > 0 and state.holdout_calls == 0
 
 
-def _receipt_proof(target: Path) -> dict[str, str]:
-    script = ("import json, pathlib\n"
-              "event = json.loads(pathlib.Path('trace/events.jsonl').read_text())\n"
-              "print(json.dumps({'score': int(event['received'])}))")
-    set_contract(target, kinds={"task": {"grader": "exact-json"}, "journey": journey_kind(script, RUBRIC_B)})
-    proof = {side: f"evals/proofs/receipt/{side}" for side in ("pass", "fail")}
-    for side, folder in proof.items():
-        (target / folder / "trace").mkdir(parents=True)
-        (target / folder / "output").mkdir()
-        _ = (target / folder / "trace/events.jsonl").write_text(json.dumps({"received": side == "pass"}))
-    return proof
-
-
 @pytest.mark.ac("gh-821:AC-2")
 def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
         tmp_path: Path, capsys: Capture) -> None:
     target, out = echo_skill(tmp_path), tmp_path / "run"
     out.mkdir(mode=0o700)
-    proof = _receipt_proof(target)
+    task_and_journey(target)
     chain = journeys("journey", "j", families=6)
     draft = out / DRAFT_NAME
     write(draft, tasks(6) + chain)
-    missing = _plan(target, draft, capsys, success=False)
-    assert "case-proof-missing" in str(missing) and "review_hash" not in mapping(missing["preview"])
     task_only = mapping(_plan(target, draft, capsys, "--kind", "task")["preview"])
-    assert task_only["control_cases"] == 0 and task_only["manual_cases"] == 12 and "review_hash" in task_only
-    for case in chain:
-        case["proof"] = proof
-    write(draft, tasks(6) + chain)
+    assert task_only["command_cases"] == 0 and task_only["manual_cases"] == 12 and "review_hash" in task_only
     preview = _preview(target, out, capsys)
-    assert preview["control_cases"] == 12 and preview["manual_cases"] == 24
+    assert preview["command_cases"] == 12 and preview["manual_cases"] == 24
     state = Search(target)
     state.score_of = lambda _text, _split: 1.0
     state.extra = {"scores": {"command": 1, "judge": 1.0}, "criteria": {"must-0": {"level": 4}},
@@ -321,11 +301,11 @@ def test_reviewed_history_distinguishes_a_failed_load_from_a_grader_fault(
         tmp_path: Path, capsys: Capture, outcome: dict[str, object], verdict: str) -> None:
     target, out = echo_skill(tmp_path), tmp_path / "run"
     out.mkdir(mode=0o700)
-    proof = _receipt_proof(target)
+    task_and_journey(target)
     draft = out / DRAFT_NAME
     required = {"must": ["Show a short plan."], "criteria": [
         {"id": "plan", "text": "THE agent SHALL show a short plan.", "must": True}]}
-    chain = [case | {"proof": proof, "expected": required} for case in journeys("journey", "j", families=6)]
+    chain = [case | {"expected": required} for case in journeys("journey", "j", families=6)]
     write(draft, tasks(6) + chain)
     state = Search(target)
     state.extra = outcome | {"score": 0.0}
@@ -347,7 +327,7 @@ def test_reviewed_history_distinguishes_a_failed_load_from_a_grader_fault(
 
 
 def test_plan_needs_a_draft_before_it_can_review_cases(tmp_path: Path, capsys: Capture) -> None:
-    target, _ = proof_target(tmp_path)
+    target, _ = command_target(tmp_path)
     code = main(["plan", "--multi-pass", "--target", str(target)])
     result = capsys.readouterr()
     assert code == 1
@@ -378,7 +358,7 @@ def test_invalid_task_output_is_a_failed_trial_not_an_infrastructure_fault(tmp_p
 ])
 def test_hybrid_uses_required_grades_and_receipts_on_each_attempt(
         tmp_path: Path, second: dict[str, object], verdict: str) -> None:
-    target, _ = proof_target(tmp_path)
+    target, _ = command_target(tmp_path)
     contract = Search(target).contract
     expected = {"criteria": [{"id": "scope", "text": "THE answer SHALL show the scope.", "must": True}]}
     case = Case("rewrite", "f", "validation", "Rewrite.", {}, expected, "skill", True, kind="rewrite")
@@ -399,12 +379,9 @@ def test_review_checks_development_budget_before_search(tmp_path: Path, make_tar
         draft = out / DRAFT_NAME
         args: tuple[str, ...] = ()
     else:
-        target, draft = proof_target(tmp_path)
+        target, draft = command_target(tmp_path)
         (target / "evals/evals.json").unlink()
-        cases = tasks(families)
-        for case in cases:
-            case["proof"] = {"pass": "evals/proofs/a-0/pass", "fail": "evals/proofs/a-0/fail"}
-        write(draft, cases)
+        write(draft, tasks(families))
         args = ("--sandbox-seconds", seconds, "--repeats", "100")
     report = _plan(target, draft, capsys, *args, success=fits)
     preview = mapping(report["preview"])
@@ -423,8 +400,8 @@ def test_review_checks_development_budget_before_search(tmp_path: Path, make_tar
 def test_review_sizes_development_without_the_holdout_journey(
         tmp_path: Path, capsys: Capture, cap: str | None, error: str | None) -> None:
     target = echo_skill(tmp_path)
-    proof = _receipt_proof(target)
-    journey = journeys("journey", "j", families=1, size=1)[0] | {"family": "t2", "proof": proof}
+    task_and_journey(target)
+    journey = journeys("journey", "j", families=1, size=1)[0] | {"family": "t2"}
     draft = tmp_path / DRAFT_NAME
     write(draft, tasks(75) + [journey])
     args = () if cap is None else ("--planning-call-cap", cap)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from test_case_proof_cli import SCRIPT, proof_target
+from test_command_cases import SCRIPT, command_target
 from test_development_check import check_draft
 
 from skillz_experiments import _cli
@@ -70,7 +70,7 @@ def test_history_and_training_require_the_numeric_grades_to_match_the_rubric() -
 
 
 def _write_history(tmp_path: Path, observed: list[dict[str, object]]) -> tuple[Path, Path]:
-    target, draft_path = proof_target(tmp_path)
+    target, draft_path = command_target(tmp_path)
     contract_path = target / "evals/autoimprove.json"
     document = read(contract_path)
     script = f"from pathlib import Path\nPath({str(tmp_path / 'grader-ran')!r}).touch()\n" + SCRIPT
@@ -79,12 +79,8 @@ def _write_history(tmp_path: Path, observed: list[dict[str, object]]) -> tuple[P
     write(contract_path, document)
     contract = load_contract(target)
     seed = Candidate.capture(target, [], contract).identity
-    proof = {side: f"evals/proofs/a-0/{side}" for side in ("pass", "fail")}
-    for folder in proof.values():
-        (target / folder / "trace").mkdir()
-        _ = (target / folder / "trace/events.jsonl").write_text("{}\n")
     draft = {"id": "send", "family": "receipt", "kind": "journey", "request": "Hand off.",
-             "brief": "Confirm.", "expected": _EXPECTED, "source": "skill", "proof": proof}
+             "brief": "Confirm.", "expected": _EXPECTED, "source": "skill"}
     write(draft_path, [draft, draft | {"id": "reserved", "family": "reserved"}])
     entry, _ = load_draft(draft_path, contract.journey_kinds(), False)
     case = Case(entry.identifier, entry.family, "validation", entry.request, entry.files,
@@ -114,12 +110,12 @@ def test_history_keeps_failures_and_unknowns_with_missing_or_full_grades(tmp_pat
             failed["criteria"] = _observed((4, 4, 4, 4), 1.0)["criteria"]
         observed = [failed, failed | {"gate_fault": "timeout"}]
     target, draft = _write_history(tmp_path, observed)
-    result = check_draft(target, draft, "--baseline", str(tmp_path), "--check-proofs")
+    result = check_draft(target, draft, "--baseline", str(tmp_path))
     history = mapping(mapping(mapping(result["cases"])["send"])["baseline"])
     pair = cast(list[dict[str, object]], history["previous_journey_scores"])
     assert [trial["conformance"] for trial in pair] == ["fail", "unknown"]
     assert [trial["required_progress"] for trial in pair] == [1.0 if evidence == "judged" else None] * 2
-    assert (tmp_path / "grader-ran").is_file()
+    assert not (tmp_path / "grader-ran").exists()
 
 
 @pytest.mark.ac("gh-819:AC-2")

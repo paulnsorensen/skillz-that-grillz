@@ -46,7 +46,6 @@ Each entry in `evals` has these fields:
 | `assertions` | Checks for a `task` entry. A `trigger` or `near-miss` entry has none. |
 | `family` | A group of related cases. A `task` entry needs it for the split. |
 | `expected_skill` | The skill that must start. `null` marks a `near-miss`. |
-| `proof` | Optional case-local `pass` and `fail` directory references below `evals/`. See "Case proof" below. |
 
 The three kinds differ in what they check:
 
@@ -71,7 +70,6 @@ The file is a JSON list with at least one case. Each case has these fields:
 | `expected` | The closed reference object below. |
 | `source` | `skill` for a case drafted from the skill, or `session` for a case mined from past sessions. The seed uses `skill` when it is absent. |
 | `regression` | Optional. `true` marks a case that comes from a field failure. It is valid only with `source: session`. A draft `trigger` or `near-miss` case cannot take it, because the run does not score it. The default is `false`, and a false value is not stored. |
-| `proof` | Optional case-local `pass` and `fail` directory references below `evals/`. See "Case proof" below. |
 
 CI requires `id`, `family`, `kind`, `request`, `brief`, `expected`, and `source`. Any other key is an error.
 
@@ -129,7 +127,6 @@ A kind object has these fields:
 | `grader` | `exact-json`, `judge`, `command`, `hybrid`, `audit`, or `journey`. |
 | `argv` | The grader command. The `command`, `hybrid`, and `journey` graders take it. |
 | `gate` | A gate file under `evals/gates/`. It stands for `argv`. Do not set both. |
-| `gate` fixtures | Optional `evals/gates/<name>.fixtures/{pass,fail}/`, each with `trace/events.jsonl` and `output/`. Other files go to the workspace root. `validate` runs the gate on them. |
 | `rubric` | The judge rubric. The `judge`, `hybrid`, and `journey` graders need it. |
 | `capture` | A command that saves files for the judge to view. |
 
@@ -212,53 +209,12 @@ A seed case has no criteria until you draft them, so `validate` without `--draft
 Each finding has `code`, `severity`, `file`, `pointer`, `message`, and `fix`.
 The command exits 1 when any finding has severity `error`.
 
-### Case proof
+The runner ignores the retired `proof` field on eval, journey and draft cases. Validation warns once per affected file.
+Remove the field. Do not write fake transcripts. Only live runs test instructions.
+Move fixed work into `scripts/` (see the fromargs guidance in `SKILL.md`) and test only that executable code offline.
 
-An eval, journey, or draft case may hold `"proof": {"pass": "evals/proofs/case/pass", "fail": "evals/proofs/case/fail"}`.
-The `proof` object accepts only `pass` and `fail` keys.
-Each value must be a canonical target-relative directory path below `evals/`.
-Do not use absolute paths, hidden components, `..`, backslashes, empty components, or trailing slashes.
-An absent `proof` object or `{}` leaves both sides missing.
-`null`, unknown keys, and invalid paths are errors in strict author checks and `validate`.
-Normal run loading does not reject a case for malformed proof metadata.
-Both static checks inspect metadata only. They do not read proof trees or run graders.
-
-Each referenced directory may hold only an `output/` tree with UTF-8 text files.
-An empty `output/` tree is valid. Proof checks and run grading both give the grader an empty `output/` directory when no output files remain.
+During a run, a command grader gets an empty `output/` directory when the final snapshot has no files.
 A task result that omits `output_files` is still an error for a command grader.
-A journey proof must also hold `trace/events.jsonl`; an empty trace is valid.
-An ordinary proof must not hold a `trace/` tree.
-No other fixture-root entry is valid.
-Proof paths must have plain directories and regular files, with no symbolic links or hidden components.
-One proof tree may hold at most 200 files and 4 MiB of text.
-The validator stages the case's actual `files` before it adds proof output.
-Proof output cannot replace a case input; only a journey proof may replace a case trace.
-The validator does not stage expected answers or rubrics.
-
-`validate` warns for each missing side of a selected case.
-It checks each supplied side with that case's selected grader command, including resolved gate files.
-A pass proof must score exactly 1, and a fail proof must score exactly 0.
-The command must exit 0 and print a JSON object with a finite numeric `score` from 0 to 1.
-A failed command cannot certify a fail proof.
-A selected case without an executable grader reports an unsupported-proof error.
-Malformed metadata is checked on every loaded case, including unselected cases.
-Proof files and commands are checked only for selected cases.
-Findings name the author file, exact JSON Pointer, case id, kind, side, and reference when available.
-
-Proof checks make no model call and no judge verdict.
-They use a private temporary workspace, a clean environment, a private `HOME`, and `LC_ALL=C.UTF-8`.
-They use the caller's `PATH` for executable lookup and for the child process.
-A missing caller `PATH` uses the standard system path.
-An empty or relative path component resolves in the staged workspace.
-Explicit executable paths stay explicit, and argv tokens stay separate.
-The process has a 20-second timeout and a 64 KiB stdout limit.
-Each file it writes is limited to 64 MiB or the inherited hard file-size limit, whichever is lower.
-The validator removes the process group and temporary workspace after every outcome.
-These controls do not isolate the process from host files or the network.
-Run proof only for trusted targets.
-
-Proof does not change approval hashes, frozen cases, candidate inputs, or contract identity.
-A report describes the proof files checked at that time; edit proof, then run `validate` again.
 
 ## The files the runner writes
 
@@ -273,8 +229,6 @@ A draft case has the same fields as a journey case, with these differences.
 The `kind` may also be `trigger`, `near-miss`, or `task`.
 A `trigger` or `near-miss` case needs neither `brief` nor `expected`.
 A `task` case needs `files` and `expected` but no `brief`.
-The optional `proof` field follows the same case-local format in a draft.
-The runner does not copy seed proof references into the draft automatically.
 
 The seed, the draft, and `RUN/cases.json` keep each fixture text once.
 The seed and `RUN/cases.json` are objects with a `fixtures` map (path to text) and a `cases` list.

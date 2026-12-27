@@ -11,7 +11,7 @@ from _reproduction_runs import Approver, Drafter, Maker, measure, seed_zero, spl
 from skillz_experiments._cases import mapping
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import DEVELOPMENT, read, write
-from test_case_proof_cli import proof_target
+from test_command_cases import command_target
 from test_development_check import check_draft
 from test_sibling_companions import sibling_target
 
@@ -39,7 +39,7 @@ def test_development_history_has_exactly_the_original_pairs_and_flags_one_change
     assert set(mapping(report["cases"])) == set(visible)
     for name, entry in mapping(report["cases"]).items():
         assert mapping(entry)["baseline"] == {"split": visible[name], "status": "recorded", "previous_scores": [0, 0]}
-    assert "no selected" in str(check_draft(target, draft, *args, "--case", hidden, "--check-proofs", code=1)["error"])
+    assert "no selected" in str(check_draft(target, draft, *args, "--case", hidden, code=1)["error"])
     changed = next(iter(splits(out, "train")))
     next(case for case in cases if case["id"] == changed)["request"] = "An edited request."
     write(draft, cases)
@@ -65,7 +65,7 @@ def test_development_history_has_exactly_the_original_pairs_and_flags_one_change
 @pytest.mark.parametrize("broken", [{"split": "holdout", "scores": [1, 1]}, {"split": "train", "scores": [1]},
                                     {"split": "train", "scores": [True, 0]}])
 def test_invalid_history_fails_before_probes(tmp_path: Path, broken: dict[str, object]) -> None:
-    target, draft = proof_target(tmp_path)
+    target, draft = command_target(tmp_path)
     write(tmp_path / DEVELOPMENT, {"version": 1, "cases": {"a-1": broken}})
-    report = check_draft(target, draft, "--baseline", str(tmp_path), "--check-proofs", code=1)
-    assert "scores" in str(report["error"]) and "case-proof" not in str(report)
+    report = check_draft(target, draft, "--baseline", str(tmp_path), code=1)
+    assert "scores" in str(report["error"])
