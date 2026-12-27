@@ -76,6 +76,7 @@ Wedge each CLI from its own directory, as `<skill>/<cli>/wedge.toml`; the wedge 
 A CLI that runs an external binary through a subprocess can still be wedged.
 Read the wedge packaging reference before you create a manifest or run the builder.
 Then generate the launcher and lock, and verify the installed path.
+When the repository has no uv project, follow “Start from a skill with no project” in that reference.
 
 If packaging is unsupported or the user declines it, ship the CLI unpackaged.
 “Do not bundle” rules out both wedge modes, not just the `wedge bundle` command.

@@ -88,6 +88,79 @@ Use `groups` when the CLI dependencies sit in a uv dependency group other than `
 Shared defaults for many skills may sit in a `wedge.toml` in their parent directory.
 A parent directory that holds a `SKILL.md` is a skill, so it gives no shared defaults.
 
+### Start from a skill with no project
+
+Use these steps when the repository has no `pyproject.toml`. No Skillz command runs them for you.
+`fromargs.pyz init` writes one script. It creates no project, manifest, or archive.
+The steps add `pyproject.toml` and `uv.lock` at the repository root, so get approval for both files first.
+
+Set `SKILLZ` to the directory of the loaded `/skillz` `SKILL.md`, and `SKILL_DIR` to the absolute target skill directory.
+Run the commands from the root of the target Git repository. This example puts the skill at `skills/NAME`.
+
+1. Write the starter script, then replace its line counter with the real function.
+
+   ```bash
+   python3 -I "$SKILLZ/scripts/fromargs.pyz" init "$SKILL_DIR/line_counts.py" --limit 20
+   ```
+
+2. Create the project and lock fromargs. This step needs the network.
+
+   ```bash
+   uv init --bare --no-workspace --name my-skills
+   uv add 'fromargs>=0.2,<0.3'
+   ```
+
+3. Write `$SKILL_DIR/wedge.toml`. Set `repo` to the real repository.
+
+   ```toml
+   name = "line-counts"
+   entry = "line_counts:main"
+   source = "line_counts.py"
+   project = "../.."
+   repo = "OWNER/NAME"
+   ```
+
+4. Build the archive and check it. Direct mode needs no release. The archive is about 10 MB.
+
+   ```bash
+   python3 "$SKILLZ/scripts/wedge.pyz" bundle "$SKILL_DIR"
+   python3 "$SKILLZ/scripts/wedge.pyz" bundle --check "$SKILL_DIR"
+   ```
+
+5. Name `scripts/line-counts.pyz` in the target `SKILL.md`. An `autoimprove` run edits only the helpers that the contract or `SKILL.md` names.
+6. Commit `pyproject.toml`, `uv.lock`, `wedge.toml`, the script, and the archive.
+7. Confirm that `audit-facts` lists the target as `editable`.
+
+   ```bash
+   python3 "$SKILLZ/scripts/skillz-experiment.pyz" audit-facts "$SKILL_DIR"
+   ```
+
+The helper now runs with `python3 -I scripts/line-counts.pyz FILE`. It needs no `uv` and no network.
+An `autoimprove` run with `--edit prose+cli` can now edit this helper, but it cannot add a second one.
+
+#### Let a run add a new helper
+
+A run adds a helper only when `include` names a fromargs source tree. A locked fromargs dependency does not count.
+This limit also applies when fromargs comes from a dependency group.
+
+1. Copy the installed `fromargs` package directory to `vendor/fromargs`, without `__pycache__`.
+2. Replace the locked fromargs with its own dependency.
+   With both, the build stops with `build source 'fromargs' shadows installed 'fromargs'`.
+
+   ```bash
+   uv remove fromargs
+   uv add 'cyclopts>=5.3.1,<6'
+   ```
+
+3. Add `include = ["../../vendor/fromargs"]` to `wedge.toml`, then build again.
+4. Confirm that `preview.offload.new_cli` is `true`.
+
+   ```bash
+   python3 "$SKILLZ/scripts/skillz-experiment.pyz" plan --target "$SKILL_DIR" --edit prose+cli
+   ```
+
+The run can then also edit the vendored fromargs files. Check the exported patch for changes under `vendor/fromargs`.
+
 ### Several CLIs in one skill
 
 Wedge reads one `wedge.toml` per directory, so each extra CLI gets its own directory below the skill.

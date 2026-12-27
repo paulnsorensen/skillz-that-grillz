@@ -829,6 +829,7 @@ The runner offers `@new-cli` only when all of these conditions hold:
 - Each first-party file of the fromargs include is at most 16 MiB.
 
 When one condition fails, the run has no `@new-cli` component.
+To meet the conditions by hand, follow “Let a run add a new helper” in the wedge packaging reference.
 When the run offers `@new-cli`, the reflection prompt says that it fits a rule that code applies the same way to every input.
 The prompt says to try `@new-cli` early, and not to wait until a prose fix fails. A CLI can also cut the task tokens of each case.
 For editable wedge sources and `@new-cli`, the prompt gives the fromargs API: `App`, `@app.default` and `main = app.main`.
