@@ -94,10 +94,10 @@ def git_form_findings(cases: Sequence[DraftCase]) -> list[dict[str, object]]:
     """Return one warning for each case and Git form that fails under the Claude Code sandbox."""
     findings: list[dict[str, object]] = []
     for case in cases:
-        file, pointer = case.proof_origin or ("", "")
+        file, pointer = case.origin or ("", "")
         for code, sources in _forms(case).items():
             message, fix = _WARNINGS[code]
-            findings.append({"code": code, "severity": "warning", "file": file, "pointer": pointer.removesuffix("/proof"),
+            findings.append({"code": code, "severity": "warning", "file": file, "pointer": pointer,
                              "message": f"case {case.identifier}: {', '.join(sources)} {message}", "fix": fix,
                              "data": {"case_id": case.identifier, "sources": sources}})
     return findings

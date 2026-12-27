@@ -33,27 +33,13 @@ def conformance(levels: Collection[int], decisions: Mapping[str, object]) -> str
     return "unknown" if decisions.get("unknown") else "pass"
 
 
-def proof_problem(value: object) -> tuple[str, str] | None:
-    """Return the first invalid proof field and reason without accessing a fixture."""
-    if not isinstance(value, dict) or not all(isinstance(key, str) for key in cast(dict[object, object], value)):
-        return "", "proof must be an object with pass and fail references"
-    proof = cast(dict[str, object], value)
-    for key in proof:
-        if key not in ("pass", "fail"):
-            return f"/{key.replace('~', '~0').replace('/', '~1')}", "unknown proof field"
-    for side in ("pass", "fail"):
-        if side not in proof:
-            continue
-        path = proof[side]
-        if not isinstance(path, str):
-            return f"/{side}", "proof reference must be a path below evals/"
-        try:
-            _ = relative(path)
-        except ValueError:
-            return f"/{side}", "proof reference must be a plain path below evals/"
-        if not path.startswith("evals/") or path == "evals/":
-            return f"/{side}", "proof reference must be a path below evals/"
-    return None
+def warn_legacy_proof(rows: object, file: str, findings: list[dict[str, object]] | None) -> None:
+    """Report retired metadata once per input file, without interpreting any reference."""
+    if findings is not None and isinstance(rows, list) and any(
+            isinstance(row, dict) and "proof" in row for row in cast(list[object], rows)):
+        findings.append({"code": "ignored-proof", "severity": "warning", "file": file, "pointer": "",
+                         "message": "Skillz ignores the retired proof field.",
+                         "fix": "remove proof from the cases in this file"})
 
 
 def fixture_problem(path: str) -> bool:
@@ -104,21 +90,19 @@ def _external_path(path: Path) -> Path | None:
     if path.is_absolute():
         return path
     if Path(os.path.normpath(path)).parts[:1] == ("..",):
-        raise ValueError("relative grader path leaves the proof directory")
+        raise ValueError("relative grader path leaves the workspace")
     return None
 
 
-def command_executable(word: str, path: str, workspace: Path | None = None) -> Path | None:
-    """Resolve like a proof command, without consulting the caller's working directory."""
+def _command_executable(word: str, path: str) -> Path | None:
+    """Resolve an external grader without consulting the caller's working directory."""
     if "/" in word:
-        return _external_path(Path(word)) if workspace is None else workspace / word
+        return _external_path(Path(word))
     for part in path.split(os.pathsep):
         base = Path(part)
         if not base.is_absolute():
-            if workspace is None:
-                _ = _external_path(base)
-                continue
-            base = workspace / base
+            _ = _external_path(base)
+            continue
         candidate = base / word
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate
@@ -153,14 +137,14 @@ def _grader_file(path: Path) -> str:
 
 
 def grader_fingerprint(commands: Mapping[str, tuple[str, ...]]) -> str | None:
-    """Bind only external files that a proof invocation names as executable or script."""
+    """Bind only external files that a grader command names as executable or script."""
     if not commands:
         return None
     path = os.environ.get("PATH", os.defpath)
     inputs: dict[str, tuple[str, ...]] = {}
     for kind, argv in commands.items():
         try:
-            executable = command_executable(argv[0], path)
+            executable = _command_executable(argv[0], path)
             if executable is not None and not os.access(executable, os.X_OK):
                 raise ValueError("grader executable cannot execute")
             script = _script_argument(executable or Path(argv[0]), argv[1:])
@@ -172,7 +156,7 @@ def grader_fingerprint(commands: Mapping[str, tuple[str, ...]]) -> str | None:
 
 
 def development_key(case: Case) -> str:
-    """Match a draft to the scored inputs, not to proof references or shared fixture names."""
+    """Match a draft to the scored inputs, not to shared fixture names."""
     return approval_digest({
         "id": case.identifier, "family": case.family, "split": case.split, "kind": case.kind,
         "source": case.provenance,

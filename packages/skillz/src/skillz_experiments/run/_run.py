@@ -37,7 +37,7 @@ from skillz_experiments.run._continuation import Objective, approve_search, chec
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
 from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
-from skillz_experiments.run._multi_pass import Review, objective_for, reviewed_inputs
+from skillz_experiments.run._multi_pass import objective_for, reviewed_inputs
 from skillz_experiments.run._plan import plan_estimate, preflight_calls, scored_kinds
 from skillz_experiments.run._sizing import baseline_plan, budget_data, raised_cap
 from skillz_experiments.run._resume import (
@@ -62,7 +62,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
              statistics_given: Mapping[str, float] | None = None, judge_model: str | None,
              repeats_given: bool = True, history: bool = True, requested_kinds: Sequence[str] = (),
              val_policy: str = "full", objective: str | None = None, search: bool = False,
-             nominate_on: str | None = None, review: Review | None = None) -> tuple[Statistics, Objective, Configuration | None]:
+             nominate_on: str | None = None, review: str | None = None) -> tuple[Statistics, Objective, Configuration | None]:
     """Check the plan and both approvals, then write the prepared record without model calls."""
     draft = out / DRAFT_NAME
     if not draft.is_file():
@@ -121,7 +121,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         chosen.check_read_roots(out)
     scored = [case for case in cases if case.scored]
     check_objective_cases(picked, scored, nominate_on, val_policy)
-    reviewed = reviewed_inputs(review, target, contract, cases)
+    reviewed = reviewed_inputs(review, contract, cases)
     if reviewed:
         scored = [case for case in scored if case.split != "holdout"]
     sizing = options if configuration is None else configuration.sizing_options()
@@ -276,7 +276,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
         val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
-        review: Review | None = None) -> dict[str, object]:
+        review: str | None = None) -> dict[str, object]:
     """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters."""
     requested, given = _check_arguments(
         adapter, configuration, factory, edit, repeats,

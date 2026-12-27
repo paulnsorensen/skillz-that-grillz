@@ -166,7 +166,7 @@ When the run directory already holds a run, the same command resumes it. A resum
 A value that you pass on a resume must match the first run. The target skill directory must also match.
 
 `plan --multi-pass` checks the draft offline and gives separate estimates for development and search.
-A successful review gives `preview.review_hash`. If a command grader changes during proof checks, the plan reports a `review-changed` finding in its JSON on stdout.
+A successful review gives `preview.review_hash`. If the runner cannot verify a command grader, the plan reports a `review-changed` finding in its JSON on stdout.
 It gives no review hash. Resolve the change and repeat the plan before asking for approval.
 On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
 It writes `RUN/development.json` for `/skillz test`. On a resume, any review hash you pass must match the recorded hash.
@@ -219,7 +219,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `codex-version-unsupported` | The Codex CLI is older than 0.154.0, or its `--version` output is unparsable. No model call ran. | Install Codex 0.154.0 or newer, then run again. |
 | `environment-differs` | A resume runs on a different Codex version, or the runtime environment differs from the frozen record. The message names the changed key. No model call ran. | Restore the recorded version or start a new run. |
 | `usage` | `--harness-config`, `--harness`, and `--command` conflict. The message names the conflict. | Fix the options, then run again. |
-| `review-changed` | On `run`, a grader could not be verified, or the inputs no longer match the reviewed plan. | Repeat `plan --multi-pass` and review the controls again. If a grader differs from the one recorded on an existing run, start a new reviewed run directory. |
+| `review-changed` | On `run`, a grader could not be verified, or the inputs no longer match the reviewed plan. | Repeat `plan --multi-pass` and review the plan again. If a grader differs from the one recorded on an existing run, start a new reviewed run directory. |
 | `development-unresolved` | A reviewed baseline has a started attempt with no recorded result. | Check provider charges before approving a new run. The runner does not retry these attempts automatically. |
 | `budget-cap-exceeded` | On a run without a journey case, `--approve-budget` is above 1000 calls. | Approve 1000 calls or fewer, or lower `--repeats` or the holdout size. Then run again with `--approve-budget CALLS`. |
 | `candidate-name-taken` | The candidate skill name matches a Claude Code command or another loaded skill. A contract companion name can also match one. The init event then cannot show that the candidate loaded. No model call ran. | Rename the skill or the companion, then start a new run directory. |
@@ -307,14 +307,14 @@ Do this even when the target ships cases. Do not wait for `cases-too-easy`.
    For each request, name a plausible wrong answer and the check that rejects it. Drop a trick question or a check that rejects another valid solution.
 3. Now read the `facts` from `cases-missing` and the skill files they list. Check the draft against the user's goal.
    Retain seed and regression cases. Put both variants and any near-copies in the same `family` so they stay in one split.
-   Do not send holdout cases, proofs, scores or reasons to the optimizer.
+   Do not send holdout cases, scores or reasons to the optimizer.
 4. For a result that code can check, test the resulting files or run the delivered command in the task sandbox.
-   Use trusted passing and failing examples to check the grader offline (see **Case proof** in the eval formats reference).
-   A plain `validate` checks the proof of every case that a default run evaluates, journey cases included. `--kind` limits the check to the named kinds.
+   Test only the skill's executable code in `scripts/` offline. Move fixed work there (see the fromargs guidance in `SKILL.md`).
+   Only a live run tests instructions. Do not write fake transcripts.
    Leave judgments such as the explanation of a trade-off to the judge.
 
-Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
-Show the pair to the user with the case approval question.
+Show the user the two requests that differ by one constraint. Explain what should change and how to check it.
+Ask for case approval.
 The agent drafts only. Wait for the user to approve the cases and budget before scoring.
 Write `RUN/cases.draft.json`. It holds a nonempty list of cases, or an object with a `fixtures` map and a nonempty `cases` list.
 Give each judged case its criteria. Follow the criteria drafting reference that `SKILL.md` lists.
@@ -449,14 +449,9 @@ One list therefore works on both traces for `Bash`, `Edit`, and text receipts. O
 A Codex command can arrive wrapped in a shell, such as `/bin/zsh -lc 'git push'`. Do not anchor an `input` pattern with `^`.
 With no receipts and no terminal, the gate only checks `no-trace` and `no-agent-turn`.
 
-Gate fixtures: put a passing and a failing run in `evals/gates/<gate>.fixtures/pass/` and `fail/`. Each holds `trace/events.jsonl` (Claude or Codex encoding) and an `output/` tree. Other files of a side go to the workspace root, where a run puts the case files. `validate` runs the gate as `python3 -I` in a temporary directory, with a 20 s timeout, and reports these findings:
-
-- `gate-unpassable` (error): the gate does not score 1 on `pass`.
-- `gate-permissive` (error): the gate scores above 0 on `fail`.
-- `gate-fixture-timeout` (error): the gate outlives the timeout.
-- `gate-fixture-unsafe` (error): a fixture holds a symbolic link, a file that is not a regular file, or too many files.
-- `gate-null-trace` (warning): a journey gate with `must` items scores a null trace above 0.
-- `gate-fixture-missing` (warning): the gate has no fixture for a side.
+Inspect the gate before running `validate`. For a journey with `must` items, it runs the file gate once on a built-in trace with one empty agent turn.
+It uses `python3 -I` in a temporary directory, not a sandbox. The gate can access host files and the network.
+A positive score gives a `gate-null-trace` warning. Exceeding 20 seconds gives a `gate-null-trace-timeout` error.
 
 Write each journey case with these fields:
 
