@@ -145,6 +145,7 @@ def test_an_unreadable_catalog_stops_an_effort_and_leaves_a_plain_role_alone(fak
     assert _calls(fake).count(["debug", "models"]) == 1  # Without an effort, the preflight reads no catalog.
 
 
+@pytest.mark.usefixtures("host_login")
 @pytest.mark.ac("codex-effort:AC-3")
 def test_a_codex_role_is_checked_before_a_claude_role_makes_its_live_preflight_call(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
