@@ -37,7 +37,7 @@ def _kit() -> ModuleType:
 @pytest.mark.ac("gh-369:AC-6")
 def test_the_shipped_contract_has_a_journey_kind_that_runs_the_one_gate_copy() -> None:
     rules = load_contract(SKILL)
-    assert sorted(rules.kinds) == ["inspection", "journey", "task"]
+    assert sorted(rules.kinds) == ["improve-journey", "inspection", "journey", "task"]
     journey = rules.grader("journey")
     assert journey.argv == ("python3", "-I", "-c", (SKILL / "evals/gates/journey.py").read_text(encoding="utf-8"))
     assert journey.rubric == getattr(_kit(), "RUBRIC")
@@ -47,8 +47,10 @@ def test_the_shipped_contract_has_a_journey_kind_that_runs_the_one_gate_copy() -
 @pytest.mark.ac("gh-369:AC-6")
 @pytest.mark.ac("gh-756:AC-20")
 def test_the_checked_in_journeys_equal_the_generator_output() -> None:
-    generated = cast(list[dict[str, object]], getattr(_kit(), "cases")())
-    expected = json.dumps(generated, indent=2) + "\n"
+    kit = _kit()
+    generated = cast(list[dict[str, object]], getattr(kit, "cases")())
+    improve = cast(dict[str, object], getattr(kit, "improve_case")())
+    expected = json.dumps([*generated, improve], indent=2) + "\n"
     assert (SKILL / "evals/journeys.json").read_text(encoding="utf-8") == expected
     assert len(generated) == 21 and len({case["family"] for case in generated}) == 7
 
@@ -87,14 +89,15 @@ def test_a_journey_only_run_on_the_staged_skill_scores_the_journeys_and_stops_fo
     data = _first_stop(target, tmp_path, capsys, "--kind", "journey")
     seeded = cast(list[dict[str, object]], seed_cases(target))
     assert _marks(data, "journey") == ["scored"] * 21
-    others = [case for case in seeded if case["kind"] != "journey"]
-    assert others and _marks(data, "task") == ["not scored"] * len(others)
+    tasks = [case for case in seeded if case["kind"] == "task"]
+    assert tasks and _marks(data, "task") == ["not scored"] * len(tasks)
+    assert _marks(data, "improve-journey") == ["not scored"]
 
 
 def test_a_default_run_on_the_staged_skill_scores_the_journeys_with_the_tasks(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data = _first_stop(_staged(tmp_path), tmp_path, capsys)
-    assert _marks(data, "journey") == ["scored"] * 21
+    assert _marks(data, "journey") == ["scored"] * 21 and _marks(data, "improve-journey") == ["scored"]
     assert "scored" in _marks(data, "task") and "not scored" not in _marks(data, "task")
 
 

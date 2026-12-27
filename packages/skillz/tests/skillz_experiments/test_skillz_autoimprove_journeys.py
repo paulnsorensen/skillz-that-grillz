@@ -146,7 +146,7 @@ def test_a_task_only_plan_keeps_the_fixed_search_factor_above_the_candidate_floo
 
 
 @pytest.mark.ac("kit-harder-journeys:AC-13")
-def test_stage_copies_the_skill_with_the_kit_contract_the_one_gate_and_the_shipped_journeys(tmp_path: Path) -> None:
+def test_stage_copies_the_skill_with_the_kit_contract_the_one_gate_and_the_autoimprove_journeys(tmp_path: Path) -> None:
     env = {**os.environ, "TMPDIR": str(tmp_path)}
     done = subprocess.run([sys.executable, str(KIT / "journeys.py"), "stage", "--approve-contract"], env=env, capture_output=True,
                           text=True, timeout=30, check=True)
@@ -154,8 +154,10 @@ def test_stage_copies_the_skill_with_the_kit_contract_the_one_gate_and_the_shipp
     assert target.is_relative_to(tmp_path)
     assert not (target / "wedge.toml").exists()
     shipped = KIT.parents[3] / "skills" / "skillz" / "evals"
-    for name in ("journeys.json", "gates/journey.py"):
-        assert (target / "evals" / name).read_bytes() == (shipped / name).read_bytes(), name
+    assert (target / "evals/gates/journey.py").read_bytes() == (shipped / "gates/journey.py").read_bytes()
+    staged, journeys = (cast(list[dict[str, object]], json.loads((evals / "journeys.json").read_text()))
+                        for evals in (target / "evals", shipped))
+    assert staged == [case for case in journeys if case["kind"] == "journey"]
     assert sorted(path.relative_to(target / "evals").as_posix() for path in (target / "evals").rglob("*")
                   if path.is_file()) == ["autoimprove.json", "gates/journey.py", "journeys.json"]
     rules = load_contract(target)

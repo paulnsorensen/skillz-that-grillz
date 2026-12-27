@@ -37,6 +37,9 @@ The judge gives each criterion in `expected.criteria` a level from 1 to 4, and c
 ## Shipped journeys
 
 `skills/skillz/evals/journeys.json` holds the 21 cases, and `skills/skillz/evals/autoimprove.json` has a `journey` kind for them.
+The same file holds one `/skillz improve` case, `evals-before-skill-todo-sort`. No live run has used it yet.
+The agent must write the covering journey before it changes the toy `SKILL.md`, then leave the evals unchanged.
+This case has its own `improve-journey` kind and gate, because the autoimprove gate rejects an edited toy.
 Regenerate the file after a change to `journeys.py`:
 
 ```sh
@@ -45,7 +48,8 @@ python3 journeys.py write-skill
 
 A test fails when the checked-in file differs from the generator output.
 A default `run` on `skills/skillz` evaluates these journeys beside the tasks, so its estimate grows.
-Pass `--kind task` for a task-only run and `--kind journey` for a journey-only run.
+Pass `--kind task` for a task-only run and `--kind journey` for the autoimprove journeys.
+The improve case is too small for a run of its own: `--kind improve-journey` stops with `cases-too-few`. A default run scores it.
 The shipped contract edits `SKILL.md` and four references, which exclude `references/experiments.md`. The kit run uses the kit contract below.
 
 ## Run
@@ -57,7 +61,7 @@ python3 journeys.py write DIR                 # draft contract and cases.draft.j
 ```
 
 `stage` copies `skills/skillz` to a private directory without its shipped `evals/` and without `wedge.toml`.
-It then writes the kit contract (journey kind only, editable `SKILL.md` and `references/experiments.md`) and copies the one gate and the shipped `journeys.json` into the target `evals/`.
+It then writes the kit contract (journey kind only, editable `SKILL.md` and `references/experiments.md`), the one gate, and the 21 cases into the target `evals/`.
 The shipped `skills/skillz/evals/autoimprove.json` stays unchanged.
 It prints the `run` command. Set the models. The first call stops with `cases-missing`.
 Copy the `cases.seed.json` that it names to `cases.draft.json`, then follow the coded stops.
