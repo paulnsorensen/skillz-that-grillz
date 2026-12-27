@@ -45,7 +45,7 @@ def check_reservations(record: dict[str, object]) -> None:
 
 def check_development(record: dict[str, object], contract: Contract, cases: Sequence[Case],
                       objective: str, saving: float | None) -> None:
-    """Use only the two original slots of each development case, never report.json or a regrade."""
+    """Use only the two original slots of each development case, never report.json."""
     visible = [case for case in cases if case.split != "holdout"]
     scored = _scored(record_outcomes(record), text_field(record, "seed_hash"))
     try:

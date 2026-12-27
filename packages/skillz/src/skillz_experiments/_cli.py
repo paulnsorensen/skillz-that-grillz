@@ -26,7 +26,7 @@ Metric = Literal[
     "power_effect_10", "power_effect_20", "power_effect_30",
     "cheaper_loss_5_margin_0", "cheaper_loss_5_margin_2", "cheaper_loss_5_margin_5", "cheaper_loss_0_margin_5",
     "cheaper_loss_0_margin_5_fixed_1"]
-REMOVED_COMMANDS = frozenset({"dataset", "baseline", "search", "evaluate"})
+REMOVED_COMMANDS = frozenset({"dataset", "baseline", "search", "evaluate", "test"})
 
 
 class _Reported(BaseException):
@@ -193,15 +193,6 @@ def _checked(report: dict[str, object]) -> dict[str, object]:
         raise _Reported
     return report
 
-@app.command(name="test")
-def test_command(*, target: Path, draft: Path, case: str | None = None, baseline: Path | None = None,
-                 kind: list[str] | None = None, regrade: Path | None = None) -> dict[str, object]:
-    """Inspect a draft case offline. Using saved observations requires an approved contract."""
-    from skillz_experiments._validate import assess
-    with _coded():
-        return _checked(assess(target, draft, case, kind or (), baseline, regrade))
-
-
 @app.command(name="validate")
 def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                      kind: list[str] | None = None, edit: Edit | None = None) -> dict[str, object]:
@@ -302,8 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if arguments and arguments[0] in REMOVED_COMMANDS:
             with _coded():
-                raise CodedError("command-removed", f"`{arguments[0]}` is removed; use `run` for the whole flow, "
-                                 + "then `export` to write the patch")
+                raise CodedError("command-removed", f"`{arguments[0]}` is removed; use `validate` to check the files, "
+                                 + "`run` for the whole flow, then `export` to write the patch")
         return app.run(argv)
     except _Reported:
         return 1
