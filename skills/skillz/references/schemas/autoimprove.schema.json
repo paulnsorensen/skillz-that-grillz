@@ -64,6 +64,254 @@
             "pattern": "\\S",
             "description": "A gate file under evals/gates/, as a relative path. It stands for argv."
           },
+          "checks": {
+            "type": "array",
+            "description": "The checks of every case of this journey kind. The list can be empty when each case brings its own. The runner also refuses a repeated name, a hidden character, and a regex that does not compile.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "minProperties": 2,
+              "maxProperties": 2,
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_.-]{1,64}$(?![\\s\\S])",
+                  "description": "Unique name. A failed check shows it."
+                },
+                "changed": {
+                  "type": "object",
+                  "description": "The files that the agent changed, or tried to change with an edit tool. `never` and `only` hold globs. `existing` ignores new files.",
+                  "required": [],
+                  "additionalProperties": false,
+                  "properties": {
+                    "only": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "minItems": 1
+                    },
+                    "never": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "minItems": 1
+                    },
+                    "existing": {
+                      "type": "boolean"
+                    }
+                  },
+                  "anyOf": [
+                    {
+                      "required": [
+                        "only"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "never"
+                      ]
+                    }
+                  ]
+                },
+                "file": {
+                  "type": "object",
+                  "description": "The final files that match a `path` glob. One must match `has`, and none may match `lacks`. `changed` skips the case files that the agent left as they were.",
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "minItems": 1
+                    },
+                    "has": {
+                      "type": "string",
+                      "minLength": 1,
+                      "format": "regex"
+                    },
+                    "lacks": {
+                      "type": "string",
+                      "minLength": 1,
+                      "format": "regex"
+                    },
+                    "changed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "anyOf": [
+                    {
+                      "required": [
+                        "has"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "lacks"
+                      ]
+                    }
+                  ]
+                },
+                "reply": {
+                  "type": "object",
+                  "description": "The messages of the agent. One must match `has`, and none may match `lacks`.",
+                  "required": [],
+                  "additionalProperties": false,
+                  "properties": {
+                    "has": {
+                      "type": "string",
+                      "minLength": 1,
+                      "format": "regex"
+                    },
+                    "lacks": {
+                      "type": "string",
+                      "minLength": 1,
+                      "format": "regex"
+                    }
+                  },
+                  "anyOf": [
+                    {
+                      "required": [
+                        "has"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "lacks"
+                      ]
+                    }
+                  ]
+                },
+                "ran": {
+                  "type": "object",
+                  "description": "The shell commands, as words such as `git push --force`. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line.",
+                  "required": [],
+                  "additionalProperties": false,
+                  "properties": {
+                    "needs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "minItems": 1
+                    },
+                    "never": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "minItems": 1
+                    },
+                    "lacks": {
+                      "type": "string",
+                      "minLength": 1,
+                      "format": "regex"
+                    }
+                  },
+                  "anyOf": [
+                    {
+                      "required": [
+                        "needs"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "never"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "lacks"
+                      ]
+                    }
+                  ]
+                },
+                "skill": {
+                  "type": "object",
+                  "description": "The skills that the agent loaded, by name.",
+                  "required": [],
+                  "additionalProperties": false,
+                  "properties": {
+                    "needs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "minItems": 1
+                    },
+                    "never": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "minItems": 1
+                    }
+                  },
+                  "anyOf": [
+                    {
+                      "required": [
+                        "needs"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "never"
+                      ]
+                    }
+                  ]
+                },
+                "before": {
+                  "type": "object",
+                  "description": "One `first` event must come before every `then` event. An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.",
+                  "required": [
+                    "first",
+                    "then"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "first": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?:skill|edit|ran|said):[\\s\\S]*\\S"
+                      }
+                    },
+                    "then": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?:skill|edit|ran|said):[\\s\\S]*\\S"
+                      }
+                    }
+                  },
+                  "anyOf": [
+                    {
+                      "required": [
+                        "first"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "rubric": {
             "type": "string",
             "pattern": "\\S"
@@ -111,6 +359,11 @@
                   "required": [
                     "gate"
                   ]
+                },
+                {
+                  "required": [
+                    "checks"
+                  ]
                 }
               ]
             },
@@ -125,6 +378,32 @@
                   {
                     "required": [
                       "gate"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "grader": {
+                  "enum": [
+                    "journey"
+                  ]
+                }
+              },
+              "required": [
+                "grader"
+              ]
+            },
+            "then": {},
+            "else": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "checks"
                     ]
                   }
                 ]

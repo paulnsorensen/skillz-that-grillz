@@ -54,7 +54,7 @@ Keep the run directory private. Judge input can include the user conversation, c
 Do not upload it or include it in an issue.
 
 Each recorded journey has two slots in `baseline.observations`. A null slot is not replayable.
-Only a complete text judgment with a passing command and a recorded environment qualifies.
+Only a complete text judgment with a passing command, no `null` check, and a recorded environment qualifies.
 The private observation binds the original grade and trial times to the case, run, system and environment.
 It contains the exact judge input when that fits the size and redaction checks (`judge-input`).
 Otherwise it can keep numeric grades without the prompt (`grades-only`). Neither mode asks a model to judge again.
