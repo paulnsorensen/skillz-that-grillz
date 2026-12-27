@@ -14,7 +14,8 @@ The run steps are in the `autoimprove` workflow that `SKILL.md` names.
 | `evals/gates/*.py` | none | The contract names a gate file in a kind `gate` field. |
 
 The Python readers are the source of truth. A schema gives your editor completion and a first check.
-A schema cannot express a duplicate id or check name, a family count, a missing file, a check pattern that does not compile, or a hidden character. Run `validate` for those rules.
+A schema cannot express a duplicate id or check name, a family count, or a missing file.
+It also accepts a check with a hidden character or a pattern that does not compile. Run `validate` for those rules.
 
 The schema files are generated from the Python constants. Do not edit them by hand.
 To print one, run `skillz-experiment.pyz schema evals`, `journeys`, `contract`, or `draft`.
