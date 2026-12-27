@@ -1,0 +1,109 @@
+"""Show a whole eval set on one page, and record one approval of it.
+
+`review` reads the eval files of a skill. `case_page` shows the draft cases of a run at its `cases-unapproved` stop.
+Each page names the hash that its approval takes, and code computes that hash from the same cases that the page shows.
+"""
+from __future__ import annotations
+
+import ast
+import json
+import os
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from pathlib import Path
+from typing import cast
+
+from skillz_experiments._cases import CodedError, mapping
+from skillz_experiments._contract import LOCATION, Contract, read_contract
+from skillz_experiments._intake import IntakeCase
+from skillz_experiments._records import approval_digest, read_text, write_bytes
+from skillz_experiments._seed import seed_cases
+from skillz_experiments.run._design import DESIGN, Design, load_design
+from skillz_experiments.run._export import is_inside
+from skillz_experiments.run._review_page import Page, State, families, render
+
+RUN_DESIGN = "cases.design.json"
+RUN_PAGE = "cases.review.html"
+GATE_LIMIT = 64 * 1024
+Case = Mapping[str, object]
+
+
+def _kinds(contract: Contract) -> dict[str, dict[str, object]]:
+    return {kind: mapping(entry) for kind, entry in mapping(contract.data()["kinds"]).items()}
+
+
+def _gates(target: Path) -> dict[str, tuple[str, str]]:
+    """Return the gate path and the gate docstring of each kind that names a gate file."""
+    if not os.path.lexists(target / LOCATION):
+        return {}
+    found: dict[str, tuple[str, str]] = {}
+    for kind, entry in mapping(mapping(read_contract(target)).get("kinds")).items():
+        gate = mapping(entry).get("gate")
+        if isinstance(gate, str):
+            text = ""
+            with suppress(SyntaxError):
+                text = ast.get_docstring(ast.parse(read_text(target, gate, GATE_LIMIT))) or ""
+            found[kind] = (gate, text)
+    return found
+
+
+def _set_hash(cases: Sequence[Case], contract: Contract, design: Design) -> str:
+    """Hash all that the page shows: the cases with their fixtures, how each kind is graded, and the design file."""
+    ordered = sorted(cases, key=lambda case: str(case["id"]))
+    return approval_digest({"cases": ordered, "kinds": _kinds(contract), "design": design.data()})
+
+
+def _write_page(path: Path, target: Path, contract: Contract, cases: Sequence[Case], design: Design, case_hash: str,
+                state: State) -> None:
+    page = Page(contract.skill, cases, _kinds(contract), _gates(target), design, case_hash, state)
+    _ = write_bytes(path, render(page).encode("utf-8"))
+
+
+def _record(target: Path, case_hash: str) -> None:
+    """Write the approved hash to the design file and keep its other fields."""
+    path = target / DESIGN
+    if path.parent.is_symlink():
+        raise CodedError("usage", f"{path.parent} is a symlink; review never writes through it")
+    raw = mapping(cast(object, json.loads(path.read_text(encoding="utf-8")))) if path.exists() else {"schema_version": 1}
+    _ = write_bytes(path, (json.dumps(raw | {"approved": case_hash}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+                    mode=0o644)
+
+
+def review(target: Path, contract: Contract, out: Path, approve_cases: str | None = None) -> dict[str, object]:
+    """Write the page of the checked-in eval set to `out`. With `approve_cases`, record that approval in `evals/design.json`.
+
+    A hash that does not match the current files records nothing. The new page is written first, so the user can read it.
+    """
+    if is_inside(out, target):
+        raise CodedError("usage", f"--out {out} is inside the skill; the page holds the answers of the cases, so write it elsewhere")
+    cases = seed_cases(target)
+    if not cases:
+        raise CodedError("evals-missing", f"{target} has no evals/evals.json and no evals/journeys.json; write the cases first")
+    design = load_design(target)
+    names = list(families(cases))
+    if unknown := sorted(set(design.wrong_answers) - set(names)):
+        raise CodedError("design-invalid", f"{DESIGN}: wrong_answers names no case family: {', '.join(unknown)}; "
+                         + f"the families are {', '.join(names)}")
+    found = _set_hash(cases, contract, design)
+    approved = design.approved if approve_cases is None else approve_cases
+    state: State = "new" if approved is None else "approved" if approved == found else "changed"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _write_page(out, target, contract, cases, design, found, state)
+    if approve_cases is not None:
+        if approve_cases != found:
+            raise CodedError("cases-unapproved", "the approved hash does not match the eval set; show the user the new page "
+                             + "and ask again", {"case_hash": found, "page": str(out)})
+        _record(target, found)
+    return {"page": str(out), "case_hash": found, "approval": state, "cases": len(cases), "families": len(names),
+            "no_wrong_answer": [name for name in names if name not in design.wrong_answers]}
+
+
+def case_page(out: Path, target: Path, contract: Contract, cases: Sequence[IntakeCase], case_hash: str) -> str:
+    """Write the page of a run's draft cases beside the draft. Return its path for the `cases-unapproved` stop.
+
+    The design comes from `RUN/cases.design.json`, or from the skill when the run has none.
+    """
+    design = load_design(out, RUN_DESIGN) if os.path.lexists(out / RUN_DESIGN) else load_design(target)
+    path = out / RUN_PAGE
+    _write_page(path, target, contract, [case.data() for case in cases], design, case_hash, "run")
+    return str(path)

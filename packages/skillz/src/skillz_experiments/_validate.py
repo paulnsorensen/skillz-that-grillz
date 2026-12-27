@@ -42,9 +42,11 @@ def _failure(error: Exception, file: str) -> Finding:
     return _finding("invalid", "error", file, str(error))
 
 
-def _inspect_contract(target: Path, document: object, findings: list[Finding]) -> Contract:
-    """Check a draft against the same schema without granting permission to run it."""
-    raw = mapping(expand_gates(document, target))
+def draft_contract(target: Path, findings: list[Finding]) -> Contract:
+    """Return the contract, also one with status draft, without granting permission to run it. A skill can have none."""
+    if not os.path.lexists(target / LOCATION):
+        return intake_contract(target)
+    raw = mapping(expand_gates(read_contract(target), target))
     if raw.get("status") == "draft":
         findings.append(_finding("contract-unapproved", "warning", LOCATION, "contract has status draft; approve it before a run",
                                  "set status to approved after review", "/status"))
@@ -57,8 +59,7 @@ def assess(target: Path, draft: Path, case: str | None, kinds: Sequence[str], ba
     """Only a named static case may use an unapproved contract."""
     static = case is not None and baseline is None and regrade is None
     findings: list[Finding] = []
-    contract = (_inspect_contract(target, read_contract(target), findings)
-                if static and os.path.lexists(target / LOCATION) else intake_contract(target))
+    contract = draft_contract(target, findings) if static else intake_contract(target)
     chosen = scored_kinds(contract, kinds, include_implicit_journeys=True)
 
     def fingerprint(edit: Edit) -> object:
@@ -139,7 +140,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
     document = None
     try:
         document = read_contract(target) if source == "skill" else None
-        contract = _inspect_contract(target, document, findings) if source == "skill" else intake_contract(target)
+        contract = draft_contract(target, findings)
         status = mapping(document)["status"] if document is not None else None
     except FAILURES as error:
         contract, status = None, "draft" if findings else None

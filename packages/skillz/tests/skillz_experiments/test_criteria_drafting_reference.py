@@ -16,9 +16,9 @@ STEP_MARKERS = (
     "Read the skill files",
     "Mine past sessions for friction",
     "Run an optional research pass",
-    "List the forks",
+    "Ask the forks one at a time",
     "Record deferred picks as agent-decided",
-    "Re-offer later forks",
+    "Ask later forks too",
     "Read the last run's `criteria_flags`",
     "Mark `must` only for dealbreakers",
 )
@@ -65,10 +65,11 @@ def test_ac12_step_is_present(marker: str) -> None:
 
 
 @pytest.mark.ac("judge-criteria-verdicts:AC-12")
-def test_ac12_fork_step_offers_a_fork_session() -> None:
+def test_ac12_fork_step_points_to_the_eval_design_reference() -> None:
     steps = re.split(r"^\d+\. ", _section(DRAFTING.read_text() + "\n## end\n", "Steps"), flags=re.M)
-    fork = next(step for step in steps if step.startswith("**List the forks"))
-    assert "Offer to explore the forks in a fork session." in fork
+    fork = next(step for step in steps if step.startswith("**Ask the forks one at a time"))
+    assert "Follow the eval design reference that `SKILL.md` lists." in fork
+    assert "fork list" not in fork
 
 
 @pytest.mark.ac("judge-criteria-verdicts:AC-12")

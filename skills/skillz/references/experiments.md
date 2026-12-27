@@ -40,10 +40,11 @@ Never ask about keys, tokens, or manifests. The question under `No contract` is 
 ## Questions
 
 Ask the user at most these three questions, in this order.
+The design choices of the cases come before them and do not count. Ask them as the eval design reference that `SKILL.md` lists says.
 
 1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
-2. Baseline approval: show the `question`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
-   Ask the user to approve those cases and those baseline calls together.
+2. Baseline approval: give the path of the review `page`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
+   Ask the user to approve the whole set and those baseline calls together.
 3. Search budget approval: ask only when the user requests a search. Show the search `estimate` from `budget-unapproved`.
    Show any `reflection_warning` or `reflection_time_warning`. Include `estimate.reflection.seconds` when present.
    Reflection calls run one at a time. Do not add that time to `estimate.seconds`, which already includes an allowance for reflection.
@@ -184,7 +185,7 @@ Map each coded stop to its next step:
 |---|---|---|
 | `host-not-ready` | `ok`, `harness`, `checks` (each with `check`, `status`, `detail`, and `fix` on a failure) | Show the user each failed check and its fix. Run again after the fix. No model call ran. |
 | `cases-missing` | `draft` (path), `facts` (skill name, description, files), `seed_file` (the path of `RUN/cases.seed.json`) and `seed_summary` (`cases`, `journeys` (the journey case count), and the case count of each kind and each family; a task case with no family is in no family count; both only when `evals/evals.json` or `evals/journeys.json` exists), `doctor` (the host checks) | Write the case draft. Start from the `seed_file` when it is present. Then run again. |
-| `cases-unapproved` | `question`, `case_hash`, `estimate`, `seed`, `statistics` | Show the case question and baseline estimate together. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
+| `cases-unapproved` | `question`, `page` (the path of `RUN/cases.review.html`), `case_hash`, `estimate`, `seed`, `statistics` | Give the user the page, the hash, and the baseline estimate together. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
 | `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | If only the case hash was approved, show the baseline estimate again and wait for budget approval. For search, ask for separate budget approval. Pass the approved `--approve-budget CALLS` on the next call. |
 | `cases-unscorable` | `next`, and `cases` (each case id, its split, its family, and the cause of the setup fault) | Report each case and its cause. Fix the setup (the gate, the activation, or the capture) in a new run directory. No search call ran. A resume of this run returns the same stop. |
 | `cases-too-easy` | `baseline` with `family_means`, `saturated_families`, `check_retries`, and both scores per case | Report the baseline. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then ask for combined case and baseline budget approval. No search call ran. A resume of this run returns the same stop. |
@@ -314,7 +315,8 @@ Do this even when the target ships cases. Do not wait for `cases-too-easy`.
    Leave judgments such as the explanation of a trade-off to the judge.
 
 Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
-Show the pair to the user with the case approval question.
+Name the pair to the user with the case approval question. The review page shows it in full.
+Write the design choices and one plausible wrong answer for each family to `RUN/cases.design.json`.
 The agent drafts only. The parent checks the draft and owns it. The skill writer never changes these cases.
 Wait for the user to approve the cases and budget before scoring.
 Write `RUN/cases.draft.json`. It holds a nonempty list of cases, or an object with a `fixtures` map and a nonempty `cases` list.

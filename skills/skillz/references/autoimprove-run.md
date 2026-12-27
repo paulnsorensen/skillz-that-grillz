@@ -26,7 +26,10 @@ RUNNER="$SKILLZ/scripts/skillz-experiment.pyz"
 python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
 ```
 
-**Draft the cases** before the first baseline, even when the target ships cases. On `cases-missing`, write the draft at the path in the stop:
+**Draft the cases** before the first baseline, even when the target ships cases. On `cases-missing`, write the draft at the path in the stop.
+
+Before the draft, ask the user each open design choice, one at a time. Follow the eval design reference that `SKILL.md` lists.
+Give the answers to the fresh agent as constraints. When an answer changes a case later, change the draft before the approval.
 
 1. Have a fresh agent draft cases that a plausible generic answer would fail. Give it only the goal, constraints, representative inputs and redacted failures.
    Start without chat history or repository access. Withhold the implementation, existing rubrics and reserved cases.
@@ -37,6 +40,7 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
    A direct edit of the skill in this workflow also follows `SKILL.md` § Evals first.
    Check the draft against the facts in the stop. Start from `seed_file` when present. Keep seed and regression cases.
    Put variants in one family. Use independent families to check the same rule in each split. Keep reserved cases and evidence away from the optimizer.
+   Record the design choices and one plausible wrong answer for each family in `$OUT/cases.design.json`.
 4. For a result that code can check, test the delivered files or command in the task sandbox. Give each judged case its criteria.
    Inspect any command before running it. Only a live run tests the skill's instructions.
    Move fixed work into `scripts/` (see the fromargs guidance in `SKILL.md`) and test that code offline.
@@ -74,10 +78,11 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
 
 On `cases-unapproved`, check the offline plan warnings. Do not run an untrusted local check.
 If setup cannot create the starting state under the chosen harness, fix the case and plan again.
-Show the representative pair, the case question, the full `case_hash`, and the baseline estimate in calls and seconds.
-Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
+The stop names a review page in `page`. It shows every case, how each one is graded, and the design choices. Its hash is the `case_hash`.
+Give the user the path of the page, the full `case_hash`, and the baseline estimate in calls and seconds, all in one message.
+Name the representative pair. Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
 Case approval does not lock those files. Use `case_hash`, not the snapshot, for `--approve-cases`.
-Ask one question to approve those cases and that budget together.
+Ask one question to approve the whole set and that budget together. Do not ask about each case.
 If search does not fit, use that same question to ask whether to measure training and validation only.
 Explain that this measurement cannot produce a patch or confirm improvement.
 Wait for clear approval of the cases, scope, and budget before spending.

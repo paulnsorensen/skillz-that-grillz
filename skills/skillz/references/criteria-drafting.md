@@ -57,10 +57,11 @@ Otherwise, grade what the skill can show without one, such as a declared inline 
    Turn each correction, retry, or failed tool call into a criterion.
 4. **Run an optional research pass.** If `/briesearch` is installed, you can use it to find how others judge this kind of skill.
    Without it, skip this step. The other steps do not depend on it.
-5. **List the forks.** A fork is a design choice that changes the criteria. An example is a strict or a loose reading of a rule.
-   Show the fork list to the user. Offer to explore the forks in a fork session. If `/mold` is installed, you can use it for that session.
-6. **Record deferred picks as agent-decided.** When the user defers a fork, pick one option. Mark the pick `agent-decided` when you show the approval question to the user.
-7. **Re-offer later forks.** A fork can appear after the first offer, for example while you read the skill files. Offer each new fork to the user before you finish the draft.
+5. **Ask the forks one at a time.** A fork is a design choice that changes the criteria. An example is a strict or a loose reading of a rule.
+   Follow the eval design reference that `SKILL.md` lists. It says what each question must show.
+   If one fork needs a longer discussion and `/mold` is installed, you can offer it for that fork.
+6. **Record deferred picks as agent-decided.** When the user defers a fork, use your pick. Record it with `by: agent`, so that the review page lists it.
+7. **Ask later forks too.** A fork can appear later, for example while you read the skill files. Ask it before you write the criteria that depend on it.
 8. **Read the last run's `criteria_flags`.** When an earlier run has a `report.json`, read its `criteria_flags`.
    An entry has `criterion`, `reason`, and `case_id`, because a criterion `id` is unique only inside one case.
    A `spread` entry also has `arm` and `levels`: the level spreads by 2 or more across repeats of one arm and case.

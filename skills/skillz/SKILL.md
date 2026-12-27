@@ -39,13 +39,13 @@ Every mode requires a target. Ask for a missing mode or target.
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 
 The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
-See `references/analytics-ceremony.md`. Skip Usage and the raw-log fallback write no cache.
+Skip Usage and the raw-log fallback write no cache.
 
 For `test`, use `references/development-test.md`, not the shared protocol. Do not start autoimprove.
 Only a live run tests instructions. Move fixed work into `scripts/` (see `references/fromargs.md`) and test that code offline.
 For `autoimprove`, use `references/experiments.md` for cases. Improvement starts with a reviewed plan.
 Use `references/autoimprove-run.md`, not the shared protocol.
-Before you write or check `evals/evals.json`, `evals/journeys.json`, or `evals/autoimprove.json`, read `references/eval-formats.md`.
+Before you write or check a file in `evals/`, read `references/eval-formats.md`.
 
 ## Shared protocol
 
@@ -114,13 +114,15 @@ The **parent** is the thread that talks to the user. The **skill writer** writes
 1. The parent writes or confirms the covering evals before anyone writes or edits the skill's instructions.
    A use that takes more than one turn needs a journey in `evals/journeys.json`.
    A single-turn use needs task cases in `evals/evals.json` instead.
+   To add or change a case, follow `references/eval-design.md`.
+   Ask the user each open design choice on its own, before you write its cases. Then get one approval of the whole set.
 2. Copy `evals/` outside the skill.
    Brief the skill writer: edit the skill, but never write, change, or weaken these evals.
 3. After the edit, run `diff -r <copy> <skill-dir>/evals`. It must print nothing.
    If the writer changed an eval, restore it from the copy.
 
 When one agent does everything, keep this order. Do not change the evals to fit the skill.
-When an eval is wrong, the parent fixes it, says so, and makes a new copy.
+When an eval is wrong, the parent fixes it, says so, gets a new approval, and makes a new copy.
 Skip this rule for an agent file, or for an edit that keeps semantics and behavior.
 
 ## Mode: add
@@ -145,8 +147,7 @@ Skip this rule for an agent file, or for an edit that keeps semantics and behavi
    Then run the repo's deploy step (a sync script, `npx skills add`, or a copy) when one exists.
 
 Done means: the file exists and the repo index names it, or every repo-local host path resolves.
-`evals/evals.json` holds a case for each trigger phrase and anti-trigger, plus at least three task cases.
-A use of more than one turn has a journey. The last `evals/` check of § Evals first prints nothing.
+The evals meet step 3, and the user approved the set. The last `evals/` check of § Evals first prints nothing.
 The deploy step exits 0 when one exists. The Invocation lens passes.
 The inspector reports an empty `long_sentences` list.
 
@@ -174,7 +175,7 @@ The inspector reports an empty `long_sentences` list.
    Confirm the deployed copy matches the source; a vendored skill with the same name overwrites a local one (`harness-layout.md § Layout`).
 
 Done means: the report names the reused audit or states that the audit is fresh.
-The user sees every surfaced finding before the first edit. The user approves or declines each finding that the approval question covers.
+The user saw every surfaced finding before the first edit and approved or declined each one.
 The run applies every approved finding. Each behavior change follows § Evals first.
 The body is ≤5k tok. The inspector reports an empty `long_sentences` list. The repo's quality gate exits 0.
 
@@ -247,8 +248,6 @@ N findings were `<don't know>` or trivial (not shown).
 
 ## References
 
-Read on demand:
-
 - `references/harness-layout.md` — Portability or Tool scoping lens fires, or `add`.
 - `references/analytics-ceremony.md` — `audit`, or `improve` without a reusable audit.
 - `references/raw-log-fallback.md` — DuckDB is absent.
@@ -272,6 +271,7 @@ Read on demand:
 - `references/autoimprove-run.md` — run steps.
 - `references/development-test.md` — `test`.
 - `references/criteria-drafting.md` — `autoimprove` case drafting.
+- `references/eval-design.md` — you add or change an eval case.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks custom commands or role files.
 - `references/harness-recipes.md` — the user wants experiments on Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, or Pi.

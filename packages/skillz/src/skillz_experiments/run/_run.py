@@ -44,6 +44,7 @@ from skillz_experiments.run._resume import (
     check_resume, check_statistics, check_statistics_flags, check_val_policy, frozen_statistics,
     host_not_ready, open_lock, refuse_nono, refuse_terminated, require_private, resolve_statistics, select_install,
 )
+from skillz_experiments.run._review import case_page
 from skillz_experiments.run._open import check_engine, engine_hash, validation_policy
 from skillz_experiments.run._ports import HistoryStore, Ports
 from skillz_experiments.run._record_fields import text_field
@@ -72,8 +73,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
             raise host_not_ready(report)
         data: dict[str, object] = {"draft": str(draft), "facts": skill_facts(target)}
         seed_file = out / SEED_NAME
-        # Remove an old seed first, so a skill that lost or broke its evals.json leaves no stale seed file.
-        seed_file.unlink(missing_ok=True)
+        seed_file.unlink(missing_ok=True)  # A skill that lost or broke its evals.json leaves no stale seed file.
         seeded = seed_cases(target)
         if seeded is not None:
             write(seed_file, seed_document(seeded))
@@ -132,9 +132,9 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
                                   **({} if configuration is not None else {"claude_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
-        question = approval_question(cases, split_seed, contract, resolved.data())
+        question = f"Skill snapshot (not locked): {skeleton.identity}\n{approval_question(cases, split_seed, contract, resolved.data())}"
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
-                   details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected, "seed": split_seed})
+                   details | {"question": question, "case_hash": expected, "seed": split_seed, "page": case_page(out, target, contract, cases, expected)})
     free = plan_edit(target, contract, edit, skeleton=skeleton)
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
