@@ -1,9 +1,9 @@
 ---
 name: skillz
 description: >
-  Add, improve, audit, test, wedge, or autoimprove a skill. Improve and audit also accept a
+  Add, improve, audit, wedge, or autoimprove a skill. Improve and audit also accept a
   sub-agent definition. The result runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts.
-  Use for /skillz <add|improve|audit|test|wedge|autoimprove>, "improve this skill",
+  Use for /skillz <add|improve|audit|wedge|autoimprove>, "improve this skill",
   "autoimprove this skill",
   "optimize this skill", "tighten this skill",
   "audit this agent", "new skill for X", "skill not triggering", "fix
@@ -12,7 +12,7 @@ description: >
   CLAUDE.md or system-prompt edits, or for code changes that a cheese
   pipeline skill owns.
 disable-model-invocation: true
-argument-hint: "<add|improve|audit|test|wedge|autoimprove> [<path>|<name>]"
+argument-hint: "<add|improve|audit|wedge|autoimprove> [<path>|<name>]"
 license: MIT
 metadata:
   author: paulnsorensen
@@ -35,13 +35,11 @@ Every mode requires a target. Ask for a missing mode or target.
 | `improve <path>` | `optimize`, `tighten` | a `SKILL.md` or agent file | yes, unless it reuses a current audit | the analytics cache; the target after approval | approved fixes + residual findings |
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
-| `test <path>` | none | a skill directory and a case draft | no | none | case checks and earlier development scores, not a new trial |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 
 The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
 See `references/analytics-ceremony.md`. Skip Usage and the raw-log fallback write no cache.
 
-For `test`, use `references/development-test.md`, not the shared protocol. Do not start autoimprove.
 Only a live run tests instructions. Move fixed work into `scripts/` (see `references/fromargs.md`) and test that code offline.
 For `autoimprove`, use `references/experiments.md` for cases. Improvement starts with a reviewed plan.
 Use `references/autoimprove-run.md`, not the shared protocol.
@@ -270,7 +268,6 @@ Read on demand:
 - `references/calibration.md` — you tag a finding's severity and confidence.
 - `references/experiments.md` — `autoimprove`, or an `audit` that needs a check id.
 - `references/autoimprove-run.md` — run steps.
-- `references/development-test.md` — `test`.
 - `references/criteria-drafting.md` — `autoimprove` case drafting.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks custom commands or role files.

@@ -27,19 +27,19 @@ from skillz_experiments.run import _plan, _session
 from skillz_experiments._candidate import NEW_CLI, FROZEN_FILE_LIMIT, FROZEN_TOTAL_LIMIT, PACKAGE_LIMIT, Candidate, make_workspace
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._contract import Contract, load_contract
-from skillz_experiments._cases import mapping, repo_root
+from skillz_experiments._cases import repo_root
 from skillz_experiments.gate import DEFAULT_STATISTICS
 from skillz_experiments._graders import Sandbox
 from skillz_experiments.harness import Configuration
 from skillz_experiments._records import read, write
 from skillz_experiments._budget import Budget
 from skillz_experiments.search import Edit
+from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._wedge_fit import WEDGE_EDIT_LIMIT
 from skillz_experiments.run._wedge_targets import plan_targets
 from skillz_experiments.run import Stop, export, run
 from fake_provider import FakeRunProvider, search_approval
 from wedge_setup import copy_setup_archives, empty_closure
-from test_development_check import check_draft
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -324,28 +324,12 @@ def test_a_helper_that_names_an_own_pyz_is_not_a_missing_file(
     assert caught.value.code == "helper-file-missing"
 
 
-@pytest.mark.ac("gh-819:AC-1")
-def test_editable_wedge_history_compares_the_current_source_without_rebuilding(
-        world: World, write_draft: Callable[..., list[str]], approvals: Callable[..., tuple[str, int]]) -> None:
-    _ = world.contract("scripts/beta.pyz")
-    out = world.repo.parent / "run"
-    _ = write_draft(out)
-    approved, calls = approvals(world.skill, out, edit="prose+cli")
-    recorder = Recorder()
-    for _ in range(2):
-        _ = run(world.skill, out, MODEL, edit="prose+cli", approve_cases=approved,
-                approve_budget=calls, live=True, factory=recorder.factory)
-    args = ("--baseline", str(out))
-    draft = out / "cases.draft.json"
-
-    def statuses() -> set[object]:
-        rows = mapping(check_draft(world.skill, draft, *args)["cases"])
-        return {mapping(mapping(row)["baseline"])["status"] for row in rows.values()}
-
-    assert statuses() == {"recorded"}
-    archive = world.pyz("beta")
+def test_the_recorded_target_hash_follows_an_editable_wedge_source(world: World) -> None:
+    contract, archive = world.contract("scripts/beta.pyz"), world.pyz("beta")
+    before = plan_edit(world.skill, contract, "prose+cli").target_hash
+    assert plan_edit(world.skill, contract, "prose+cli").target_hash == before
     world.put("beta/__init__.py", BETA_SOURCE.replace("v1", "v2"))
-    assert statuses() == {"skill-or-companion-changed"}
+    assert plan_edit(world.skill, contract, "prose+cli").target_hash != before
     assert world.pyz("beta") == archive
 
 

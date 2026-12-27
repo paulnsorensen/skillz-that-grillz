@@ -146,7 +146,7 @@ def test_an_attempt_with_an_open_check_is_not_a_pass(tmp_path: Path, check: Chec
     assert result["score"] == 1 and journey_scores(case, result)["conformance"] == verdict
     reviewed = development_pass(contract, [case], {"one": [result, result]}, saving=None)
     assert reviewed["trials"] == {"one": [verdict] * 2} and reviewed["next"] == step
-    assert len(retained) == (verdict == "pass")  # A regrade of the judge levels alone could turn the attempt into a pass.
+    assert len(retained) == (verdict == "pass")  # Saved judge levels alone would look like a pass while a check is open.
     lowered = result | {"scores": {"command": 1, "judge": 0.0}, "score": 0.0, "criteria": {"readable": {"level": 1}}}
     assert journey_scores(case, lowered)["conformance"] == "fail"
     assert development_pass(contract, [case], {"one": [lowered, result]}, saving=None)["trials"] == {"one": ["fail", verdict]}
