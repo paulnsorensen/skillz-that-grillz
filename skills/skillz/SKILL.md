@@ -21,16 +21,11 @@ metadata:
 
 # skillz
 
-Add, improve, audit, test, wedge, and autoimprove skills.
-Improve and audit also accept agent definitions.
 The product is a **predictable** definition: the same process on every run and on every harness.
 Every lens asks one question of each line: *does this make the run more predictable, or is it sediment?*
 
 The mode is the first word after the skill name.
-The Aliases column lists the names that select the same mode.
-Require a target for each mode.
-Ask for the mode when it is missing.
-Ask for a target when the mode requires one.
+Every mode requires a target. Ask for a missing mode or target.
 
 ## Modes
 
@@ -39,11 +34,11 @@ Ask for a target when the mode requires one.
 | `add <name>` | none | a new skill name | no | creates `skills/<name>/` | a registered skill that passes the rubric |
 | `improve <path>` | `optimize`, `tighten` | a `SKILL.md` or agent file | yes, unless it reuses a current audit | the analytics cache; the target after approval | approved fixes + residual findings |
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
-| `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
+| `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `test <path>` | none | a skill directory and a case draft | no | none | case checks and earlier development scores, not a new trial |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 
-`audit` never modifies the target. The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
+The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
 See `references/analytics-ceremony.md`. Skip Usage and the raw-log fallback write no cache.
 
 For `test`, use `references/development-test.md`, not the shared protocol. Do not start autoimprove.
@@ -81,7 +76,7 @@ Score each lens.
 | **Predictability** | Fixed protocol with checkable completion → «premature completion» | Every step ends on a done-condition an agent can verify. |
 | **Invocation** | `description` = trigger conditions, front-loaded, third person → «workflow summary», «summary description» | Trigger phrases + "Do NOT use for"; no internal workflow; skills take length from `description.length`, agent files stay at ≤1024 chars by hand; first sentence carries the trigger. |
 | **Portability** | Spec-core frontmatter plus labelled host fields; user-only policy on every host → «Claude-only assumption», «sidecar missing», «reliance on a host-specific argument variable» | Cite failed `audit-facts` checks for keys, sidecar pairing, and argument, skill-directory, or file-mention syntax. Judge by hand: args are parsed from the text after the skill name; apply `references/harness-layout.md § Rules` 6-8. |
-| **Information hierarchy** | Disclose only what some runs skip; body ≤5k tok; references one level deep, each with a read trigger → «sprawl», «untriggered split», «`@file` force-load» | Cite failed `audit-facts` checks for the token budget, nested references, orphans, and missing read triggers. |
+| **Information hierarchy** | Disclose only what some runs skip; body ≤5k tok; references one level deep, each with a read trigger → «sprawl», «untriggered split», «`@file` force-load» | Cite failed `audit-facts` checks for the token budget, nested references, orphans, and missing read triggers. Judge by hand: some runs skip each relocated block. |
 | **Prose (ASD-STE100)** | Active voice, present tense, one instruction per sentence, short sentences → «passive voice», «multi-instruction sentence», «long sentence» | Cite `inspect-skill.pyz` `long_sentences` facts (sentences over 25 words). Cite `advisory_sentences` (21 to 25 words) only for procedural steps. Report passive voice and multi-instruction sentences as findings. |
 | **Leading words** | One pretrained word beats a restated triad → «duplication», «no-op weak word» | Collapse restatements; strengthen weak words (`be thorough` → `relentless`). |
 | **Pruning** | Single source of truth; delete no-ops → «sediment» | No meaning in two places; no line the model obeys by default. Delete whole sentences. |
@@ -89,7 +84,7 @@ Score each lens.
 | **Tool scoping** | Read-only / write-scoped / focused; use host enforcement when available → «prose-only constraint» | Apply `references/harness-layout.md § Rules` 2. Report actual enforcement per mode and mark prose-only limits as degraded. Do not disable writes for `improve`. |
 | **Context & fork** | Fork when output > ~500 lines or only a digest is needed → «monolithic output» | Fork matches size; a wrap-up signal exists; the `model-policy.*` checks cover `model:` + `effort:`. |
 | **Prompt quality** | Positive framing, why-over-what, one strong example, "What this never does" → «negation-heavy», «rules without reasons» | Judgment tasks use a scaffold, not always/never. |
-| **Calibration** | Judgment agents tag confidence × severity → «judgment without calibration» | `<certain>` / `<speculative>` / `<don't know>`. |
+| **Calibration** | Judgment agents tag confidence × severity → «judgment without calibration» | `<certain>` / `<speculative>` / `<don't know>`; don't-know never surfaces. |
 | **Output format** | Summary first, tables for findings, clean-vs-issues signal → «no output format» | Format defined; summary and detail split. |
 | **Usage** *(audit, improve)* | Declared matches actual → «declared-vs-actual», «decay» | Declared tools are the used tools; error rate near baseline; usage not declining. |
 
@@ -100,7 +95,7 @@ Kernel: `references/calibration.md`. Defaults:
 
 - **Severity by lens** — Predictability, Invocation, Portability, Tool scoping, Calibration → `high`; Information hierarchy, Context & fork, Pruning → `high`/`medium`; Leading words, Prose, Deterministic offload, Output format, Usage → `medium`.
 - **Confidence** — a cited line plus a concrete failure, a reference that does it right, or analytics data → `<certain>`; a checkable but unverified observation → `<speculative>`; a misread → `<don't know>`, dropped.
-- **Re-derive** — re-read the target and re-derive each `<speculative>` finding once without the first pass. Drop it when it does not reproduce.
+- **Re-derive** — re-read the target and re-derive each `<speculative>` finding once without the first pass. Drop it when it does not reproduce. Do not skip this step.
 - Order by severity, then `<certain>` first.
 
 ## Prose check
@@ -114,8 +109,7 @@ The helper rejects files without frontmatter.
 
 ## Evals first
 
-`add` step 3, `improve` step 3, and `wedge` step 4 follow this rule.
-The **parent** is the thread that received the request. The **skill writer** writes or edits the skill.
+The **parent** is the thread that talks to the user. The **skill writer** writes or edits the skill.
 
 1. The parent writes or confirms the covering evals before anyone writes or edits the skill's instructions.
    A use that takes more than one turn needs a journey in `evals/journeys.json`.
@@ -123,9 +117,10 @@ The **parent** is the thread that received the request. The **skill writer** wri
 2. Copy `evals/` outside the skill.
    Brief the skill writer: edit the skill, but never write, change, or weaken these evals.
 3. After the edit, run `diff -r <copy> <skill-dir>/evals`. It must print nothing.
+   If the writer changed an eval, restore it from the copy.
 
 When one agent does everything, keep this order. Do not change the evals to fit the skill.
-When an eval is wrong, the parent fixes it and says so.
+When an eval is wrong, the parent fixes it, says so, and makes a new copy.
 Skip this rule for an agent file, or for an edit that keeps semantics and behavior.
 
 ## Mode: add
@@ -133,11 +128,12 @@ Skip this rule for an agent file, or for an edit that keeps semantics and behavi
 1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.
 2. Collect from the argument, or ask for: a one-sentence purpose, ≥5 trigger phrases, anti-triggers, invocation policy, and the harness set.
    The invocation policy is model-invoked or user-only.
+   Also collect whether a use takes more than one turn.
 3. The parent writes the evals first (§ Evals first). Write `evals/evals.json` from `references/harness-layout.md § Evals`.
    Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger.
    Draft at least three task cases from the purpose.
    Give each task case `assertions` that a grader can check in the output.
-   When a use takes more than one turn, add at least one journey to `evals/journeys.json`.
+   A use of more than one turn also needs a journey in `evals/journeys.json`.
 4. Write the skill from `references/harness-layout.md § Template`.
    Keep the body ≤2k tok at birth.
    Create a reference only for a block that some runs skip.
@@ -146,11 +142,11 @@ Skip this rule for an agent file, or for an edit that keeps semantics and behavi
    Place a repo-local skill per `references/harness-layout.md § Repo-local skills`.
 6. Run the prose check on `SKILL.md` and on each changed reference before you report the mode as done.
 7. Run `improve` on the new file once. Skip Usage, because a new skill has no sessions.
-   Then run the repo's deploy step when one exists.
+   Then run the repo's deploy step (a sync script, `npx skills add`, or a copy) when one exists.
 
 Done means: the file exists and the repo index names it, or every repo-local host path resolves.
 `evals/evals.json` holds a case for each trigger phrase and anti-trigger, plus at least three task cases.
-A use of more than one turn has a journey. The `evals/` check of § Evals first prints nothing.
+A use of more than one turn has a journey. The last `evals/` check of § Evals first prints nothing.
 The deploy step exits 0 when one exists. The Invocation lens passes.
 The inspector reports an empty `long_sentences` list.
 
@@ -166,7 +162,7 @@ The inspector reports an empty `long_sentences` list.
    Recommend `apply` or `decline` for every other finding. Give the reason.
    For each proposed offload, state the delivery plan and request approval for any dependency writes in step 3.
 3. Ask the user one approval question that covers every surfaced finding.
-   Before you apply an edit that changes protocol semantics or behavior, write or confirm its eval (§ Evals first).
+   Before you apply an edit that changes protocol semantics or behavior, the parent writes or confirms its eval (§ Evals first).
    Apply the approved findings. Implement each approved offload with `references/offload.md`.
    Record the declined findings as residuals.
    A delegated run returns the findings to its parent, and the parent asks.
@@ -214,6 +210,8 @@ Follow `references/offload.md`.
 
 Done means: every candidate cites a line and has all seven contract fields.
 Each selected CLI passes its contract tests through its invocation line.
+The last `evals/` check of § Evals first prints nothing.
+Each CLI that is not wedged states the reason.
 
 ## Report
 

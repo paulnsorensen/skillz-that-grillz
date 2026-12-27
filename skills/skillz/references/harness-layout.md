@@ -1,7 +1,7 @@
 # Cross-harness skill layout
 
 Checked: 2026-11-29. The self-update queried every source in `## Sources` on that date; per-source dates are in that table.
-Read when the Portability lens fires or in `add`. Repository maintenance also uses this reference.
+Read when the Portability or Tool scoping lens fires, or in `add`. Repository maintenance also uses this reference.
 
 ## Layout
 
@@ -154,7 +154,7 @@ The parent writes these files before the skill text exists.
 `add` writes `evals/evals.json` in the agentskills.io shape.
 Anthropic skill-creator and NVIDIA SkillEvaluator read the same shape.
 When a use takes more than one turn, `add` also writes `evals/journeys.json`.
-The eval formats reference that `SKILL.md` names gives its format.
+For its format, read the eval formats reference that `SKILL.md` names.
 The repository validator also requires a unique `name`, an explicit `kind`, and fixtures that exist under `evals/files/`. A file from outside this repository may omit `name` and `kind`; the `id` then names the case.
 
 - `kind`: `trigger`, `near-miss`, or `task`.

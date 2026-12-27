@@ -34,6 +34,7 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
 2. Ask for realistic requests and observable results. Include a pair in which one constraint changes the correct decision.
    Name a plausible wrong result and a check that rejects it without rejecting other valid results.
 3. The parent checks the fresh agent's draft and owns it. The skill writer never changes these cases.
+   A direct edit of the skill in this workflow also follows `SKILL.md` § Evals first.
    Check the draft against the facts in the stop. Start from `seed_file` when present. Keep seed and regression cases.
    Put variants in one family. Use independent families to check the same rule in each split. Keep reserved cases and evidence away from the optimizer.
 4. For a result that code can check, test the delivered files or command in the task sandbox. Give each judged case its criteria.
