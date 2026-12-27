@@ -13,7 +13,7 @@ The parent writes and owns these eval files. The skill writer never writes, chan
 | `evals/journeys.json` | `references/schemas/journeys.schema.json` | CI reads it strictly. The seed reads it with the same code. |
 | `evals/autoimprove.json` | `references/schemas/autoimprove.schema.json` | `run` and `validate` load it as the contract. |
 | `evals/gates/*.py` | none | The contract names a gate file in a kind `gate` field. |
-| `evals/design.json` | none | `review` reads it strictly and stops with `design-invalid`. |
+| `evals/design.json` | none | `review` and `run` read it strictly and stop with `design-invalid`. |
 
 The Python readers are the source of truth. A schema gives your editor completion and a first check.
 A schema cannot express a duplicate id or check name, a family count, or a missing file.
@@ -335,13 +335,14 @@ The command prints one JSON object:
 | Field | Meaning |
 | --- | --- |
 | `page` | The path of the page. |
-| `case_hash` | The hash of all that the page shows. The page names the same hash. |
+| `case_hash` | The hash of all that the page shows, and of each file that a grader command names by absolute path. The page names the same hash. |
 | `approval` | `new` when no approval is recorded, `approved` when the recorded hash matches, and `changed` when it does not. |
 | `cases`, `families` | The counts. |
 | `no_wrong_answer` | The families that have no wrong answer in `design.json`. |
 
 With `--approve-cases HASH`, it records the hash as `approved` in `evals/design.json`.
 When the hash does not match the current files, it writes the new page, records nothing, and stops with `cases-unapproved`.
+The page then still shows the recorded state, so a hash with a typo does not make an approved set look changed.
 
 ## The files the runner writes
 

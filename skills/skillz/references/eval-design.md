@@ -69,10 +69,10 @@ Skip this section when you add or change no case.
 5. Record the approval: run the same command with `--approve-cases HASH`. Use the hash that the user approved.
    It writes `approved` to `evals/design.json`. Make the `evals/` copy of `SKILL.md` § Evals first after this step.
 
-On `cases-unapproved`, the eval set changed after the user saw the page. Nothing was recorded.
+On `cases-unapproved`, the hash does not match the set. The set changed after the user saw the page, or the hash has a typo. Nothing was recorded.
 Give the user the `page` and the `case_hash` of the stop, and ask again. Never approve a hash for the user.
 
-The hash covers each case, fixture, gate, rubric, wrong answer, and choice. A later change to one of them ends the approval.
+The hash covers each case, fixture, gate, grader script, rubric, wrong answer, and choice. A later change to one of them ends the approval.
 `review` then reports `approval: changed`, and the page says so.
 When a case proves wrong after the approval, fix it, tell the user, and get one approval of the new hash.
 

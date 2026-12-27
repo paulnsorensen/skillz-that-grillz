@@ -1,5 +1,15 @@
-"""The style of the eval set review page. It uses the colors of the `watch` page and loads no font."""
+"""The style and the small HTML pieces of the eval set review page.
 
+The page uses the colors of the `watch` page and loads no font. Each function escapes its text, and only `bullets` takes HTML.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from html import escape
+
+PREVIEW = 110
+_CODE = re.compile(r"`([^`\n]+)`")
 STYLE = """
 :root {
   color-scheme: light;
@@ -56,3 +66,35 @@ summary:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outli
 }
 @media print { details { break-inside: avoid; } }
 """
+
+
+def text(value: object) -> str:
+    """Escape `value`, then show each span in backquotes as code."""
+    return _CODE.sub(r"<code>\1</code>", escape(str(value)))
+
+
+def p(value: object, name: str = "") -> str:
+    return f'<p class="{name}">{text(value)}</p>' if name else f"<p>{text(value)}</p>"
+
+
+def bullets(items: Iterable[str]) -> str:
+    """Return a list of items that are HTML already."""
+    return "<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>"
+
+
+def points(items: Iterable[object]) -> str:
+    return bullets(text(item) for item in items)
+
+
+def fold(summary: str, body: str) -> str:
+    """Hide the HTML `body` behind one line of text."""
+    return f"<details><summary>{text(summary)}</summary>{body}</details>"
+
+
+def count(number: int, one: str, many: str = "") -> str:
+    return f"{number} {one if number == 1 else many or one + 's'}"
+
+
+def preview(value: object) -> str:
+    flat = " ".join(str(value).split())
+    return flat if len(flat) <= PREVIEW else flat[:PREVIEW - 1] + "…"

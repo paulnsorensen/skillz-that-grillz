@@ -17,6 +17,8 @@ from test_journey_kinds import task_and_journey, tasks
 from skillz_experiments._cli import main
 from skillz_experiments._records import write_bytes
 from skillz_experiments.run import _review as page_module
+from skillz_experiments.run._design import Design
+from skillz_experiments.run._review_page import Page, render
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -168,6 +170,34 @@ def test_a_change_after_approval_voids_the_old_hash(tmp_path: Path, capsys: pyte
 
 
 @pytest.mark.ac("skillz-eval-set-review:AC-4")
+def test_a_changed_grader_script_voids_the_old_hash(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target, out, script = _skill(tmp_path), tmp_path / "review.html", tmp_path / "grade.py"
+    _write(script, "print('strict')\n")
+    contract = cast(dict[str, dict[str, Json]], json.loads((target / "evals/autoimprove.json").read_text()))
+    contract["kinds"]["task"] = {"grader": "command", "argv": ["python3", str(script)]}
+    _write(target / "evals/autoimprove.json", contract)
+    old = str(_review(capsys, target, out)[1]["case_hash"])
+    assert _review(capsys, target, out, "--approve-cases", old)[1]["approval"] == "approved"
+    _write(script, "print('lenient')\n")
+    assert _review(capsys, target, out)[1]["approval"] == "changed"
+
+
+@pytest.mark.ac("skillz-eval-set-review:AC-4")
+@pytest.mark.parametrize(("approved", "state"), [(True, "You approved this exact set"), (False, "Not approved yet")])
+def test_a_mistyped_hash_does_not_change_the_state_of_the_page(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], approved: bool, state: str) -> None:
+    target, out = _skill(tmp_path), tmp_path / "review.html"
+    shown = str(_review(capsys, target, out)[1]["case_hash"])
+    if approved:
+        assert _review(capsys, target, out, "--approve-cases", shown)[0] == 0
+    recorded = (target / "evals/design.json").read_text()
+    code, refused = _review(capsys, target, out, "--approve-cases", shown[:-1])
+    assert code == 1 and refused["code"] == "cases-unapproved" and "nothing was recorded" in str(refused["error"])
+    assert state in out.read_text() and "Changed since" not in out.read_text()
+    assert (target / "evals/design.json").read_text() == recorded
+
+
+@pytest.mark.ac("skillz-eval-set-review:AC-4")
 def test_the_contract_status_does_not_void_an_approval(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target, out = _skill(tmp_path), tmp_path / "review.html"
     shown = _review(capsys, target, out)[1]["case_hash"]
@@ -205,6 +235,20 @@ def test_a_run_stops_with_a_page_that_names_the_hash_it_takes(
     assert stop("--approve-cases", seen[-1])[0] == "budget-unapproved"
 
 
+@pytest.mark.ac("skillz-eval-set-review:AC-9")
+def test_a_run_refuses_a_wrong_answer_for_no_family(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], make_target: Callable[..., Path], write_draft: Callable[..., list[str]]) -> None:
+    """The run checks its own design file. The design file of the skill can name families that the run leaves out."""
+    target, out = make_target(tmp_path), tmp_path / "run"
+    _ = write_draft(out)
+    note = {"schema_version": 1, "wrong_answers": {"f-typo": WRONG}}
+    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    for path, code in ((target / "evals/design.json", "cases-unapproved"), (out / "cases.design.json", "design-invalid")):
+        _write(path, note)
+        assert main(command) == 1
+        assert cast(Json, json.loads(capsys.readouterr().err.strip().splitlines()[-1]))["code"] == code
+
+
 @pytest.mark.ac("skillz-eval-set-review:AC-13")
 def test_the_page_of_a_run_marks_the_cases_that_the_run_does_not_score(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target, out = echo_skill(tmp_path), tmp_path / "run"
@@ -236,6 +280,53 @@ def test_the_page_shows_the_declared_checks_of_a_kind_and_of_a_case(tmp_path: Pa
     for part in ("One broken check scores the case 0:", "no-push (ran: never git push , git <b> )", "keeps (changed: never todo.txt ; existing true )",
                  "asks-first (before: first said:tag`s ; then edit:todo.txt )"):
         assert part in shown, part
+
+
+@pytest.mark.ac("skillz-eval-set-review:AC-14")
+def test_a_task_shows_the_grader_that_a_run_gives_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A task of `evals.json` has the kind `task`. A run grades it with the one kind of the contract that is not a journey."""
+    target, out = _skill(tmp_path), tmp_path / "review.html"
+    contract = cast(dict[str, dict[str, Json]], json.loads((target / "evals/autoimprove.json").read_text()))
+    kinds = contract["kinds"]
+    kinds["write"] = kinds.pop("task")
+    _write(target / "evals/autoimprove.json", contract)
+    assert _review(capsys, target, out)[0] == 0
+    order = _plain(_family(out.read_text(), "order"))
+    assert "names no grader" not in order and "The judge model decides alone" in order and "The kind write" in _plain(out.read_text())
+    kinds["check"] = {"grader": "command", "argv": ["python3", "grade.py"]}
+    _write(target / "evals/autoimprove.json", contract)
+    assert _review(capsys, target, out)[0] == 0
+    order = _plain(_family(out.read_text(), "order")).replace(" ,", ",")
+    assert "A run picks one grader for this case with --kind : write, check" in order and "names no grader" not in order
+    del kinds["write"]
+    _write(target / "evals/autoimprove.json", contract)
+    assert _review(capsys, target, out)[0] == 0
+    order = _plain(_family(out.read_text(), "order"))
+    assert "The command python3 grade.py runs on each finished case" in order and "Code decides this case alone" in order
+    assert '"assertions": [ "puts eggs first" ]' in order
+
+
+@pytest.mark.ac("skillz-eval-set-review:AC-14")
+@pytest.mark.parametrize(("questions", "shown"), [
+    (["Which tag wins?"], "The agent may ask only: Which tag wins?"), ([], "The agent asks no question.")])
+def test_the_page_shows_the_only_questions_that_a_journey_allows(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], questions: list[str], shown: str) -> None:
+    expected = {"must": ["sorts"], "questions": questions, "final_stop": "the list is sorted"}
+    target, out = _skill(tmp_path, [_journey("home", expected=expected)]), tmp_path / "review.html"
+    assert _review(capsys, target, out)[0] == 0
+    assert f"{shown} The conversation ends at: the list is sorted." in _plain(_family(out.read_text(), "asks"))
+
+
+@pytest.mark.ac("skillz-eval-set-review:AC-14")
+def test_the_page_shows_each_expected_field_that_a_grader_reads() -> None:
+    def shown(grader: str, expected: object) -> str:
+        case: Json = {"id": "a", "family": "f", "kind": "k", "request": "go", "expected": expected}
+        return _plain(render(Page("s", [case], {"k": {"grader": grader}}, {}, Design(), "0" * 64, "new")))
+
+    assert '{ "expected_output": "x", "must": [] }' in shown("exact-json", {"expected_output": "x", "must": []})
+    assert "Good answer 0 Wrong" in shown("exact-json", 0)
+    mixed = shown("judge", {"expected_output": "sorted", "must": "not a list", "limit": 0})
+    assert 'sorted { "must": "not a list", "limit": 0 }' in mixed
 
 
 @pytest.mark.ac("skillz-eval-set-review:AC-7")
@@ -294,7 +385,9 @@ def test_review_refuses_a_page_in_the_skill_a_skill_with_no_cases_and_a_linked_e
     _ = shutil.move(target / "evals", tmp_path / "elsewhere")
     (target / "evals").symlink_to(tmp_path / "elsewhere")
     recorded = (tmp_path / "elsewhere/design.json").read_text()
-    assert _review(capsys, target, out, "--approve-cases", "0" * 64)[0] == 1
+    assert _review(capsys, target, out, "--approve-cases", "0" * 64)[1]["code"] == "contract-gate-invalid"
+    (tmp_path / "elsewhere/autoimprove.json").unlink()
+    assert _review(capsys, target, out, "--approve-cases", "0" * 64)[1]["code"] == "evals-unreadable"
     assert (tmp_path / "elsewhere/design.json").read_text() == recorded
 
 

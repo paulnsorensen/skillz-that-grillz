@@ -5,7 +5,6 @@ The page has no script and loads nothing. Case text can come from anywhere, so e
 from __future__ import annotations
 
 import json
-import re
 import shlex
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -17,12 +16,12 @@ from skillz_experiments._contract import JUDGED
 from skillz_experiments._intake import PENDING_KINDS
 from skillz_experiments._seed import seed_family
 from skillz_experiments.run._design import Choice, Design
-from skillz_experiments.run._review_style import STYLE
+from skillz_experiments.run._review_html import STYLE, bullets, count, fold, p, points, preview, text
 
 Case = Mapping[str, object]
 State = Literal["new", "approved", "changed", "run"]
-PREVIEW = 110
-_CODE = re.compile(r"`([^`\n]+)`")
+_LISTS = ("must", "must_not", "questions")
+_JUDGED_LISTS = ("criteria", "assertions")
 _STATES: dict[State, tuple[str, str]] = {
     "new": ("Not approved yet", "Read the choices and each family. Then answer once in the chat, for the whole set."),
     "run": ("Not approved yet", "Read the choices and each family. Then answer once in the chat, for the whole set. "
@@ -63,35 +62,14 @@ def _scored(case: Case) -> bool:
     return case.get("scored") is not False
 
 
-def _text(value: object) -> str:
-    """Escape `value`, then show each span in backquotes as code."""
-    return _CODE.sub(r"<code>\1</code>", escape(str(value)))
+def _plain_kinds(page: Page) -> list[str]:
+    return [kind for kind, entry in page.kinds.items() if entry["grader"] != "journey"]
 
 
-def _p(value: object, name: str = "") -> str:
-    return f'<p class="{name}">{_text(value)}</p>' if name else f"<p>{_text(value)}</p>"
-
-
-def _bullets(items: Iterable[str]) -> str:
-    """Return a list of items that are HTML already."""
-    return "<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>"
-
-
-def _list(items: Iterable[object]) -> str:
-    return _bullets(_text(item) for item in items)
-
-
-def _fold(summary: str, body: str) -> str:
-    return f"<details><summary>{_text(summary)}</summary>{body}</details>"
-
-
-def _count(number: int, one: str, many: str = "") -> str:
-    return f"{number} {one if number == 1 else many or one + 's'}"
-
-
-def _preview(value: object) -> str:
-    flat = " ".join(str(value).split())
-    return flat if len(flat) <= PREVIEW else flat[:PREVIEW - 1] + "…"
+def _kind(page: Page, case: Case) -> str:
+    """Return the kind that grades the case. A run gives an `evals.json` task to the one kind that is not a journey."""
+    named, plain = str(case["kind"]), _plain_kinds(page)
+    return plain[0] if named not in page.kinds and "brief" not in case and len(plain) == 1 else named
 
 
 def _field(case: Case, name: str) -> list[object]:
@@ -101,28 +79,42 @@ def _field(case: Case, name: str) -> list[object]:
     return cast(list[object], value) if isinstance(value, list) else []
 
 
-def _good(case: Case) -> str:
-    expected = case.get("expected")
-    known = cast(dict[str, object], expected) if isinstance(expected, dict) else {}
-    output, must, stop = known.get("expected_output"), _field(case, "must"), known.get("final_stop")
-    parts = [_p(output)] if output else []
+def _json(value: object) -> str:
+    return f"<pre>{escape(json.dumps(value, indent=2, ensure_ascii=False))}</pre>"
+
+
+def _good(page: Page, case: Case) -> str:
+    """Show all of `expected` that no other row shows. An unknown key appears as JSON, so nothing that is graded stays hidden."""
+    expected, grader = case.get("expected"), page.kinds.get(_kind(page, case), {}).get("grader")
+    if expected is None:
+        return p("The case names no good answer.", "gap")
+    if grader == "exact-json" or not isinstance(expected, dict):
+        return _json(expected)
+    known = cast(dict[str, object], expected)
+    prose = {name: value for name, value in known.items() if name in ("expected_output", "final_stop") and isinstance(value, str)}
+    output, stop, must = prose.get("expected_output"), prose.get("final_stop"), _field(case, "must")
+    lists = _LISTS if grader is not None and grader not in JUDGED else (*_LISTS, *_JUDGED_LISTS)
+    parts = [p(output)] if output else []
     if must:
-        parts += [_p("The agent:") if case.get("brief") else "", _list(must)]
+        parts += [p("The agent:") if case.get("brief") else "", points(must)]
+    if isinstance(known.get("questions"), list):
+        asked = _field(case, "questions")
+        parts += [p("The agent may ask only:"), points(asked)] if asked else [p("The agent asks no question.")]
     if stop:
-        parts.append(_p(f"The conversation ends at: {stop}."))
-    if parts or expected is None or _field(case, "must_not"):
-        return "".join(parts) or _p("The case names no good answer.", "gap")
-    return f"<pre>{escape(json.dumps(expected, indent=2, ensure_ascii=False))}</pre>"
+        parts.append(p(f"The conversation ends at: {stop}."))
+    rest = {name: value for name, value in known.items()
+            if name not in prose and not (name in lists and isinstance(value, list))}
+    return "".join([*parts, _json(rest)] if rest else parts) or p("The case names no good answer.", "gap")
 
 
 def _wrong_line(answer: str | None) -> str:
-    return _p(answer) if answer else _p("No plausible wrong answer is written for this family.", "gap")
+    return p(answer) if answer else p("No plausible wrong answer is written for this family.", "gap")
 
 
 def _wrong(case: Case, answer: str | None) -> str:
     parts = [_wrong_line(answer)]
     if refused := _field(case, "must_not"):
-        parts += [_p("These also count against the agent. It:"), _list(refused)]
+        parts += [p("These also count against the agent. It:"), points(refused)]
     return "".join(parts)
 
 
@@ -137,60 +129,63 @@ def _check_line(check: Check) -> str:
 
 def _code(page: Page, case: Case, family: str) -> str:
     """Show the rules that code decides. The first case that uses a gate shows its rules, and the others link to that family."""
-    kind = str(case["kind"])
+    kind = _kind(page, case)
     entry = page.kinds.get(kind)
+    if entry is None and "brief" not in case and (plain := _plain_kinds(page)):
+        names = ", ".join(f"`{name}`" for name in plain)
+        return p(f"A run picks one grader for this case with `--kind`: {names}. The page of that run shows its checks.", "gap")
     if entry is None:
-        return _p(f"`evals/autoimprove.json` names no grader for the kind `{kind}`, so nothing can score this case yet.", "gap")
+        return p(f"`evals/autoimprove.json` names no grader for the kind `{kind}`, so nothing can score this case yet.", "gap")
     parts: list[str] = []
     if entry["grader"] == "exact-json":
-        parts.append(_p("The answer must equal the expected JSON."))
+        parts.append(p("The answer must equal the expected JSON."))
     elif entry["grader"] == "audit":
-        parts.append(_p("The built-in audit grader compares the report with the expected findings."))
+        parts.append(p("The built-in audit grader compares the report with the expected findings."))
     if kind in page.gates:
         path, rules = page.gates[kind]
         if first := page.shown.get(path):
-            parts.append(f'<p>{_text(f"`{path}`, with the rules shown under")} <a href="#{_anchor(page, first)}">{escape(first)}</a>.</p>')
+            parts.append(f'<p>{text(f"`{path}`, with the rules shown under")} <a href="#{_anchor(page, first)}">{escape(first)}</a>.</p>')
         else:
             page.shown[path] = family
-            parts.append(_p(f"`{path}` runs on each finished case and scores a broken rule 0."))
-            parts.append(f'<pre class="rules">{escape(rules)}</pre>' if rules else _p("The file has no text that explains its rules.", "gap"))
+            parts.append(p(f"`{path}` runs on each finished case and scores a broken rule 0."))
+            parts.append(f'<pre class="rules">{escape(rules)}</pre>' if rules else p("The file has no text that explains its rules.", "gap"))
     elif argv := cast(list[str], entry.get("argv") or []):
-        parts.append(_p(f"The command `{_preview(shlex.join(argv))}` runs on each finished case."))
+        parts.append(p(f"The command `{preview(shlex.join(argv))}` runs on each finished case."))
     checks = [check for source in (entry, case) for check in parse_checks(source.get("checks") or [])]
     if checks:
-        parts += [_p("One broken check scores the case 0:"), _bullets(_check_line(check) for check in checks)]
-    return "".join(parts) or _p("Nothing. The judge model decides alone.")
+        parts += [p("One broken check scores the case 0:"), bullets(_check_line(check) for check in checks)]
+    return "".join(parts) or p("Nothing. The judge model decides alone.")
 
 
 def _judge(page: Page, case: Case) -> str:
     """Show the criteria that decide the case first. Name the ones that only repeat the good or the wrong answer by their count."""
-    entry = page.kinds.get(str(case["kind"]))
+    entry = page.kinds.get(_kind(page, case))
     if entry is not None and entry["grader"] not in JUDGED:
-        return _p("Nothing. Code decides this case alone.")
+        return p("Nothing. Code decides this case alone.")
     criteria = [cast(dict[str, object], item) for item in _field(case, "criteria")]
     if not criteria:
         items = _field(case, "assertions")
-        return _p("The criteria come later, from these points:") + _list(items) if items else _p("The case has no criteria yet.", "gap")
+        return p("The criteria come later, from these points:") + points(items) if items else p("The case has no criteria yet.", "gap")
     vital = [item["text"] for item in criteria if item.get("must")]
     graded = [item for item in criteria if not item.get("must")]
     repeated = [item for item in graded if str(item.get("from", "")).startswith(("must", "expected_output"))]
     other = [item["text"] for item in graded if item not in repeated]
-    parts = [_p("The case scores 0 when the judge finds one of these unmet:"), _list(vital)] if vital else []
+    parts = [p("The case scores 0 when the judge finds one of these unmet:"), points(vital)] if vital else []
     if other:
-        parts += [_p(f"The judge {'also ' if vital else ''}grades from 1 to 4:"), _list(other)]
+        parts += [p(f"The judge {'also ' if vital else ''}grades from 1 to 4:"), points(other)]
     if repeated:
         also = "also " if vital or other else ""
-        parts.append(_p(f"The judge {also}grades the points above from 1 to 4 ({_count(len(repeated), 'criterion', 'criteria')})."))
-        parts.append(_fold("All criteria, as the judge reads them", _list(item["text"] for item in criteria)))
+        parts.append(p(f"The judge {also}grades the points above from 1 to 4 ({count(len(repeated), 'criterion', 'criteria')})."))
+        parts.append(fold("All criteria, as the judge reads them", points(item["text"] for item in criteria)))
     return "".join(parts)
 
 
 def _request(case: Case) -> str:
-    parts = [f'<p class="request">{_text(case["request"])}</p>']
+    parts = [f'<p class="request">{text(case["request"])}</p>']
     if brief := case.get("brief"):
-        parts.append(_fold(f"What the simulated user knows and answers (up to {case.get('max_turns', 8)} agent turns)", _p(brief)))
+        parts.append(fold(f"What the simulated user knows and answers (up to {case.get('max_turns', 8)} agent turns)", p(brief)))
     if files := cast(Mapping[str, object], case.get("files") or {}):
-        parts.append(_fold(f"{_count(len(files), 'file')} at the start", _list(f"`{name}`" for name in files)))
+        parts.append(fold(f"{count(len(files), 'file')} at the start", points(f"`{name}`" for name in files)))
     return "".join(parts)
 
 
@@ -201,7 +196,7 @@ def _rows(rows: Iterable[tuple[str, str]]) -> str:
 def _graded(page: Page, case: Case, family: str) -> list[tuple[str, str]]:
     """Return the rows that say what decides the case. A run does not grade a case of a kind that it leaves out."""
     if not _scored(case):
-        return [("Checks", _p("This run does not score this case, so nothing checks it.", "gap"))]
+        return [("Checks", p("This run does not score this case, so nothing checks it.", "gap"))]
     return [("Code checks", _code(page, case, family)), ("Judge checks", _judge(page, case))]
 
 
@@ -213,12 +208,12 @@ def _other(page: Page, first: Case, case: Case, family: str) -> str:
     """Fold one more case of the family. Show only the parts that differ from the example."""
     body = _request(case)
     if _same(first, case):
-        body += _p("It has the same good answer and the same checks as the example.")
+        body += p("It has the same good answer and the same checks as the example.")
     else:
-        rows = [("Good answer", _good(case))]
-        rows += [("Counts against it", _list(refused))] if (refused := _field(case, "must_not")) else []
+        rows = [("Good answer", _good(page, case))]
+        rows += [("Counts against it", points(refused))] if (refused := _field(case, "must_not")) else []
         body += _rows([*rows, *_graded(page, case, family)])
-    return _fold(f"{case['id']}: {_preview(case['request'])}", body)
+    return fold(f"{case['id']}: {preview(case['request'])}", body)
 
 
 def _anchor(page: Page, family: str) -> str:
@@ -227,28 +222,28 @@ def _anchor(page: Page, family: str) -> str:
 
 def _family(page: Page, name: str, cases: Sequence[Case]) -> str:
     first, *rest = cases
-    title = f'<h2>{escape(name)} <span class="count">{_count(len(cases), "case")}</span></h2>'
-    rows = _rows([("Request", _request(first)), ("Good answer", _good(first)),
+    title = f'<h2>{escape(name)} <span class="count">{count(len(cases), "case")}</span></h2>'
+    rows = _rows([("Request", _request(first)), ("Good answer", _good(page, first)),
                   ("Wrong answer to catch", _wrong(first, page.design.wrong_answers.get(name))), *_graded(page, first, name)])
     notes = [f"Split: `{first['split']}`."] if "split" in first else []
     notes += [f"The example below is `{first['id']}`."] if rest else []
-    example = _p(" ".join(notes), "meta") if notes else ""
-    more = (f'<div class="more"><h3>{_count(len(rest), "more case")}</h3>'
+    example = p(" ".join(notes), "meta") if notes else ""
+    more = (f'<div class="more"><h3>{count(len(rest), "more case")}</h3>'
             + "".join(_other(page, first, case, name) for case in rest) + "</div>") if rest else ""
     return f'<section id="{_anchor(page, name)}">{title}{example}{rows}{more}</section>'
 
 
 def _choices(title: str, choices: Sequence[Choice], empty: str) -> str:
-    items = "".join(f"<li><strong>{_text(item.question)}</strong><span>{_text(item.pick)}</span>"
-                    + f'<span class="meta">Reason: {_text(item.reason)}</span></li>' for item in choices)
-    return f"<h3>{title}</h3>" + (f'<ul class="choices">{items}</ul>' if items else _p(empty, "meta"))
+    items = "".join(f"<li><strong>{text(item.question)}</strong><span>{text(item.pick)}</span>"
+                    + f'<span class="meta">Reason: {text(item.reason)}</span></li>' for item in choices)
+    return f"<h3>{title}</h3>" + (f'<ul class="choices">{items}</ul>' if items else p(empty, "meta"))
 
 
 def _pending(cases: Iterable[Case]) -> str:
     wanted = {kind: [case["request"] for case in cases if case["kind"] == kind] for kind in PENDING_KINDS}
-    parts = [f"<h3>{title}</h3>{_list(wanted[kind])}" for kind, title in
+    parts = [f"<h3>{title}</h3>{points(wanted[kind])}" for kind, title in
              (("trigger", "The skill must start"), ("near-miss", "The skill must stay out")) if wanted[kind]]
-    note = _p("These requests check when the skill starts. No run scores them yet.", "meta")
+    note = p("These requests check when the skill starts. No run scores them yet.", "meta")
     return f'<section id="starts"><h2>When the skill starts</h2>{note}{"".join(parts)}</section>' if parts else ""
 
 
@@ -256,13 +251,14 @@ def render(page: Page) -> str:
     groups = families(page.cases)
     pending = len(page.cases) - sum(map(len, groups.values()))
     state, action = _STATES[page.state]
-    size = f"{_count(len(page.cases) - pending, 'case')} in {_count(len(groups), 'family', 'families')}"
+    size = f"{count(len(page.cases) - pending, 'case')} in {count(len(groups), 'family', 'families')}"
     size += f", {left_out} not scored in this run" if (left_out := sum(not _scored(case) for case in page.cases)) else ""
-    size += f", and {_count(pending, 'start check')}" if pending else ""
-    links = "".join(f'<li><a href="#family-{index}">{escape(name)}</a> <span class="count">{_count(len(cases), "case")}</span>'
+    size += f", and {count(pending, 'start check')}" if pending else ""
+    links = "".join(f'<li><a href="#family-{index}">{escape(name)}</a> <span class="count">{count(len(cases), "case")}</span>'
                     + _wrong_line(page.design.wrong_answers.get(name)) + "</li>" for index, (name, cases) in enumerate(groups.items(), 1))
-    rubrics = "".join(_fold(f"The kind `{kind}`", _p(entry["rubric"])) for kind, entry in page.kinds.items()
-                      if entry.get("rubric") and any(case["kind"] == kind for case in page.cases))
+    used = {_kind(page, case) for cases in groups.values() for case in cases}
+    rubrics = "".join(fold(f"The kind `{kind}`", p(entry["rubric"])) for kind, entry in page.kinds.items()
+                      if entry.get("rubric") and kind in used)
     by = {who: [choice for choice in page.design.choices if choice.by == who] for who in ("user", "agent")}
     return f"""<!doctype html>
 <html lang="en">

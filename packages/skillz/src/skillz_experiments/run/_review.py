@@ -8,8 +8,9 @@ from __future__ import annotations
 import ast
 import json
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
+from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
@@ -47,10 +48,27 @@ def _gates(target: Path) -> dict[str, tuple[str, str]]:
     return found
 
 
+def _grader_files(contract: Contract) -> dict[str, str]:
+    """Return the digest of each file that a grader command names by absolute path. A gate file is part of the kind already."""
+    named = {part for grader in contract.kinds.values() for part in (*grader.argv, *grader.capture) if os.path.isabs(part)}
+    return {part: sha256(Path(part).read_bytes()).hexdigest() for part in sorted(named) if Path(part).is_file()}
+
+
 def _set_hash(cases: Sequence[Case], contract: Contract, design: Design) -> str:
     """Hash all that the page shows: the cases with their fixtures, how each kind is graded, and the design file."""
     ordered = sorted(cases, key=lambda case: str(case["id"]))
-    return approval_digest({"cases": ordered, "kinds": _kinds(contract), "design": design.data()})
+    files = _grader_files(contract)
+    return approval_digest({"cases": ordered, "kinds": _kinds(contract), "design": design.data()}
+                           | ({"grader_files": files} if files else {}))
+
+
+def _family_names(cases: Iterable[Case], design: Design, name: str) -> list[str]:
+    """Return the families in file order. Refuse a wrong answer for any other family, because no page would show it."""
+    names = list(families(cases))
+    if unknown := sorted(set(design.wrong_answers) - set(names)):
+        raise CodedError("design-invalid", f"{name}: wrong_answers names no case family: {', '.join(unknown)}; "
+                         + f"the families are {', '.join(names)}")
+    return names
 
 
 def _write_page(path: Path, target: Path, contract: Contract, cases: Sequence[Case], design: Design, approval: str,
@@ -62,8 +80,6 @@ def _write_page(path: Path, target: Path, contract: Contract, cases: Sequence[Ca
 def _record(target: Path, approval: str) -> None:
     """Write the approved hash to the design file and keep its other fields."""
     path = target / DESIGN
-    if path.parent.is_symlink():
-        raise CodedError("usage", f"{path.parent} is a symlink; review never writes through it")
     raw = mapping(cast(object, json.loads(path.read_text(encoding="utf-8")))) if path.exists() else {"schema_version": 1}
     _ = write_bytes(path, (json.dumps(raw | {"approved": approval}, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
                     mode=0o644)
@@ -81,20 +97,17 @@ def review(target: Path, contract: Contract, out: Path, approve_cases: str | Non
     if not cases:
         raise CodedError("evals-missing", f"{target} has no evals/evals.json and no evals/journeys.json; write the cases first")
     design = load_design(target)
-    names = list(families(cases))
-    if unknown := sorted(set(design.wrong_answers) - set(names)):
-        raise CodedError("design-invalid", f"{DESIGN}: wrong_answers names no case family: {', '.join(unknown)}; "
-                         + f"the families are {', '.join(names)}")
+    names = _family_names(cases, design, DESIGN)
     found = _set_hash(cases, contract, design)
     if approve_cases == found:
         _record(target, found)
-    approved = design.approved if approve_cases is None else approve_cases
+    approved = found if approve_cases == found else design.approved
     state: State = "new" if approved is None else "approved" if approved == found else "changed"
     out.parent.mkdir(parents=True, exist_ok=True)
     _write_page(out, target, contract, cases, design, found, state)
     if approve_cases not in (None, found):
-        raise CodedError("cases-unapproved", "the approved hash does not match the eval set; show the user the new page "
-                         + "and ask again", {"case_hash": found, "page": str(out)})
+        raise CodedError("cases-unapproved", "the approved hash does not match the eval set, so nothing was recorded; show the user "
+                         + "the new page and ask again", {"case_hash": found, "page": str(out)})
     return {"page": str(out), "case_hash": found, "approval": state, "cases": len(cases), "families": len(names),
             "no_wrong_answer": [name for name in names if name not in design.wrong_answers]}
 
@@ -106,7 +119,10 @@ def run_approval(out: Path, target: Path, cases: Sequence[IntakeCase], seed: int
     The design comes from `RUN/cases.design.json`, or from the skill when the run has none. The approved hash also covers
     its choices and wrong answers. A run with neither keeps the case hash.
     """
-    design = load_design(out, RUN_DESIGN) if os.path.lexists(out / RUN_DESIGN) else load_design(target)
+    own = os.path.lexists(out / RUN_DESIGN)
+    design = load_design(out, RUN_DESIGN) if own else load_design(target)
+    if own:
+        _ = _family_names([case.data() for case in cases], design, RUN_DESIGN)
     frozen = case_hash(cases, seed, statistics)
     noted = design.choices or design.wrong_answers
     return design, frozen, approval_digest({"cases": frozen, "design": design.data()}) if noted else frozen
