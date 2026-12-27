@@ -271,7 +271,7 @@ def test_a_hidden_final_file_counts_only_for_a_glob_with_a_hidden_part() -> None
 
 @pytest.mark.ac("journey-checks:AC-4")
 def test_a_slow_pattern_leaves_only_its_own_text_open(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_regex, "SECONDS", 1.0)
+    monkeypatch.setattr(_regex, "EACH", 0.1)
     slow, text = "^(a+)+$", "a" * 60 + "!"
     talk: list[Action] = [("said", text), ("said", "aaa")]
     started = time.monotonic()
@@ -284,6 +284,8 @@ def test_a_slow_pattern_leaves_only_its_own_text_open(monkeypatch: pytest.Monkey
     order: dict[str, object] = {"before": {"first": ["skill:mold"], "then": [f"said:{slow}"]}}
     assert verdicts(order, talk[:1]) == (None, None) and verdicts(order, talk) == (False, False)
     assert verdicts({"before": {"first": [f"said:{slow}"], "then": ["ran:ls"]}}, [*talk[:1], ("ran", "ls")]) == (None, None)
+    monkeypatch.setattr(_regex, "SECONDS", 0.05)  # The slow text uses the limit for all texts. The next text still gets a moment.
+    assert verdicts({"reply": {"has": slow}}, talk) == (True, True)
     assert time.monotonic() - started < 60
 
 
