@@ -6,7 +6,6 @@ import os
 import sys
 from pathlib import Path
 from random import Random
-from typing import cast
 
 import pytest
 from hypothesis import example, given
@@ -17,6 +16,7 @@ from skillz_experiments._runtime import SANDBOX_SECONDS
 from skillz_experiments.harness._claude._events import parse_events
 from skillz_experiments.harness._claude._options import EFFORTS, OPTION_FIELDS, SANDBOX_SECONDS_LIMIT, ClaudeOptions
 from skillz_experiments.harness._codex import CODEX_IDENTITY
+from skillz_experiments.harness._codex_config import CODEX_EFFORTS
 from skillz_experiments.harness._roles import CLAUDE_IDENTITY, Role, parse_role
 
 INVALID_STREAM = "^invalid Claude Code JSON event stream$"
@@ -239,15 +239,18 @@ def test_parse_role_refuses_a_field_that_the_adapter_does_not_take(case: tuple[s
 def test_parse_role_accepts_a_valid_codex_role(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", str(root))
 
-    @given(MODELS, st.none() | MODELS)
-    def check(default: str, model: str | None) -> None:
+    @given(MODELS, st.none() | MODELS, st.none() | st.sampled_from(CODEX_EFFORTS))
+    def check(default: str, model: str | None, effort: str | None) -> None:
         value: dict[str, object] = {"adapter": "codex"}
         if model is not None:
             value["model"] = model
+        if effort is not None:
+            value["effort"] = effort
 
         role = parse_role(value, default, root)
 
-        assert (role.adapter, role.model, role.identity, role.options) == ("codex", model or default, CODEX_IDENTITY, ClaudeOptions())
+        assert (role.adapter, role.model, role.identity) == ("codex", model or default, CODEX_IDENTITY)
+        assert role.options == ClaudeOptions(effort=effort)
         assert role.command == (str(root / "codex"),)
 
     check()
@@ -282,19 +285,23 @@ ROLE_FIELDS = {"codex": {"adapter", "model", "effort"}, "claude": {"adapter", "m
 
 def test_parse_role_returns_a_role_or_raises_only_value_error_on_an_arbitrary_mapping(root: Path) -> None:
     @given(_role_mappings(), st.sampled_from(["", " ", "\t"]) | MODELS | TEXT, st.booleans())
-    @example({"adapter": "codex", "model": "gpt-", "effort": "low"}, "", False)  # Codex takes this option and keeps it.
-    @example({"adapter": "codex", "model": "gpt-", "sandbox_read": ["/a"]}, "", False)  # Codex takes no other option.
+    @example({"adapter": "codex", "model": "gpt-", "effort": "low"}, "", False)  # A role keeps its effort.
+    # The parser refuses an unknown effort, any other option of a Codex role, and a role without an adapter.
+    @example({"adapter": "codex", "model": "gpt-", "effort": "turbo"}, "", False)
+    @example({"adapter": "codex", "model": "gpt-", "sandbox_read": ["/a"]}, "", False)
+    @example({"model": "gpt-"}, "", False)
     def check(value: dict[str, object], default: str, path_only: bool) -> None:
         try:
             role = parse_role(value, default, root, path_only=path_only)
         except ValueError:
             return
-        assert role.adapter == value.get("adapter", "codex")
+        assert role.adapter == value.get("adapter")
         assert set(value) <= ROLE_FIELDS[role.adapter]
         assert role.model == value.get("model", default) and role.model.strip() and role.identity.strip()
         assert role.command and Path(role.command[0]).is_absolute()
         if role.adapter != "claude":
-            effort = cast(str | None, value.get("effort")) if role.adapter == "codex" else None
+            effort = value.get("effort") if role.adapter == "codex" else None
+            assert effort is None or isinstance(effort, str) and effort in CODEX_EFFORTS
             assert role.options == ClaudeOptions(effort=effort)
 
     check()
