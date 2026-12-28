@@ -15,7 +15,7 @@ Push a `agent-session-analytics-v<version>` tag after the release commit merges.
 
 ### Removed
 
-- **Breaking:** the fallback to the old `<cache>/dotfiles/session-analytics/sessions.duckdb` database. The default path is always `<cache>/agent-session-analytics/sessions.duckdb`. The package never reads, moves, or deletes the old file. If you have only the old file, the next `ingest` or `sql` builds a new database from the session logs. Set `SESSIONS_DB` to query another file. Its schema version must match, and `ingest` replaces the file that `SESSIONS_DB` names.
+- **Breaking:** the fallback to the old `<cache>/dotfiles/session-analytics/sessions.duckdb` database. The default path is always `<cache>/agent-session-analytics/sessions.duckdb`. By default the package never reads, moves, or deletes the old file. If you have only the old file, the next `ingest` or `sql` builds a new database from the session logs. Without accessible logs, the command stops with exit code 4. Set `SESSIONS_DB` to query another file. Its schema version must match, and `ingest` can replace the file that `SESSIONS_DB` names.
 
 ### Fixed
 

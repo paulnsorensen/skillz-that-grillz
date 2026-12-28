@@ -36,10 +36,11 @@ another version is stale. `ingest` rebuilds it inside the freshness window.
 **Amendment 2026-12-28 (one default path):** This amendment withdraws the legacy
 fallback above. The default path is always
 `<cache>/agent-session-analytics/sessions.duckdb`, and `SESSIONS_DB` still overrides
-it. The package never reads, moves, or deletes the old file. A user with only the old
-file gets a fresh ingest. Reason: each release is the new baseline, so the package
-keeps no compatibility shim. Ingest rebuilds the database from the session logs. The
-owner approved the change.
+it. By default the package never reads, moves, or deletes the old file. If
+`SESSIONS_DB` names the old file, `ingest` can replace it. A user with only the old
+file gets a fresh ingest, which needs accessible session logs. Reason: each release is
+the new baseline, so the package keeps no compatibility shim. Ingest rebuilds the
+database from the session logs. The owner approved the change.
 
 The Usage lens needs the DuckDB CLI and readable session logs. The package does
 not need the Python DuckDB module. It never downloads DuckDB.

@@ -37,7 +37,7 @@ Read when the Portability or Tool scoping lens fires, or in `add`. Repository ma
 The README is an index, not a discovery gate. `npx skills` discovers both `.agents/skills` and `.claude/skills` without a README entry.
 
 - A skills repository (for example `skillz-that-grillz`): the `## Skills` table in `README.md`, plus its Scope table when the skill wraps a CLI.
-- A repository that a sync tool deploys to the hosts: the selection list that the sync tool reads; that list feeds every host.
+- A repository that a sync tool deploys to the hosts: the selection list, if the sync tool reads one; that list feeds every host. If it reads none, there is nothing to register.
 - A plain harness skills directory: nothing to register; the directory is the index.
 
 ## Repo-local skills
