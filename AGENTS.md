@@ -2,6 +2,15 @@
 
 This document is for LLMs, agents, and automation tools working in this repository.
 
+## Principles
+
+- This repo is a toolbelt for skills, not an agent framework or an orchestrator. No published skill requires an MCP server or calls another skill.
+- Keep `/skillz` neutral across agent hosts. Do not make one host the unstated default.
+- Do not add backward-compatibility shims, deprecation paths, or migrations. Each release is the new baseline.
+- Start a concept in one file. Split it under real pressure from a consumer, not for size alone; the 300-line limit still applies.
+- Do not add a protocol or registry with one implementation. Keep logic out of a crust `__init__.py`.
+- Fail loudly. Never let a candidate skill score without doing the work.
+- Write prose in Simplified Technical English. Cheese flavor belongs in user-facing docs, not in commits or YAML frontmatter.
 ## Local verification and CI
 
 - Run only the tests that exercise the code you changed.
@@ -39,7 +48,7 @@ of truth for repo-local skills (tooling for work on this repository only).
 - The `close linked issues` workflow runs on pushes to `main` and closes referenced same-repo issues.
   GitHub auto-closes linked issues only on merges to the default branch (`dist`).
   Each pushed commit message is a closing authority, not only the last one.
-  A squash merge copies the PR body into that message, so a closing keyword in the body closes the issue.
+  By default, a squash merge copies the PR body into that message, so a closing keyword in the body closes the issue.
   It also closes the sidebar links of the merged pull request whose `merge_commit_sha` is that commit.
 - Audit branch targets when adding bots, schedules, manual jobs, or release jobs.
   Do not replace event merge refs or release tags with `main` in validation or release checkouts.
@@ -98,7 +107,8 @@ of truth for repo-local skills (tooling for work on this repository only).
     When a waived count falls, run `check_test_counts.py tighten` in the same change. Cut or split a table that grows; only a human raises a ceiling.
   - pytest-timeout fails one test after 120 s in each pytest lane and after 600 s in `skillz-e2e-pytest`.
     `run_gate.py` kills a step that runs longer than `GATE_STEP_SECONDS` (default 3600 s; `0` turns it off).
-  - The CI `coverage` job fails a skillz test file above its `[tool.skillz.test-time]` ceiling (default 20 s); local runs only report it.
+  - The CI `coverage` job fails a skillz test file above its `[tool.skillz.test-time]` ceiling (default 20 s).
+    The local gate reports the committed durations, so it does not show a new slow test.
     Keep a new file near 2.5 s with local `-n0`. Split a slow file; only a human raises a ceiling.
   - The `coverage` lane fails below `[tool.coverage.report].fail_under`, on a function with zero coverage hits,
     and when the lines a change adds are below `[tool.skillz.coverage].diff_fail_under`.
