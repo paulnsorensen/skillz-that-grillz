@@ -74,6 +74,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-302](./gh-302.md) — gh-302: prose+cli proposals leak runner context into candidate code comments
 - [gh-303](./gh-303.md) — gh-303: give the judge the task command trace for ordinary cases
 - [gh-305](./gh-305.md) — gh-305: Codex task temp files stay outside Git discovery
+- [gh-306](./gh-306.md) — gh-306: inspect stored evidence for an ordinary case
 - [gh-311](./gh-311.md) — gh-311: assert where the journey press test creates its workspace
 - [gh-312](./gh-312.md) — gh-312: a contract check returns one typed result, and checks of different candidates run at the same time
 - [gh-316](./gh-316.md) — gh-316: a run that is mostly provider faults stops with a code and scores no fault as zero
@@ -186,6 +187,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-794](./gh-794.md) — Codex code-mode tool sites
 - [gh-798](./gh-798.md) — gh-798: raise the grader file-size limit to 64 MiB
 - [gh-808](./gh-808.md) — gh-808: use both baseline trials for search checks
+- [gh-810](./gh-810.md) — gh-810: compare a declared validation target in offline shadow
 - [gh-811](./gh-811.md) — gh-811: preview required journey criteria across development families
 - [gh-814](./gh-814.md) — gh-814: distinguish progress on required journey checks from acceptance
 - [gh-815](./gh-815.md) — gh-815: explain Claude login stops without retrying the run
@@ -198,6 +200,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
 - [proposer-cli-early](./proposer-cli-early.md) — proposer-cli-early: the reflection prompt offers @new-cli early and keeps room for its two edits
 - [run-observability](./run-observability.md) — run-observability: query and watch an autoimprove run from run.json
+- [skill-helper-tests-ci](./skill-helper-tests-ci.md) — skill-helper-tests-ci: run offline helper tests with pytest
 - [skillz-autoimprove-claims](./skillz-autoimprove-claims.md) — skillz-autoimprove-claims: validate the three autoimprove claims separately
 - [skillz-experiments-end-to-end](./skillz-experiments-end-to-end.md) — Skillz experiments end-to-end prototype criteria
 - [skillz-pragmatic-autoimprove](./skillz-pragmatic-autoimprove.md) — skillz-pragmatic-autoimprove: pragmatic autoimprove

@@ -21,6 +21,7 @@ from skillz_experiments.run._plan import case_calls
 from skillz_experiments.run._replay import STDERR_LIMIT
 from skillz_experiments.run._open import engine_hash, judge_kind
 from skillz_experiments.run._record_fields import criterion_levels, field, record_outcomes, text_field
+from skillz_experiments.run._stop import partial_run
 
 _TOKEN_FIELDS = {"input_tokens": "input_tokens", "cached_tokens": "cached_input_tokens", "output_tokens": "output_tokens"}
 
@@ -259,6 +260,8 @@ def export(out: Path, destination: Path) -> dict[str, object]:
     reason `winner-equals-baseline`, so no empty patch reads as a change.
     """
     record = open_record(out / "run.json")
+    if record.get("partial") is True:
+        raise partial_run()
     if record.get("phase") != "complete":
         if baseline_finished(record):
             raise ValueError(f"export requires a completed run; see {out / REPORT_NAME} for the baseline")
@@ -270,7 +273,8 @@ def export(out: Path, destination: Path) -> dict[str, object]:
             raise ValueError("judge differs from the frozen record; create a new run")
     if not os.path.lexists(destination) and is_inside(destination, Path(text_field(record, "target_root"))):
         raise CodedError("export-into-target", "the export destination must be outside the target skill directory")
-    patch = build_patch(field(record, "seed"), field(record, "winner"), Path(text_field(record, "target_root")))
+    patch = build_patch(field(record, "seed"), field(record, "winner"), Path(text_field(record, "target_root")),
+                        auto_cli=(out / "auto-cli", record["auto_cli"]) if "auto_cli" in record else None)
     replayed = record.get("replay")
     recorded = mapping(cast(dict[str, object], replayed)).get("patch_digest") if isinstance(replayed, dict) else None
     if record.get("engine_hash") != engine_hash() and recorded != patch.digest:

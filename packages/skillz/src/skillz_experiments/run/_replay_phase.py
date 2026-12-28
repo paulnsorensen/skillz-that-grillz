@@ -51,7 +51,8 @@ def run_replay(state: RunState, built: Callable[[Candidate], Candidate], patches
         return
     winner = field(record, "winner")
     try:
-        patch = build_patch(field(record, "seed"), winner, Path(text_field(record, "target_root")))
+        patch = build_patch(field(record, "seed"), winner, Path(text_field(record, "target_root")),
+                            auto_cli=(state.out / "auto-cli", record["auto_cli"]) if "auto_cli" in record else None)
     except CodedError as error:
         _conclude(state, ["patch-apply-failed"], detail={"code": error.code, "error": str(error)[:STDERR_LIMIT]})
         return
