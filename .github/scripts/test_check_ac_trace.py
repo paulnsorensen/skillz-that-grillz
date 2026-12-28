@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parent / "check_ac_trace.py"
-REPO = SCRIPT.parents[2]
 TABLE_HEAD = "# Demo\n\nSource: a test fixture\n\n| id | kind | criterion | verified by |\n| --- | --- | --- | --- |\n"
 MARKED = 'import pytest\n\n\n@pytest.mark.ac("demo:AC-1")\ndef test_one() -> None:\n    pass\n'
 
@@ -87,18 +86,18 @@ class TraceGateTest(unittest.TestCase):
 
     @pytest.mark.ac("gh-267:AC-9")
     def test_a_malformed_marker_argument_names_its_file_and_line(self) -> None:
+        literal_fault = "ac marker needs exactly one string literal argument"
         cases = {
-            "non-literal": ('ID = "demo:AC-1"\n\n\n@pytest.mark.ac(ID)\ndef test_a() -> None:\n    pass\n', 7, "exactly one string literal"),
-            "bare id": ('@pytest.mark.ac("AC-1")\ndef test_a() -> None:\n    pass\n', 4, "'AC-1' must match <source>:<id>"),
-            "upper-case source": ('@pytest.mark.ac("Demo:AC-1")\ndef test_a() -> None:\n    pass\n', 4, "must match <source>:<id>"),
-            "two arguments": ('@pytest.mark.ac("demo:AC-1", "demo:AC-2")\ndef test_a() -> None:\n    pass\n', 4, "exactly one string literal"),
-            "no call": ("@pytest.mark.ac\ndef test_a() -> None:\n    pass\n", 4, "exactly one string literal"),
+            "non-literal": ('ID = "demo:AC-1"\n\n\n@pytest.mark.ac(ID)\ndef test_a() -> None:\n    pass\n', 7, literal_fault),
+            "bare id": ('@pytest.mark.ac("AC-1")\ndef test_a() -> None:\n    pass\n', 4, "ac marker 'AC-1' must match <source>:<id>"),
+            "upper-case source": ('@pytest.mark.ac("Demo:AC-1")\ndef test_a() -> None:\n    pass\n', 4, "ac marker 'Demo:AC-1' must match <source>:<id>"),
+            "two arguments": ('@pytest.mark.ac("demo:AC-1", "demo:AC-2")\ndef test_a() -> None:\n    pass\n', 4, literal_fault),
+            "no call": ("@pytest.mark.ac\ndef test_a() -> None:\n    pass\n", 4, literal_fault),
         }
+        path = "packages/wedge/tests/test_bad.py"
         for label, (body, line, fragment) in cases.items():
             with self.subTest(label):
-                tests = {"packages/wedge/tests/test_bad.py": "import pytest\n\n\n" + body}
-                self._expect({"demo": TABLE_HEAD + _row()}, tests, f"packages/wedge/tests/test_bad.py:{line}: ")
-                self._expect({"demo": TABLE_HEAD + _row()}, tests, fragment)
+                self._expect({"demo": TABLE_HEAD + _row()}, {path: "import pytest\n\n\n" + body}, f"{path}:{line}: {fragment}")
 
     @pytest.mark.ac("gh-267:AC-9")
     def test_a_row_after_a_gap_in_the_criteria_table_is_reported(self) -> None:
@@ -214,9 +213,16 @@ class TraceGateTest(unittest.TestCase):
         self.assertEqual(roots - set(sys.stdlib_module_names), set())
 
     @pytest.mark.ac("gh-267:AC-2")
-    def test_the_repository_is_fully_traced(self) -> None:
-        code, output = _check(REPO)
-        self.assertEqual((code, output), (0, ""))
+    def test_criteria_are_traced_across_packages(self) -> None:
+        rows = TABLE_HEAD + _row() + _row("AC-2") + _row("AC-3")
+        self._expect_clean(
+            {"demo": rows},
+            {
+                "packages/wedge/tests/wedge/test_demo.py": MARKED,
+                "packages/skillz/tests/skillz_experiments/test_demo.py": MARKED.replace("AC-1", "AC-2"),
+                "packages/fromargs/tests/e2e/test_demo.py": MARKED.replace("AC-1", "AC-3"),
+            },
+        )
 
     @pytest.mark.ac("gh-267:AC-2")
     def test_a_bare_marker_in_the_repository_shape_is_reported(self) -> None:

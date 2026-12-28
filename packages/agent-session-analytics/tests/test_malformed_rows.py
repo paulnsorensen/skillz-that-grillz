@@ -3,33 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 from typing import cast
 
 import pytest
-
-
-def normalize(adapter: str, path: Path, env: dict[str, str]) -> list[object]:
-    """Run one ingest adapter in a child process and return its canonical rows."""
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            "-c",
-            "import json, sys; from agent_session_analytics import _adapters; "
-            + "print(json.dumps(list(getattr(_adapters, sys.argv[1])(sys.argv[2]))))",
-            adapter,
-            str(path),
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return cast(list[object], json.loads(result.stdout))
+from agent_session_analytics._adapters import codex_normalize, cursor_normalize, pi_normalize
 
 
 def test_pi_rows_keep_their_valid_parts(tmp_path: Path) -> None:
@@ -47,7 +25,7 @@ def test_pi_rows_keep_their_valid_parts(tmp_path: Path) -> None:
         },
     ]
     _ = path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
-    rows = normalize("pi_normalize", path, dict(os.environ))
+    rows = list(pi_normalize(str(path)))
     envelope = {"harness": "pi", "timestamp": None, "sessionId": "s1", "cwd": "/work"}
     usage = {
         "input_tokens": None,
@@ -69,7 +47,7 @@ def test_pi_rows_keep_their_valid_parts(tmp_path: Path) -> None:
     ]
 
 
-def test_cursor_user_text_that_is_not_a_string_is_skipped(tmp_path: Path) -> None:
+def test_cursor_user_text_that_is_not_a_string_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "cursor"
     transcripts = root / "projects" / "sample" / "agent-transcripts"
     transcripts.mkdir(parents=True)
@@ -83,10 +61,10 @@ def test_cursor_user_text_that_is_not_a_string_is_skipped(tmp_path: Path) -> Non
         {"type": "turn_ended", "status": "completed"},
     ]
     _ = path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
-    rows = normalize("cursor_normalize", path, os.environ | {"CURSOR_HOME": str(root)})
+    monkeypatch.setenv("CURSOR_HOME", str(root))
+    rows = list(cursor_normalize(str(path)))
     assert len(rows) == 1
-    row = cast(dict[str, object], rows[0])
-    assert row["timestamp"] == "2026-01-05T10:00:00Z"
+    assert rows[0]["timestamp"] == "2026-01-05T10:00:00Z"
 
 
 @pytest.mark.parametrize(
@@ -98,7 +76,9 @@ def test_cursor_user_text_that_is_not_a_string_is_skipped(tmp_path: Path) -> Non
         ("Monday, Jan 5, 2026, 1:30 AM (UTC+5)", "2026-01-04T20:30:00Z"),
     ],
 )
-def test_cursor_timestamp_applies_the_utc_offset(tmp_path: Path, stamp: str, expected: str) -> None:
+def test_cursor_timestamp_applies_the_utc_offset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stamp: str, expected: str
+) -> None:
     root = tmp_path / "cursor"
     transcripts = root / "projects" / "sample" / "agent-transcripts"
     transcripts.mkdir(parents=True)
@@ -109,10 +89,10 @@ def test_cursor_timestamp_applies_the_utc_offset(tmp_path: Path, stamp: str, exp
         {"type": "turn_ended", "status": "completed"},
     ]
     _ = path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
-    rows = normalize("cursor_normalize", path, os.environ | {"CURSOR_HOME": str(root)})
+    monkeypatch.setenv("CURSOR_HOME", str(root))
+    rows = list(cursor_normalize(str(path)))
     assert len(rows) == 1
-    row = cast(dict[str, object], rows[0])
-    assert row["timestamp"] == expected
+    assert rows[0]["timestamp"] == expected
 
 def test_codex_error_flag_survives_a_later_unusable_block(tmp_path: Path) -> None:
     header = "Script completed\nWall time: 0.1 seconds\nOutput:\n"
@@ -132,7 +112,7 @@ def test_codex_error_flag_survives_a_later_unusable_block(tmp_path: Path) -> Non
         }
         path = tmp_path / f"rollout-{name.replace(' ', '-')}.jsonl"
         _ = path.write_text(json.dumps(entry) + "\n")
-        rows = normalize("codex_normalize", path, dict(os.environ))
+        rows = list(codex_normalize(str(path)))
         assert len(rows) == 1, name
-        row = cast(dict[str, dict[str, list[dict[str, object]]]], rows[0])
-        assert row["message"]["content"][0]["is_error"] == "true", name
+        message = cast(dict[str, list[dict[str, object]]], rows[0]["message"])
+        assert message["content"][0]["is_error"] == "true", name

@@ -29,7 +29,8 @@ CRITERIA = [{"id": "answer", "text": "THE answer SHALL meet the request."}]
 
 def _judged_run(base: Path, judge_model: str, make_target: Callable[..., Path],
                 approved_run: Callable[..., dict[str, object]], *, task_model: str | None = None,
-                expected: dict[str, object] | None = None) -> tuple[Path, dict[str, object], dict[str, object]]:
+                expected: dict[str, object] | None = None,
+                search: bool = False) -> tuple[Path, dict[str, object], dict[str, object]]:
     """Run once under the command harness with a judged contract. Return the run directory, `run.json`, and the summary.
 
     `task_model` sets the task role's model, which overrides the `--model` flag. `expected` sets every drafted case's expected value.
@@ -52,7 +53,8 @@ def _judged_run(base: Path, judge_model: str, make_target: Callable[..., Path],
                   "files": {"fixture.md": "hello\n"}, "expected": expected, "source": "skill"}
                  for family in range(6) for index in range(2)]
         _ = (out / DRAFT_NAME).write_text(json.dumps(cases), encoding="utf-8")
-    result = approved_run(target, out, model="task-model", configuration=Configuration.load(config, "task-model"))
+    result = approved_run(target, out, model="task-model", configuration=Configuration.load(config, "task-model"),
+                          search=search)
     return out, read(out / "run.json"), result
 
 
@@ -68,7 +70,7 @@ def _fields(record: dict[str, object]) -> dict[str, object]:
 @pytest.mark.ac("gh-235:AC-2")
 def test_a_run_freezes_its_fingerprint_and_an_equal_run_compares_clean(
         tmp_path: Path, make_target: Callable[..., Path], approved_run: Callable[..., dict[str, object]]) -> None:
-    out, first, summary = _judged_run(tmp_path / "a", "judge-a", make_target, approved_run)
+    out, first, summary = _judged_run(tmp_path / "a", "judge-a", make_target, approved_run, search=True)
     _, second, _ = _judged_run(tmp_path / "b", "judge-a", make_target, approved_run)
     saved = cast(list[dict[str, object]], json.loads((out / "cases.json").read_text())["cases"])
     fields = _fields(first)
@@ -145,7 +147,8 @@ def test_compare_names_every_differing_field_including_one_present_on_one_side()
 @pytest.mark.ac("gh-235:AC-5")
 def test_an_export_carries_the_fingerprint_and_no_case_text(
         tmp_path: Path, make_target: Callable[..., Path], approved_run: Callable[..., dict[str, object]]) -> None:
-    out, record, _ = _judged_run(tmp_path / "a", "judge-a", make_target, approved_run, expected={"marker": "expected-sentinel", "criteria": CRITERIA})
+    out, record, _ = _judged_run(tmp_path / "a", "judge-a", make_target, approved_run, search=True,
+                                 expected={"marker": "expected-sentinel", "criteria": CRITERIA})
     destination = Path(cast(str, export(out, tmp_path / "export")["export"]))
     text = (destination / "report.json").read_text()
     report = cast(dict[str, object], json.loads(text))
