@@ -12,8 +12,9 @@ import pytest
 from skillz_experiments._cases import CodedError
 from skillz_experiments._contract import load_contract
 from skillz_experiments._intake import DRAFT_NAME, load_draft
-from skillz_experiments._seed import seed_cases, seed_inferred, seed_summary
-from skillz_experiments.run import Stop, run
+from skillz_experiments._seed import check_draft, seed_cases, seed_inferred, seed_summary
+from claude_run import run
+from skillz_experiments.run import Stop
 from seed_reader import read_seed
 
 pytestmark = pytest.mark.usefixtures("host_login")
@@ -97,11 +98,16 @@ def test_a_seeded_trigger_and_near_miss_draft_loads_with_family_equal_to_id(tmp_
 @pytest.mark.ac("gh-292:AC-1")
 def test_the_repository_skill_seed_loads_as_a_draft(tmp_path: Path) -> None:
     target = Path(__file__).resolve().parents[4] / "skills/skillz"
+    path = tmp_path / DRAFT_NAME
+    _ = path.write_bytes((target / "evals/evals.json").read_bytes())
+    with pytest.raises(ValueError, match="nonempty list"):
+        _ = load_draft(path)
     seed = seed_cases(target)
     assert seed
-    path = tmp_path / DRAFT_NAME
     _ = path.write_text(json.dumps(seed), encoding="utf-8")
-    drafted = load_draft(path, load_contract(target).journey_kinds())
+    contract = load_contract(target)
+    drafted = load_draft(path, contract.journey_kinds())
+    check_draft(contract, target, drafted)
     assert [case.identifier for case in drafted] == [case["id"] for case in seed]
 
 
@@ -315,9 +321,9 @@ def test_the_repository_skill_seeds_only_task_cases_in_three_families() -> None:
     journeys = load_contract(target).journey_kinds()
     evals_json = [case for case in seed if case["kind"] not in journeys]
     summary = seed_summary(evals_json)
-    assert summary["kinds"] == {"task": 14}
+    assert summary["kinds"] == {"task": 17}
     assert len(cast(dict[str, int], summary["families"])) >= 3
-    assert seed_summary(seed)["kinds"] == {"task": 14, "journey": 21, "improve-journey": 1}
+    assert seed_summary(seed)["kinds"] == {"task": 17, "journey": 21, "improve-journey": 1}
 
 
 @pytest.mark.ac("gh-366:AC-2")

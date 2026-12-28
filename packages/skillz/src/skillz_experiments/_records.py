@@ -9,28 +9,47 @@ import re
 import stat
 import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Fixture, image_type, mapping, relative
+from skillz_experiments._cases import Case, CodedError, Fixture, digest, image_type, mapping, relative
 
 DEVELOPMENT = "development.json"
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
-def required_progress(levels: Collection[int]) -> float:
-    return sum(level - 1 for level in levels) / ((MET_LEVEL - 1) * len(levels))
-
-
-def conformance(levels: Collection[int], decisions: Mapping[str, object]) -> str:
-    """A high rubric grade cannot excuse a contradictory or unobserved explicit handoff."""
-    if not levels:
-        return "unknown"
-    if min(levels) < MET_LEVEL or decisions.get("fail"):
-        return "fail"
-    return "unknown" if decisions.get("unknown") else "pass"
+def stored_outcomes(record: Mapping[str, object], case: str, split: str,
+                    identity: str) -> Iterator[tuple[dict[str, object], int | None]]:
+    """Select validated development rows for one case and candidate."""
+    outcomes = record.get("outcomes")
+    if not isinstance(outcomes, list):
+        raise CodedError("outcome-list", "run record outcomes must be a list")
+    case_hash = digest(case)
+    seen: set[tuple[object, int]] = set()
+    for item in cast(list[object], outcomes):
+        row = mapping(item)
+        arm = row.get("arm")
+        if row.get("case_id") != case or not ((arm == "search" and row.get("search_candidate") == identity)
+                                             or (arm == "baseline" and record.get("seed_hash") == identity)):
+            continue
+        if row.get("split") != split:
+            raise CodedError("outcome-split", "outcome split differs from the frozen case")
+        if row.get("status") == "evaluation-failed":
+            continue
+        if (row.get("case_hash"), row.get("candidate_hash")) != (case_hash, identity):
+            raise CodedError("outcome-identity", "outcome identity differs from the selected case or arm")
+        repeat = row.get("repeat")
+        if repeat is None and split == "validation":
+            raise CodedError("outcome-repeat-missing", "validation outcome requires a numbered repeat")
+        if repeat is not None:
+            if type(repeat) is not int or repeat < 0:
+                raise CodedError("outcome-repeat", "invalid stored repeat")
+            if (arm, repeat) in seen:
+                raise CodedError("outcome-repeat-duplicate", "ambiguous stored repeat for the selected case and arm")
+            seen.add((arm, repeat))
+        yield row, repeat
 
 
 def open_check(item: Mapping[str, object]) -> bool:
@@ -45,14 +64,6 @@ def warn_legacy_proof(rows: object, file: str, findings: list[dict[str, object]]
         findings.append({"code": "ignored-proof", "severity": "warning", "file": file, "pointer": "",
                          "message": "Skillz ignores the retired proof field.",
                          "fix": "remove proof from the cases in this file"})
-
-
-def fixture_problem(path: str) -> bool:
-    try:
-        _ = relative(path)
-    except ValueError:
-        return True
-    return not path.startswith("evals/files/")
 
 
 def write_bytes(path: Path, data: bytes, *, mode: int = 0o600, guard: Callable[[], bool] | None = None) -> bool:

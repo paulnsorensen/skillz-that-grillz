@@ -12,7 +12,7 @@ from typing import TextIO, cast
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments.gate import DEFAULT_STATISTICS, Statistics
-from skillz_experiments.harness import CONFIGURED_SELECTIONS, NONO_REMOVED, ClaudeOptions, Configuration, stop_kind
+from skillz_experiments.harness import CONFIGURED_SELECTIONS, NONO_REMOVED, Configuration, check_selection, stop_kind
 from skillz_experiments.run._attainable import no_gain_stop
 from skillz_experiments.run._baseline import baseline_finished, too_easy_stop
 from skillz_experiments.run._record_fields import judge_flag, text_field
@@ -22,6 +22,7 @@ from skillz_experiments.run._stop import Stop
 from skillz_experiments.search import Edit
 
 _OPTION_FLAGS = (("--effort", "effort"), ("--sandbox-read", "sandbox_read"), ("--sandbox-seconds", "sandbox_seconds"))
+AUTO_TOKEN_THRESHOLDS = {"min_token_saving": 0.03, "max_quality_loss": 0.01}
 
 
 def host_not_ready(report: dict[str, object]) -> Stop:
@@ -84,6 +85,33 @@ def frozen_statistics(record: dict[str, object]) -> Statistics:
         raise CodedError("run-schema-old", "the run record lacks statistics fields of a newer runner; "
                          + "start a new run with `skillz-experiment run`")
     return Statistics.parse(recorded)
+
+
+def implicit_token_policy(record: dict[str, object]) -> dict[str, object] | None:
+    """Read the approved policy, never infer it for a historical record."""
+    policy = mapping(record.get("estimate", {})).get("default_token_phase")
+    if not isinstance(policy, dict) or record.get("plan_mode") != "search":
+        return None
+    policy = cast(dict[str, object], policy)
+    return policy if policy.get("status") == "planned" else None
+
+
+def search_statistics(record: dict[str, object], statistics: Statistics) -> Statistics:
+    """Apply only the frozen default token policy to the search statistics."""
+    frozen = _frozen_fields(record) or {}
+    policy = implicit_token_policy(record)
+    requires_implicit_policy = (record.get("plan_mode") == "search"
+                                and record.get("objective") in ("tokens", "quality-then-tokens")
+                                and statistics.min_token_saving is None)
+    if policy is None and "default_token_phase" not in frozen and not requires_implicit_policy:
+        return statistics
+    if (policy is None or frozen.get("default_token_phase") != AUTO_TOKEN_THRESHOLDS
+            or any(policy.get(name) != value for name, value in AUTO_TOKEN_THRESHOLDS.items())
+            or policy.get("observed_loss_allowed") is not False
+            or record.get("objective") != "quality-then-tokens"
+            or statistics.token_rule or statistics.max_quality_loss is not None):
+        raise Stop("run-record-tampered", "the recorded default token policy differs from the approved policy; create a new run", {})
+    return Statistics.parse(statistics.data() | AUTO_TOKEN_THRESHOLDS)
 
 
 def _config_differs(field: str) -> CodedError:
@@ -175,10 +203,10 @@ def check_val_policy(record: dict[str, object], requested: str | None) -> None:
 
 
 def check_resume(record: dict[str, object], target: Path, edit: Edit | None, repeats: int | None,
-                  seed: int | None, model: str, adapter: HarnessName, given: Mapping[str, object],
+                  seed: int | None, model: str, adapter: HarnessName | None, given: Mapping[str, object],
                   configured: bool, judge_model: str | None, history: bool | None = None,
                   val_policy: str | None = None) -> None:
-    """Stop when a resume names another model, judge model, adapter, target, edit, repeats, seed, Claude option, or history
+    """Stop when a resume names another model, judge model, adapter, target, edit, repeats, seed, role option, or history
     setting than the first run. A resume that omits `judge_model` or `history` keeps the recorded value.
     A run that froze a harness configuration resumes only with a configuration.
     """
@@ -195,14 +223,14 @@ def check_resume(record: dict[str, object], target: Path, edit: Edit | None, rep
     if lost_configuration or crossed_configuration:
         raise CodedError("harness-changed", "the harness selection differs from the frozen record; "
                          + "resume with the same --harness-config or --harness command --command, or create a new run")
-    if recorded_adapter != adapter:
+    if recorded_adapter != check_selection(adapter, configured):
         raise _config_differs("--harness")
     # A finished baseline that took no `--repeats` has not frozen them: `approve_search` records the repeats of a resume.
     open_repeats = baseline_finished(record) and record.get("repeats_given") is not True
     for flag, value, field in ("--edit", edit, "edit"), ("--repeats", repeats, "repeats"), ("--seed", seed, "split_seed"):
         if value is not None and value != record.get(field) and not (open_repeats and flag == "--repeats"):
             raise _config_differs(flag)
-    recorded = ClaudeOptions.parse(mapping(record.get("claude_options", {})))
+    recorded = Configuration.options(recorded_adapter, mapping(record.get("harness_options", {})))
     for flag, field in _OPTION_FLAGS:
         if field in given and given[field] != getattr(recorded, field):
             raise _config_differs(flag)

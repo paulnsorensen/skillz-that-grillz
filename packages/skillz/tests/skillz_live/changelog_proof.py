@@ -39,7 +39,7 @@ CONTRACT: dict[str, object] = {
 """The contract declares no helper, so the seed and every candidate get helper credit."""
 PYPROJECT = ('[project]\nname = "changelog-entry"\nversion = "0"\nrequires-python = ">=3.11"\n'
              'dependencies = ["cyclopts>=5,<6"]\n')
-WEDGE_TOML = (f'project = "."\nrepo = "local/{NAME}"\nname = "{SEED_CLI}"\nentry = "change_check:main"\n'
+WEDGE_TOML = (f'project = "."\nname = "{SEED_CLI}"\nentry = "change_check:main"\n'
               'source = "src/change_check"\ninclude = ["lib/fromargs"]\n')
 """One fromargs target, so the run offers `@new-cli` (experiments.md `New target`)."""
 FAMILIES = ("patch-release", "feature-release", "breaking-release", "untidy-summaries", "mixed-types", "few-tickets")

@@ -58,7 +58,6 @@ TEXT: st.SearchStrategy[str] = st.tuples(
     st.text(st.characters(exclude_categories=("Cs",)), max_size=4),
 ).map("".join)
 SAFE_NAMES = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,10}", fullmatch=True)
-REPOS = st.from_regex(r"[A-Za-z0-9_.-]{1,8}/[A-Za-z0-9_.-]{1,8}", fullmatch=True)
 SELECTORS = st.lists(st.from_regex(r"[a-z_]{1,5}", fullmatch=True), min_size=1, max_size=3).map("/".join)
 
 
@@ -70,20 +69,17 @@ def _lists(items: st.SearchStrategy[TomlValue], *, min_size: int = 0) -> st.Sear
 # Every key that a file or a [[target]] table can share, with a valid value for it.
 SHARED: dict[str, st.SearchStrategy[TomlValue]] = {
     "source": TEXT,
-    "repo": REPOS,
     "project": TEXT,
     "source_paths": _lists(SELECTORS, min_size=1),
     "include": _lists(TEXT),
     "groups": _lists(TEXT.filter(lambda group: group != "dev")),
 }
-REQUIRED_SHARED = ("source", "repo")
+REQUIRED_SHARED = ("source",)
 TARGET_OVERRIDES = ("source", "source_paths", "include", "groups")
 
-KEYS = st.sampled_from(
-    ["name", "entry", "source", "source_paths", "project", "repo", "include", "groups", "target", "group"]
-)
+KEYS = st.sampled_from(["name", "entry", "source", "source_paths", "project", "include", "groups", "target", "group"])
 VALUES: st.SearchStrategy[TomlValue] = st.recursive(
-    st.one_of(TEXT, SAFE_NAMES, REPOS, st.sampled_from(["", " ", "dev", "/abs", "../up"]), st.integers(-3, 3), st.booleans()),
+    st.one_of(TEXT, SAFE_NAMES, st.sampled_from(["", " ", "dev", "/abs", "../up"]), st.integers(-3, 3), st.booleans()),
     lambda inner: st.one_of(st.lists(inner, max_size=3), st.dictionaries(KEYS, inner, max_size=5)),
     max_leaves=10,
 )
@@ -95,7 +91,6 @@ EDGES: dict[str, list[TomlValue]] = {
     "entry": ["", " ", "\t", 0],
     "source": ["", " ", "\t", True],
     "project": ["", " ", "\t", []],
-    "repo": ["", "noslash", "a/b/c", "a b/c"],
     "source_paths": [[], [""], [" "], ["/abs"], ["../up"], ["a/../b"], "pkg"],
     "include": [[""], [" "], [0], "pkg"],
     "groups": [["dev"], [" "], [""], [[]], "runtime"],
@@ -150,7 +145,6 @@ def _expected(values: Mapping[str, TomlValue], *, multi: bool) -> WedgeConfig:
         name=_text(values, "name"),
         entry=_text(values, "entry"),
         source=_text(values, "source"),
-        repo=_text(values, "repo"),
         source_paths=_texts(values, "source_paths"),
         project=_text(values, "project", "."),
         include=_texts(values, "include"),
@@ -216,7 +210,6 @@ def test_parse_targets_returns_valid_configs_or_raises_config_error(tmp_path: Pa
     for config in configs:
         assert config.multi == ("target" in tomllib.loads(text))
         assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", config.name)
-        assert re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", config.repo)
         assert all(field.strip() for field in (config.entry, config.source, config.project))
         assert all(item.strip() for item in (*config.source_paths, *config.include, *config.groups))
         assert "dev" not in config.groups
@@ -254,7 +247,7 @@ def test_an_edge_value_where_it_takes_effect_is_a_config_error(
     assert parse_targets(skill, _render(own, tables)) == expected
     if key == "target":
         edited = _render({**{name: item for name, item in own.items() if name not in ("name", "entry")}, key: value})
-    elif tables and key not in ("project", "repo"):
+    elif tables and key != "project":
         edited = _render(own, [{**table, key: value} for table in tables])
     else:
         edited = _render({**own, key: value}, tables)

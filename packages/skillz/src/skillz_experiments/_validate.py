@@ -52,22 +52,6 @@ def _inspect_contract(target: Path, document: object, findings: list[Finding]) -
     return parse(raw, "skill")
 
 
-def assess(target: Path, draft: Path, case: str | None, kinds: Sequence[str], baseline: Path | None,
-           regrade: Path | None) -> dict[str, object]:
-    """Only a named static case may use an unapproved contract."""
-    static = case is not None and baseline is None and regrade is None
-    findings: list[Finding] = []
-    contract = (_inspect_contract(target, read_contract(target), findings)
-                if static and os.path.lexists(target / LOCATION) else intake_contract(target))
-    chosen = scored_kinds(contract, kinds, include_implicit_journeys=True)
-
-    def fingerprint(edit: Edit) -> object:
-        return plan(target, contract, None, edit=edit, include_target_hash=True).get("target_hash")
-
-    return CaseProofs(target, contract, chosen).test(draft, case, baseline, regrade,
-                                                     fingerprint=fingerprint, warnings=findings)
-
-
 def _from_seed(seeded: Sequence[Mapping[str, object]], journeys: Sequence[str], findings: list[Finding],
                scores_task: bool = True, origins: Mapping[str, tuple[str, str]] | None = None) -> list[DraftCase]:
     """Map the seed cases to draft cases, the way an agent copies them into the draft.
@@ -129,11 +113,11 @@ def _gate_findings(target: Path, raw: object, journeys: Sequence[str], drafted: 
 
 def validate(target: Path, draft: Path | None = None, seed: int | None = None,
              kinds: Sequence[str] = (), edit: Edit | None = None, *, preview: bool = False,
-             repeats: int | None = None, planning_call_cap: int | None = None,
-             harness_config: Path | None = None, sandbox_seconds: int | None = None, multi_pass: bool = False) -> dict[str, object]:
+             repeats: int | None = None, planning_call_cap: int | None = None, multi_pass: bool = False,
+             harness_config: Path | None = None, sandbox_seconds: int | None = None, nominate_on: str | None = None) -> dict[str, object]:
     """Report eval problems and the projected split. Trusted gate probes can write files."""
-    if multi_pass and draft is None:
-        raise ValueError("plan --multi-pass needs --draft to review the cases for this run")
+    if draft is None and (multi_pass or nominate_on is not None):
+        raise ValueError("plan --multi-pass needs --draft to review the cases for this run" if multi_pass else "plan --nominate-on needs --draft to check criterion coverage")
     findings: list[Finding] = []
     source = "skill" if os.path.lexists(target / LOCATION) else "intake"
     document = None
@@ -253,8 +237,8 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             sizing_ready = False
             unavailable_reason = "configuration-invalid"
         try:
-            preview_data = plan(target, contract, planned if sizing_ready else None, edit=edit, repeats=repeats,
-                                planning_call_cap=planning_call_cap, options=options, kinds=evaluated, harness=roles, multi_pass=multi_pass)
+            preview_data = plan(target, contract, planned if sizing_ready else None, edit=edit, repeats=repeats, options=options,
+                                planning_call_cap=planning_call_cap, kinds=evaluated, harness=roles, multi_pass=multi_pass, nominate_on=nominate_on)
             if failure := preview_data.pop("_failure", None):
                 detail = cast(dict[str, str], failure)
                 findings.append(_finding(detail["code"], "error", detail.get("file", ""), detail["message"]))
@@ -263,8 +247,11 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             for warning in cast(list[str], preview_data["warnings"]):
                 findings.append(_finding("edit-warning", "warning", "wedge.toml", warning))
         except FAILURES as error:
-            findings.append(_failure(error, "wedge.toml"))
-    checks = CaseProofs(target, contract, evaluated if multi_pass or not preview else chosen)
+            if isinstance(error, CodedError) and error.code == "nomination-coverage":
+                findings.append(_finding("invalid", "error", str(draft), str(error)))
+            else:
+                findings.append(_failure(error, "wedge.toml"))
+    checks = CaseProofs(contract, evaluated if multi_pass or not preview else chosen)
     findings.extend(checks.validate(drafted or []))
     if contract is not None and document is not None:
         findings.extend(_gate_findings(target, document, journeys, drafted))

@@ -27,7 +27,6 @@ OWN_INIT = "@wedge/proj/pkg/echo_skill/__init__.py"
 SHARED = [f"@wedge/proj/pkg/shared/part{index}.py" for index in range(3)]
 COMMANDS = 'def main() -> None:\n    print("echo v1")\n'
 WEDGE_TOML = """project = "../proj"
-repo = "o/n"
 name = "echo"
 entry = "pkg.echo_skill.commands:main"
 source = "../proj/pkg"

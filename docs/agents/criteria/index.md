@@ -34,6 +34,8 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [autoimprove-observability](./autoimprove-observability.md) — autoimprove-observability: trace a run, and let the judge see the task's evidence
 - [autoimprove-seed-signals](./autoimprove-seed-signals.md) — autoimprove-seed-signals: a command gate keeps its output tails and records a gate fault
 - [autoimprove-useful-answer](./autoimprove-useful-answer.md) — autoimprove-useful-answer: a stopped baseline answers a diagnosis, and a missing fixture stops before a call
+- [codex-agents](./codex-agents.md) — codex-agents: a Codex journey runs sub-agents when the contract declares `Agent`
+- [codex-effort](./codex-effort.md) — codex-effort: a Codex role takes a reasoning effort
 - [creation-harness-neutral](./creation-harness-neutral.md) — creation-harness-neutral: skill creation names no host as the unstated default
 - [fromargs-benefit-smoke](./fromargs-benefit-smoke.md) — fromargs-benefit-smoke: autoimprove writes its own eval and ships a fromargs CLI
 - [fromargs-cli-library](./fromargs-cli-library.md) — fromargs-cli-library: fromargs public contract
@@ -72,6 +74,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-302](./gh-302.md) — gh-302: prose+cli proposals leak runner context into candidate code comments
 - [gh-303](./gh-303.md) — gh-303: give the judge the task command trace for ordinary cases
 - [gh-305](./gh-305.md) — gh-305: Codex task temp files stay outside Git discovery
+- [gh-306](./gh-306.md) — gh-306: inspect stored evidence for an ordinary case
 - [gh-311](./gh-311.md) — gh-311: assert where the journey press test creates its workspace
 - [gh-312](./gh-312.md) — gh-312: a contract check returns one typed result, and checks of different candidates run at the same time
 - [gh-316](./gh-316.md) — gh-316: a run that is mostly provider faults stops with a code and scores no fault as zero
@@ -117,8 +120,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-409](./gh-409.md) — gh-409: the skillz package content id covers file paths and fails closed
 - [gh-410](./gh-410.md) — gh-410: the protected train cases follow the recorded identity of the best validated candidate
 - [gh-411](./gh-411.md) — gh-411: fromargs bounds its traceback files in a per-user directory
-- [gh-412](./gh-412.md) — gh-412: wedge check reports a key failure as a per-skill issue
-- [gh-413](./gh-413.md) — gh-413: the wedge publish policy runs against a release store, not the gh CLI
+- [gh-412](./gh-412.md) — gh-412: wedge bundle --check reports a key failure as a per-skill issue
 - [gh-414](./gh-414.md) — gh-414: inline links with a title or an angle-bracketed destination are local link targets
 - [gh-415](./gh-415.md) — gh-415: a session that stops in its constructor leaves no provider open
 - [gh-416](./gh-416.md) — gh-416: the attempt history and the session share one fault rule and one validation-mean rule
@@ -198,6 +200,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
 - [proposer-cli-early](./proposer-cli-early.md) — proposer-cli-early: the reflection prompt offers @new-cli early and keeps room for its two edits
 - [run-observability](./run-observability.md) — run-observability: query and watch an autoimprove run from run.json
+- [skill-helper-tests-ci](./skill-helper-tests-ci.md) — skill-helper-tests-ci: run offline helper tests with pytest
 - [skillz-autoimprove-claims](./skillz-autoimprove-claims.md) — skillz-autoimprove-claims: validate the three autoimprove claims separately
 - [skillz-experiments-end-to-end](./skillz-experiments-end-to-end.md) — Skillz experiments end-to-end prototype criteria
 - [skillz-pragmatic-autoimprove](./skillz-pragmatic-autoimprove.md) — skillz-pragmatic-autoimprove: pragmatic autoimprove

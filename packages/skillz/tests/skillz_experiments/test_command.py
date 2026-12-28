@@ -18,7 +18,7 @@ from skillz_experiments._contract import load_contract, parse
 from skillz_experiments.harness import Configuration
 from skillz_experiments.harness._command import Command
 from skillz_experiments.harness._roles import adapter_class, runs_claude_preflight
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._stop import Stop
 from skillz_experiments._records import read
 from skillz_experiments._budget import Budget, BudgetExhausted
@@ -260,7 +260,7 @@ def test_resume_judge_model_must_match_the_first_run(
 def test_judge_model_flag_reaches_run_through_the_command_line(
         judged: JudgedRun, capsys: pytest.CaptureFixture[str]) -> None:
     base = ["run", "--target", str(judged.target), "--out", str(judged.out), "--model", "task-model", "--edit", "prose",
-            "--approve-cases", judged.case_hash, "--approve-budget", str(judged.calls)]
+            "--harness", "claude", "--approve-cases", judged.case_hash, "--approve-budget", str(judged.calls)]
     assert main([*base, "--judge-model", "judge-model"]) == 1
     assert json.loads(capsys.readouterr().err)["code"] == "live-required"
     assert main([*base, "--judge-model", "other-model", "--live"]) == 1

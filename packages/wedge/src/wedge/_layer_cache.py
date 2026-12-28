@@ -35,7 +35,7 @@ _UNUSED_SECONDS = 30 * 24 * 60 * 60
 
 
 def cache_root() -> Path:
-    """``$WEDGE_CACHE/site-layers``; the default ``$WEDGE_CACHE`` is ``$XDG_CACHE_HOME/wedge``, as for the launcher."""
+    """``$WEDGE_CACHE/site-layers``; the default ``$WEDGE_CACHE`` is ``$XDG_CACHE_HOME/wedge``."""
     base = os.environ.get("WEDGE_CACHE") or os.path.join(
         os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "wedge"
     )

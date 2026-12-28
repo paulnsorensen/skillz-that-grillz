@@ -82,6 +82,9 @@ A `pass-to-pass` case is a floor case. The run keeps it as a regression floor. T
 A `partial` case still has headroom, so the `cases-too-easy` decision counts it, as it counts a `fail-to-pass` case.
 The run records `headroom.reproduction.<id>` for each regression case, with `solvable: "unknown"`, because one seed run cannot show that the case is solvable.
 The draft case format (`cases.draft.json`) takes the same `regression` field.
+A draft case also accepts `human_review`, a nonblank sign-off that a human adds after checking the case.
+The multi-pass plan requires it for each scored case with no command grader or with a judge.
+It is part of the review hash, not part of the frozen case or its identity.
 
 The `expected` object takes only these keys. It needs a nonempty `must` or `must_not`. The `criteria` list is optional in `journeys.json`, but intake requires it before a run scores a judged case:
 
@@ -191,7 +194,7 @@ The contract tells the runner how to grade the cases. These top-level fields exi
 | `kinds` | A map of case kind to a kind object. |
 | `helper` | Optional. A bundled helper script and its fixtures. |
 | `editable` | Optional. Relative paths that search can change. |
-| `surface` | Optional. The extra tool surface of the task role. The Claude task role runs every part. The Codex task role runs only the `Write`, `Edit`, and `MultiEdit` tools. |
+| `surface` | Optional. The extra tool surface of the task role. The Claude task role runs every part. The Codex task role runs only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools. |
 | `statistics` | Optional. Promotion thresholds for the holdout gate. |
 | `harness_phrases` | Optional. Sandbox-only phrases of the requests, each of at least two words. Search rejects a proposal that adds one. |
 
@@ -220,7 +223,7 @@ The `surface` object has these fields. Each path is relative to the skill and na
 
 | Field | Meaning |
 | --- | --- |
-| `tools` | Extra tool names for the task role. Codex grants `Write`, `Edit`, and `MultiEdit` through its native file edit. The runner refuses any other name on a Codex task role. On Claude Code, a `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` name lets that tool write in the workspace only; `.agents` and `.claude` stay denied, and a write outside the workspace is not granted. |
+| `tools` | Extra tool names for the task role. Codex grants `Write`, `Edit`, and `MultiEdit` through its native file edit. `Agent` lets a Codex journey start sub-agents; a case of another kind stops with `contract-surface-unsupported`. The runner refuses any other name on a Codex task role. On Claude Code, a `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` name lets that tool write in the workspace only; `.agents` and `.claude` stay denied, and a write outside the workspace is not granted. |
 | `mcp_config` | A JSON file of MCP servers. The run never edits it. Only the Claude task role runs it. |
 | `agents` | Markdown files of agents. The run never edits them. Only the Claude task role runs them. |
 | `companions` | Skill directories that stay read-only. Only the Claude task role runs them. An entry `../<name>` names a sibling directory of the skill: one `..` part, then one non-hidden part. The runner stages every companion at `.claude/skills/<name>`. A sibling must be an existing directory, not a symlink, and not the skill itself. Two companions must not share a `<name>`. A sibling file enters every hash that a skill file enters. |

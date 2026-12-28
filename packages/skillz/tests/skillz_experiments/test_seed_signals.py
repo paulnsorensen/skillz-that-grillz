@@ -10,7 +10,7 @@ import pytest
 
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._records import read, write
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._export import export
 from skillz_experiments.run._signals import seed_signals
 from skillz_experiments.search import REFLECTION_MINIBATCH

@@ -13,6 +13,7 @@ import pytest
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import mapping
+from skillz_contract import SKILLZ_CONTRACT
 
 ROOT = Path(__file__).resolve().parents[4]
 BUNDLE = ROOT / "skills/skillz/scripts/skillz-experiment.pyz"
@@ -27,18 +28,18 @@ def test_runtime_pyz_files_are_frozen_and_never_editable_and_a_symlink_is_reject
     builder = scripts / "wedge.pyz"
     _ = builder.write_bytes(b"\xff" * 300000)
     runtime_files = {"scripts/skillz-experiment.pyz", "scripts/wedge.pyz"}
-    first = Candidate.capture(tmp_path, ["SKILL.md"])
+    first = Candidate.capture(tmp_path, ["SKILL.md"], SKILLZ_CONTRACT)
     assert first.files == {"SKILL.md": "seed"} and runtime_files <= first.frozen.keys()
     other = scripts / "other.pyz"
     _ = other.write_bytes(b"\xff")
-    captured = Candidate.capture(tmp_path, ["SKILL.md"])
+    captured = Candidate.capture(tmp_path, ["SKILL.md"], SKILLZ_CONTRACT)
     assert captured.files == {"SKILL.md": "seed"}
     assert captured.frozen["scripts/other.pyz"] == b"\xff"
     other.unlink()
     runtime.unlink()
     runtime.symlink_to(tmp_path / "SKILL.md")
     with pytest.raises(ValueError, match="symlinks"):
-        _ = Candidate.capture(tmp_path, ["SKILL.md"])
+        _ = Candidate.capture(tmp_path, ["SKILL.md"], SKILLZ_CONTRACT)
 
 
 def run_installed(tmp_path: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -56,7 +57,7 @@ def test_installed_bundle_runs_the_host_checks_outside_checkout(tmp_path: Path) 
     """Without `claude` on PATH, a fresh run stops at the free host checks, before the case draft and any model call."""
     out = tmp_path / "run"
     result = run_installed(tmp_path, "run", "--target", str(tmp_path / "installed"), "--out", str(out),
-                           "--model", "offline")
+                           "--model", "offline", "--harness", "claude")
     assert result.returncode == 1, result.stderr
     stop = mapping(cast(object, json.loads(result.stdout)))
     assert stop["stop"] == "host-not-ready" and stop["ok"] is False and stop["live_calls"] == 0

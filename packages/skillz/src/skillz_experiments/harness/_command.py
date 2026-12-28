@@ -12,7 +12,6 @@ from typing import ClassVar, cast, final
 
 from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
 from skillz_experiments._cases import Case, loads_untrusted, mapping
-from skillz_experiments._contract import resolve
 from skillz_experiments.evaluation import CheckResult, answer_schema, helper_failure, usage
 from skillz_experiments._protocol import LEDGER_KEY, RESPONSE_FIELDS, USAGE_KEYS, VERSION, argv_strings
 from skillz_experiments._budget import Budget
@@ -131,7 +130,7 @@ def _failure(stderr: str) -> str:
 @final
 class Command:
     capabilities: ClassVar[Capabilities] = Capabilities(
-        surface_tools=frozenset(), capture=False, conversation=False, steps=None, run_options=False)
+        surface_tools=frozenset(), capture=False, conversation=False, steps=None, efforts=(), sandbox_options=False)
     role: str = "task"
 
     def __init__(self, command: tuple[str, ...], model: str, budget: Budget, checkpoint: Callable[[], None]) -> None:
@@ -248,7 +247,7 @@ class Command:
     def check_candidate(self, candidate: Candidate) -> CheckResult:
         with tempfile.TemporaryDirectory(prefix="skillz-contract-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
-            rules = resolve(candidate.contract)
+            rules = candidate.contract
             candidate.materialize(workspace / ".agents/skills" / rules.skill)
             if not self._discover(workspace, rules.skill):
                 return CheckResult(False, None, "fail")
@@ -264,7 +263,7 @@ class Command:
             helper: str | None = None
             if candidate is not None:
                 skill = {"skill_name": candidate.skill, "skill_path": str(workspace / ".agents/skills" / candidate.skill)}
-                rules = resolve(candidate.contract)
+                rules = candidate.contract
                 helper = rules.helper.path if rules.helper is not None else None
                 if helper is not None:
                     witness = stage_witness(workspace, candidate.skill, helper)

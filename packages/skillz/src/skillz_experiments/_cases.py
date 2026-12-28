@@ -13,7 +13,6 @@ from skillz_experiments._checks import NAME, Check, hidden_character, parse_chec
 Split = Literal["train", "validation", "holdout"]
 Kind = str
 Visibility = Literal["public", "private"]
-LEGACY_KINDS = {"inspection": "exact-json", "audit": "audit"}
 
 
 def repo_root(start: Path) -> Path | None:
@@ -395,11 +394,11 @@ def load_manifest(path: Path) -> dict[str, object]:
     return document
 
 
-def load_cases(path: Path, kinds: Mapping[str, str] | None = None) -> list[Case]:
+def load_cases(path: Path, kinds: Mapping[str, str]) -> list[Case]:
     """Load cases. `kinds` maps each declared kind to its grader type."""
     document = load_manifest(path)
-    declared, fixtures = LEGACY_KINDS if kinds is None else kinds, text_map(document.get("fixtures", {}))
-    cases = [_case(item, declared, fixtures) for item in cast(list[object], document["cases"])]
+    fixtures = text_map(document.get("fixtures", {}))
+    cases = [_case(item, kinds, fixtures) for item in cast(list[object], document["cases"])]
     identifiers: set[str] = set()
     families: dict[str, str] = {}
     for case in cases:

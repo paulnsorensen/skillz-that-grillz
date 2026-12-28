@@ -13,7 +13,7 @@ from skillz_experiments._cases import CodedError
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._records import read
 from skillz_experiments.harness._command import _validate_answer  # pyright: ignore[reportPrivateUsage]
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.search import Progress, attempts, faulted_reflection
 from skillz_experiments.search import accept as accept_proposal
 from skillz_experiments.search import request as reflection_request

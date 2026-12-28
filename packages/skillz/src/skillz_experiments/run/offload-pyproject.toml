@@ -1,0 +1,10 @@
+[project]
+name = "skillz-offload"
+version = "0.0.0"
+requires-python = ">=3.11"
+dependencies = ["fromargs==0.2.1", "cyclopts==5.7.6"]
+
+[tool.uv]
+constraint-dependencies = ["markdown-it-py==4.3.0", "pygments==2.21.0"]
+
+[tool.uv.workspace]

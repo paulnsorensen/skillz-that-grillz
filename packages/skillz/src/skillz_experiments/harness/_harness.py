@@ -19,8 +19,8 @@ from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
 from skillz_experiments.harness._capabilities import run_with
 from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES, Role, capabilities, command_paths,
-                                               file_digest, parse_role, parse_role_offline, role_values, runs_claude_preflight,
-                                               supporting, surface_hint, unsupported_surface)
+                                               file_digest, parse_role, parse_role_offline, require_harness, role_values,
+                                               runs_claude_preflight, role_options, supporting, surface_hint, unsupported_surface)
 from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._transport import Transport
 
@@ -71,16 +71,17 @@ class Configuration:
         values, root = role_values(path)
         return {name: {"adapter": parse_role_offline(value, root).adapter} for name, value in values.items()}
 
+    @staticmethod
+    def options(adapter: str, value: Mapping[str, object], *, flags: bool = False) -> ClaudeOptions:
+        """Read the role options in `value`: see `role_options`. The run slice uses this one seam."""
+        return role_options(adapter, value, flags=flags)
+
     @classmethod
-    def single(cls, adapter: str, model: str, options: ClaudeOptions | None = None, *,
+    def single(cls, adapter: str | None, model: str, options: ClaudeOptions | None = None, *,
                target: Path | None = None) -> Configuration:
-        """Return a configuration that runs every role on one headless harness: `claude` or `codex`.
-
-        The simulator role is absent: a journey case then uses the judge role as its simulator.
-
-        `options` apply to every role, and only the `claude` harness takes them.
-        """
-        if adapter not in BUILTIN_ADAPTERS:
+        """Return a configuration that runs every role on `claude` or `codex`, with the same `options`.
+        The simulator role is absent: a journey case then uses the judge role as its simulator."""
+        if (adapter := require_harness(adapter, BUILTIN_ADAPTERS)) not in BUILTIN_ADAPTERS:
             raise ValueError("harness must be claude or codex")
         role = parse_role({"adapter": adapter, **({} if options is None else options.data())}, model, Path.cwd(),
                           path_only=True)
@@ -134,8 +135,7 @@ class Configuration:
 
     def identity(self) -> dict[str, object]:
         hash_file = cache(file_digest)  # Share only within this check. A resume must read the files again.
-        return {name: {"adapter": role.adapter, "model": role.model, "fingerprint": role.fingerprint(hash_file)}
-                for name, role in self.roles.items()}
+        return {name: role.frozen(hash_file) for name, role in self.roles.items()}
 
     def sizing_options(self) -> ClaudeOptions:
         """Return the options that size a run: those of the task role. A role of another adapter has the defaults."""
@@ -224,7 +224,8 @@ class Harness:
 
         The reuse key joins the role fingerprint and the Claude environment key. A changed key means that the
         runtime environment differs from the frozen record. It fails before any live call, so it costs nothing.
-        A reused role still runs the free sandbox probe. Codex and Command roles always run.
+        A reused role still runs the free sandbox probe. Codex and Command roles always run, and they run first:
+        a Codex effort that the model lacks then stops before a Claude role makes a live call.
         The observed Codex version sits in the evidence, so another version changes the environment hash.
         The caller compares that hash and stops with `environment-differs`. `run_facts` holds the facts that the
         adapters add to the run record, such as the observed Codex version.
@@ -243,7 +244,7 @@ class Harness:
                 + "A runner upgrade that changes the sandbox settings or the network probe also causes this; "
                 + "restoring the environment cannot fix that case, so start a new run")
         evidence: dict[str, object] = {}
-        for name, adapter in self.transports.items():
+        for name, adapter in sorted(self.transports.items(), key=lambda item: self.configuration.roles[item[0]].adapter == "claude"):
             kept = passes.get(name)
             if name in reuse_keys and keys.get(name) == reuse_keys[name] and adapter.resume(kept):
                 evidence[name] = kept
@@ -286,7 +287,7 @@ class Harness:
         if case.journey is not None and declared is not None and not declared.conversation:
             raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
         judge = self.configuration.roles["judge"].adapter
-        if (judge in ADAPTERS and not capabilities(judge).capture and candidate.contract is not None
+        if (judge in ADAPTERS and not capabilities(judge).capture
                 and case.kind in candidate.contract.kinds and candidate.contract.kinds[case.kind].capture):
             raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))
         return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,

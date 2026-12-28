@@ -72,8 +72,9 @@ class Run:
         return {name for name in names if not name.startswith(("/", "../", "~")) and name.split("/")[0] not in RUNTIME_OWNED}
 
     def replies(self) -> list[tuple[int, str]]:
-        """Return each message of the agent with the place of its step."""
-        return [(place, text) for place, step in enumerate(self.steps) if isinstance(text := step.get("text"), str)]
+        """Return each message of the agent with the place of its step. The user never sees a message of a sub-agent."""
+        return [(place, text) for place, step in enumerate(self.steps)
+                if "agent" not in step and isinstance(text := step.get("text"), str)]
 
     def relative(self, path: str) -> str:
         path = posixpath.normpath(path)

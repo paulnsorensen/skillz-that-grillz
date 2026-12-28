@@ -1,12 +1,11 @@
 # Regression tests for multi-skill journeys
 
-`/skillz test` checks a draft without repeating the baseline or starting a search.
-Use local examples to check the grader, then report what still needs a live trial.
+Only a live run shows how a skill behaves. `validate` and `plan` check the case files without a model call.
+Use them to find a broken case first, then report what still needs a live trial.
 A full journey passes only when the required decisions, handoffs and outcome occur in the same attempt, with no forbidden action.
 
-The [development check](../../../skills/skillz/references/development-test.md) is the first part of the [journey design](https://github.com/paulnsorensen/skillz-that-grillz/issues/822).
-Unlike suite validation, it accepts one case and runs no command unless the user requests a trusted proof check.
-The skill still disables automatic invocation. Neither command replaces independent confirmation.[^1][^9]
+This page supports the [journey design](https://github.com/paulnsorensen/skillz-that-grillz/issues/822).
+The skill disables automatic invocation. No offline check replaces independent confirmation.[^1][^9]
 
 ## Why could the Cheese case proof pass without completing the task?
 
@@ -35,13 +34,12 @@ The new proof check rejected the example that was supposed to score 0. It found 
 
 ## How could skillz test a changed case cheaply without repeating the baseline?
 
-Name one case, or pass a completed baseline directory to compare the draft with its original training and validation cases.
-The runner saves those pairs in `development.json` without the reserved cases, judge reasons or transcripts.
-A changed case loses its historical comparison. A changed skill, companion or contract invalidates all comparisons.
-Matching pairs are history only. The command does not check today's model or runtime and never spends old trials as credit.[^9]
+No command does this today. ADR-059 removed the offline `/skillz test`, because it never ran the skill.[^9]
+A completed baseline saves both scores of each training and validation case in `development.json`, without the reserved cases, judge reasons or transcripts.
+Those scores are history. They do not check today's model or runtime, and an old trial is never credit for a new one.
+A changed case makes its own scores stale. A changed skill, companion or contract makes all of them stale.
 
-With explicit recording, `test --regrade` reads one private observation by hash. It can recompute the original score or apply a complete set of replacement levels. A grades-only record cannot support a fresh judgment of what the user saw.
-The wider workflow below is a proposal. Automatic dependency selection and paid smoke tests are not part of this command.
+The workflow below is a proposal. No command implements it.
 
 1. Identify affected decisions and their dependent cases, including the neighboring skill at a handoff. If dependency coverage is unknown, report that gap and widen the proposed test set.
 2. Check the changed cases and their local controls. Replay retained evidence through compatible deterministic checks. Mark untested behavior as untested, not green.
@@ -158,8 +156,8 @@ Two passes are a useful screen, not a reliability guarantee.[^8]
 [^6]: Li et al., [Benchmarking Task Takeover Across Agent Handoffs](../sources/benchmarking-task-takeover-across-agent-handoffs.md).
 [^7]: [Journey campaign and split evidence](https://github.com/paulnsorensen/skillz-that-grillz/issues/822); [current search stop](../decisions/skillz-autoimprove.md), ADR-018.
 [^8]: Anthropic, [Demystifying evals for AI agents](../sources/demystifying-evals-for-ai-agents.md), repeated trials.
-[^9]: [Decision on development checks](../decisions/skillz-autoimprove.md), ADR-048; [case checks](../criteria/gh-818.md); [baseline history](../criteria/gh-819.md). Offline exercise on 2026-12-16: stage `chain-cheese-stream-1` from [easy-cheese #918](https://github.com/paulnsorensen/easy-cheese/pull/918) at `d002f9b3`. Hold the corrected output fixed and vary the Cook load and its arguments. Only the command gate ran, not the rubric judge.
+[^9]: [Decision on development checks](../decisions/skillz-autoimprove.md), ADR-048, and its removal in ADR-059; [case checks](../criteria/gh-818.md); [baseline history](../criteria/gh-819.md). Offline exercise on 2026-12-16: stage `chain-cheese-stream-1` from [easy-cheese #918](https://github.com/paulnsorensen/easy-cheese/pull/918) at `d002f9b3`. Hold the corrected output fixed and vary the Cook load and its arguments. Only the command gate ran, not the rubric judge.
 [^10]: Offline controls on 2026-12-16 using [easy-cheese #918](https://github.com/paulnsorensen/easy-cheese/pull/918) at `d002f9b3`, `skills/age/evals/chains.json` and `scripts/stage_chain_suite.py`. Use one fixed report per case. Compare the scripted decision to `findings parse-selection` and Cure's `findings render-brief`. With the same corrected files, vary the selection in a scripted tool trace. The original gate let all 12 wrong selections through. A local proof-only check separated all 12 pairs. No agent or judge ran. See `run/_wedge_fit.py` and `run/_edit_plan.py` for the two edit limits.
 [^11]: One task-only observation of `chain-age-safe-1` on 2026-12-16 with only Cure as a companion. See the [suite](https://github.com/paulnsorensen/easy-cheese/pull/918) at `d002f9b3`, `restore-repo.sh:7` in each Age case and the [Git sandbox restrictions](../criteria/gh-703.md). Offline, compare each original setup with writable config against the same script with read-only config and a copy using `git -c user.name=… -c user.email=… commit`. The 34 fixture tests passed in both working variants.
 
-_Source: Journey search and validation research, offline case and baseline checks, sources above, owner direction and `packages/skillz/src/skillz_experiments/run/_nomination.py:15` · Updated: 2026-12-19_
+_Source: Journey search and validation research, offline case and baseline checks, sources above, owner direction and `packages/skillz/src/skillz_experiments/run/_nomination.py:15` · Updated: 2026-12-27_

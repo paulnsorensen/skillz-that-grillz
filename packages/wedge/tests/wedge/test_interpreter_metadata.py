@@ -23,7 +23,7 @@ def test_build_many_probes_each_interpreter_once_per_batch(
     skill = copy_consumer(tmp_path / "consumer") / "skills" / "hello"
     config = skill / "wedge.toml"
     _ = config.write_text(
-        'project = "../.."\nsource = "hello.py"\nrepo = "example-owner/wedge-consumer"\n'
+        'project = "../.."\nsource = "hello.py"\n'
         + '\n[[target]]\nname = "subset"\nentry = "hello:main"\nbytecode = ["3.12"]\n'
         + '\n[[target]]\nname = "default"\nentry = "hello:main"\n'
         + '\n[[target]]\nname = "empty"\nentry = "hello:main"\nbytecode = []\n'
