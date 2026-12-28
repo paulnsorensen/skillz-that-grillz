@@ -16,7 +16,7 @@ The parent writes and owns these eval files. The skill writer never writes, chan
 | `evals/grading.json` | `references/schemas/grading.schema.json` | `need` reads it. You write it after the user's review. |
 | `evals/need.json` | `references/schemas/need.schema.json` | `need --keep` writes its records. A person writes `decision`. |
 
-Read `references/need.md` for the fields and steps of the last two files.
+The `need` mode section of SKILL.md names the reference with the fields and steps of the last two files.
 
 The Python readers are the source of truth. A schema gives your editor completion and a first check.
 A schema cannot express a duplicate id or check name, a family count, or a missing file.

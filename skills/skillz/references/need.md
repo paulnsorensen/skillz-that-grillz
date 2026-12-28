@@ -35,7 +35,7 @@ A row of `evals/grading.json` has this shape:
 {"version": 1, "cases": {"<case id>": {"input_hash": "<hash>", "criteria": [], "control_prompt": "<text>"}}}
 ```
 
-- Write `criteria` for a task case. Follow `references/criteria-drafting.md`.
+- Write `criteria` for a task case. Follow the criteria drafting reference that the `need` mode section of SKILL.md names.
 - Write no `criteria` for a journey case.
 - Add a `control_prompt` to a case whose request names the skill.
   It is the same task in plain words. It holds no `/name` and no `$name`.
@@ -107,7 +107,7 @@ Keep the same flags on every call of one run.
 | `budget-unapproved` | Pass `estimate.calls`, or more, to `--approve-budget`. |
 | `live-required` | Add `--live` after the approval. |
 | `case-criteria-missing`, `grading-stale` | Do step 2. |
-| `case-criteria-invalid` | Fix the named criterion. See `references/criteria-drafting.md`. |
+| `case-criteria-invalid` | Fix the named criterion. Follow the criteria drafting reference. |
 | `control-prompt-names-skill` | Remove `/name` and `$name` from the control prompt. |
 | `grading-unreadable`, `need-records-unreadable` | Show the message. Fix the file with the user. |
 | `need-record-newer` | Show the message. Keep the newer record, or run `need` again in a new `RUN`. |

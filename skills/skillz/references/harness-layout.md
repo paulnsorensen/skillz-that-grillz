@@ -166,7 +166,7 @@ The repository validator also requires a unique `name`, an explicit `kind`, and 
 `autoimprove` seeds its case draft from this file: the `cases-missing` stop writes one seed case for each entry to `RUN/cases.seed.json` and names that file in `seed_file`.
 An entry may also have an optional `family` key with nonempty text. Related cases share one family, so near-copies stay in one split.
 `add` writes a `family` on each task case. `need` reports one finding for each family.
-For `evals/grading.json` and `evals/need.json`, read `references/need.md`.
+The `need` mode section of SKILL.md names the reference for `evals/grading.json` and `evals/need.json`.
 
 ```json
 {

@@ -130,7 +130,7 @@ Check whether the target repository's CI runs those tests. Ask for separate appr
 ## Mode: need
 
 Measure the task cases of a skill with the skill and with no skill.
-Follow `references/need.md`. It does not use the shared protocol.
+Follow `references/need.md`. It does not use the shared protocol. To draft criteria, also read `references/criteria-drafting.md`.
 Ask one approval for the suite and the call budget before a live run.
 Run the kind `task` alone unless the user asks for a journey kind or for routing.
 Never write or change the `decision` object of `evals/need.json`.
@@ -291,7 +291,7 @@ Read on demand:
 - `references/calibration.md` — you tag a finding's severity and confidence.
 - `references/experiments.md` — `autoimprove`, or an `audit` that needs a check id.
 - `references/autoimprove-run.md` — run steps.
-- `references/criteria-drafting.md` — `autoimprove` case drafting.
+- `references/criteria-drafting.md` — `autoimprove` case drafting, and the criteria of `need`.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks custom commands or role files.
 - `references/harness-recipes.md` — the user wants experiments on Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, or Pi.
