@@ -7,7 +7,8 @@ This document is for LLMs, agents, and automation tools working in this reposito
 - Run only the tests that exercise the code you changed.
   For a bug fix, show that the focused test fails before the fix and
   passes after it.
-- Skip local checks for prose-only changes.
+- Skip local checks for prose-only changes, except under `skills/skillz/`, where tests read the Markdown and evals.
+  There, run `test_skill_docs.py`, `test_seed.py`, and `test_autoimprove_claims.py`.
 - Leave the full suite and repository-wide checks to CI. Do not run
   `just build` or `just ci` locally unless explicitly requested.
 
@@ -27,7 +28,7 @@ of truth for repo-local skills (tooling for work on this repository only).
   Recreate their dependency changes on a branch from `main`; do not merge a branch cut from `dist`.
 - Keep CodeRabbit `reviews.auto_review.base_branches: ["^main$"]`.
   This adds `main` to its default-branch review scope; it does not remove `dist`.
-- Keep Copilot auto-review and source protection rules on `refs/heads/main`, not `~DEFAULT_BRANCH`.
+- Keep source protection rules on `refs/heads/main`, not `~DEFAULT_BRANCH`.
 - Run source validation on PR merge commits and pushes to `main`. Review dependencies on PRs targeting `main`.
   PR labeling uses the event payload and does not check out source.
 - Keep release tag checks against `origin/main`. Check out the tag, not the default branch, for release builds.
@@ -37,7 +38,8 @@ of truth for repo-local skills (tooling for work on this repository only).
   Retargeting does not repair unrelated history or remove built archives from a branch cut from `dist`.
 - The `close linked issues` workflow runs on pushes to `main` and closes referenced same-repo issues.
   GitHub auto-closes linked issues only on merges to the default branch (`dist`).
-  Each pushed commit message is a closing authority, not only the last one. It never reads a pull request body.
+  Each pushed commit message is a closing authority, not only the last one.
+  A squash merge copies the PR body into that message, so a closing keyword in the body closes the issue.
   It also closes the sidebar links of the merged pull request whose `merge_commit_sha` is that commit.
 - Audit branch targets when adding bots, schedules, manual jobs, or release jobs.
   Do not replace event merge refs or release tags with `main` in validation or release checkouts.
@@ -51,6 +53,7 @@ of truth for repo-local skills (tooling for work on this repository only).
   with a relative symlink in `.claude/skills/`. Set `metadata.internal: true`
   so `npx skills add` does not publish them. Keep them out of the README table.
 - `skills/*/scripts/*.pyz` archives are build output, and Git ignores them. `just build` writes them before the tests run.
+  When a focused test needs them, build only the archives: `uv run --locked --project packages/wedge wedge bundle skills/skillz`.
   The `publish dist` workflow appends `main` plus the archives to `dist`, the default branch
   (`docs/agents/decisions/wedge-skill-packaging.md` ADR-012). Branch from `main`, never from `dist`.
   Target `main`: pass `--base main` to every `gh pr create`. `dist` shares no history with `main`,
@@ -59,6 +62,8 @@ of truth for repo-local skills (tooling for work on this repository only).
 - A ticket's PR adds `docs/agents/criteria/gh-<n>.md` (its Acceptance list, one row per criterion) and marks each test
   `@pytest.mark.ac("gh-<n>:AC-<m>")`. `just build` fails on an untested `test` criterion or an unknown marker;
   see `docs/agents/criteria/index.md`.
+- After a `uv.lock` change, regenerate the example wedge locks:
+  `uv run --locked --project packages/wedge wedge lock --root packages/wedge/examples/skills --root packages/wedge/examples/consumer/skills`.
 - Conventional Commits format for all commits
 - Architecture (Sliced Bread):
   - A slice is a subpackage of `packages/skillz/src/skillz_experiments/`. Import it only through its
@@ -72,7 +77,7 @@ of truth for repo-local skills (tooling for work on this repository only).
   - The `src/` code of a workspace package does not use a private `_` module of another workspace package.
     `.github/scripts/check_architecture.py` enforces this. Its `ALLOWED` set may only shrink.
   - Write or amend an ADR when a PR adds, removes, or renames a slice or a workspace package,
-    adds a `ROOT_MODULES` or `KERNEL` entry, adds a cross-package import edge or an `ALLOWED` entry,
+    adds a `ROOT_MODULES` or `KERNEL` entry, adds a cross-package import edge,
     or adds a second public seam to a slice. A move into an existing slice needs no ADR.
   - Do not add methods to `Session` or `ClaudeCode`. Add a collaborator in the slice.
   - `slices.toml` maps every `packages/*/src` file to one slice or spine node. A human owns it.
@@ -93,6 +98,8 @@ of truth for repo-local skills (tooling for work on this repository only).
     When a waived count falls, run `check_test_counts.py tighten` in the same change. Cut or split a table that grows; only a human raises a ceiling.
   - pytest-timeout fails one test after 120 s in each pytest lane and after 600 s in `skillz-e2e-pytest`.
     `run_gate.py` kills a step that runs longer than `GATE_STEP_SECONDS` (default 3600 s; `0` turns it off).
+  - The CI `coverage` job fails a skillz test file above its `[tool.skillz.test-time]` ceiling (default 20 s); local runs only report it.
+    Keep a new file near 2.5 s with local `-n0`. Split a slow file; only a human raises a ceiling.
   - The `coverage` lane fails below `[tool.coverage.report].fail_under`, on a function with zero coverage hits,
     and when the lines a change adds are below `[tool.skillz.coverage].diff_fail_under`.
     Add tests; never lower a floor. Raise `fail_under` when the gate asks for it.
