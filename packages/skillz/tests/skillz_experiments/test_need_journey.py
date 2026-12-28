@@ -200,6 +200,14 @@ def test_a_check_that_names_a_longer_word_is_kept(tmp_path: Path, check: dict[st
 
 
 @pytest.mark.ac("gh-933:AC-31")
+@pytest.mark.parametrize("source, kept", [
+    (r"\x20skillz\b", []), (r"\u0020skillz", []), (r"\040skillz", []), (r"my\x2Dskillz", ["measured"]),
+], ids=["hex-space", "unicode-space", "octal-space", "hex-hyphen"])
+def test_a_numeric_escape_is_read_whole_before_the_name(tmp_path: Path, source: str, kept: list[str]) -> None:
+    assert _kept_checks(tmp_path, {"reply": {"has": source}}) == kept
+
+
+@pytest.mark.ac("gh-933:AC-31")
 def test_the_approval_and_the_record_name_each_dropped_check(tmp_path: Path) -> None:
     checks: list[dict[str, object]] = [{"name": "loads", "skill": {"needs": ["skillz"]}},
                                        {"name": "answers", "reply": {"has": "plan"}}]

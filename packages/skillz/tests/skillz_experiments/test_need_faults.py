@@ -109,6 +109,37 @@ def test_an_interrupted_wait_starts_no_later_trial_and_keeps_the_finished_ones(
 
 
 @final
+class Voided(FakeNeed):
+    """The skill trial raises. A control trial waits for the run to stop, then reports that it touched a skill."""
+
+    def __init__(self, release: Event) -> None:
+        super().__init__(control={"score": None, "status": "control-contaminated", "touched": []})
+        self.release, self.entered = release, Event()
+
+    @override
+    def _answer(self, arm: str, case: Case, sent: str) -> dict[str, object]:
+        if arm == "skill":
+            assert self.entered.wait(timeout=30)  # The control trial is in flight before the run stops.
+            raise CodedError("isolation-failed", "the skill trial stops here")
+        self.entered.set()
+        assert self.release.wait(timeout=30)
+        return super()._answer(arm, case, sent)
+
+
+@pytest.mark.ac("gh-933:AC-41")
+def test_a_voided_control_trial_does_not_run_again_after_the_run_stops(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = Voided(released(monkeypatch))
+    rows: list[dict[str, object]] = []
+
+    with pytest.raises(CodedError, match="the skill trial stops here"):
+        trials_of(tmp_path, harness, rows)
+
+    assert [call[0] for call in harness.calls] == ["control"]
+    assert [row["status"] for row in rows] == ["control-contaminated"]
+
+
+@final
 class LateFirst(FakeNeed):
     """The first submitted trial fails, but only after the second one failed."""
 

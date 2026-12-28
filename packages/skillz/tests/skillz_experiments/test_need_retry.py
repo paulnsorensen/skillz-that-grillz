@@ -1,6 +1,7 @@
 """The one retry of a `need` control trial that touched a skill."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from threading import local
 from typing import cast
@@ -10,7 +11,7 @@ from typing_extensions import override
 
 from _need_skill import FakeNeed, write_skill
 from claude_need import need
-from skillz_experiments._cases import Case
+from skillz_experiments._cases import Case, CodedError
 from skillz_experiments.run import Stop
 
 MODEL = "claude-test-model"
@@ -31,6 +32,16 @@ class Touching(FakeNeed):
         touched = self.touches == 2 or (self.touches == 1 and not getattr(self.last, "touched", False))
         self.last.touched = touched
         return result | {"score": None, "status": "control-contaminated", "touched": TOUCHED} if touched else result
+
+
+class Breaking(Touching):
+    """The second attempt of a control trial raises."""
+
+    @override
+    def control(self, case: Case, *, contract: object, prompt: str | None = None, checks: object) -> dict[str, object]:
+        if getattr(self.last, "touched", False):
+            raise CodedError("isolation-failed", "the retry stops here")
+        return super().control(case, contract=contract, prompt=prompt, checks=checks)
 
 
 def measured(target: Path, out: Path, fake: FakeNeed) -> dict[str, object]:
@@ -82,3 +93,17 @@ def test_a_clean_control_trial_holds_no_voided_attempt(tmp_path: Path) -> None:
     result = measured(write_skill(tmp_path), tmp_path / "run", Touching(0))
 
     assert all("voided" not in row for row in cast(list[dict[str, object]], result["trials"]))
+
+
+@pytest.mark.ac("gh-933:AC-41")
+def test_a_retry_that_raises_keeps_the_voided_attempt_in_the_failed_run(tmp_path: Path) -> None:
+    out = tmp_path / "run"
+
+    with pytest.raises(CodedError, match="the retry stops here"):
+        _ = measured(write_skill(tmp_path), out, Breaking(1))
+
+    document = cast(dict[str, object], json.loads((out / "need.json").read_text()))
+    rows = [row for row in cast(list[dict[str, object]], document["trials"]) if row["arm"] == "control"]
+    assert document["phase"] == "failed" and rows
+    assert all((row["status"], row["touched"], row["cost_usd"]) == ("control-contaminated", TOUCHED, 0.125)
+               for row in rows)

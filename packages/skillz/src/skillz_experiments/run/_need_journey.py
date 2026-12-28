@@ -10,7 +10,8 @@ from skillz_experiments._cases import Case, Fixture, case_criteria, journey_of
 from skillz_experiments._checks import KINDS, Check
 from skillz_experiments._contract import Contract
 
-_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
+# One regex escape: a character code in hexadecimal, a group or an octal number, or one other character.
+_ESCAPE = re.compile(r"\\(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|[0-9]{1,3}|(.))", re.DOTALL)
 
 
 def journey_case(contract: Contract, entry: Mapping[str, object], family: str) -> Case:
@@ -23,9 +24,17 @@ def journey_case(contract: Contract, entry: Mapping[str, object], family: str) -
                 cast(dict[str, Fixture], entry.get("files", {})), entry["expected"], "skill", True, kind=kind, journey=journey)
 
 
+def _escape_text(found: re.Match[str]) -> str:
+    """Return what an escape stands for in the scan: its character, or a space for a class such as `\\b` or `\\s`."""
+    code = found[1] or found[2] or found[3]
+    if code is not None:
+        return chr(int(code, 16)) if int(code, 16) < 0x110000 else " "
+    return " " if found[4] is None or found[4].isalnum() else found[4]
+
+
 def _source_text(source: str) -> str:
-    """Return a regex source with its escapes read, so that `\\b` or `\\s` before a name does not extend the name."""
-    return _ESCAPE.sub(lambda found: " " if found[1].isalnum() else found[1], source)
+    """Return a regex source with its escapes read, so that `\\b` or `\\x20` before a name does not extend the name."""
+    return _ESCAPE.sub(_escape_text, source)
 
 
 def _texts(check: Check) -> list[str]:

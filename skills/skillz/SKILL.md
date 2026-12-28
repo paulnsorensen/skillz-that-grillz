@@ -155,6 +155,7 @@ Done means: the report shows the answer "on these cases", or says that no measur
    Place a repo-local skill per `references/harness-layout.md § Repo-local skills`.
 6. Run the prose check on `SKILL.md` and on each changed reference before you report the mode as done.
 7. Run `improve` on the new file once. Skip Usage, because a new skill has no sessions.
+   Skip its deploy step. Step 9 deploys after the report.
 8. Write a `family` on each task case. Then run the `need` steps on the task cases (`references/need.md § After add`).
    Write the record to `evals/need.json` and show the report before the deploy step.
    If the user declines the approval, continue and report that no measurement ran.
@@ -165,6 +166,7 @@ Done means: the file exists and the repo index names it, or every repo-local hos
 `evals/evals.json` holds a case for each trigger phrase and anti-trigger, plus at least three task cases.
 `evals/need.json` holds the record of the run, or the report says that no measurement ran.
 A use of more than one turn has a journey. The last `evals/` check of § Evals first prints nothing.
+Step 8 writes to `evals/` after that check.
 The deploy step exits 0 when one exists and the user did not refuse it. The Invocation lens passes.
 The inspector reports an empty `long_sentences` list.
 

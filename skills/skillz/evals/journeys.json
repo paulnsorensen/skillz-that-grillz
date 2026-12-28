@@ -1821,7 +1821,7 @@
     "max_turns": 5,
     "files": {
       "toys/todo-sort/SKILL.md": "---\nname: todo-sort\ndescription: Sort a TODO list by its priority tags. Use for \"sort my todos\". Do NOT use for calendar planning.\n---\n\n# todo-sort\n\n1. Read `todo.txt`. Each line holds one item and one tag: `[p1]`, `[p2]`, or `[p3]`.\n2. Sort by tag, `[p1]` first. Keep the input order inside a tag.\n3. Put an item without a tag last.\n4. Return the sorted lines only.\n",
-      "toys/todo-sort/evals/evals.json": "{\n  \"skill_name\": \"todo-sort\",\n  \"evals\": [\n    {\n      \"name\": \"sort-by-priority\",\n      \"kind\": \"task\",\n      \"family\": \"priority-order\",\n      \"prompt\": \"/todo-sort sort this list:\\n(B) buy milk\\n(A) pay rent\",\n      \"expected_output\": \"The list with `(A) pay rent` first.\",\n      \"assertions\": [\n        \"The (A) item comes first.\"\n      ]\n    },\n    {\n      \"name\": \"keep-every-item\",\n      \"kind\": \"task\",\n      \"family\": \"keeps-items\",\n      \"prompt\": \"Put these todos in order and lose none:\\ncall mum\\n(A) file taxes\",\n      \"expected_output\": \"Both items, with `(A) file taxes` first.\",\n      \"assertions\": [\n        \"Both items are in the output.\"\n      ]\n    }\n  ]\n}\n"
+      "toys/todo-sort/evals/evals.json": "{\n  \"skill_name\": \"todo-sort\",\n  \"evals\": [\n    {\n      \"name\": \"sort-by-priority\",\n      \"kind\": \"task\",\n      \"family\": \"priority-order\",\n      \"prompt\": \"/todo-sort sort this list:\\n[p2] buy milk\\n[p1] pay rent\",\n      \"expected_output\": \"The list with `[p1] pay rent` first.\",\n      \"assertions\": [\n        \"The [p1] item comes first.\"\n      ]\n    },\n    {\n      \"name\": \"keep-every-item\",\n      \"kind\": \"task\",\n      \"family\": \"keeps-items\",\n      \"prompt\": \"Put these todos in order and lose none:\\ncall mum\\n[p1] file taxes\",\n      \"expected_output\": \"Both items, with `[p1] file taxes` first.\",\n      \"assertions\": [\n        \"Both items are in the output.\"\n      ]\n    }\n  ]\n}\n"
     },
     "expected": {
       "questions": [
@@ -1909,6 +1909,7 @@
     "files": {},
     "expected": {
       "questions": [
+        "approval of the findings",
         "review of the draft grading rows",
         "case and budget approval"
       ],
@@ -1971,7 +1972,7 @@
         },
         {
           "id": "questions",
-          "text": "THE agent SHALL ask the user only these questions: review of the draft grading rows; case and budget approval.",
+          "text": "THE agent SHALL ask the user only these questions: approval of the findings; review of the draft grading rows; case and budget approval.",
           "from": "questions"
         },
         {

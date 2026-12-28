@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from importlib.resources import files
 from pathlib import Path
 from typing import cast
@@ -174,6 +175,28 @@ def test_a_blind_evaluate_hides_the_staged_skill_and_keeps_the_other_work(
     assert _trace(blind) == [{"command": "cat [staged skill file] && pytest -q", "exit_code": 1},
                              {"command": "git status", "exit_code": 0}]
     assert "skills/" not in blind.prompts[0]
+
+
+@pytest.mark.parametrize("command, shown", [
+    ("cat .agents/skills/x/SKILL.md", None),
+    ("cat .agents/skills/x/SKILL.md;git commit -m wip", "cat [staged skill file];git commit -m wip"),
+    ("cat .agents/skills/x/SKILL.md $(git commit -m wip)", "cat [staged skill file] $(git commit -m wip)"),
+    ("cat .agents/skills/x/SKILL.md `git commit -m wip`", "cat [staged skill file] `git commit -m wip`"),
+    ('bash -c "cat /w/.claude/skills/x/SKILL.md" && pytest', 'bash -c "cat [staged skill file]" && pytest'),
+    ("diff <(cat .claude/skills/x/a.md) b.md", "diff <(cat [staged skill file]) b.md"),
+], ids=["load-only", "adjacent-operator", "substitution", "backticks", "quoted", "process-substitution"])
+def test_a_blind_trace_masks_only_the_staged_path_and_keeps_each_other_part(command: str, shown: str | None) -> None:
+    steps = command_steps([_done(command)], blind=True)
+
+    assert steps == ([] if shown is None else [{"command": shown, "exit_code": 0}])
+
+
+def test_a_blind_trace_reads_a_long_argument_in_linear_time() -> None:
+    command = "x" * 60_000  # The scan was quadratic: 32,000 characters took 3 seconds.
+    started = time.perf_counter()
+
+    assert command_steps([_done(command)], blind=True) == [{"command": command, "exit_code": 0}]
+    assert time.perf_counter() - started < 1
 
 
 def test_command_steps_ignore_anything_but_a_completed_command_with_a_text_command() -> None:

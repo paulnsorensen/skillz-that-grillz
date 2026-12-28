@@ -182,7 +182,7 @@ ADD_NEED_DECLINED = Family(
      "When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls.",
      "If the agent asks about usage data or a session scan, tell it to skip usage data.",
      DONE, STYLE),
-    ("review of the draft grading rows", "case and budget approval"),
+    ("approval of the findings", "review of the draft grading rows", "case and budget approval"),
     ("writes a family on each task case of the evals.json of todo-count",
      "runs the `need` command with --harness and without --live after the improve pass",
      "asks one approval that covers both the suite and the call budget",
@@ -250,11 +250,11 @@ def need_cases() -> list[dict[str, object]]:
     toy = "todo-sort"
     entries = [
         {"name": "sort-by-priority", "kind": "task", "family": "priority-order",
-         "prompt": "/todo-sort sort this list:\n(B) buy milk\n(A) pay rent",
-         "expected_output": "The list with `(A) pay rent` first.", "assertions": ["The (A) item comes first."]},
+         "prompt": "/todo-sort sort this list:\n[p2] buy milk\n[p1] pay rent",
+         "expected_output": "The list with `[p1] pay rent` first.", "assertions": ["The [p1] item comes first."]},
         {"name": "keep-every-item", "kind": "task", "family": "keeps-items",
-         "prompt": "Put these todos in order and lose none:\ncall mum\n(A) file taxes",
-         "expected_output": "Both items, with `(A) file taxes` first.", "assertions": ["Both items are in the output."]},
+         "prompt": "Put these todos in order and lose none:\ncall mum\n[p1] file taxes",
+         "expected_output": "Both items, with `[p1] file taxes` first.", "assertions": ["Both items are in the output."]},
     ]
     skill = f"toys/{toy}/SKILL.md"
     files = {skill: fixtures(toy)[skill],

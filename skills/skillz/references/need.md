@@ -118,7 +118,7 @@ Keep the same flags on every call of one run.
 | `grading-unreadable`, `need-records-unreadable` | Show the message. Fix the file with the user. |
 | `need-record-newer` | Show the message. Keep the newer record, or run `need` again in a new `RUN`. |
 | `need-records-locked` | Wait for the other keep to end. Then run the same command again. |
-| `cases-missing` | Do step 2 for the `skipped` cases, or add task cases to `evals/evals.json`. |
+| `cases-missing` | Do step 2 for each `not-applicable` skip. Move the case files of a `files-under-skills` skip out of `skills/`. Or add cases of the selected kinds. |
 | `expected-missing` | Give the case an expected value, or change the grader of its kind. |
 | `contract-kinds` | Name a declared kind, or change the contract with the user. |
 | `control-unsupported`, `routing-unsupported`, `journey-unsupported` | Choose a `--harness` that the message names. |
@@ -130,7 +130,7 @@ Report any other stop with its message. Do not retry a failed live run without a
 
 ## After add
 
-`add` runs these steps after its improve pass and before its deploy step.
+`add` runs these steps after its improve pass and before its deploy step. That improve pass does not deploy.
 
 1. Write a `family` on each task case of `evals/evals.json`.
    The family is the behavior that the case tests, in kebab case.

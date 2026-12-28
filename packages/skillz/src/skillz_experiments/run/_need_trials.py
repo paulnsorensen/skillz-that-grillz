@@ -51,32 +51,49 @@ def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: l
                checks: CheckMemo) -> None:
     """Add one row to `rows` for each trial, with the arms interleaved. See `run_pool`.
 
-    A control trial that touched a skill runs again `CONTROL_RETRIES` times. Its row is the last attempt, and `voided`
-    holds the touches and the spend of each attempt before it.
+    A control trial that touched a skill runs again `CONTROL_RETRIES` times, unless the run stopped. Its row is the last
+    attempt, and `voided` holds the touches and the spend of each attempt before it. When a later attempt raises, the
+    last finished attempt stays as the row of the trial.
     """
+    stopped = Event()
+    cut: list[dict[str, object]] = []
 
     def trial(case: Case, arm: str, repeat: int) -> dict[str, object]:
         if arm == "skill":
             return _row(case, arm, repeat, harness.evaluate(candidate, case, checks=checks, blind=True))
-        voided: list[dict[str, object]] = []
+        attempts: list[dict[str, object]] = []
         while True:
-            row = _row(case, arm, repeat, harness.control(
-                case, contract=suite.contract, prompt=suite.control_prompts.get(case.identifier), checks=checks))
-            if row["status"] != CONTAMINATED or len(voided) == CONTROL_RETRIES:
-                return row | {"voided": voided} if voided else row
-            voided.append({key: row[key] for key in ("touched", "task_tokens", "cost_usd")})
+            try:
+                row = _row(case, arm, repeat, harness.control(
+                    case, contract=suite.contract, prompt=suite.control_prompts.get(case.identifier), checks=checks))
+            except BaseException:
+                if attempts:
+                    cut.append(_after(attempts[-1], attempts[:-1]))
+                raise
+            if row["status"] != CONTAMINATED or len(attempts) == CONTROL_RETRIES or stopped.is_set():
+                return _after(row, attempts)
+            attempts.append(row)
 
-    run_pool([partial(trial, case, arm, repeat) for case in suite.cases for repeat in range(TRIALS) for arm in ARMS],
-             rows)
+    try:
+        run_pool([partial(trial, case, arm, repeat) for case in suite.cases for repeat in range(TRIALS)
+                  for arm in ARMS], rows, stopped)
+    finally:
+        rows.extend(cut)
 
 
-def run_pool(jobs: Sequence[Callable[[], _Row]], rows: list[_Row]) -> None:
+def _after(row: dict[str, object], attempts: Sequence[Mapping[str, object]]) -> dict[str, object]:
+    """Return `row` with the `voided` attempts that ran before it."""
+    voided = [{key: attempt[key] for key in ("touched", "task_tokens", "cost_usd")} for attempt in attempts]
+    return row | {"voided": voided} if voided else row
+
+
+def run_pool(jobs: Sequence[Callable[[], _Row]], rows: list[_Row], stopped: Event | None = None) -> None:
     """Run `jobs` side by side and add their results to `rows` in job order.
 
     After an error or an interrupt, start no new job and raise it. `rows` gets each finished result before the error
-    leaves this function.
+    leaves this function. A job reads `stopped` to learn that the run started no new job.
     """
-    failed = Event()
+    failed = Event() if stopped is None else stopped
     errors: list[BaseException] = []  # In the order of time: `append` adds the first error first.
     futures: list[Future[_Row | None]] = []
 

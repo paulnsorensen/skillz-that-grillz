@@ -178,6 +178,7 @@ def item(**fields: object) -> list[dict[str, object]]:
     (item(type="agent_message", text="see skills/x"), 0),
     (item(type="tool_use", tool="StructuredOutput", input={"result_json": "skills/"}), 0),
     (item(type="command_execution", command="cat my-skills/a upskills/b skills.md"), 0),
+    (item(type="command_execution", command="cat fixtures.skills/input.json"), 0),
 ])
 def test_the_scan_counts_skill_calls_and_skill_paths_in_tool_inputs(events: list[dict[str, object]], touches: int) -> None:
     assert len(_skill_touches(events)) == touches

@@ -17,8 +17,12 @@ from skillz_experiments._redact import is_credential_key, redact
 FIELD_CHARS = 4_000
 TRACE_CHARS = 48_000
 _HEAD = FIELD_CHARS // 4
-_STAGED_PATH = re.compile(r"\S*\.(?:agents|claude)/skills/\S*")
-_SHELL_OPERATOR = re.compile(r"[;&|\n]")
+# One shell word that names the staged skill directory. A quote, an operator, or a bracket ends the word, so the mask
+# keeps what is next to the path. The match starts only at the start of a word, so a long word is read one time.
+_WORD = r"""[^\s;&|()<>`"']"""
+_STAGED_PATH = re.compile(rf"(?<!{_WORD}){_WORD}*\.(?:agents|claude)/skills/{_WORD}*")
+# A command with one of these can do other work: a list, a pipe, or a command or process substitution.
+_SHELL_OPERATOR = re.compile(r"[;&|\n`]|\$\(|[<>]\(")
 
 
 def _blinded(command: str) -> str | None:
