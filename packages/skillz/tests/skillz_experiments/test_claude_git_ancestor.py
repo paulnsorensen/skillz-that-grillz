@@ -28,6 +28,8 @@ from skillz_experiments.harness._claude._transport import ClaudeCode
 from test_journey import contract, fake_claude, journey_case
 
 pytestmark = pytest.mark.usefixtures("host_login", "claude_in_process")
+# Read at import, before `host_login` hides the host directories.
+REAL_ANCESTORS = _login.ancestors
 
 
 @pytest.fixture
@@ -74,6 +76,22 @@ def test_a_git_entry_in_the_workspace_itself_or_none_above_it_passes(tmp_path: P
     (tmp_path / ".git").mkdir()
     with pytest.raises(CodedError, match=str(tmp_path / ".git")) as caught:
         check_ancestors(workspace)
+    assert caught.value.code == "preflight-leak"
+
+
+@pytest.mark.ac("gh-700:AC-1")
+@pytest.mark.parametrize("depth", [1, 2, 6])
+def test_the_real_ancestor_walk_reaches_the_root_and_finds_a_git_entry_at_any_depth(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, depth: int) -> None:
+    """`host_login` hides the host directories from every other test, so this test runs the walk of production."""
+    monkeypatch.setattr(_login, "ancestors", REAL_ANCESTORS)
+    workspace = tmp_path.joinpath(*["d"] * depth, "workspace")
+    workspace.mkdir(parents=True)
+    walked = _login.ancestors(workspace)
+    assert walked == tuple(workspace.resolve().parents) and walked[-1] == Path("/")
+    (tmp_path / ".git").mkdir()
+    with pytest.raises(CodedError, match=str(tmp_path / ".git")) as caught:
+        check_ancestors(workspace)  # The nearest entry wins, so a `.git` higher on the host does not change the result.
     assert caught.value.code == "preflight-leak"
 
 
