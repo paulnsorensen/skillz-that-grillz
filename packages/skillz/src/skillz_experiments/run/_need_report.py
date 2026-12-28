@@ -14,8 +14,11 @@ _Z = 1.96
 # The suite hash of a run with a routing probe covers these settings.
 ROUTE_SETTINGS: dict[str, object] = {"trials": ROUTE_TRIALS, "z": _Z}
 _STANDARD_ERRORS = 2
+# A control trial that touched a skill runs again this many times. Only the last attempt can be scored.
+CONTROL_RETRIES = 1
 # The suite hash covers these settings.
-SETTINGS: dict[str, object] = {"ceiling": CEILING, "min_cases": MIN_CASES, "standard_errors": _STANDARD_ERRORS, "trials": TRIALS}
+SETTINGS: dict[str, object] = {"ceiling": CEILING, "min_cases": MIN_CASES, "standard_errors": _STANDARD_ERRORS, "trials": TRIALS,
+                               "control_retries": CONTROL_RETRIES}
 # Float noise in a mean or an interval bound is not a difference.
 _NOISE = 1e-9
 _IDENTITY = (("suite", "suite_hash"), ("skill", "skill_hash"), ("judge", "judge_model"), ("engine", "engine_hash"),

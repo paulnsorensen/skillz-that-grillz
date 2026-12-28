@@ -47,6 +47,8 @@ Stop when the stop is `cases-unapproved` and no `not-applicable` case lacks a `c
 ### 3. Ask one approval
 
 Show the `question`, the `suite_hash`, and the `estimate` of the stop.
+The estimate holds `control_retries`: a control trial that touches a skill runs again one time.
+Those calls run only in that event, and the budget must cover them.
 Ask ONE approval for the suite and the call budget. Do not start a live run before the user approves.
 If the user declines, stop the mode. Report that no measurement ran.
 
@@ -85,6 +87,8 @@ Show these items from the output:
 - The `replaced_kinds`, when the output has it. The replaced record held these `kinds`.
 - The `touched` list of each trial in `trials` with the status `control-contaminated`.
   Each entry names the `tool` and the `input` that touched a skill. The run directory keeps the list in `need.json`.
+- The `voided` list of a trial, when it has one. The control touched a skill in its first attempt and ran again one time.
+  The score is that of the last attempt.
 
 Tell the user that they can record `keep`, `shorten`, or `retire` in the `decision` object.
 Its keys are `choice`, `reason`, and `revisit`.

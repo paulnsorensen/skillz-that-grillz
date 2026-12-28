@@ -27,7 +27,8 @@ def test_the_command_prints_the_approval_question_and_makes_no_model_call(
     data = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert code == 1 and data["stop"] == "cases-unapproved"
     assert data["question"] and data["suite_hash"]
-    assert set(cast(dict[str, object], data["estimate"])) == {"skill", "control", "preflight", "calls", "seconds"}
+    assert set(cast(dict[str, object], data["estimate"])) == {"skill", "control", "control_retries", "preflight", "calls",
+                                                              "seconds"}
 
 
 def test_the_command_passes_each_flag_to_need(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
