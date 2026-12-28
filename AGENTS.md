@@ -53,6 +53,7 @@ of truth for repo-local skills (tooling for work on this repository only).
   GitHub auto-closes linked issues only on merges to the default branch (`dist`).
   Each pushed commit message is a closing authority, not only the last one.
   By default, a squash merge copies the PR body into that message, so a closing keyword in the body closes the issue.
+  If you edit the squash message, keep the closing keyword or link the issue in the sidebar.
   It also closes the sidebar links of the merged pull request whose `merge_commit_sha` is that commit.
 - Audit branch targets when adding bots, schedules, manual jobs, or release jobs.
   Do not replace event merge refs or release tags with `main` in validation or release checkouts.
