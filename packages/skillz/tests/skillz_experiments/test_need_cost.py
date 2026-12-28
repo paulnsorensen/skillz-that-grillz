@@ -59,7 +59,8 @@ def test_the_report_says_which_calls_each_dollar_figure_covers(tmp_path: Path) -
 
     lines = report_of(on_fake(tmp_path, fake))
 
-    assert any(line.startswith("arm cost (task calls of the trials only): skill 50 task tokens ($0.5000)") for line in lines)
+    arms = "arm cost (task calls of the trials, without voided attempts): skill 50 task tokens ($0.5000)"
+    assert any(line.startswith(arms) for line in lines)
     assert ("run cost (every preflight, task, simulator, judge, and routing call): $1.6000; "
             "14 of 14 calls reported a cost") in lines
 
@@ -77,11 +78,12 @@ def test_the_run_total_is_the_sum_of_the_costs_that_the_host_reported_for_each_c
 @pytest.mark.ac("gh-952:AC-3")
 @pytest.mark.usefixtures("claude_in_process")
 def test_the_run_total_is_unknown_when_a_call_reports_no_cost(tmp_path: Path) -> None:
-    # `billed` reports a cost for each task and judge call, and none for a preflight call.
+    # `billed` reports a cost for each task and judge call, and none for the 6 preflight calls. Its control reads a skill
+    # file, so each control trial runs two times.
     result = on_claude(write_skill(tmp_path), in_process_claude(tmp_path, "billed"))
 
-    assert cost_of(result)["run"] == {"usd": None, "calls": 14, "priced_calls": 8}
-    assert report_of(result)[-1].endswith("routing call): unknown; 8 of 14 calls reported a cost")
+    assert cost_of(result)["run"] == {"usd": None, "calls": 18, "priced_calls": 12}
+    assert report_of(result)[-1].endswith("routing call): unknown; 12 of 18 calls reported a cost")
 
 
 @pytest.mark.ac("gh-952:AC-3")
@@ -141,3 +143,17 @@ def test_the_spend_ratio_does_not_move_with_the_run_total(tmp_path: Path) -> Non
 
     assert cost["spend_ratio"] == 4.0  # 200 task tokens of the skill arm against 50 of the control arm.
     assert cast(dict[str, object], cost["run"])["usd"] == 99.0
+
+
+@pytest.mark.ac("gh-952:AC-2")
+@pytest.mark.ac("gh-952:AC-5")
+@pytest.mark.usefixtures("claude_in_process")
+def test_a_voided_control_attempt_counts_in_the_run_total_and_not_in_the_arm_cost(tmp_path: Path) -> None:
+    # Each control attempt of this mode calls the `Skill` tool, so each control trial runs two times.
+    result = on_claude(write_skill(tmp_path), in_process_claude(tmp_path, "control-skill-tool"))
+
+    voided = [row["voided"] for row in cast(list[dict[str, object]], result["trials"]) if row["arm"] == "control"]
+    assert [len(cast(list[object], attempts)) for attempts in voided] == [1, 1]
+    assert cast(dict[str, object], cost_of(result)["control"])["usd"] == 0.5
+    # 6 preflight calls at 0.125, and 6 task and 4 judge calls at 0.25. A skill trial that did not load has no judge.
+    assert cost_of(result)["run"] == {"usd": 3.25, "calls": 16, "priced_calls": 16}

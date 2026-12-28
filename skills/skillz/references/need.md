@@ -77,7 +77,7 @@ Show these items from the output:
 
 - The `report` text.
 - The answer and its reason, with the words "on these cases".
-- The two cost lines of the report. The arm line covers the task calls of the trials only.
+- The two cost lines of the report. The arm line covers the task calls of the trials, without `voided` attempts.
   The run line covers every call. Do not give the arm dollars as the price of the run.
   An `unknown` run cost means that some calls reported no cost. Codex reports none.
   A routing trial that starts a tool reports none. Do not estimate the missing part.

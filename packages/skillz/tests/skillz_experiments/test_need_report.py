@@ -183,7 +183,7 @@ def test_an_arm_total_is_unknown_when_a_trial_of_the_arm_reports_no_value() -> N
 def test_the_cost_line_holds_tokens_dollars_ratio_and_controls() -> None:
     text = report.render(record(), None)
 
-    assert ("arm cost (task calls of the trials only): "
+    assert ("arm cost (task calls of the trials, without voided attempts): "
             "skill 300 task tokens ($0.7500), control 300 task tokens ($0.2500), spend ratio 1.00; "
             "controls passed: presence 1 of 2, absence 2 of 3, grading 3 of 3") in text.splitlines()
 
@@ -195,7 +195,7 @@ def test_the_cost_line_omits_dollars_that_the_adapter_does_not_report() -> None:
 
     text = report.render(record(cost=cost, controls=cost["controls"]), None)
 
-    assert ("arm cost (task calls of the trials only): "
+    assert ("arm cost (task calls of the trials, without voided attempts): "
             "skill unknown task tokens, control unknown task tokens, spend ratio unknown; "
             "controls passed: presence 1 of 1, absence 1 of 1, grading 2 of 2") in text.splitlines()
 

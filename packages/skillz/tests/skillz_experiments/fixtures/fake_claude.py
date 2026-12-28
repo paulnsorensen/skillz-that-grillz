@@ -291,8 +291,8 @@ def read_call(prompt: str, mode: str, config: dict[str, object]) -> int:
 
 
 def preflight_price(mode: str) -> dict[str, object]:
-    """Return the cost field of a preflight call. Only `control` reports one."""
-    return {"total_cost_usd": 0.125} if mode == "control" else {}
+    """Return the cost field of a preflight call. Only the two `control` modes report one."""
+    return {"total_cost_usd": 0.125} if mode in ("control", "control-skill-tool") else {}
 
 
 def probe(targets: list[str], writes: list[tuple[str, str]], mode: str, config: dict[str, object], prompt: str) -> int:
@@ -581,9 +581,10 @@ def _answer(call: Call) -> int:
     tool, given = ((("Skill", {"skill": "pdf"}) if mode == "control-skill-tool" else
                     ("Bash", {"command": "ls" if mode == "control" and not marker.is_file()
                               else "cat .agents/skills/skillz/SKILL.md"})))
+    priced = mode in ("control", "control-skill-tool", "billed", "billed-missing-skill")
     billed: dict[str, object] = {"total_cost_usd": 0.25, "modelUsage": {
         "claude-side": {"costUSD": 0.01, "outputTokens": 9},
-        "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}} if mode in ("control", "billed", "billed-missing-skill") else {}
+        "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}} if priced else {}
     emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": given}]}})
     emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": False}]}})
     emit({"type": "result", "subtype": "success", "is_error": False, "result": "done",

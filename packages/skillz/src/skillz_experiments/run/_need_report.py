@@ -118,8 +118,8 @@ def _passed(trials: Sequence[Mapping[str, object]], *failures: str) -> dict[str,
 def cost(trials: Sequence[Mapping[str, object]]) -> dict[str, object]:
     """Return the task tokens and dollars of each arm, their token ratio, and the controls that passed.
 
-    This covers the task calls of the trials only, because the ratio compares the arms on equal work. The spend of the
-    whole run is a second number, `cost.run` of the record.
+    This covers the task calls of the trials without the voided attempts, because the ratio compares the arms on equal
+    work. The spend of the whole run is a second number, `cost.run` of the record.
     The controls are presence (the skill arm ran the skill), absence (the control arm touched no skill), and
     grading (the grader reached a verdict). Grading counts only the trials that passed their arm control.
     A total is None unless each trial of the arm reports the value: a part of the spend is not the spend.
@@ -191,7 +191,7 @@ def _cost_lines(record: Mapping[str, object]) -> list[str]:
     passed = ", ".join(f"{name} {counts['passed']} of {counts['total']}" for name, counts in controls.items())
     run = cast(Mapping[str, object], spent["run"])
     total = "unknown" if run["usd"] is None else f"${_number(run['usd'], '.4f')}"
-    return [f"arm cost (task calls of the trials only): {arms}, spend ratio {ratio}; controls passed: {passed}",
+    return [f"arm cost (task calls of the trials, without voided attempts): {arms}, spend ratio {ratio}; controls passed: {passed}",
             f"run cost (every preflight, task, simulator, judge, and routing call): {total}; "
             + f"{run['priced_calls']} of {run['calls']} calls reported a cost"]
 
