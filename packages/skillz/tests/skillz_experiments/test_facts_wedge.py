@@ -34,12 +34,12 @@ def make_skill(tmp_path: Path, *, alpha: dict[str, str | bytes] | None = None, f
         _ = (repo / "alpha" / name).write_bytes(content if isinstance(content, bytes) else content.encode())
     _ = (skill / "SKILL.md").write_text(SKILL)
     _ = (skill / "wedge.toml").write_text(
-        'project = "../.."\nrepo = "o/n"\n\n[[target]]\nname = "alpha"\nentry = "alpha:main"\nsource = "../../alpha"\n\n'
+        'project = "../.."\n\n[[target]]\nname = "alpha"\nentry = "alpha:main"\nsource = "../../alpha"\n\n'
         + '[[target]]\nname = "beta"\nentry = "beta:main"\nsource = "../../beta"\n')
     if sub:
         (skill / "wedge/scripts").mkdir(parents=True)
         _ = (skill / "wedge/wedge.toml").write_text(
-            'name = "sub"\nentry = "sub:main"\nsource = "../../../sub"\nproject = "../../.."\nrepo = "o/n"\n')
+            'name = "sub"\nentry = "sub:main"\nsource = "../../../sub"\nproject = "../../.."\n')
         _ = (skill / "wedge/scripts/sub.pyz").write_bytes(b"PK")
     if foreign:
         (skill / "nested/scripts").mkdir(parents=True)

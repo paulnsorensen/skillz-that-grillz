@@ -1,4 +1,4 @@
-"""Build direct executable skill archives without locks or launchers."""
+"""Build or check the executable skill archives in each skill's ``scripts`` directory."""
 
 from __future__ import annotations
 

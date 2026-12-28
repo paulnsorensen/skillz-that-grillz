@@ -1,5 +1,4 @@
 project = "../.."
-repo = "paulnsorensen/skillz-that-grillz"
 
 [[target]]
 name = "skillz-experiment"
