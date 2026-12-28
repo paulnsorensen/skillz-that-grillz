@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from functools import cache
 from typing import cast, get_args
 
@@ -37,9 +38,9 @@ def test_a_rule_that_always_promotes_has_full_power() -> None:
 
 
 def test_the_result_is_deterministic_and_the_rate_matches_the_count() -> None:
-    runs = [simulate_power(0.2) for _ in range(3)]
-    assert all(run == runs[0] for run in runs)
-    assert runs[0].rate == runs[0].promotions / runs[0].trials
+    result = simulate_power(0.2, trials=100)
+    assert simulate_power(0.2, trials=100) == result
+    assert result.rate == result.promotions / result.trials
 
 
 def test_the_seed_changes_the_draws() -> None:
@@ -72,24 +73,43 @@ def test_invalid_arguments_are_refused() -> None:
             _ = call()
 
 
-def test_the_cli_reports_a_count_and_a_rate_for_each_effect() -> None:
-    printed = cast(dict[str, object], _cli.self_test(simulate=True))
+def test_the_cli_reports_the_simulations_and_selects_each_metric(capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["self-test", "--simulate"]
+    assert _cli.main(args) == 0
+    full = cast(dict[str, object], json.loads(capsys.readouterr().out))
+    assert list(full) == ["trials", "cases", "false_promotions_2se", "false_promotions_one_holdout",
+                         "rate_2se", "rate_one_holdout", "live_calls",
+                         "true_promotions_effect_10", "power_effect_10", "true_promotions_effect_20",
+                         "power_effect_20", "true_promotions_effect_30", "power_effect_30",
+                         "cheaper_loss_5_margin_0", "cheaper_loss_5_margin_2", "cheaper_loss_5_margin_5",
+                         "cheaper_loss_0_margin_5", "cheaper_loss_0_margin_5_fixed_1"]
+    assert full["live_calls"] == 0
+    null = simulate()
+    assert (full["trials"], full["cases"]) == (null.trials, null.cases)
+    assert full["false_promotions_2se"] == null.false_promotions_2se
+    assert full["false_promotions_one_holdout"] == null.false_promotions_one_holdout
+    assert type(full["false_promotions_2se"]) is int
+    assert type(full["false_promotions_one_holdout"]) is int
+    assert full["rate_2se"] == null.rate_2se
+    assert full["rate_one_holdout"] == null.rate_one_holdout
     for effect in POWER_EFFECTS:
         label = round(effect * 100)
         expected = _power(effect)
-        assert printed[f"true_promotions_effect_{label}"] == expected.promotions
-        assert printed[f"power_effect_{label}"] == expected.rate
-        assert type(printed[f"true_promotions_effect_{label}"]) is int
+        assert full[f"true_promotions_effect_{label}"] == expected.promotions
+        assert full[f"power_effect_{label}"] == expected.rate
+        assert type(full[f"true_promotions_effect_{label}"]) is int
 
-
-def test_a_selected_figure_equals_the_same_key_of_the_full_report() -> None:
-    # The full report and the selectors share one real run per argument set (see `_shared_simulations`).
-    # A selector that runs the wrong simulation, field, or arguments still reads another value or type.
-    full = cast(dict[str, object], _cli.self_test(simulate=True))
-    for metric in cast(tuple[_cli.Metric, ...], get_args(_cli.Metric)):
-        selected = _cli.self_test(simulate=True, metric=metric)
+    selectors = cast(tuple[_cli.Metric, ...], get_args(_cli.Metric))
+    assert set(full) - set(selectors) == {"trials", "cases", "live_calls"}
+    assert set(selectors) <= set(full)
+    for metric in selectors:
+        assert _cli.main([*args, "--metric", metric]) == 0, metric
+        output = capsys.readouterr().out
+        selected = cast(object, json.loads(output))
         assert selected == full[metric], metric
         assert type(selected) is type(full[metric]), metric
+        if type(selected) is int:
+            assert output == f"{selected}\n", metric
 
 
 def test_a_power_selector_runs_one_power_simulation_and_no_null_simulation(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -114,13 +134,6 @@ def test_a_false_promotion_selector_runs_no_power_simulation(monkeypatch: pytest
 
     monkeypatch.setattr(_cli, "simulate_power", forbidden)
     assert _cli.self_test(simulate=True, metric="rate_2se") == _gate().rate_2se
-
-
-def test_every_numeric_report_key_but_the_fixed_ones_is_a_metric_selector() -> None:
-    printed = cast(dict[str, object], _cli.self_test(simulate=True))
-    selectors = set(get_args(_cli.Metric))
-    assert set(printed) - selectors == {"trials", "cases", "live_calls"}
-    assert selectors <= set(printed)
 
 
 @pytest.mark.parametrize("loss, margin, fixed, rate", [

@@ -120,17 +120,30 @@ def test_a_single_config_read_rejects_target_tables(
 
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-3")
-def test_bundle_command_checks_a_two_target_skill(
-    tmp_path: Path, copy_repo_subset: Callable[[Path], Path]
+def test_bundle_command_checks_both_targets_and_api_reports_only_stale_target(
+    tmp_path: Path, copy_consumer: Callable[[Path], Path], rewrite_pyz: Callable[..., Path]
 ) -> None:
-    skill = copy_repo_subset(tmp_path / "checkout")
-    _multi(skill, "cave-a", "cave-b")
+    skill = copy_consumer(tmp_path / "consumer") / "skills" / "hello"
+    targets = "".join(
+        f'\n[[target]]\nname = "{name}"\nentry = "hello:main"\nsource = "hello.py"\n'
+        for name in ("hello-a", "hello-b")
+    )
+    _ = (skill / "wedge.toml").write_text('project = "../.."\n' + targets)
 
     written = bundle_cmd(skill_dir=[str(skill)])
-    checked = bundle_cmd(skill_dir=[str(skill)], check=True)
+    assert sorted(written) == ["hello-a", "hello-b"]
+    assert written["hello-a"]["key"] != written["hello-b"]["key"]
+    scripts = skill / "scripts"
+    assert sorted(p.name for p in scripts.iterdir()) == ["hello-a.pyz", "hello-b.pyz"]
+    assert bundle_cmd(skill_dir=[str(skill)], check=True) == written
 
-    assert sorted(written) == sorted(checked) == ["cave-a", "cave-b"]
-    assert written["cave-a"]["key"] != written["cave-b"]["key"]
+    stale = scripts / "hello-b.pyz"
+    edited = rewrite_pyz(stale, tmp_path / "edited.pyz", extra={"site-packages/extra.py": b"x = 1\n"})
+    _ = stale.write_bytes(edited.read_bytes())
+    errors = [o.error for o in bundle_many([skill], check=True)]
+    assert len(errors) == 2
+    assert errors[0] is None
+    assert errors[1] is not None and "hello-b.pyz" in errors[1]
 
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-3")
@@ -142,27 +155,6 @@ def test_single_target_form_keeps_its_name_out_of_the_key(fixture_skill_dir: Pat
     key = compute_key(fixture_skill_dir, only)
     assert compute_key(fixture_skill_dir, replace(only, name="other")) == key
     assert compute_key(fixture_skill_dir, replace(only, multi=True)) != key
-
-
-@pytest.mark.ac("skillz-wedge-first-class:AC-3")
-def test_bundle_writes_and_checks_every_target(
-    tmp_path: Path, copy_repo_subset: Callable[[Path], Path], rewrite_pyz: Callable[..., Path]
-) -> None:
-    skill = copy_repo_subset(tmp_path / "checkout")
-    _multi(skill, "cave-a", "cave-b")
-
-    written = bundle_many([skill])
-
-    assert [o.error for o in written] == [None, None]
-    assert sorted(p.name for p in (skill / "scripts").iterdir()) == ["cave-a.pyz", "cave-b.pyz"]
-    assert [o.error for o in bundle_many([skill], check=True)] == [None, None]
-
-    stale = skill / "scripts" / "cave-b.pyz"
-    edited = rewrite_pyz(stale, tmp_path / "edited.pyz", extra={"site-packages/extra.py": b"x = 1\n"})
-    _ = stale.write_bytes(edited.read_bytes())
-    errors = [o.error for o in bundle_many([skill], check=True)]
-    assert errors[0] is None
-    assert errors[1] is not None and "cave-b.pyz" in errors[1]
 
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-4")

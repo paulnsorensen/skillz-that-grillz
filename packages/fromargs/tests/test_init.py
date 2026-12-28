@@ -181,12 +181,19 @@ def test_generated_command_binds_fromargs(
     assert ("\nimport fromargs\n" in generated) == needs_import
 
 
-@pytest.mark.parametrize("data", [b"#" * (256 * 1024 + 1), b"\xff"], ids=["oversize", "encoding"])
-def test_invalid_source_bytes(tmp_path: Path, data: bytes, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize(("data", "error"), [
+    (_AT_LIMIT + b"\n", "--handler exceeds 256 KiB"),
+    (b"\xff", "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"),
+], ids=["oversize", "encoding"])
+def test_invalid_source_bytes(
+    tmp_path: Path, data: bytes, error: str, capsys: pytest.CaptureFixture[str],
+) -> None:
     handler, out = tmp_path / "src.py", tmp_path / "tool.py"
     _ = handler.write_bytes(data)
     assert main(["init", str(out), "--handler", str(handler)]) == 3
-    assert json.loads(capsys.readouterr().err)["exit_code"] == 3 and not out.exists()
+    report = capsys.readouterr()
+    assert json.loads(report.err) == {"error": f"cannot create command: {error}", "exit_code": 3}
+    assert not report.out and not out.exists()
 
 
 @pytest.mark.parametrize("args", [["bad.txt"], ["json.py"], ["fromargs.py"], ["if.py"], ["--limit", "0"]])
@@ -209,7 +216,7 @@ def test_header_pin_admits_the_installed_minor_only() -> None:
     assert Version(f"{current.major}.{current.minor}.0") in spec
 
 
-@pytest.mark.parametrize("module", sorted(_runtime_closure() - {"fromargs"}))
+@pytest.mark.parametrize("module", sorted(_RUNTIME_MODULES - {"fromargs"}))
 def test_init_rejects_runtime_modules(tmp_path: Path, module: str, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / f"{module}.py"
     assert main(["init", str(out)]) == 2

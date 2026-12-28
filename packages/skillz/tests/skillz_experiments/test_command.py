@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 import time
 import shutil
@@ -308,7 +309,8 @@ def test_complete_mixed_roles_parse_without_invoking_codex(tmp_path: Path, monke
     config, _, log = configured(tmp_path)
     command_role = {key: value for key, value in read(config).items() if key != "schema_version"}
     codex = tmp_path / "codex"
-    _ = codex.write_text("#!/bin/sh\nexit 99\n")
+    codex_log = tmp_path / "codex.log"
+    _ = codex.write_text(f"#!/bin/sh\nprintf 'called\\n' >> {shlex.quote(str(codex_log))}\nexit 99\n")
     codex.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path))
     _ = config.write_text(json.dumps({"schema_version": 1, "roles": {
@@ -320,6 +322,7 @@ def test_complete_mixed_roles_parse_without_invoking_codex(tmp_path: Path, monke
     assert [role.adapter for role in configuration.roles.values()] == ["codex", "command", "codex"]
     assert [role.model for role in configuration.roles.values()] == ["task-model", "reflection-model", "judge-model"]
     assert not log.exists()
+    assert not codex_log.exists()
 
 
 @pytest.mark.parametrize("mode", ["empty-result", "whitespace-result", "invalid-result"])

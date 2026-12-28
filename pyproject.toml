@@ -248,19 +248,18 @@ max_rows = 12
 
 [tool.skillz.test-size.files]
 "packages/fromargs/tests/test_run.py" = { max_cases = 84, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_claude.py" = { max_cases = 288, reason = "Pre-existing at adoption; raised 287→288 with user approval 2026-11-02 for c6's in-process contract test (#638)." }
+"packages/skillz/tests/skillz_experiments/test_claude.py" = { max_cases = 287, reason = "Pre-existing at adoption; raised 287→288 with user approval 2026-11-02 for c6's in-process contract test (#638), then tightened to 287." }
 "packages/skillz/tests/skillz_experiments/test_gemini.py" = { max_cases = 83, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_graders.py" = { max_cases = 81, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_mode_fixtures.py" = { max_cases = 125, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_autoimprove.py" = { max_cases = 194, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_graders.py" = { max_cases = 90, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_harness_sandbox.py" = { max_cases = 168, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_inspect_v4.py" = { max_cases = 83, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_press_new_cli.py" = { max_cases = 98, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
+"packages/skillz/tests/skillz_experiments/test_press_new_cli.py" = { max_cases = 97, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_token_cost.py" = { max_cases = 110, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_wedge_targets.py" = { max_cases = 85, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_redact.py" = { max_cases = 118, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_run_search.py" = { max_cases = 118, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
+"packages/skillz/tests/skillz_experiments/test_run_search.py" = { max_cases = 113, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_skillz_autoimprove_journeys.py" = { max_cases = 113, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py" = { max_cases = 104, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/wedge/tests/wedge/test_press_targets.py" = { max_cases = 120, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
