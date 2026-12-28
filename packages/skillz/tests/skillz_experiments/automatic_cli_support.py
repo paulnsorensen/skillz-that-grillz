@@ -6,12 +6,13 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
 import pytest
-from wedge import SiteLayer, load_targets
+from wedge import SiteLayer, WedgeConfig, load_targets
 
 from default_token_support import count_field as _count, read_record as _record, usage as _usage
 from fake_provider import search_approval
@@ -70,12 +71,27 @@ def _reuse_equal_builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return requests
 
 
+def _build_without_bytecode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Build a real archive that runs from source: the bytecode for each supported Python is most of the test time.
+
+    Use it where the test checks the saved project. The lifecycle test builds the archive with the bytecode.
+    """
+    real = cast(Callable[[NewCli], WedgeConfig], getattr(_auto_cli, "_target"))
+
+    def target(cli: NewCli) -> WedgeConfig:
+        return replace(real(cli), bytecode=())
+
+    monkeypatch.setattr(_auto_cli, "_target", target)
+
+
 def check_automatic_cli_build(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
         monkeypatch: pytest.MonkeyPatch, interrupt_setup: bool, offload_wheelhouse: Path) -> None:
     monkeypatch.setenv("UV_OFFLINE", "1")
     monkeypatch.setenv("UV_NO_INDEX", "1")
     monkeypatch.setenv("UV_FIND_LINKS", str(offload_wheelhouse))
+    if interrupt_setup:
+        _build_without_bytecode(monkeypatch)
     builds = _reuse_equal_builds(monkeypatch)
     target, out = make_target(tmp_path), tmp_path / "run"
     skill = target / "SKILL.md"
