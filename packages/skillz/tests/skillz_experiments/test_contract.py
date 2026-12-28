@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -15,6 +16,7 @@ from skillz_experiments.harness._codex import Codex
 from skillz_experiments._contract import Surface, parse
 from skillz_experiments._budget import Budget, BudgetExhausted
 from skillz_experiments.run._plan import editable_files
+from skillz_contract import KINDS, SKILLZ_CONTRACT
 
 ECHO = Path(__file__).parent / "fixtures/echo-skill"
 
@@ -64,6 +66,19 @@ def set_contract(target: Path, **changes: object) -> None:
     _ = path.write_text(json.dumps(document | changes))
 
 
+def test_no_candidate_or_case_loader_runs_without_an_explicit_contract(tmp_path: Path) -> None:
+    """A missing contract fails at the call. It never becomes a built-in skillz contract."""
+    _ = (tmp_path / "SKILL.md").write_text("seed")
+    manifest = tmp_path / "cases.json"
+    _ = manifest.write_text(json.dumps({"schema_version": 1, "cases": []}))
+    build, capture, load = (cast(Callable[..., object], call) for call in (Candidate, Candidate.capture, load_cases))
+    with pytest.raises(TypeError, match="'contract'"):
+        _ = build({"SKILL.md": "seed"}, ("SKILL.md",))
+    with pytest.raises(TypeError, match="'contract'"):
+        _ = capture(tmp_path, ["SKILL.md"])
+    with pytest.raises(TypeError, match="'kinds'"):
+        _ = load(manifest)
+
 def test_grouped_splits_reject_leakage(tmp_path: Path) -> None:
     case = {"id": "one", "family": "same", "split": "train", "request": "Inspect.",
             "files": {"SKILL.md": "---\nname: example\n---\nBody\n"},
@@ -71,13 +86,13 @@ def test_grouped_splits_reject_leakage(tmp_path: Path) -> None:
     manifest = tmp_path / "cases.json"
     _ = manifest.write_text(json.dumps({"schema_version": 1, "cases": [case, dict(case, id="two", split="holdout")]}))
     with pytest.raises(ValueError, match="family"):
-        _ = load_cases(manifest)
+        _ = load_cases(manifest, KINDS)
 
 
 def test_incomplete_case_stays_diagnostic(tmp_path: Path) -> None:
     manifest = tmp_path / "cases.json"
     _ = manifest.write_text(json.dumps({"schema_version": 1, "cases": [{"id": "one", "family": "one", "split": "train", "provenance": "approved-analytics", "provider_approved": False}]}))
-    cases = load_cases(manifest)
+    cases = load_cases(manifest, KINDS)
     assert not cases[0].eligible
 
 
@@ -112,7 +127,7 @@ def test_manifest_version_is_not_boolean(tmp_path: Path) -> None:
     manifest = tmp_path / "cases.json"
     _ = manifest.write_text('{"schema_version":true,"cases":[]}')
     with pytest.raises(ValueError, match="schema_version"):
-        _ = load_cases(manifest)
+        _ = load_cases(manifest, KINDS)
 
 
 def test_contract_staging_uses_the_declared_skill_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -136,7 +151,7 @@ def test_journey_brief_not_staged_into_the_workspace(tmp_path: Path) -> None:
     sentinel = "BRIEF-SENTINEL-7f3a"
     case = Case("j-1", "f", "train", "Start the interview", {"input.txt": "hello\n"}, {"answer": "1"}, "skill", True,
                 kind="journey", journey=Journey(f"You want {sentinel}.", 3, ("REQ-1",)))
-    candidate = Candidate({"SKILL.md": "seed"}, ("SKILL.md",))
+    candidate = Candidate({"SKILL.md": "seed"}, ("SKILL.md",), SKILLZ_CONTRACT)
     workspace = make_workspace(tmp_path / "workspace")
     stage_task(workspace, candidate, case)
     staged = [path for path in workspace.rglob("*") if path.is_file()]
@@ -196,7 +211,7 @@ def test_undecodable_file_is_frozen_bytes(tmp_path: Path) -> None:
     target = echo_skill(tmp_path)
     (target / "assets").mkdir()
     _ = (target / "assets/x.bin").write_bytes(b"\xff\xfe\x00")
-    captured = Candidate.capture(target, ["SKILL.md"])
+    captured = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT)
     assert captured.frozen["assets/x.bin"] == b"\xff\xfe\x00" and "assets/x.bin" not in captured.files
 
 
@@ -207,7 +222,7 @@ def test_capture_skips_bytecode_caches_even_when_git_ignores_the_skill_root(tmp_
     (target / "scripts/__pycache__").mkdir(parents=True)
     _ = (target / "scripts/__pycache__/a.pyc").write_bytes(b"\xff\xfe\x00")
     _ = (target / "scripts/b.pyc").write_bytes(b"\xff\xfe\x00")
-    assert "scripts/b.pyc" not in Candidate.capture(target, ["SKILL.md"]).files
+    assert "scripts/b.pyc" not in Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT).files
 
 
 def test_capture_skips_a_self_tracked_gitignore_and_github_directory(tmp_path: Path) -> None:
@@ -217,7 +232,7 @@ def test_capture_skips_a_self_tracked_gitignore_and_github_directory(tmp_path: P
     _ = (target / ".gitattributes").write_text("* text=auto\n")
     (target / ".github/workflows").mkdir(parents=True)
     _ = (target / ".github/workflows/x.yml").write_text("name: x\n")
-    files = Candidate.capture(target, ["SKILL.md"]).files
+    files = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT).files
     assert "SKILL.md" in files and not any(name.startswith(".") for name in files)
 
 
@@ -225,7 +240,7 @@ def test_capture_names_any_other_hidden_file(tmp_path: Path) -> None:
     target = echo_skill(tmp_path)
     _ = (target / ".secret").write_text("x")
     with pytest.raises(CodedError, match=r"\.secret") as raised:
-        _ = Candidate.capture(target, ["SKILL.md"])
+        _ = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT)
     assert raised.value.code == "hidden-file" and "git-ignore" not in str(raised.value)
 
 
@@ -245,8 +260,8 @@ def test_candidate_rejects_a_package_over_the_size_bound_on_every_construction_p
     from skillz_experiments._candidate import PACKAGE_LIMIT
 
     with pytest.raises(ValueError, match="size limit"):
-        _ = Candidate({"SKILL.md": "x" * (PACKAGE_LIMIT + 1)}, ("SKILL.md",))
-    seed = Candidate({"SKILL.md": "seed", "references/a.md": "x" * 850_000}, ("SKILL.md",))
+        _ = Candidate({"SKILL.md": "x" * (PACKAGE_LIMIT + 1)}, ("SKILL.md",), SKILLZ_CONTRACT)
+    seed = Candidate({"SKILL.md": "seed", "references/a.md": "x" * 850_000}, ("SKILL.md",), SKILLZ_CONTRACT)
     with pytest.raises(ValueError, match="size limit"):
         _ = seed.changed({"SKILL.md": "y" * 200_000})
 

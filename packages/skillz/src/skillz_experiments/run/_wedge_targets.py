@@ -661,7 +661,7 @@ class Rebuilder:
                 continue
             built[target.pyz] = self._build(target, candidate, self.names[target.name], self.fixed.get(target.name, ()))
         for spec in self._generated(candidate):
-            if self.seed.contract is not None and self.seed.contract.read_only(spec.pyz, mcp_text(self.seed.files, self.seed.contract)):
+            if self.seed.contract.read_only(spec.pyz, mcp_text(self.seed.files, self.seed.contract)):
                 raise CodedError("contract-surface", f"the new target builds {spec.pyz}, which the MCP config runs on the host, "
                                  + "so it is read-only")
             root = self._root()

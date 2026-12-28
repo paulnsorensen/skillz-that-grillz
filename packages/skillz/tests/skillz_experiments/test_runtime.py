@@ -13,6 +13,7 @@ import pytest
 
 from skillz_experiments._budget import BudgetExhausted
 from skillz_experiments._runtime import process
+from skillz_contract import SKILLZ_CONTRACT
 
 
 @pytest.mark.parametrize("startup_delay", [0, 1])
@@ -118,7 +119,7 @@ def test_candidate_forbidden_change(tmp_path: Path) -> None:
 
     _ = (tmp_path / "SKILL.md").write_text("seed")
     _ = (tmp_path / "oracle.json").write_text("sealed")
-    candidate = Candidate.capture(tmp_path, ["SKILL.md"])
+    candidate = Candidate.capture(tmp_path, ["SKILL.md"], SKILLZ_CONTRACT)
     with pytest.raises(ValueError, match="components"):
         _ = candidate.changed({"SKILL.md": "new", "oracle.json": "tampered"})
     assert candidate.changed({"SKILL.md": "new"}).files["oracle.json"] == "sealed"

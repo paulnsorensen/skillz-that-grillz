@@ -7,6 +7,7 @@ from typing import cast
 import pytest
 
 from skillz_experiments.evaluation._scoring import fixture_failure, grade, usage
+from skillz_contract import HELPER_FIXTURES
 
 
 def test_evaluator_rejects_parroting_and_missing_activation() -> None:
@@ -84,7 +85,6 @@ def fixture_result(fixture: Mapping[str, object], returncode: int, stdout: str, 
 
 
 def test_frozen_helper_contract_rejects_constant_answers() -> None:
-    from skillz_experiments._contract import HELPER_FIXTURES
     failure, success = HELPER_FIXTURES[1], HELPER_FIXTURES[0]
     assert fixture_result(failure, 3, "", ERROR)
     assert not fixture_result(failure, 3, "", '{"error": "inspect: other", "exit_code": 3}')
@@ -94,7 +94,6 @@ def test_frozen_helper_contract_rejects_constant_answers() -> None:
 
 
 def test_a_null_output_requires_an_empty_stdout() -> None:
-    from skillz_experiments._contract import HELPER_FIXTURES
     failure = HELPER_FIXTURES[1]
     assert not fixture_result(failure, 3, "\n", ERROR)
     assert fixture_result(failure, 3, "", ERROR)
@@ -103,7 +102,6 @@ def test_a_null_output_requires_an_empty_stdout() -> None:
 
 
 def test_a_stdout_mismatch_fails_even_with_clean_stderr() -> None:
-    from skillz_experiments._contract import HELPER_FIXTURES
     good = HELPER_FIXTURES[0]
     wrong = cast(dict[str, object], good["output"]) | {"body_line_count": 99}
     assert fixture_result(good, 0, json.dumps(good["output"]), "")
@@ -117,13 +115,11 @@ def test_stderr_is_ignored_when_the_fixture_has_no_error_key() -> None:
 
 
 def test_deeply_nested_helper_output_fails_the_fixture_instead_of_raising() -> None:
-    from skillz_experiments._contract import HELPER_FIXTURES
     assert not fixture_result(HELPER_FIXTURES[1], 3, "", "[" * 100_000)
     assert not fixture_result(HELPER_FIXTURES[0], 0, "[" * 100_000, "")
 
 
 def test_exact_json_distinguishes_boolean_from_number() -> None:
-    from skillz_experiments._contract import HELPER_FIXTURES
     assert grade("true", 1, loaded=True, helper_executed=True) == 0.0
     assert not fixture_result(HELPER_FIXTURES[1], 3, "", '{"error": "inspect: link escapes package", "exit_code": true}')
     assert fixture_result({"returncode": 0, "output": {"ok": 1}}, 0, '{"ok": 1}', "")
