@@ -93,12 +93,10 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     check_draft(contract, target, drafted)
     cases = split_cases(drafted, split_seed, plain[0] if plain else None, [kind for kind in kinds if kind in journeys], extra)
     check_criteria(contract, cases)
-    unknown = sorted(set(resolved.family_budgets) - {case.family for case in cases})
-    if unknown:
+    if unknown := sorted(set(resolved.family_budgets) - {case.family for case in cases}):
         raise CodedError("contract-family-unknown", f"the contract family_budgets names no draft family: {', '.join(unknown)}; "
                          + f"the draft families are {', '.join(sorted({case.family for case in cases}))}")
-    shortfall = too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))
-    if shortfall is not None:
+    if (shortfall := too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))) is not None:
         raise shortfall
     partial = {"partial": True, "selected_cases": sorted(set(case_ids))} if case_ids else {}
     if partial:

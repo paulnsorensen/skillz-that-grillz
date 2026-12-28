@@ -323,7 +323,6 @@ def split_cases(cases: Sequence[DraftCase], seed: int, kind: str | None = "task"
         raise stop
     order = sorted(size)
     rng.shuffle(order)
-    assigned: dict[str, Split]
     assigned, met = _seeded(order, size)
     if not met and stop is None:
         assigned = _fallback(order, size)
