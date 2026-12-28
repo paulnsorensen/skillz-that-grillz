@@ -71,6 +71,7 @@ A criterion that needs a named agent file holds only on the Claude task role.
    An entry has `criterion`, `reason`, and `case_id`, because a criterion `id` is unique only inside one case.
    A `spread` entry also has `arm` and `levels`: the level spreads by 2 or more across repeats of one arm and case.
    A `partly-met` entry also has `level_2` and `outcomes`: level 2 in at least half of the case outcomes for the criterion.
-   Reword or split each flagged criterion. When session analytics is available, you can also use `/session-analytics` to find the cause.
+   Reword or split each flagged criterion. To find the cause, offer the user the session analytics that this skill bundles.
+   If the user accepts, follow the analytics ceremony reference that `SKILL.md` lists, and look for the flagged behavior in past sessions of the target skill.
 9. **Mark `must` only for dealbreakers.** A `must` criterion at level 1 or 2 scores the case 0. Leave `must` false for every other criterion.
    Keep each criterion to one EARS statement. Split a statement that holds two requirements.
