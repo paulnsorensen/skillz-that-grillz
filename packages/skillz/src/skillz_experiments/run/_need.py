@@ -207,7 +207,7 @@ def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: 
     try:
         return shown, approve(sized, approve_budget, reserve=0)
     except BudgetUnapproved as error:
-        raise Stop(error.code, str(error), data | {"approve": "call need with --approve-budget CALLS"}) from None
+        raise Stop("budget-unapproved", str(error), data | {"approve": "call need with --approve-budget CALLS"}) from None
 
 
 def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: int) -> str:

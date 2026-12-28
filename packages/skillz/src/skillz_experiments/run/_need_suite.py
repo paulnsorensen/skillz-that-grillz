@@ -205,9 +205,10 @@ def _row(identifier: str, value: object) -> Mapping[str, object]:
     return row
 
 
-def _stop(code: str, message: str, entries: Sequence[Mapping[str, object]]) -> CodedError:
+def _named(message: str, entries: Sequence[Mapping[str, object]]) -> tuple[str, dict[str, object]]:
+    """Return the message and the data of a stop that names `entries`. Each caller gives its code as a literal."""
     cases = [{"case_id": entry["id"], "input_hash": _entry_hash(entry)} for entry in entries]
-    return CodedError(code, f"{message}: {', '.join(str(case['case_id']) for case in cases)}", {"cases": cases})
+    return f"{message}: {', '.join(str(case['case_id']) for case in cases)}", {"cases": cases}
 
 
 def _files(entry: Mapping[str, object]) -> Mapping[str, Fixture]:
@@ -224,7 +225,7 @@ def _check_control_prompts(skill: str, entries: Sequence[Mapping[str, object]],
     calling = [entry for entry in entries
                if called.search(str(rows.get(cast(str, entry["id"]), {}).get("control_prompt", "")))]
     if calling:
-        raise _stop("control-prompt-names-skill", f"a control prompt calls the skill `{skill}`", calling)
+        raise CodedError("control-prompt-names-skill", *_named(f"a control prompt calls the skill `{skill}`", calling))
 
 
 def _check_rows(contract: Contract, selected: Sequence[Mapping[str, object]],
@@ -232,17 +233,17 @@ def _check_rows(contract: Contract, selected: Sequence[Mapping[str, object]],
     stale = [entry for entry in selected
              if (row := rows.get(cast(str, entry["id"]))) is not None and row["input_hash"] != _entry_hash(entry)]
     if stale:
-        raise _stop("grading-stale", f"the row in {GRADING} is for another input", stale)
+        raise CodedError("grading-stale", *_named(f"the row in {GRADING} is for another input", stale))
     journeys = contract.journey_kinds()
     extra = [entry for entry in selected
              if entry["kind"] in journeys and "criteria" in rows.get(cast(str, entry["id"]), {})]
     if extra:
-        raise _stop("grading-unreadable", f"{GRADING} holds criteria for a journey case, and its criteria come from "
-                    + "evals/journeys.json", extra)
+        raise CodedError("grading-unreadable", *_named(f"{GRADING} holds criteria for a journey case, and its criteria "
+                                                       + "come from evals/journeys.json", extra))
     bare = [entry for entry in selected if entry["kind"] not in journeys and contract.judged(cast(str, entry["kind"]))
             and not rows.get(cast(str, entry["id"]), {}).get("criteria")]
     if bare:
-        raise _stop("case-criteria-missing", f"{GRADING} holds no criteria", bare)
+        raise CodedError("case-criteria-missing", *_named(f"{GRADING} holds no criteria", bare))
 
 
 def _case(contract: Contract, entry: Mapping[str, object], row: Mapping[str, object]) -> Case:

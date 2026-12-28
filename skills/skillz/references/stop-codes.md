@@ -26,6 +26,9 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `brief-missing` | A journey has no user brief. | Supply a nonempty brief. |
 | `case-criteria-invalid` | A judged case has malformed criteria. | Fix the named entry. Use unique IDs and one requirement per criterion. |
 | `case-criteria-missing` | A judged case lacks criteria. | Add measurable criteria before review. |
+| `control-prompt-names-skill` | A control prompt calls the measured skill. | Rewrite the prompt as the same task in plain words, with no `/name` and no `$name`. |
+| `grading-stale` | A grading row is for another input of its case. | Draft the row again for the reported input hash, and get the user's review. |
+| `grading-unreadable` | The grading file is not valid, or it holds criteria for a journey case. | Show the message. Fix the file with the user. |
 | `case-fixture-missing` | A case refers to a fixture the runner cannot find. | Restore the named fixture or correct the case path. |
 | `case-unknown` | The named case is not in the draft. | Check the ID in the development draft before planning again. |
 | `case-holdout` | The named case belongs to holdout. | Select a development case. Do not move a reserved case or use its evidence for development. |
@@ -97,6 +100,8 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `isolation-failed` | The harness could not verify the isolated surface. | Stop. Fix isolation and use a new directory. Do not reuse interrupted evidence. |
 | `isolation-removed` | The configuration asks for a removed isolation option. | Use a supported isolated setup. |
 | `journey-unsupported` | The adapter cannot run multi-turn cases. | Choose an adapter that supports journeys. Do not substitute single-turn results. |
+| `control-unsupported` | The task adapter cannot run a trial with no skill. | Choose an adapter that the message names. |
+| `routing-unsupported` | The task adapter cannot report which skill a prompt started. | Choose an adapter that the message names, or run without the routing probe. |
 | `login-missing` | The selected harness lacks a usable login. | Ask the user to log in locally. Do not request credentials in chat. |
 | `model-unsupported` | The harness does not support the selected model. | Choose a supported model and review the plan again. |
 | `network-isolation-failed` | The sandbox can reach the network or the probe cannot verify that it is blocked. | Repair isolation before running. Do not fall back to unsandboxed execution. |
@@ -140,6 +145,12 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `reserved-name` | A candidate uses a name reserved by the runner. | Rename or remove the conflicting file before planning again. |
 | `run-config-differs` | A setting differs from the frozen run. | Use the original setting or approve a new run. |
 | `run-in-progress` | Another process holds the run lock. | Wait for that process. Do not remove the lock or start a duplicate run. |
+| `run-directory-in-use` | The directory holds a measurement run or another `need` run. | Give this call its own private directory. |
+| `need-run-closed` | The directory holds a `need` run, and `run` cannot continue it. | Give `run` its own private directory. |
+| `need-run-incomplete` | The `need` run in the directory did not complete and cannot resume. | Start `need` again in a new private directory. Ask for a new approval before a live run. |
+| `need-record-newer` | The kept record of this harness and model is newer than the record of this run. | Keep the newer record, or run `need` again in a new directory. |
+| `need-records-locked` | Another process holds the lock of the kept records. | Wait for that process, then run the same command again. It makes no model call. |
+| `need-records-unreadable` | The kept `need` records of the skill are not valid. | Show the message. Fix the file with the user. Do not delete it. |
 | `run-record-tampered` | A record, frozen file, observation, or count failed an integrity check. | Do not edit or reuse the record. Start a new run in a new directory. |
 | `run-schema-old` | The record lacks fields the current runner requires. | Use a new run. Do not patch the old record to resume. |
 | `run-terminated` | A terminal harness failure already ended the run. | Read the original failure code. Keep the interrupted run for diagnosis only. Check charges before approving a new run. |
