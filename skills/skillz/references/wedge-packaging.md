@@ -131,6 +131,9 @@ python3 "$WEDGE" bundle "$SKILL_DIR"
 python3 "$WEDGE" bundle "$SKILL_DIR" --check
 ```
 
+Local builds and CI must use the same wedge revision.
+When CI pins wedge, build with that pinned revision instead of `$WEDGE`.
+
 `bundle` builds each CLI and writes the executable `scripts/NAME.pyz`.
 It prints JSON keyed by CLI name: `{name: {key, content_sha256, path}}`.
 Run it again after a manifest, source, fromargs, or dependency-lock change.
@@ -138,6 +141,8 @@ Run it again after a manifest, source, fromargs, or dependency-lock change.
 `bundle --check` builds again and compares the content digest, the shebang, and the executable permission.
 It changes no file, and it fails on a missing, stale, or invalid archive.
 The check does not prove that the command works.
+Do not tell users that the command works until the installed run below passes.
+If the user skips that run, report only the check result and name the missing run.
 Bytes outside the archive members, such as trailing data, do not change the content digest.
 
 Copy or install the packaged skill into a separate directory.
