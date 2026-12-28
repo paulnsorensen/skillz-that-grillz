@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
@@ -16,6 +17,7 @@ import fromargs
 import pytest
 
 import wedge._build as wedge_build
+import wedge._fanout as wedge_fanout
 import wedge._layer_cache as layer_cache
 from wedge._build import build_many
 from wedge._cli import build_cmd, bundle_cmd
@@ -117,20 +119,25 @@ def test_fan_out_runs_skills_concurrently_and_keeps_input_order(tmp_path: Path) 
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
-def test_fan_out_with_one_job_never_overlaps(tmp_path: Path) -> None:
-    running = 0
-    overlapped = False
+def test_fan_out_with_one_job_uses_one_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    limits: list[int] = []
 
-    def operation(_skill_dir: Path) -> None:
-        nonlocal running, overlapped
-        running += 1
-        overlapped = overlapped or running > 1
-        running -= 1
+    def executor(*, max_workers: int) -> ThreadPoolExecutor:
+        limits.append(max_workers)
+        return ThreadPoolExecutor(max_workers=max_workers)
 
-    outcomes = fan_out([tmp_path / "a", tmp_path / "b", tmp_path / "c"], operation, jobs=1)
+    monkeypatch.setattr(wedge_fanout, "ThreadPoolExecutor", executor)
+    items = [tmp_path / name for name in ("b", "a", "c")]
+    outcomes = fan_out(items, lambda item: item.name, jobs=1)
 
-    assert not overlapped
-    assert all(o.error is None for o in outcomes)
+    assert limits == [1]
+    assert [(o.item, o.value, o.error) for o in outcomes] == [
+        (tmp_path / "b", "b", None),
+        (tmp_path / "a", "a", None),
+        (tmp_path / "c", "c", None),
+    ]
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")

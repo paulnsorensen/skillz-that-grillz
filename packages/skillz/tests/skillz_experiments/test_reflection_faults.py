@@ -22,25 +22,19 @@ def _reflections(out: Path) -> list[dict[str, object]]:
     return [row for row in cast(list[dict[str, object]], read(out / "run.json")["outcomes"]) if row.get("split") == "reflection"]
 
 
-def test_a_failed_reflection_call_is_recorded_with_its_reason_and_proposes_nothing(
+def test_a_failed_reflection_is_recorded_and_the_next_prompt_retries_its_proposal_number(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
     target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals)
     state.invoke_fault = lambda number: RuntimeError(API_REJECTED) if number == 1 else None
     result = run_search(target, out, state, case_hash, calls)
-    failed = [row for row in _reflections(out) if row.get("status") == "failed"]
+    reflections = _reflections(out)
+    failed = [row for row in reflections if row.get("status") == "failed"]
     assert result["phase"] == "complete"
     assert len(failed) == 1 and failed[0]["reason"] == "api-rejected" and "proposed" not in failed[0]
     assert "api-rejected" in str(failed[0]["failure"])
     assert state.invokes > 1
-
-
-def test_a_failed_reflection_is_no_attempt_and_does_not_count_as_a_proposal(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
-    target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals)
-    state.invoke_fault = lambda number: RuntimeError(API_REJECTED) if number == 1 else None
-    result = run_search(target, out, state, case_hash, calls)
     attempts = cast(list[dict[str, object]], cast(dict[str, object], result["search"])["attempts"])
-    proposed = [row for row in _reflections(out) if "proposed" in row]
+    proposed = [row for row in reflections if "proposed" in row]
     assert len(attempts) == len(proposed) and state.prompts[1].count("proposal 1.") == 1
 
 

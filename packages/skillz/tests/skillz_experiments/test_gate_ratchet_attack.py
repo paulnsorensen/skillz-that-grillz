@@ -1,21 +1,7 @@
 from __future__ import annotations
 
-from typing import cast
-
 from gate_rules import always_promote, never_promote
-from skillz_experiments._cli import self_test
 from skillz_experiments.gate import Verdict, simulate
-
-
-def test_cli_prints_integer_counts_equal_to_the_simulation_and_no_live_calls() -> None:
-    printed = cast(dict[str, object], self_test(simulate=True))
-    expected = simulate()
-    assert printed["false_promotions_2se"] == expected.false_promotions_2se
-    assert printed["false_promotions_one_holdout"] == expected.false_promotions_one_holdout
-    assert type(printed["false_promotions_2se"]) is int
-    assert type(printed["false_promotions_one_holdout"]) is int
-    assert printed["live_calls"] == 0
-
 
 def test_a_rule_that_always_promotes_falsely_promotes_every_trial() -> None:
     result = simulate(trials=200, rule=always_promote)

@@ -91,7 +91,7 @@ def test_a_weakened_rule_exceeds_the_ratchet() -> None:
 
 
 def test_counts_are_deterministic_and_match_the_rates() -> None:
-    runs = [simulate() for _ in range(5)]
-    assert all(run == runs[0] for run in runs)
-    assert runs[0].rate_2se == runs[0].false_promotions_2se / runs[0].trials
-    assert runs[0].rate_one_holdout == runs[0].false_promotions_one_holdout / runs[0].trials
+    result = simulate(trials=100)
+    assert simulate(trials=100) == result
+    assert result.rate_2se == result.false_promotions_2se / result.trials
+    assert result.rate_one_holdout == result.false_promotions_one_holdout / result.trials

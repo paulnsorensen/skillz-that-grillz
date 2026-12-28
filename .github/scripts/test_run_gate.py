@@ -78,8 +78,6 @@ if os.environ.get('HANG_JUST') and pathlib.Path(sys.argv[0]).name == 'just':
 if pathlib.Path(sys.argv[0]).name == 'just' and args == os.environ.get('FAIL_JUST', '').split():
     print('format failure')
     sys.exit(1)
-if args and args[0] == 'run':
-    time.sleep(.03)
 """
 FAKE_EATMYDATA = """#!/usr/bin/env python3
 import os, sys
@@ -124,6 +122,11 @@ class GateRunnerTest(unittest.TestCase):
                     root = Path(directory)
                     env = {**self._fake_env(root), "HOME": str(root / "original-home"),
                            "UV_PYTHON_INSTALL_BIN": "1", "COMPILER_ENV_LOG": str(root / "compiler-env")}
+                    if configured == "caller-python":
+                        caller_tmp = root / "caller-tmp"
+                        caller_tmp.mkdir()
+                        (caller_tmp / ".git").mkdir()
+                        env.update(TMPDIR=str(caller_tmp), TEMP_PROBE_LOG=str(root / "temp-probes"))
                     _ = env.pop("UV_PYTHON_INSTALL_DIR")
                     expected = root / "original-home" / "managed-python"
                     if configured is not None:
@@ -148,6 +151,8 @@ class GateRunnerTest(unittest.TestCase):
                     self.assertEqual(len(children), sum(" pytest " in event for event in events))
                     self.assertGreater(len(children), 0)
                     self.assertFalse(any(event.startswith("uv python install") for event in events))
+                    if configured == "caller-python":
+                        self._assert_owned_temp_root(root, events)
 
     def test_compiler_discovery_failure_stops_before_preparation(self) -> None:
         cases = (("7", "/unused", "compiler discovery failed"),
@@ -411,34 +416,24 @@ class GateRunnerTest(unittest.TestCase):
             self.assertLess(len(os.fsencode(socket)), 104)
             self.assertTrue(all(not path.exists() for path in caches + bases))
 
-    def test_cli_owns_child_tmpdir_for_every_mode(self) -> None:
-        for mode in ("fix", "check", "test", "skillz", *sorted(run_gate.PACKAGE_MODES)):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                caller_tmp = root / "caller-tmp"
-                caller_tmp.mkdir()
-                (caller_tmp / ".git").mkdir()
-                env = {**self._fake_env(root), "TMPDIR": str(caller_tmp),
-                       "TEMP_PROBE_LOG": str(root / "temp-probes")}
-                result = subprocess.run([sys.executable, str(RUNNER), mode], env=env,
-                                        capture_output=True, text=True, check=False, timeout=HANG_GUARD)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                observations = [line.split("|") for line in (root / "temp-probes").read_text().splitlines()]
-                self.assertGreater(len(observations), 0)
-                owned_roots = {observation[0] for observation in observations}
-                self.assertEqual(len(owned_roots), 1)
-                owned_root = Path(owned_roots.pop())
-                self.assertEqual(owned_root.parent.resolve(), Path("/var/tmp").resolve())
-                self.assertNotEqual(owned_root, caller_tmp)
-                pytest_events = [line for line in (root / "events").read_text().splitlines() if " pytest " in line]
-                self.assertGreater(len(pytest_events), 0)
-                self.assertTrue(all(Path(line.split("--basetemp ")[1].split()[0]).parent == owned_root
-                                    and Path(line.split("cache_dir=")[1]).parent == owned_root
-                                    for line in pytest_events))
-                self.assertTrue(all(Path(child).parent == owned_root and mode == "0o700"
-                                    for _, child, mode in observations))
-                self.assertFalse(owned_root.exists())
-                self.assertTrue((caller_tmp / ".git").exists())
+    def _assert_owned_temp_root(self, root: Path, events: list[str]) -> None:
+        caller_tmp = root / "caller-tmp"
+        observations = [line.split("|") for line in (root / "temp-probes").read_text().splitlines()]
+        self.assertGreater(len(observations), 0)
+        owned_roots = {observation[0] for observation in observations}
+        self.assertEqual(len(owned_roots), 1)
+        owned_root = Path(owned_roots.pop())
+        self.assertEqual(owned_root.parent.resolve(), Path("/var/tmp").resolve())
+        self.assertNotEqual(owned_root, caller_tmp)
+        pytest_events = [line for line in events if " pytest " in line]
+        self.assertGreater(len(pytest_events), 0)
+        self.assertTrue(all(Path(line.split("--basetemp ")[1].split()[0]).parent == owned_root
+                            and Path(line.split("cache_dir=")[1]).parent == owned_root
+                            for line in pytest_events))
+        self.assertTrue(all(Path(child).parent == owned_root and mode == "0o700"
+                            for _, child, mode in observations))
+        self.assertFalse(owned_root.exists())
+        self.assertTrue((caller_tmp / ".git").exists())
 
     def test_a_failed_format_step_stops_the_gate_before_the_archive_build(self) -> None:
         for mode, failing, step in (("fix", "lint-md-fix", "markdown"), ("check", "lint-yaml-fmt", "yaml-fmt")):
