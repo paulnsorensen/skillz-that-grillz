@@ -1,6 +1,7 @@
 # Offload fixed work to a CLI
 
 Read this when `wedge` runs, or when `improve` implements an approved offload.
+For approved edits to existing helpers without an offload, use only [Verify helpers with pytest](#verify-helpers-with-pytest).
 Move repeatable computation into code. Keep interpretation and decisions in the skill.
 
 **Iron law:** no CLI without an explicit behavior contract and a verified invocation line.
@@ -100,13 +101,62 @@ In this repository, do not change the `packages/fromargs` closure to make packag
 
 ### Prove the delivered CLI
 
-1. Test valid, empty, and invalid input through the invocation line.
-2. Compare repeated outputs for the same input.
+1. For a wedged CLI, build a local archive before running tests.
+2. Follow [Verify helpers with pytest](#verify-helpers-with-pytest). Compare repeated outputs for the same input.
 3. Test default truncation and `--full` separately.
-4. Run the invocation line from a directory outside the source checkout, with the script path resolved against the loaded skill directory.
-5. For a wedged CLI, build a local archive and run it through the launcher with `WEDGE_PYZ`.
-6. For a wedged CLI, change one archive member and confirm that the launcher exits with status 3.
-7. Run the project's canonical gate and inspect the final diff.
+4. For a wedge launcher, change one archive member in a copy and confirm that the launcher exits with status 3.
+5. Run the project's canonical gate and inspect the final diff.
+
+### Verify helpers with pytest
+
+Use these steps after approval. Skip them when the change has no helper.
+These steps test helper behavior, not the skill's instructions.
+
+1. Name the test prerequisites: Python with pytest, the helper's usual runtime, and any local build, archive, or cache.
+   Prepare them before the test run, not during it.
+   For `uv run --script`, use a prepared cache and set `UV_OFFLINE=1` when the test runs the helper.
+   For a wedge launcher, set `WEDGE_PYZ` to the local archive for that helper. In direct mode, run the bundle itself.
+2. Save tests in `<skill>/tests/test_<helper>.py`. Use a valid Python module name. No package is needed.
+   Resolve the helper path from the test file. Run the documented command from a temporary directory outside the source checkout.
+   Check output and exit status for valid, empty, and invalid input where applicable.
+   Use local inputs. Do not use models, credentials, or network access.
+3. Run pytest on only the new or changed test files in the approved scope.
+   Report pass, fail, and skip counts separately from live eval results.
+   If a prerequisite is missing, name it and say how to provide it, including pytest itself.
+   If the helper cannot run offline after preparation, report it as blocked and say what must change.
+   If an intended test fails, skips, or does not run, report the cause and the fix. Do not claim verification.
+4. Print the CI command for the project's actual skills root. Include the runtime and preparation steps.
+
+For example, save this as `tests/test_cli.py` for a helper that counts input lines:
+
+```python
+import subprocess
+from pathlib import Path
+
+
+def test_counts_lines(tmp_path: Path) -> None:
+    helper = Path(__file__).resolve().parents[1] / "scripts/cli.py"
+    result = subprocess.run(
+        ["python3", "-I", str(helper)],
+        input="a\nb\n",
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n"
+```
+
+For a trusted `skills/` root, run this command in Bash from the project root:
+
+```bash
+python -m pytest --import-mode=importlib skills/*/tests
+```
+
+Bash expands the test directories on each run. Pytest can collect the same filename under different skills.
+Use the actual path, such as `.agents/skills/*/tests`, if the root differs. CI does not need Skillz.
 
 ## 5. Wire
 

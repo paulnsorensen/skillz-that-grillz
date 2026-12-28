@@ -1,7 +1,10 @@
 """Guard tests over the skillz documentation: mode table, audit lens, mode steps, and sentence length."""
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -12,6 +15,7 @@ import pytest
 SKILL_DIR = Path(__file__).resolve().parents[4] / "skills/skillz"
 SKILL = SKILL_DIR / "SKILL.md"
 EXPERIMENTS = SKILL_DIR / "references/experiments.md"
+OFFLOAD = SKILL_DIR / "references/offload.md"
 
 
 def _table(text: str, header: str) -> list[list[str]]:
@@ -126,6 +130,51 @@ def test_skill_prose_has_no_sentence_over_limit(inspector: ModuleType, limits: t
     offenders = {str(path.relative_to(SKILL_DIR)): hits for path in PROSE_FILES if (hits := _long(path, inspector, limits[1]))}
     assert len(PROSE_FILES) > 1
     assert offenders == {}
+
+
+@pytest.mark.ac("skill-helper-tests-ci:AC-3")
+@pytest.mark.ac("skill-helper-tests-ci:AC-4")
+def test_documented_helper_tests_collect_and_name_a_failure(tmp_path: Path) -> None:
+    _, heading, steps = OFFLOAD.read_text().partition("### Verify helpers with pytest\n")
+    assert heading, "The offload reference needs runnable helper test steps"
+    example = re.search(r"^```python\n(.*?)^```$", steps, re.M | re.S)
+    assert example is not None
+    command = "python -m pytest --import-mode=importlib skills/*/tests"
+    assert f"```bash\n{command}\n```" in steps
+
+    def run_checks() -> subprocess.CompletedProcess[str]:
+        env = {
+            **os.environ,
+            "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+            "PYTEST_ADDOPTS": "-v --color=no",
+        }
+        return subprocess.run(
+            ["bash", "-c", command], cwd=tmp_path, env=env,
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+
+    for name in ("alpha", "beta"):
+        skill = tmp_path / "skills" / name
+        (skill / "tests").mkdir(parents=True)
+        _ = (skill / "tests/test_cli.py").write_text(example[1])
+        (skill / "scripts").mkdir()
+        _ = (skill / "scripts/cli.py").write_text("import sys\nprint(sum(1 for _ in sys.stdin))\n")
+        passing = run_checks()
+        assert passing.returncode == 0, passing.stdout + passing.stderr
+        assert "skills/alpha/tests/test_cli.py::test_counts_lines PASSED" in passing.stdout
+        if name == "beta":
+            assert "skills/beta/tests/test_cli.py::test_counts_lines PASSED" in passing.stdout
+            assert "2 passed" in passing.stdout
+        else:
+            assert "1 passed" in passing.stdout
+
+    _ = (tmp_path / "skills/beta/scripts/cli.py").write_text("print(1)\n")
+    failing = run_checks()
+    assert failing.returncode == 1, failing.stdout + failing.stderr
+    assert "skills/alpha/tests/test_cli.py::test_counts_lines PASSED" in failing.stdout
+    assert "skills/beta/tests/test_cli.py::test_counts_lines FAILED" in failing.stdout
+    assert "1 failed, 1 passed" in failing.stdout
 
 
 @pytest.mark.ac("gh-298:AC-1")

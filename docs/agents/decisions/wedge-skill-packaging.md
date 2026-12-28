@@ -208,6 +208,14 @@ The autoimprove wedge arm (`skillz-autoimprove.md`, ADR-005) is unchanged; its a
 
 _Source: the published teaching skill and the records above · Updated: 2026-12-12 · Supersedes: prompting for parser and packaging opt-outs_
 
+### ADR-015: Save offline helper checks with each skill  [status: accepted]
+
+- **Context:** A one-time check of a delivered helper gives the next contributor nothing to run in CI.[^12]
+- **Decision:** During approved helper work, save pytest tests under the target skill's `tests/` directory. Check the documented invocation. Give the user one pytest command for the trusted skills root.[^12]
+- **Alternatives:** A Skillz runner would add a dependency to CI. A list of test paths would need an edit for each new skill.
+- **Consequences:** Pytest's importlib mode lets skills reuse test filenames. The job needs pytest and the prepared helper runtime, not Skillz. Only a live run tests instructions.[^helper-tests]
+
+[^helper-tests]: `skills/skillz/references/offload.md`; `skills/skillz/evals/evals.json`, cases 15 and 16; `skillz-autoimprove.md`, ADR-059.
 [^12]: `skills/skillz/SKILL.md`; `skills/skillz/references/offload.md`
 [^13]: `skills/skillz/references/wedge-packaging.md`; `packages/wedge/tests/wedge/test_skill_template.py`
 [^15]: `skills/skillz/wedge.toml`; `pyproject.toml`; `packages/wedge/src/wedge/_build.py`; `packages/wedge/tests/wedge/test_bundled_cli.py`
