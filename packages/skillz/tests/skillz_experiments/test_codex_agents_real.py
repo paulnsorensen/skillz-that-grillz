@@ -91,7 +91,9 @@ def model() -> Iterator[Model]:
 @pytest.fixture
 def real_codex(harness_bin: Path, host_login: Path, model: Model, monkeypatch: pytest.MonkeyPatch) -> None:
     """Select the installed Codex, and add only the loopback model provider to the settings of the runner."""
-    del host_login
+    codex_home = host_login.parents[1] / ".codex"
+    codex_home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
     path = os.pathsep.join(entry for entry in os.environ.get("PATH", "").split(os.pathsep)
                            if Path(entry).resolve() != harness_bin.resolve())
     if shutil.which("codex", path=path) is None:

@@ -105,9 +105,14 @@ def _next(server: AppServer, tree: AgentTree, deadline: float) -> dict[str, obje
         return server.next_event(deadline)
     if not tree.notified:
         return None
+    settle = time.monotonic() + SETTLE_SECONDS
+    if settle >= deadline:
+        return server.next_event(deadline)
     try:
-        return server.next_event(min(deadline, time.monotonic() + SETTLE_SECONDS))
+        return server.next_event(settle)
     except CallTimeout:
+        if time.monotonic() >= deadline:
+            raise
         tree.notified.clear()  # The message did not start a turn. The sub-agent reads it later.
         return None
 

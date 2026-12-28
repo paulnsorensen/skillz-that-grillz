@@ -7,14 +7,16 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
 from skillz_experiments._audit import AGENT_INSTRUCTION, TRACE_INSTRUCTION, trace_instruction
-from skillz_experiments._budget import Budget
-from skillz_experiments._cases import CodedError
-from skillz_experiments._contract import Surface
+from skillz_experiments._budget import Budget, CallTimeout
+from skillz_experiments._candidate import Candidate
+from skillz_experiments._cases import Case, CodedError
+from skillz_experiments._contract import Surface, parse
 from skillz_experiments.evaluation._checks import Run
 from skillz_experiments.harness import Configuration
 from skillz_experiments.harness import _codex_journey as journey
@@ -22,7 +24,6 @@ from skillz_experiments.harness._codex import Codex
 from skillz_experiments.harness._codex_agents import AgentTree
 from skillz_experiments.harness._codex_config import configuration
 from skillz_experiments.harness._steps import codex_steps
-from test_journey import contract, journey_case
 
 Event = dict[str, object]
 
@@ -82,8 +83,8 @@ def server(tmp_path: Path, *turns: list[Event]) -> Generator[journey.AppServer]:
         _ = child.communicate()
 
 
-def play(app: journey.AppServer, tree: AgentTree, index: int = 1) -> tuple[list[Event], str]:
-    return journey._turn(app, tree, index, "go", time.monotonic() + 10)  # pyright: ignore[reportPrivateUsage]
+def play(app: journey.AppServer, tree: AgentTree, index: int = 1, *, seconds: float = 10) -> tuple[list[Event], str]:
+    return journey._turn(app, tree, index, "go", time.monotonic() + seconds)  # pyright: ignore[reportPrivateUsage]
 
 
 def spent(events: list[Event]) -> object:
@@ -136,6 +137,42 @@ def test_a_message_that_starts_no_turn_ends_the_wait(tmp_path: Path, monkeypatch
 
 
 @pytest.mark.ac("codex-agents:AC-3")
+@pytest.mark.parametrize("active", [False, True])
+def test_a_pending_sub_agent_does_not_hide_the_call_deadline(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, active: bool) -> None:
+    followup = activity("root", "r1", "interacted", "w", "/root/worker")
+    if active:
+        followup = [note("thread/status/changed", "w", status={"type": "active"})]
+    monkeypatch.setattr(journey, "SETTLE_SECONDS", 0.05 if active else 5)
+    stream = [*SPAWN, *worker("w1", "one", 100), *end("w", "w1"), *followup, *ROOT_END]
+    with server(tmp_path, stream) as app, pytest.raises(CallTimeout, match="Codex app-server call timed out"):
+        _ = play(app, AgentTree("root", enabled=True), seconds=0.5)
+
+
+@pytest.mark.ac("codex-agents:AC-3")
+def test_an_idle_wait_that_returns_past_the_call_deadline_times_out(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tree = AgentTree("root", enabled=True)
+    tree.notified.add("w")
+    # The settle deadline is 12. The read expires, then the caller regains control after 15.
+    clock = iter((10.0, 13.0, 16.0))
+    monkeypatch.setattr(journey, "SETTLE_SECONDS", 2)
+    monkeypatch.setattr(journey, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    with server(tmp_path) as app, pytest.raises(CallTimeout, match="Codex app-server call timed out"):
+        _ = journey._next(app, tree, 15)  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.ac("codex-agents:AC-3")
+def test_a_running_sub_agent_finishes_without_a_separate_idle_status(tmp_path: Path) -> None:
+    active = note("thread/status/changed", "w", status={"type": "active"})
+    completed = note("turn/completed", "w", turn={"id": "w1", "status": "completed"})
+    stream = [*SPAWN, *worker("w1", "one", 100), active, *ROOT_END, completed]
+    with server(tmp_path, stream) as app:
+        events, answer = play(app, AgentTree("root", enabled=True), seconds=0.5)
+    assert (answer, spent(events)) == ("answer", [300])
+
+
+@pytest.mark.ac("codex-agents:AC-3")
 def test_a_nested_sub_agent_holds_the_turn_open(tmp_path: Path) -> None:
     deep = "/root/worker/deep"
     stream = [*SPAWN, *ROOT_END, *begin("w", "w1"), *activity("w", "w1", "started", "d", deep), *said("w", "w1", "one"),
@@ -144,6 +181,28 @@ def test_a_nested_sub_agent_holds_the_turn_open(tmp_path: Path) -> None:
     with server(tmp_path, stream) as app:
         assert spent(play(app, AgentTree("root", enabled=True))[0]) == [400]
         assert codex_steps(app.raw)[-1] == {"turn": 1, "agent": deep, "text": "deep report"}
+
+
+@pytest.mark.ac("codex-agents:AC-2")
+@pytest.mark.ac("codex-agents:AC-5")
+@pytest.mark.parametrize("parent_known", [False, True])
+def test_an_early_nested_sub_agent_gets_its_announced_path_on_all_steps(tmp_path: Path, parent_known: bool) -> None:
+    deep = "/root/worker/deep"
+    parent = [*SPAWN, *begin("w", "w1")]
+    start: Event = {"method": "thread/started", "params": {"thread": {"id": "d", "parentThreadId": "w"}}}
+    early = [start, *begin("d", "d1"), *said("d", "d1", "before announcement")]
+    children = [*(parent + early if parent_known else early + parent), *activity("w", "w1", "started", "d", deep),
+                *said("d", "d1", "after announcement"), count("d", "d1", 100), *end("d", "d1"),
+                count("w", "w1", 100), *end("w", "w1")]
+    with server(tmp_path, [*children, *ROOT_END]) as app:
+        events, answer = play(app, AgentTree("root", enabled=True))
+        steps = codex_steps(app.raw)
+    assert (answer, spent(events)) == ("answer", [400])
+    assert [(step.get("agent"), step.get("text")) for step in steps if "text" in step] == [
+        (deep, "before announcement"), (deep, "after announcement"), (None, "answer")]
+    assert [text for _, text in Run({}, {}, steps).replies()] == ["answer"]
+    child_start, = [event for event in app.raw if event["method"] == "thread/started"]
+    assert (child_start.get("agent"), child_start.get("journey_turn")) == (deep, 1)
 
 
 @pytest.mark.ac("codex-agents:AC-2")
@@ -172,6 +231,13 @@ def test_a_thread_that_no_parent_names_stops_the_journey(tmp_path: Path, enabled
         _ = play(app, AgentTree("root", enabled=enabled))
 
 
+@pytest.mark.ac("codex-agents:AC-2")
+def test_an_unannounced_nested_start_does_not_resolve_a_foreign_parent(tmp_path: Path) -> None:
+    start: Event = {"method": "thread/started", "params": {"thread": {"id": "d", "parentThreadId": "stranger"}}}
+    with server(tmp_path, [start, *ROOT_END]) as app, pytest.raises(RuntimeError, match="started another journey thread"):
+        _ = play(app, AgentTree("root", enabled=True))
+
+
 @pytest.mark.ac("codex-agents:AC-4")
 @pytest.mark.parametrize(("child", "expected"), [
     ([count("w", "w1", 5_100), *end("w", "w1")], [300]),  # The count holds 5000 tokens of the forked parent history.
@@ -183,6 +249,32 @@ def test_the_turn_usage_counts_only_what_each_sub_agent_reports(
         tmp_path: Path, child: list[Event], expected: list[int]) -> None:
     with server(tmp_path, [*SPAWN, *begin("w", "w1"), *child, *ROOT_END]) as app:
         assert spent(play(app, AgentTree("root", enabled=True))[0]) == expected
+
+
+@pytest.mark.ac("codex-agents:AC-4")
+@pytest.mark.parametrize("followup", [end("w", "w2", "interrupted"), [count("w", "w2", 5_300), *end("w", "w2")]],
+                         ids=["interrupted", "first count"])
+def test_a_followup_cannot_erase_a_completed_unmetered_child_turn(tmp_path: Path, followup: list[Event]) -> None:
+    first = [*SPAWN, *begin("w", "w1"), *end("w", "w1"), *begin("w", "w2"), *followup, *ROOT_END]
+    second = [count("root", "r2", 300), *said("root", "r2", "next"), *end("root", "r2")]
+    tree = AgentTree("root", enabled=True)
+    with server(tmp_path, first, second) as app:
+        assert spent(play(app, tree)[0]) == []
+        assert spent(play(app, tree, 2)[0]) == []
+
+
+@pytest.mark.ac("codex-agents:AC-4")
+def test_a_later_journey_turn_recovers_usage_with_a_known_baseline(tmp_path: Path) -> None:
+    first = [*SPAWN, *worker("w1", "one", 5_100), *end("w", "w1"), *ROOT_END]
+    second = [*begin("w", "w2"), *end("w", "w2"), count("root", "r2", 300),
+              *said("root", "r2", "next"), *end("root", "r2")]
+    third = [*worker("w3", "three", 5_400), *end("w", "w3"), count("root", "r3", 400),
+             *said("root", "r3", "last"), *end("root", "r3")]
+    tree = AgentTree("root", enabled=True)
+    with server(tmp_path, first, second, third) as app:
+        assert spent(play(app, tree)[0]) == [300]
+        assert spent(play(app, tree, 2)[0]) == []
+        assert spent(play(app, tree, 3)[0]) == [500]
 
 
 @pytest.mark.ac("codex-agents:AC-5")
@@ -214,12 +306,18 @@ def test_only_a_task_role_whose_contract_declares_agent_may_start_sub_agents(
 @pytest.mark.ac("codex-agents:AC-6")
 @pytest.mark.usefixtures("host_login")
 def test_a_task_case_with_a_declared_agent_stops_before_a_call(tmp_path: Path) -> None:
-    case, candidate = journey_case(tmp_path, contract(), 1)
+    rules = parse({"schema_version": 1, "status": "approved", "skill": "skill", "invocation": "$skill run",
+                   "kinds": {"task": {"grader": "exact-json"}}, "surface": {"tools": ["Agent"]}}, "skill")
+    candidate = Candidate({"SKILL.md": "seed"}, ("SKILL.md",), contract=rules)
+    case = Case("t1", "f", "train", "Read input.txt.", {"input.txt": "hello"}, {"answer": "hello"}, "test", True,
+                kind="task")
+    config = tmp_path / "harness.json"
+    _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "codex"}))
     budget = Budget(5, 120, 0)
-    transport = Codex("m", budget, lambda: None, agents=True)
+    session = Configuration.load(config, "m").create("m", budget, lambda: None, None, rules.surface, {})
     try:
         with pytest.raises(CodedError, match="only in a journey case") as caught:
-            _ = transport.invoke("go", candidate, case)
+            _ = session.transports["task"].invoke(case.request, candidate, case)
     finally:
-        transport.close()
+        session.close()
     assert caught.value.code == "contract-surface-unsupported" and budget.calls_by_role == {}
