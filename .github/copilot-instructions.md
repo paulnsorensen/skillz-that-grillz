@@ -12,7 +12,8 @@ This repo is a skill-authoring and skill-packaging toolbelt. It contains:
   only.
 - A uv workspace of Python packages under `packages/`: `packages/wedge`
   (`wedge`), `packages/skillz` (`skillz_experiments` and `skillz_inspect`,
-  bundled into `/skillz`), and `packages/fromargs` (published to PyPI).
+  bundled into `/skillz`), and `packages/fromargs` and
+  `packages/agent-session-analytics` (published to PyPI).
 - The public composite GitHub Action `actions/wedge`. It packages a skill CLI
   as a content-addressed `.pyz` for other repositories.
 
@@ -31,8 +32,7 @@ requires an MCP server.
    in `docs/agents/decisions/` disagree with the code or with `AGENTS.md`.
 4. **Unsafe procedures in skills.** A skill step that does an irreversible
    action (tag push, publish, merge, deploy) without a user confirmation. A
-   step that continues after `just build` fails. `AGENTS.md` makes a failed
-   `just build` a hard stop.
+   step that continues after a check fails.
 5. **Skill design.** Apply `.github/instructions/skills.instructions.md` to
    every `SKILL.md`.
 6. **Architecture drift.** Semantic drift in `packages/*/src/` that the
@@ -75,10 +75,10 @@ finding, do these checks:
 - Missing backward-compatibility shims, deprecation paths, or migration
   plans. Each release is the new baseline.
 - Issues that the validators catch: `markdownlint`, `yamllint`, and
-  `validate_skills.py`. `just build` runs them in CI.
+  `validate_skills.py`. `just ci` runs them in CI.
 - Prose style in Simplified Technical English. Short sentences and repeated
   terms are deliberate.
-- Sliced Bread growth that `AGENTS.md` allows: a concept that stays in one
+- Sliced Bread growth that has a reason: a concept that stays in one
   file, and a split for one consumer that puts real pressure on the code.
   Also file or function size alone. A number is not pressure.
 

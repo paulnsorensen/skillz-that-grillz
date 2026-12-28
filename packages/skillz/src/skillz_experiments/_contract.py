@@ -165,26 +165,6 @@ class Contract:
         return digest(self.data())
 
 
-HELPER_FIXTURES: tuple[dict[str, object], ...] = (
-    {"input": "---\nname: contract\ndescription: Inspect\n---\n# Body\n[Guide](references/guide.md)\n",
-     "returncode": 0,
-     "output": {"schema_version": 4, "advisory_sentences": [], "frontmatter_keys": ["description", "name"],
-                "body_line_count": 2,
-                "local_link_targets": ["references/guide.md"], "long_sentences": []}},
-    {"input": "---\nname: contract\n---\n[Escape](../secret)\n", "returncode": 3, "output": None,
-     "error": {"error": "inspect: link escapes package", "exit_code": 3}},
-)
-
-_LEGACY_SKILLZ = Contract(
-    "skillz", "$skillz audit", {"inspection": Grader("exact-json"), "audit": Grader("audit")},
-    Helper("scripts/inspect-skill.pyz", "fixture.md", HELPER_FIXTURES), (), "legacy")
-
-
-def resolve(contract: Contract | None) -> Contract:
-    """Evaluators and load_cases can fall back to legacy skillz. Run uses the target or intake contract."""
-    return _LEGACY_SKILLZ if contract is None else contract
-
-
 def _fields(value: Mapping[str, object], allowed: set[str], name: str) -> None:
     if set(value) - allowed:
         raise ValueError(f"{name} has unknown fields: {', '.join(sorted(set(value) - allowed))}")

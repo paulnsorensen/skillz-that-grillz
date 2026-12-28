@@ -12,7 +12,7 @@ import pytest
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._cli import main
-from skillz_experiments._contract import _LEGACY_SKILLZ, parse  # pyright: ignore[reportPrivateUsage]
+from skillz_experiments._contract import parse
 from skillz_experiments._intake import DRAFT_NAME, case_hash, load_draft, split_cases
 from skillz_experiments.gate._simulate import Simulation
 from skillz_experiments.gate import Statistics, simulate, verdict
@@ -21,9 +21,10 @@ from skillz_experiments._budget import Budget
 from skillz_experiments.run import Stop, export, run
 from skillz_experiments.run._resume import resolve_statistics
 from fake_provider import FakeRunProvider, approved_search
+from skillz_contract import SKILLZ_CONTRACT
 
 MODEL = "local-test"
-LEGACY_IDENTITY = "f97f7476933403cbc6180cf3dc3cb54ca9d9eb63a7cf37bae92dd6aa9612b2e8"
+SKILLZ_IDENTITY = "f97f7476933403cbc6180cf3dc3cb54ca9d9eb63a7cf37bae92dd6aa9612b2e8"
 ContractDocument = dict[str, object]
 
 pytestmark = pytest.mark.usefixtures("host_login")
@@ -117,7 +118,7 @@ def _document(**extra: object) -> ContractDocument:
 
 
 def test_a_contract_without_statistics_keeps_its_identity_hash() -> None:
-    assert _LEGACY_SKILLZ.identity == LEGACY_IDENTITY
+    assert SKILLZ_CONTRACT.identity == SKILLZ_IDENTITY
     contract = parse(_document(), "skill")
     assert contract.statistics is None and "statistics" not in contract.data()
     assert parse(contract.data(), "skill").identity == contract.identity

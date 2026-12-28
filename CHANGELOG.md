@@ -21,6 +21,13 @@ Each package keeps its own history:
 - README install steps for the Claude desktop app, claude.ai, and coding apps,
   without a terminal.
 
+### Removed
+
+- **Breaking:** the analytics engine no longer falls back to the old
+  `<cache>/dotfiles/session-analytics/sessions.duckdb` database. It always
+  defaults to `<cache>/agent-session-analytics/sessions.duckdb` and builds that
+  file from the session logs. `SESSIONS_DB` still overrides the path.
+
 ## [0.4.0] - 2026-10-25
 
 This release turns the repository into a library repository. It publishes one

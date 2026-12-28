@@ -14,7 +14,7 @@ from typing import cast, ClassVar, final
 
 from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
 from skillz_experiments._cases import Case, CodedError, digest, relative, string
-from skillz_experiments._contract import resolve, Surface
+from skillz_experiments._contract import Surface
 from skillz_experiments.evaluation import answer_schema, CheckResult, helper_failure, Reply, Transcript, usage
 from skillz_experiments._graders import CAPTURE_DIRECTORY, with_capture_files
 from skillz_experiments._budget import Budget, BudgetExhausted
@@ -517,7 +517,7 @@ class ClaudeCode:
         self.check_name(candidate)
         with workspace_directory("skillz-contract-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
-            rules = resolve(candidate.contract)
+            rules = candidate.contract
             root = workspace / ".agents/skills" / rules.skill
             candidate.materialize(root)
             skill_file = root / "SKILL.md"

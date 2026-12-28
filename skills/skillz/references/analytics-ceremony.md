@@ -1,9 +1,9 @@
 # Analytics ceremony (`audit` and `improve`)
 
 Empirical usage data is best-effort. This skill bundles `scripts/agent-session-analytics.pyz`;
-it does not need an installed `session-analytics` skill. The CLI shares that
-skill's database path and one-hour freshness window. It requires Python 3, the
-`duckdb` CLI, readable local session logs, and a writable database directory.
+it needs no other analytics skill. The CLI has a one-hour freshness window. It
+requires Python 3, the `duckdb` CLI, readable local session logs, and a writable
+database directory.
 If DuckDB is absent (exit 3), stop this ceremony. The `audit` mode in `SKILL.md`
 owns the Skip Usage and raw-log choice. If the user skips, or if ingestion or
 another prerequisite fails, omit Usage, state why, and continue the audit.
@@ -17,9 +17,7 @@ run read-only.
    prints `{"path": "<abs path>"}`. Use the `path` field as `<abs-database>`.
    `SESSIONS_DB` overrides it. Otherwise, an absolute `XDG_CACHE_HOME` selects
    `<cache>/agent-session-analytics/sessions.duckdb`; a relative or unset
-   value uses `~/.cache/agent-session-analytics/sessions.duckdb`. If that file is
-   absent and the legacy `<cache>/dotfiles/session-analytics/sessions.duckdb`
-   exists, the command prints the legacy path. A relative
+   value uses `~/.cache/agent-session-analytics/sessions.duckdb`. A relative
    `SESSIONS_DB` resolves against the current directory. Ingest also writes the
    transient `<db>.tmp` and `<db>.stage`, and a persistent `<db>.lock`.
 3. Run `python3 <abs-skillz>/scripts/agent-session-analytics.pyz ingest` before
@@ -34,7 +32,7 @@ run read-only.
    Codex `spawn_agent`, and OMP `task` are example hosts.
 
    Choose the context in this order:
-   - Use a read-only analyst agent that the host lists, for example `duckdb-expert`.
+   - Use a read-only analyst agent that the host lists.
      Accept a user override of the agent name.
    - Otherwise start a fresh context at the host's cheap model tier, for example haiku on Claude.
      Request a tool deny list when the host supports one, for example Claude `disallowedTools`.

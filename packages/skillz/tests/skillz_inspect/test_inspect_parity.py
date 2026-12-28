@@ -18,12 +18,14 @@ from zipfile import ZipFile
 
 import pytest
 
-from skillz_experiments._contract import HELPER_FIXTURES
+from skillz_experiments._contract import load_contract
 
 ROOT = Path(__file__).resolve().parents[4]
 PYZ = ROOT / "skills/skillz/scripts/inspect-skill.pyz"
 OLD_INSPECTOR = Path(__file__).parent / "fixtures/inspect_skill_v3.py"
-GOOD, BAD = HELPER_FIXTURES
+_HELPER = load_contract(ROOT / "skills/skillz").helper
+assert _HELPER is not None
+GOOD, BAD = _HELPER.fixtures
 ERROR = '{"error": "inspect: link escapes package", "exit_code": 3}'
 LONG = " ".join(f"word{i}" for i in range(30)) + "."
 MID = " ".join(f"mid{i}" for i in range(22)) + "."

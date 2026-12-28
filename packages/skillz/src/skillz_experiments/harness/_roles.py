@@ -195,7 +195,8 @@ class Role:
                files: Mapping[str, str] | None = None) -> Transport:
         if self.adapter == "claude":
             return ClaudeCode(self.model, budget, checkpoint, Path(self.command[0]), out, login, self.options, surface, files)
-        return (Codex(self.model, budget, checkpoint, self.command[0], self.options.effort) if self.adapter == "codex"
+        return (Codex(self.model, budget, checkpoint, self.command[0], self.options.effort,
+                      agents=surface is not None and "Agent" in surface.tools) if self.adapter == "codex"
                 else Command(self.command, self.model, budget, checkpoint))
 
 

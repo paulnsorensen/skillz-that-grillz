@@ -20,8 +20,13 @@ def _inline(values: dict[str, str]) -> str:
     return "{" + ",".join(f"{json.dumps(key)}={json.dumps(value)}" for key, value in values.items()) + "}"
 
 
-def configuration(workspace: Path, executable: Path, disabled: list[Path], effort: str | None = None) -> list[str]:
-    """Return the `-c` arguments of a Codex child. Without `effort`, the model runs at its default effort."""
+def configuration(workspace: Path, executable: Path, disabled: list[Path], effort: str | None = None, *,
+                  agents: bool = False) -> list[str]:
+    """Return the `-c` arguments of a Codex child. Without `effort`, the model runs at its default effort.
+
+    Without `agents`, the model has no sub-agent tools. A sub-agent gets the same permission profile as its parent.
+    """
+    switch = json.dumps(agents)
     tmpdir = task_tmpdir(workspace)
     filesystem = {":root": "deny", ":minimal": "read", ":slash_tmp": "deny",
                   str(workspace): "write", str(workspace / ".agents"): "read", str(workspace / ".git"): "write",
@@ -37,7 +42,9 @@ def configuration(workspace: Path, executable: Path, disabled: list[Path], effor
         "shell_environment_policy.set=" + _inline(environment),
         'web_search="disabled"', "skills.bundled.enabled=false", "project_root_markers=[]",
         "features.shell_snapshot=false", "features.hooks=false", "features.plugins=false",
-        "features.apps=false", "features.multi_agent=false",
+        "features.apps=false",
+        # A model whose catalog entry sets `multi_agent_version` ignores the feature and reads only `agents.enabled`.
+        f"features.multi_agent={switch}", f"agents.enabled={switch}",
         "skills.config=[" + ",".join('{path=' + json.dumps(str(path)) + ',enabled=false}' for path in disabled) + "]",
         *([f"model_reasoning_effort={json.dumps(effort)}"] if effort is not None else []),
     ]

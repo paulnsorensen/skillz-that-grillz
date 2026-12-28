@@ -9,7 +9,7 @@ from typing import Protocol, cast, runtime_checkable
 from skillz_experiments import _audit, _graders
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import MET_LEVEL, Case, CodedError, digest, mapping, string, text_files
-from skillz_experiments._contract import Contract, resolve
+from skillz_experiments._contract import Contract
 from skillz_experiments.evaluation._scoring import executed, grade, usage, witnessed_events
 from skillz_experiments._budget import Budget
 from skillz_experiments._protocol import LEDGER_KEY
@@ -105,7 +105,7 @@ def evaluate(task: Responder, judge_transport: Responder, candidate: Candidate, 
 
     `steps` renders the raw events of a journey task. Its bounded result reaches the judge as `trace`.
     """
-    rules = resolve(candidate.contract)
+    rules = candidate.contract
     checked = checks.check(task, candidate)
     if not checked.passed:
         return {"score": 0.0, "status": "candidate-contract-rejected", "rejection": checked.reason,

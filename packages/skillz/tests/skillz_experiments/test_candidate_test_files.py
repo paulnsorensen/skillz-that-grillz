@@ -17,6 +17,7 @@ from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._plan import editable_files
 from skillz_experiments.run._run import run
 from skillz_experiments.search import Denylist, Leak, check
+from skillz_contract import SKILLZ_CONTRACT
 
 Maker = Callable[..., Path]
 Drafter = Callable[..., list[str]]
@@ -39,7 +40,7 @@ _SOURCES = {f"scripts/part{index}.mjs": 225_000 for index in range(4)}
 @pytest.mark.ac("skillz-test-files-uncounted:AC-1")
 def test_a_test_file_leaves_the_package_count_and_stays_in_the_sandbox(tmp_path: Path) -> None:
     root = _skill(tmp_path / "skill", _SOURCES | {"scripts/a.test.mjs": 200_000})
-    candidate = Candidate.capture(root, [])
+    candidate = Candidate.capture(root, [], SKILLZ_CONTRACT)
     assert "scripts/a.test.mjs" not in candidate.files
     assert candidate.frozen["scripts/a.test.mjs"] == b"x" * 200_000
     sandbox = tmp_path / "sandbox"
@@ -50,9 +51,9 @@ def test_a_test_file_leaves_the_package_count_and_stays_in_the_sandbox(tmp_path:
 @pytest.mark.ac("skillz-test-files-uncounted:AC-1")
 def test_a_skill_without_test_files_keeps_its_candidate_hash(tmp_path: Path) -> None:
     root = _skill(tmp_path / "skill", {"scripts/run.mjs": 10})
-    candidate = Candidate.capture(root, [])
+    candidate = Candidate.capture(root, [], SKILLZ_CONTRACT)
     assert candidate.frozen == {}
-    assert candidate.identity == Candidate({"SKILL.md": "# skill\n", "scripts/run.mjs": "x" * 10}, ()).identity
+    assert candidate.identity == Candidate({"SKILL.md": "# skill\n", "scripts/run.mjs": "x" * 10}, (), SKILLZ_CONTRACT).identity
 
 
 @pytest.mark.ac("skillz-test-files-uncounted:AC-1")
@@ -63,7 +64,7 @@ def test_a_test_file_is_never_an_editable_component(tmp_path: Path, make_target:
     assert "scripts/echo.py" in seed.editable
     assert "scripts/echo_test.py" not in seed.editable and "scripts/echo_test.py" in seed.frozen
     with pytest.raises(ValueError, match="existing editable components"):
-        _ = Candidate.capture(target, ["scripts/echo_test.py"])
+        _ = Candidate.capture(target, ["scripts/echo_test.py"], SKILLZ_CONTRACT)
     contract = cast(dict[str, object], json.loads((target / "evals/autoimprove.json").read_text(encoding="utf-8")))
     _ = (target / "evals/autoimprove.json").write_text(json.dumps(contract | {"editable": ["SKILL.md", "scripts/echo_test.py"]}))
     with pytest.raises(CodedError, match="or a test file") as named:
@@ -74,10 +75,10 @@ def test_a_test_file_is_never_an_editable_component(tmp_path: Path, make_target:
 @pytest.mark.ac("skillz-test-files-uncounted:AC-6")
 def test_a_test_file_stays_under_the_frozen_limits() -> None:
     with pytest.raises(CodedError, match="scripts/a.test.mjs is 24.0 MiB") as one:
-        _ = Candidate({"SKILL.md": "x"}, (), frozen={"scripts/a.test.mjs": bytes(FROZEN_FILE_LIMIT + 1)})
+        _ = Candidate({"SKILL.md": "x"}, (), SKILLZ_CONTRACT, frozen={"scripts/a.test.mjs": bytes(FROZEN_FILE_LIMIT + 1)})
     many = {f"tests/{index}.bin": bytes(FROZEN_FILE_LIMIT) for index in range(FROZEN_TOTAL_LIMIT // FROZEN_FILE_LIMIT + 1)}
     with pytest.raises(CodedError, match="in total") as total:
-        _ = Candidate({"SKILL.md": "x"}, (), frozen=many)
+        _ = Candidate({"SKILL.md": "x"}, (), SKILLZ_CONTRACT, frozen=many)
     assert one.value.code == total.value.code == "frozen-file-too-large"
 
 
@@ -133,7 +134,7 @@ def test_small_text_tests_still_supply_seed_vocabulary(tmp_path: Path) -> None:
     tests.mkdir()
     _ = (tests / "parser.test.mjs").write_text("Read sample.csv using fromargs and write output/report.md.", encoding="utf-8")
     _ = (tests / "binary").write_bytes(b"case-only.csv\x00")
-    seed = Candidate.capture(root, ["SKILL.md"])
+    seed = Candidate.capture(root, ["SKILL.md"], SKILLZ_CONTRACT)
     case = Case("case-1", "family", "train", "Write output/report.md.", {"sample.csv": "", "case-only.csv": ""},
                 {}, "echo", True)
     denylist = Denylist.build([case], seed=seed)
@@ -147,7 +148,7 @@ def test_small_text_tests_still_supply_seed_vocabulary(tmp_path: Path) -> None:
 def test_a_package_over_the_limit_stops_with_a_code_the_total_and_the_largest_files(tmp_path: Path) -> None:
     root = _skill(tmp_path / "skill", _SOURCES | {"references/big.md": 200_000, "scripts/a.test.mjs": 200_000})
     with pytest.raises(CodedError) as stopped:
-        _ = Candidate.capture(root, [])
+        _ = Candidate.capture(root, [], SKILLZ_CONTRACT)
     assert stopped.value.code == "package-too-large"
     message = str(stopped.value)
     assert f"{1_100_000 + len('# skill' + chr(10))} characters" in message and f"limit is {PACKAGE_LIMIT}" in message
