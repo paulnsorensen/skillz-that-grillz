@@ -6,9 +6,10 @@ import os
 import sys
 from pathlib import Path
 from random import Random
+from typing import cast
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from skillz_experiments._cases import CodedError
@@ -275,12 +276,14 @@ def _role_mappings(draw: st.DrawFn) -> dict[str, object]:
     return value
 
 
-ROLE_FIELDS = {"codex": {"adapter", "model"}, "claude": {"adapter", "model", "command", *OPTION_FIELDS},
+ROLE_FIELDS = {"codex": {"adapter", "model", "effort"}, "claude": {"adapter", "model", "command", *OPTION_FIELDS},
                "command": {"adapter", "model", "command", "identity"}}
 
 
 def test_parse_role_returns_a_role_or_raises_only_value_error_on_an_arbitrary_mapping(root: Path) -> None:
     @given(_role_mappings(), st.sampled_from(["", " ", "\t"]) | MODELS | TEXT, st.booleans())
+    @example({"adapter": "codex", "model": "gpt-", "effort": "low"}, "", False)  # Codex takes this option and keeps it.
+    @example({"adapter": "codex", "model": "gpt-", "sandbox_read": ["/a"]}, "", False)  # Codex takes no other option.
     def check(value: dict[str, object], default: str, path_only: bool) -> None:
         try:
             role = parse_role(value, default, root, path_only=path_only)
@@ -290,7 +293,9 @@ def test_parse_role_returns_a_role_or_raises_only_value_error_on_an_arbitrary_ma
         assert set(value) <= ROLE_FIELDS[role.adapter]
         assert role.model == value.get("model", default) and role.model.strip() and role.identity.strip()
         assert role.command and Path(role.command[0]).is_absolute()
-        assert role.adapter == "claude" or role.options == ClaudeOptions()
+        if role.adapter != "claude":
+            effort = cast(str | None, value.get("effort")) if role.adapter == "codex" else None
+            assert role.options == ClaudeOptions(effort=effort)
 
     check()
 
