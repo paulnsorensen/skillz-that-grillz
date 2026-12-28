@@ -17,7 +17,7 @@ classifiers = [
   "Environment :: Console",
   "Intended Audience :: Developers",
 ]
-dependencies = ["cyclopts>=5.3.1,<6"]
+dependencies = ["cyclopts>=5.8.1,<6"]
 
 [project.scripts]
 fromargs = "fromargs._cli:main"
