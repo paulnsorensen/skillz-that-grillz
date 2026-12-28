@@ -201,6 +201,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
 - [proposer-cli-early](./proposer-cli-early.md) — proposer-cli-early: the reflection prompt offers @new-cli early and keeps room for its two edits
 - [run-observability](./run-observability.md) — run-observability: query and watch an autoimprove run from run.json
+- [skill-helper-tests-ci](./skill-helper-tests-ci.md) — skill-helper-tests-ci: run offline helper tests with pytest
 - [skillz-autoimprove-claims](./skillz-autoimprove-claims.md) — skillz-autoimprove-claims: validate the three autoimprove claims separately
 - [skillz-experiments-end-to-end](./skillz-experiments-end-to-end.md) — Skillz experiments end-to-end prototype criteria
 - [skillz-pragmatic-autoimprove](./skillz-pragmatic-autoimprove.md) — skillz-pragmatic-autoimprove: pragmatic autoimprove

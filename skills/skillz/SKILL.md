@@ -35,7 +35,7 @@ Every mode requires a target. Ask for a missing mode or target.
 | `add <name>` | none | a new skill name | no | creates `skills/<name>/` | a registered skill that passes the rubric |
 | `improve <path>` | `optimize`, `tighten` | a `SKILL.md` or agent file | yes, unless it reuses a current audit | the analytics cache; the target after approval | approved fixes + residual findings |
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
-| `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
+| `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, its helper tests, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 | `need <path>` | none | a skill directory | no | `evals/grading.json` after review; `evals/need.json` | a measurement of the skill against no skill on its cases |
 
@@ -123,6 +123,10 @@ When one agent does everything, keep this order. Do not change the evals to fit 
 When an eval is wrong, the parent fixes it, says so, and makes a new copy.
 Skip this rule for an agent file, or for an edit that keeps semantics and behavior.
 
+Offline helper tests do not replace live evals.
+After approval, use [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest) for new offloads and edits to existing helpers.
+Check whether the target repository's CI runs those tests. Ask for separate approval before editing CI.
+
 ## Mode: need
 
 Measure the task cases of a skill with the skill and with no skill.
@@ -182,6 +186,7 @@ The inspector reports an empty `long_sentences` list.
    Record the declined findings as residuals.
    A delegated run returns the findings to its parent, and the parent asks.
    A PR body or a report is not approval.
+   For an approved edit to an existing helper without an offload, follow [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest).
 4. Keep the target's voice and protocol semantics. Change them only for an approved item.
 5. Run the prose check on the target file and on each changed reference before you report the mode as done.
 6. Re-measure the body. Report before/after tokens and the residual findings.
@@ -269,7 +274,7 @@ Read on demand:
 - `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
-- `references/offload.md` — `wedge` runs, or `improve` implements an approved offload.
+- `references/offload.md` — `wedge` runs, or `improve` makes an approved offload or helper edit.
 - `references/fromargs.md` — start a Python command or wrap a typed function.
 - `references/wedge-packaging.md` — package an offloaded CLI.
 - `assets/records.py`, `assets/wedge.toml` — subcommand example and packaging manifest template.
