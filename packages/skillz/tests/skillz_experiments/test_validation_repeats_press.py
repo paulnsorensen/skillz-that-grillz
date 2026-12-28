@@ -24,13 +24,14 @@ from skillz_experiments.search import (
     Denylist, add_validation_scores, is_reflection, is_search_validation, search, unit_score, validation_complete,
 )
 from test_validation_repeats import CASES, SEED, _arm, _board, _row
+from skillz_contract import SKILLZ_CONTRACT
 
 Outcomes = list[dict[str, object]]
 Feedback = Mapping[str, Sequence[Mapping[str, object]]]
 
 
 def _candidate(text: str) -> Candidate:
-    return Candidate(files={"SKILL.md": text}, editable=("SKILL.md",))
+    return Candidate(files={"SKILL.md": text}, editable=("SKILL.md",), contract=SKILLZ_CONTRACT)
 
 
 @final

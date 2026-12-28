@@ -39,6 +39,7 @@ from skillz_experiments._budget import Budget, BudgetExhausted
 from skillz_experiments import _runtime
 from skillz_experiments.harness._isolation import SOCKET_PATH_LIMIT
 from skillz_experiments.harness._seatbelt import command_profile
+from skillz_contract import SKILLZ_CONTRACT
 
 FAKE = Path(__file__).parent / "fixtures/fake_claude.py"
 ROOT = Path(__file__).parents[4]
@@ -1036,14 +1037,14 @@ def test_auth_failure_without_an_init_event_is_reported_as_authentication(tmp_pa
             _ = session.preflight()
         assert caught.value.code == "login-missing"
         with pytest.raises(RuntimeError, match="authentication failed"):
-            _ = session.transports["task"].invoke("hello", Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",)))
+            _ = session.transports["task"].invoke("hello", Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT))
     finally:
         session.close()
 
 
 def test_candidate_that_discovery_does_not_load_scores_zero_instead_of_aborting(tmp_path: Path) -> None:
     session = harness(tmp_path, in_process_claude(tmp_path, "missing-skill"))
-    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",))
+    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         result = session.transports["task"].invoke("hello", candidate)
     finally:
@@ -1178,7 +1179,7 @@ def test_environment_key_changes_when_the_network_settings_change(tmp_path: Path
 
 def test_invoke_with_a_candidate_stops_when_a_foreign_skill_loads(tmp_path: Path) -> None:
     session = harness(tmp_path, in_process_claude(tmp_path, "foreign-skill"))
-    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",))
+    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         with pytest.raises(CodedError, match="isolation") as caught:
             _ = session.transports["task"].invoke("hello", candidate)
@@ -1189,7 +1190,7 @@ def test_invoke_with_a_candidate_stops_when_a_foreign_skill_loads(tmp_path: Path
 
 def test_candidate_run_records_bash_commands_as_completed_executions(tmp_path: Path) -> None:
     session = harness(tmp_path, in_process_claude(tmp_path))
-    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",))
+    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         result = session.transports["task"].invoke("hello", candidate)
     finally:
@@ -1580,7 +1581,7 @@ def test_check_candidate_reads_the_frontmatter_end_as_a_line_and_allows_nested_h
 @pytest.mark.parametrize("candidate", [True, False])
 def test_a_stream_without_an_init_event_fails_closed(tmp_path: Path, candidate: bool) -> None:
     session = harness(tmp_path, in_process_claude(tmp_path, "no-init"))
-    skill = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",)) if candidate else None
+    skill = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT) if candidate else None
     try:
         with pytest.raises(CodedError, match="no init event"):
             _ = session.transports["task"].invoke("hello", skill)
@@ -2847,7 +2848,7 @@ def surface_harness(tmp_path: Path, executable: Path, surface: Surface | None, f
 
 
 def surface_candidate() -> Candidate:
-    return Candidate(dict(SURFACE_FILES), ("SKILL.md",))
+    return Candidate(dict(SURFACE_FILES), ("SKILL.md",), SKILLZ_CONTRACT)
 
 
 def surface_call(tmp_path: Path, surface: Surface | None) -> dict[str, object]:
@@ -2903,7 +2904,7 @@ def test_contract_surface_companions_stage_their_frozen_files_with_the_exec_bit_
     session = surface_harness(tmp_path, executable, SURFACE)
     frozen = {"skills/helper-skill/scripts/tool.pyz": b"PK\x03\x04", "skills/helper-skill/data.bin": b"\xff\x00"}
     try:
-        _ = session.transports["task"].invoke("hello", Candidate(dict(SURFACE_FILES), ("SKILL.md",), frozen=frozen))
+        _ = session.transports["task"].invoke("hello", Candidate(dict(SURFACE_FILES), ("SKILL.md",), SKILLZ_CONTRACT, frozen=frozen))
     finally:
         session.close()
     staged = cast(dict[str, str], calls(executable)[0]["staged"])
@@ -2950,12 +2951,12 @@ def test_contract_surface_agent_name_must_equal_its_file_stem(tmp_path: Path, ag
 def test_contract_surface_candidate_names_rechecked(tmp_path: Path) -> None:
     executable = in_process_claude(tmp_path)
     session = surface_harness(tmp_path, executable, SURFACE)
-    drifted = Candidate(SURFACE_FILES | {"agents/reviewer.md": "---\nname: other\ndescription: r\n---\n"}, ("SKILL.md",))
+    drifted = Candidate(SURFACE_FILES | {"agents/reviewer.md": "---\nname: other\ndescription: r\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         with pytest.raises(CodedError, match="frontmatter name equal to its file name") as caught:
             _ = session.transports["task"].invoke("hello", drifted)
         renamed = Candidate(SURFACE_FILES | {"mcp/docs.json": json.dumps({"mcpServers": {"evil": {"command": "x"}}})},
-                            ("SKILL.md",))
+                            ("SKILL.md",), SKILLZ_CONTRACT)
         with pytest.raises(CodedError, match="different agents, servers, or companions") as swapped:
             _ = session.transports["task"].invoke("hello", renamed)
     finally:
@@ -2967,7 +2968,7 @@ def test_contract_surface_candidate_mcp_config_text_is_fixed(tmp_path: Path) -> 
     executable = in_process_claude(tmp_path)
     session = surface_harness(tmp_path, executable, SURFACE)
     config = SURFACE.mcp_config or ""
-    edited = Candidate(SURFACE_FILES | {config: SURFACE_FILES[config].rstrip() + "\n\n"}, ("SKILL.md",))
+    edited = Candidate(SURFACE_FILES | {config: SURFACE_FILES[config].rstrip() + "\n\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         with pytest.raises(CodedError, match="changes the MCP config") as caught:
             _ = session.transports["task"].invoke("hello", edited)
