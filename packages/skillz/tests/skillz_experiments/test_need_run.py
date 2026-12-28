@@ -277,7 +277,7 @@ def test_the_record_holds_each_field_with_no_model_or_dollars_when_none_is_repor
     assert record["controls"] == {"presence": {"passed": 2, "total": 2}, "absence": {"passed": 2, "total": 2},
                                   "grading": {"passed": 4, "total": 4}}
     assert cast(dict[str, dict[str, object]], record["cost"])["skill"] == {"task_tokens": 50, "usd": None}
-    assert "cost: skill 50 task tokens, control 50 task tokens, spend ratio 1.00;" in cast(str, result["report"])
+    assert "skill 50 task tokens, control 50 task tokens, spend ratio 1.00;" in cast(str, result["report"])
 
 
 @pytest.mark.ac("gh-933:AC-18")
@@ -288,7 +288,7 @@ def test_the_record_holds_the_models_and_dollars_that_the_trials_report(tmp_path
     result = measured(write_skill(tmp_path), tmp_path / "run", fake)
 
     assert record_of(result)["observed_model"] == "claude-a+claude-b"
-    assert "cost: skill 50 task tokens ($0.5000), control 50 task tokens ($0.2500)" in cast(str, result["report"])
+    assert "skill 50 task tokens ($0.5000), control 50 task tokens ($0.2500)" in cast(str, result["report"])
 
 
 @pytest.mark.ac("gh-933:AC-8")

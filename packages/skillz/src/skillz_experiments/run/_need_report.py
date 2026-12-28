@@ -115,6 +115,8 @@ def _passed(trials: Sequence[Mapping[str, object]], *failures: str) -> dict[str,
 def cost(trials: Sequence[Mapping[str, object]]) -> dict[str, object]:
     """Return the task tokens and dollars of each arm, their token ratio, and the controls that passed.
 
+    This covers the task calls of the trials only, because the ratio compares the arms on equal work. The spend of the
+    whole run is a second number, `cost.run` of the record.
     The controls are presence (the skill arm ran the skill), absence (the control arm touched no skill), and
     grading (the grader reached a verdict). Grading counts only the trials that passed their arm control.
     A total is None unless each trial of the arm reports the value: a part of the spend is not the spend.
@@ -178,13 +180,17 @@ def _spend(arm: str, spent: Mapping[str, object]) -> str:
     return f"{arm} {tokens} task tokens{dollars}"
 
 
-def _cost_line(record: Mapping[str, object]) -> str:
+def _cost_lines(record: Mapping[str, object]) -> list[str]:
     spent = cast(Mapping[str, object], record["cost"])
     controls = cast(Mapping[str, Mapping[str, int]], record["controls"])
     arms = ", ".join(_spend(arm, cast(Mapping[str, object], spent[arm])) for arm in ("skill", "control"))
     ratio = "unknown" if spent["spend_ratio"] is None else _number(spent["spend_ratio"])
     passed = ", ".join(f"{name} {counts['passed']} of {counts['total']}" for name, counts in controls.items())
-    return f"cost: {arms}, spend ratio {ratio}; controls passed: {passed}"
+    run = cast(Mapping[str, object], spent["run"])
+    total = "unknown" if run["usd"] is None else f"${_number(run['usd'], '.4f')}"
+    return [f"arm cost (task calls of the trials only): {arms}, spend ratio {ratio}; controls passed: {passed}",
+            f"run cost (every preflight, task, simulator, judge, and routing call): {total}; "
+            + f"{run['priced_calls']} of {run['calls']} calls reported a cost"]
 
 
 def _comparison_lines(record: Mapping[str, object], comparison: Mapping[str, object]) -> list[str]:
@@ -245,7 +251,7 @@ def _routing_line(routing: Mapping[str, object]) -> str:
 def render(record: Mapping[str, object], comparison: Mapping[str, object] | None) -> str:
     """Return the report text of a record and of its comparison with an earlier record."""
     lines = [_family_line(row) for row in cast(list[Mapping[str, object]], record["families"])]
-    lines += [f"{record['answer']} on these cases: {record['reason']}", _cost_line(record)]
+    lines += [f"{record['answer']} on these cases: {record['reason']}", *_cost_lines(record)]
     if "routing" in record:
         lines.append(_routing_line(cast(Mapping[str, object], record["routing"])))
     skill_only = cast(list[str], record["skill_only"])

@@ -107,6 +107,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
                 fact = harness.run_facts.get(f"{task}_version")  # The task role only: a judge has its own CLI.
                 run_trials(harness, candidate, suite, trials, checks)
                 routed = None if probe is None else run_probe(harness, probe)
+                spent = harness.spend()
             except BaseException as error:
                 try:
                     harness.close()
@@ -121,7 +122,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
                 warning = {"code": error.code, "message": str(error)}  # Every trial finished, as `run` keeps its result.
             cli_version = _joined(trials, "cli_version") or cast("str | None", fact)
             record = _record(suite, candidate, trials, harness=task, model=asked, judge_model=judge, effort=level,
-                             cli_version=cli_version)
+                             cli_version=cli_version, run=spent)
             if routed is not None:
                 record["routing"] = routed
             comparison = compare(record, records)
@@ -251,9 +252,9 @@ def _skill_only(suite: Suite, candidate: Candidate) -> list[str]:
 
 
 def _record(suite: Suite, candidate: Candidate, trials: list[dict[str, object]], *, harness: str, model: str,
-            judge_model: str | None, effort: str | None, cli_version: str | None) -> dict[str, object]:
+            judge_model: str | None, effort: str | None, cli_version: str | None, run: dict[str, object]) -> dict[str, object]:
     families = family_rows(trials)
-    spent = cost(trials)
+    spent = cost(trials) | {"run": run}
     verdict, reason = answer(families, cast(Mapping[str, Mapping[str, int]], spent["controls"]))
     # The `input_hash` of a skipped case helps a draft of its row, and it is not part of the record.
     skipped = [{"case_id": case["case_id"], "reason": case["reason"]} for case in suite.skipped]

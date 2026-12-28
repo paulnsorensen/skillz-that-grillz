@@ -66,10 +66,13 @@ def tree_digest(root: Path) -> str:
 
 
 class FakeNeed(FakeRunProvider):
-    """Record each trial call. `skill` and `control` hold the keys that replace those of a passing result."""
+    """Record each trial call. `skill` and `control` hold the keys that replace those of a passing result.
+
+    `spent` is the spend of the whole run. The default is a run in which no call reported a cost.
+    """
 
     def __init__(self, *, skill: Mapping[str, object] | None = None, control: Mapping[str, object] | None = None,
-                 fail_after: int | None = None) -> None:
+                 fail_after: int | None = None, spent: Mapping[str, object] | None = None) -> None:
         super().__init__()
         self.opened: int = 0
         self.closed: int = 0
@@ -77,6 +80,7 @@ class FakeNeed(FakeRunProvider):
         self.blind: list[bool] = []
         self.replaced: dict[str, dict[str, object]] = {"skill": dict(skill or {}), "control": dict(control or {})}
         self.fail_after: int | None = fail_after
+        self.spent: Mapping[str, object] | None = spent
         self.routed: list[tuple[str, str, dict[str, str]]] = []
         self._turn: Lock = Lock()  # The trials run in two threads; the count and the record must change together.
 
@@ -97,6 +101,9 @@ class FakeNeed(FakeRunProvider):
         passed: dict[str, object] = {"score": 1.0 if arm == "skill" else 0.0, "loaded": True if arm == "skill" else None,
                                      "usage": USAGE}
         return passed | self.replaced[arm]
+
+    def spend(self) -> dict[str, object]:
+        return dict(self.spent or {"usd": None, "calls": len(self.calls) + len(self.routed), "priced_calls": 0})
 
     def route(self, prompt: str, catalog: tuple[Candidate, Mapping[str, str]]) -> dict[str, object]:
         """Start the measured skill when the prompt holds `START`."""
