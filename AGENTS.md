@@ -11,6 +11,7 @@ This document is for LLMs, agents, and automation tools working in this reposito
 - Do not add a protocol or registry with one implementation. Keep logic out of a crust `__init__.py`.
 - Fail loudly. Never let a candidate skill score without doing the work.
 - Write prose in Simplified Technical English. Cheese flavor belongs in user-facing docs, not in commits or YAML frontmatter.
+
 ## Local verification and CI
 
 - Run only the tests that exercise the code you changed.
