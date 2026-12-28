@@ -111,6 +111,8 @@ def _passed(trials: Sequence[Mapping[str, object]], *failures: str) -> dict[str,
 def cost(trials: Sequence[Mapping[str, object]]) -> dict[str, object]:
     """Return the task tokens and dollars of each arm, their token ratio, and the controls that passed.
 
+    The controls are presence (the skill arm ran the skill), absence (the control arm touched no skill), and
+    grading (the grader of a trial reached a verdict).
     A total is None unless each trial of the arm reports the value: a part of the spend is not the spend.
     """
     arms = {arm: [trial for trial in trials if trial["arm"] == arm] for arm in ("skill", "control")}
@@ -123,7 +125,8 @@ def cost(trials: Sequence[Mapping[str, object]]) -> dict[str, object]:
     ratio = skill / control if skill is not None and control else None
     return spent | {"spend_ratio": ratio, "controls": {
         "presence": _passed(arms["skill"], "not-loaded", "helper-skipped"),
-        "absence": _passed(arms["control"], "control-contaminated")}}
+        "absence": _passed(arms["control"], "control-contaminated"),
+        "grading": _passed(trials, "grader-failed")}}
 
 
 def model_key(record: Mapping[str, object]) -> str:
@@ -171,7 +174,7 @@ def _cost_line(record: Mapping[str, object]) -> str:
     controls = cast(Mapping[str, Mapping[str, int]], record["controls"])
     arms = ", ".join(_spend(arm, cast(Mapping[str, object], spent[arm])) for arm in ("skill", "control"))
     ratio = "unknown" if spent["spend_ratio"] is None else _number(spent["spend_ratio"])
-    passed = ", ".join(f"{name} {controls[name]['passed']} of {controls[name]['total']}" for name in ("presence", "absence"))
+    passed = ", ".join(f"{name} {counts['passed']} of {counts['total']}" for name, counts in controls.items())
     return f"cost: {arms}, spend ratio {ratio}; controls passed: {passed}"
 
 

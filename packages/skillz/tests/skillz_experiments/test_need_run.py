@@ -271,7 +271,8 @@ def test_the_record_holds_each_field_with_no_model_or_dollars_when_none_is_repor
     assert (record["harness"], record["requested_model"], record["observed_model"], record["effort"]) == ("claude", MODEL, None, None)
     assert record["judge_model"] is None  # A supplied factory chooses its own judge.
     assert (record["trials_per_arm"], record["skill_only"]) == (2, [])
-    assert record["controls"] == {"presence": {"passed": 2, "total": 2}, "absence": {"passed": 2, "total": 2}}
+    assert record["controls"] == {"presence": {"passed": 2, "total": 2}, "absence": {"passed": 2, "total": 2},
+                                  "grading": {"passed": 4, "total": 4}}
     assert cast(dict[str, dict[str, object]], record["cost"])["skill"] == {"task_tokens": 50, "usd": None}
     assert "cost: skill 50 task tokens, control 50 task tokens, spend ratio 1.00;" in cast(str, result["report"])
 

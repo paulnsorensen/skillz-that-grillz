@@ -121,6 +121,16 @@ def test_a_contract_with_no_task_kind_stops(tmp_path: Path, monkeypatch: pytest.
     assert stopped(target).code == "contract-kinds"
 
 
+@pytest.mark.parametrize("grader", [Grader("journey", rubric="Grade it."), Grader("audit", rubric="Grade it.")],
+                         ids=["journey", "audit"])
+def test_a_task_grader_that_no_arm_can_run_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, grader: Grader) -> None:
+    target = write_skill(tmp_path)
+    _regrade(monkeypatch, replace(intake_contract(target), kinds={"task": grader}))
+
+    error = stopped(target)
+
+    assert error.code == "contract-kinds" and f"with `{grader.type}`" in str(error)
+
 def _regrade(monkeypatch: pytest.MonkeyPatch, contract: Contract) -> None:
     def read(_target: Path) -> Contract:
         return contract

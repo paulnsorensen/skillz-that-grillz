@@ -13,9 +13,11 @@ from skillz_experiments._contract import Contract
 from skillz_experiments.evaluation import CheckMemo, CheckResult, task_tokens
 from skillz_experiments.run._need_report import TRIALS
 from skillz_experiments.run._need_suite import Suite
+from skillz_experiments.run._signals import setup_fault
 
 ARMS = ("skill", "control")
 CONTAMINATED = "control-contaminated"
+GRADER_FAILED = "grader-failed"
 
 
 class NeedHarness(Protocol):
@@ -83,13 +85,16 @@ def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: l
 
 def _row(case: Case, arm: str, repeat: int, result: Mapping[str, object]) -> dict[str, object]:
     status = "scored"
+    fault = setup_fault(result.get("gate_fault"), result.get("status"))
     if arm == "skill" and result.get("loaded") is False:
         status = "not-loaded"
     elif arm == "skill" and result.get("helper_executed") is False:
         status = "helper-skipped"  # The control arm has no such gate, so this trial is not comparable with it.
     elif arm == "control" and result.get("status") == CONTAMINATED:
         status = CONTAMINATED
+    elif fault is not None:
+        status = GRADER_FAILED  # The 0 of a grader that reached no verdict is not a score of the answer.
     score = float(cast(float, result["score"])) if status == "scored" else None
     return {"arm": arm, "case_id": case.identifier, "family": case.family, "repeat": repeat, "score": score,
-            "status": status, "task_tokens": task_tokens(result), "cost_usd": result.get("cost_usd"),
+            "status": status, "fault": fault, "task_tokens": task_tokens(result), "cost_usd": result.get("cost_usd"),
             "model": result.get("model"), "cli_version": result.get("cli_version")}

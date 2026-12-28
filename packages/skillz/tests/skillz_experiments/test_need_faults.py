@@ -265,9 +265,23 @@ def test_a_skill_trial_that_skipped_the_helper_is_a_failed_presence_control(
     rows = cast(list[dict[str, object]], result["trials"])
     assert [(row["status"], row["score"]) for row in rows if row["arm"] == "skill"] == [("helper-skipped", None)] * 2
     record = cast(dict[str, object], result["record"])
-    assert record["controls"] == {"presence": {"passed": 0, "total": 2}, "absence": {"passed": 2, "total": 2}}
+    assert record["controls"] == {"presence": {"passed": 0, "total": 2}, "absence": {"passed": 2, "total": 2},
+                                  "grading": {"passed": 4, "total": 4}}
     assert (record["answer"], record["reason"]) == ("unclear", "a presence control failed in 1 of 1 family")
     assert fake.blind == [True, True]  # The judge of each skill trial does not see the load step.
+
+
+@pytest.mark.parametrize("fault", [{"gate_fault": "timeout"}, {"gate_fault": "invalid-output"}, {"status": "capture-failed"}],
+                         ids=["gate-timeout", "gate-output", "capture"])
+def test_a_trial_whose_grader_reached_no_verdict_has_no_score(tmp_path: Path, fault: dict[str, object]) -> None:
+    result = measured(write_skill(tmp_path), tmp_path / "run", FakeNeed(control={"score": 0.0} | fault))
+
+    rows = [row for row in cast(list[dict[str, object]], result["trials"]) if row["arm"] == "control"]
+    assert [(row["status"], row["score"]) for row in rows] == [("grader-failed", None)] * 2
+    assert [row["fault"] for row in rows] == [next(iter(fault.values()))] * 2
+    record = cast(dict[str, object], result["record"])
+    assert cast(dict[str, object], record["controls"])["grading"] == {"passed": 2, "total": 4}
+    assert (record["answer"], record["reason"]) == ("unclear", "a grading control failed in 1 of 1 family")
 
 
 def built_in(monkeypatch: pytest.MonkeyPatch, fake: FakeNeed) -> None:

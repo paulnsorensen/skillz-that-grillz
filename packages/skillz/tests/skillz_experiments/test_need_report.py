@@ -153,7 +153,8 @@ def test_cost_sums_each_arm_and_counts_the_controls_that_passed() -> None:
         "skill": {"task_tokens": 300, "usd": 0.75},
         "control": {"task_tokens": 300, "usd": 0.25},
         "spend_ratio": 1.0,
-        "controls": {"presence": {"passed": 1, "total": 2}, "absence": {"passed": 2, "total": 3}},
+        "controls": {"presence": {"passed": 1, "total": 2}, "absence": {"passed": 2, "total": 3},
+                     "grading": {"passed": 5, "total": 5}},
     }
 
 
@@ -183,7 +184,7 @@ def test_the_cost_line_holds_tokens_dollars_ratio_and_controls() -> None:
     text = report.render(record(), None)
 
     assert ("cost: skill 300 task tokens ($0.7500), control 300 task tokens ($0.2500), spend ratio 1.00; "
-            "controls passed: presence 1 of 2, absence 2 of 3") in text.splitlines()
+            "controls passed: presence 1 of 2, absence 2 of 3, grading 5 of 5") in text.splitlines()
 
 
 @pytest.mark.ac("gh-933:AC-18")
@@ -193,7 +194,7 @@ def test_the_cost_line_omits_dollars_that_the_adapter_does_not_report() -> None:
     text = report.render(record(cost=cost, controls=cost["controls"]), None)
 
     assert ("cost: skill unknown task tokens, control unknown task tokens, spend ratio unknown; "
-            "controls passed: presence 1 of 1, absence 1 of 1") in text.splitlines()
+            "controls passed: presence 1 of 1, absence 1 of 1, grading 2 of 2") in text.splitlines()
 
 
 @pytest.mark.ac("gh-933:AC-16")

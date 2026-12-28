@@ -24,6 +24,7 @@ RECORDS = "evals/need.json"
 FILE_LIMIT = 1_000_000
 DEFAULT_FAMILY = "default"
 KIND = "task"
+_UNSUPPORTED_GRADERS = frozenset({"journey", "audit"})  # Neither arm can grade a task case with one of these.
 _ROW_KEYS = frozenset({"input_hash", "criteria", "control_prompt"})
 _RECORD_TEXTS = ("harness", "date", "requested_model", "suite_hash", "skill_hash", "engine_hash")
 _OPTIONAL_TEXTS = ("observed_model", "cli_version", "judge_model", "effort")
@@ -61,6 +62,9 @@ def load(target: Path) -> Suite:
     contract = intake_contract(target)
     if KIND not in contract.kinds:
         raise CodedError("contract-kinds", f"`need` runs task cases, and the contract declares no kind `{KIND}`")
+    if (grader := contract.grader(KIND).type) in _UNSUPPORTED_GRADERS:
+        raise CodedError("contract-kinds", "`need` grades a task case with the exact-json, command, judge, or hybrid "
+                         + f"grader, and the contract grades `{KIND}` with `{grader}`")
     entries = [entry for entry in seed_cases(target) or [] if entry["kind"] == KIND]
     rows = _grading(target)
     _check_control_prompts(contract.skill, entries, rows)
