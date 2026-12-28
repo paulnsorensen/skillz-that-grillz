@@ -95,6 +95,21 @@ def test_the_real_ancestor_walk_reaches_the_root_and_finds_a_git_entry_at_any_de
     assert caught.value.code == "preflight-leak"
 
 
+@pytest.mark.ac("gh-700:AC-1")
+def test_a_git_entry_above_the_target_of_a_symlinked_parent_stops_the_check(tmp_path: Path) -> None:
+    """Claude Code finds the repository from the real path, so a symlinked TMPDIR must not hide it."""
+    target = tmp_path / "repo" / "tmp"
+    target.mkdir(parents=True)
+    (tmp_path / "repo" / ".git").mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(target, target_is_directory=True)
+    workspace = link / "workspace"
+    workspace.mkdir()
+    with pytest.raises(CodedError, match=str(tmp_path / "repo" / ".git")) as caught:
+        check_ancestors(workspace)
+    assert caught.value.code == "preflight-leak"
+
+
 def test_linux_uses_a_shared_alternate_only_when_sticky_and_unmarked(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     scratch = Path(tempfile.gettempdir())
