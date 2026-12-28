@@ -19,3 +19,4 @@ Source: skillz-eval-set-review (Paul Sorensen's request of 2026-12-27; decision 
 | AC-13 | test | WHEN a run leaves a draft case out of its score THE page SHALL say so in place of the checks of that case, and SHALL name the split of each family |  |
 | AC-14 | test | THE page SHALL show for each case the grader that a run gives it, or the graders that a run can pick, and SHALL show each field of `expected` that a grader reads |  |
 | AC-15 | test | THE SYSTEM SHALL ask for no sign-off on a single case: a draft with a `human_review` field SHALL stop as invalid, and `plan --multi-pass` SHALL give a review hash for judged cases without one |  |
+| AC-16 | test | WHEN `run --case` takes some cases of a draft THE SYSTEM SHALL accept the design file of the whole draft, and the page and the hash SHALL hold only the wrong answers of the named cases |  |

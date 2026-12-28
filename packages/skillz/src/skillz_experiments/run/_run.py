@@ -92,9 +92,8 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     if (shortfall := too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))) is not None:
         raise shortfall
     partial = {"partial": True, "selected_cases": sorted(set(case_ids))} if case_ids else {}
-    if partial:
-        cases = select_cases(cases, case_ids)
-    design, frozen_hash, expected = run_approval(out, target, cases, split_seed, resolved.data())
+    draft_cases, cases = cases, select_cases(cases, case_ids) if partial else cases
+    design, frozen_hash, expected = run_approval(out, target, draft_cases, cases, split_seed, resolved.data())
     chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
     if chosen is not None:
         chosen.check_read_roots(out)

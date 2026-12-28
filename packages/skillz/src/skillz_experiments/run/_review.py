@@ -10,6 +10,7 @@ import json
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from typing import cast
@@ -112,17 +113,20 @@ def review(target: Path, contract: Contract, out: Path, approve_cases: str | Non
             "no_wrong_answer": [name for name in names if name not in design.wrong_answers]}
 
 
-def run_approval(out: Path, target: Path, cases: Sequence[IntakeCase], seed: int,
+def run_approval(out: Path, target: Path, draft: Sequence[IntakeCase], cases: Sequence[IntakeCase], seed: int,
                  statistics: Mapping[str, object]) -> tuple[Design, str, str]:
-    """Return the design behind a run's draft, the hash that freezes its cases, and the hash that the user approves.
+    """Return the design behind a run's cases, the hash that freezes them, and the hash that the user approves.
 
-    The design comes from `RUN/cases.design.json`, or from the skill when the run has none. The approved hash also covers
-    its choices and wrong answers. A run with neither keeps the case hash.
+    The design comes from `RUN/cases.design.json`, or from the skill when the run has none. The run's own file must fit the
+    whole draft. A run of named cases takes fewer cases than the draft, so the page and the approved hash keep only the
+    wrong answers of the families that the run takes. A run with no choice and no wrong answer keeps the case hash.
     """
     own = os.path.lexists(out / RUN_DESIGN)
     design = load_design(out, RUN_DESIGN) if own else load_design(target)
     if own:
-        _ = _family_names([case.data() for case in cases], design, RUN_DESIGN)
+        _ = _family_names([case.data() for case in draft], design, RUN_DESIGN)
+    shown = families(case.data() for case in cases)
+    design = replace(design, wrong_answers={name: text for name, text in design.wrong_answers.items() if name in shown})
     frozen = case_hash(cases, seed, statistics)
     noted = design.choices or design.wrong_answers
     return design, frozen, approval_digest({"cases": frozen, "design": design.data()}) if noted else frozen

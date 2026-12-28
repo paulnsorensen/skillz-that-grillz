@@ -173,7 +173,7 @@ A strict score can be positive without conformance. Neither measure is a release
 ## Check named cases
 
 Use the repeatable `--case ID` option to measure the seed on specific training or validation cases.
-Use a separate output directory with a copy of the full case draft. Keep the full draft so the split does not change.
+Use a separate output directory with a copy of the full case draft and of its `cases.design.json`. Keep the full draft so the split does not change.
 Unknown IDs and holdout IDs stop before any model call.
 
 ```bash

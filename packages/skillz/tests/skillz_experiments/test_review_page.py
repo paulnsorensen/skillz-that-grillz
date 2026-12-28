@@ -250,6 +250,34 @@ def test_a_run_refuses_a_wrong_answer_for_no_family(
         assert cast(Json, json.loads(capsys.readouterr().err.strip().splitlines()[-1]))["code"] == code
 
 
+@pytest.mark.ac("skillz-eval-set-review:AC-16")
+@pytest.mark.parametrize("place", ["run/cases.design.json", "skill/evals/design.json"])
+def test_a_named_case_check_takes_the_design_file_of_the_whole_draft(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], make_target: Callable[..., Path], write_draft: Callable[..., list[str]], place: str) -> None:
+    """The page and the hash hold only the wrong answers of the named cases."""
+    target, out = make_target(tmp_path), tmp_path / "run"
+    _ = write_draft(out)
+    command = ["run", "--target", str(target), "--out", str(out), *RUN_FLAGS]
+
+    def stop(wrong: dict[str, str], *flags: str) -> tuple[str, str, str]:
+        _write((out if place.startswith("run/") else target) / place.split("/", 1)[1], {"schema_version": 1, "wrong_answers": wrong})
+        assert main([*command, *flags]) == 1
+        shown = capsys.readouterr()
+        assert cast(Json, json.loads(shown.err.strip().splitlines()[-1]))["code"] == "cases-unapproved"
+        data = cast(Json, json.loads(shown.out))
+        return str(data["case_hash"]), Path(str(data["page"])).read_text(), str(data["question"])
+
+    every = {f"f{index}": f"The careless answer of f{index}." for index in range(6)}
+    named = re.search(r"- (\S+) \| family (\w+) \| split train", stop(every)[2])
+    assert named is not None
+    case, family = named.groups()
+    other = next(name for name in every if name != family)
+    first, html, _ = stop(every, "--case", case)
+    assert every[family] in html and every[other] not in html and f"<code>{first}</code>" in html
+    assert stop(every | {other: WRONG}, "--case", case)[0] == first
+    assert stop(every | {family: WRONG}, "--case", case)[0] != first
+
+
 @pytest.mark.ac("skillz-eval-set-review:AC-13")
 def test_the_page_of_a_run_marks_the_cases_that_the_run_does_not_score(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target, out = echo_skill(tmp_path), tmp_path / "run"
