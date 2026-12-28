@@ -15,7 +15,8 @@ from fake_provider import search_approval
 from offload_wheels import copy_local_offload_wheels
 from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import Case, CodedError, digest, mapping
-from skillz_experiments.run import Stop, _auto_cli, _export, _open, _session, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, _auto_cli, _export, _open, _session, export
 from skillz_experiments.run._phase_record import PhaseRecord
 from skillz_experiments.search import Edit
 from test_run_search import MODEL, Provider, Search

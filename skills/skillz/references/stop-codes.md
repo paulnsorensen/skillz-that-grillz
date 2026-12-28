@@ -36,9 +36,12 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `cases-uncovered` | The draft omits an observable from the source cases. | Restore coverage before asking for approval. |
 | `evals-unreadable` | The runner cannot load the evals or their fixtures. | Fix the named path or data, then validate again. |
 | `expected-missing` | A scored case has no expected result. | Add the expected result for that case kind. |
+| `journey-checks-invalid` | A journey case has invalid checks. | Fix the checks on the named case and validate the draft. |
+| `journey-checks-unsupported` | The runner cannot read task steps from this adapter. | Select a task adapter that records steps. Keep the checks intact. |
 | `journey-expected-invalid` | The journey's expected result has invalid fields or values. | Fix the named field. Start a new run if the case was already frozen. |
 | `contract-audit-unsupported` | The runner does not support audit-graded kinds. | Stop and report the limitation. If you change the grader, review and approve a revised contract before running it. |
 | `contract-capture-unsupported` | The adapter cannot capture the contract's required output. | Use an adapter that supports capture. Keep the output check intact. |
+| `contract-checks-invalid` | A journey kind has invalid checks. | Fix the checks on the named kind and validate the contract. |
 | `contract-exists` | Scaffolding would overwrite a contract or gate. | Inspect the existing files and revise them deliberately. |
 | `contract-family-unknown` | A contract names a family absent from the selected cases. | Reconcile the family names and review the plan again. |
 | `contract-gate-editable` | The editable set includes a grading gate. | Keep the gate out of the editable set. |
@@ -54,7 +57,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `contract-surface-unsupported` | The adapter cannot enforce the declared surface. | Choose a compatible adapter. Do not drop controls to get a run. |
 | `contract-unapproved` | The contract is not approved. | Ask the user to approve it. Do not mark it approved on their behalf. |
 | `contract-unreadable` | The contract could not be read or parsed. | Fix the file at the reported location and validate it. |
-| `review-changed` | The cases, controls, or grader no longer match the reviewed plan. | Restore the reviewed inputs or repeat the plan and obtain fresh review. |
+| `review-changed` | The cases, sign-offs, or grader no longer match the reviewed plan. | Restore the reviewed inputs or repeat the plan and obtain fresh review. |
 
 ## Baseline, search, and confirmation
 
@@ -83,9 +86,12 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `candidate-name-taken` | The candidate skill name collides with a visible skill. | Resolve the collision before running. Do not evaluate the other skill under this name. |
 | `codex-version-unsupported` | The installed Codex version is not supported. | Use a supported version before running. |
 | `credential-changed` | Claude login verification or safe restoration failed. | For an interruption, check charges and log in again. Do not resume or reuse its evidence. A completed result with a close warning remains valid for export. |
+| `codex-catalog-unavailable` | Codex did not return a readable model catalog. | Check `codex debug models` before retrying. |
+| `effort-unsupported` | The selected model does not offer this effort. | Select a supported effort or model before starting a run. |
 | `environment-differs` | The harness environment differs from the one checked or recorded. | Restore the matching environment or use a new run. |
 | `harness-changed` | The selected harness differs from the recorded one. | Restore the recorded harness or start a new run with fresh approval. |
 | `harness-missing` | The runner cannot find the selected harness executable. | Put a supported installation on the path. |
+| `harness-required` | No harness was selected. | Select a harness or pass a harness configuration. There is no default. |
 | `host-not-ready` | Required host checks failed. | Report and fix each failed check before running. |
 | `isolation-failed` | The harness could not verify the isolated surface. | Stop. Fix isolation and use a new directory. Do not reuse interrupted evidence. |
 | `isolation-removed` | The configuration asks for a removed isolation option. | Use a supported isolated setup. |

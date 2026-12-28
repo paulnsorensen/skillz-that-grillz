@@ -10,7 +10,8 @@ import pytest
 from default_token_support import usage
 from fake_provider import search_approval
 from skillz_experiments._cases import CodedError
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run import _auto_cli
 from skillz_experiments.search import Edit
 from test_default_token_offload import check_automatic_setup_not_required

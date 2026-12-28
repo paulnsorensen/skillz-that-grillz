@@ -12,7 +12,7 @@ from skillz_experiments._cases import Case, CodedError, case_criteria, mapping
 from skillz_experiments._intake import IntakeCase
 from skillz_experiments._records import write
 from skillz_experiments.gate import Statistics
-from skillz_experiments.harness import ClaudeOptions, Configuration, stop_kind
+from skillz_experiments.harness import Configuration, stop_kind
 from skillz_experiments.run._auto_cli import available, prepare
 from skillz_experiments.run._baseline_pass import check_development
 from skillz_experiments.run._edit_plan import ReflectionNotes, editable_chars
@@ -135,7 +135,7 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     if nominate_on is not None:
         check_baseline(record, cases, nominate_on)
     options = (configuration.sizing_options() if configuration is not None
-               else ClaudeOptions.parse(mapping(record.get("claude_options", {}))))
+               else Configuration.options(text_field(record, "adapter"), mapping(record.get("harness_options", {}))))
     _ = verify_budget(record, cases, contract, options, mapping(field(record, "budget")))
     given = record.get("repeats_given") is True or repeats is not None
     chosen = int_field(record, "repeats") if repeats is None else repeats

@@ -8,7 +8,7 @@ This page separates open design questions from policy the owner has settled. A s
 
 ## Settled policy
 
-[ADR-056](decisions/skillz-autoimprove.md#adr-056-separate-journey-conformance-from-improvement--status-accepted) records the decisions below. A separate implementation or guide change does not reopen them.
+[ADR-060](decisions/skillz-autoimprove.md#adr-060-separate-journey-conformance-from-improvement--status-accepted) records the decisions below. A separate implementation or guide change does not reopen them.
 
 - #822 and #817: Regression does not start search. Improvement requires an explicit request, and only a failure with an unresolved fix may enter search. A frozen edit needs independent confirmation.
 - #749 is closed. Keep multi-turn support in core. Remaining work is #874 (saved-run comparison) and #875 (cheaper search). Ask only for the call count when the case files are committed and the contract is approved. Prefer a check that code can run when it can score the same behavior as a judge.

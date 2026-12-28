@@ -10,7 +10,8 @@ from default_token_support import count_field as _count, read_record as _record,
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, mapping
 from skillz_experiments._records import read
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 from _budget_cap_runs import start
 from test_run_search import MODEL, Provider, Search

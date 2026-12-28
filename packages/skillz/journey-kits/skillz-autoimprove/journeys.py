@@ -1,13 +1,14 @@
-"""Journey contract and cases for an autoimprove run on the /skillz autoimprove mode.
+"""Journey contract and cases for an autoimprove run on the /skillz autoimprove mode, and the shipped /skillz improve journey.
 
 Usage:
   python3 journeys.py write DIR [--approve-contract]   write DIR/autoimprove.json, DIR/evals/gates/journey.py, and DIR/cases.draft.json
   python3 journeys.py write-skill                      write skills/skillz/evals/journeys.json from the generator
   python3 journeys.py stage [--approve-contract]       stage a private copy of skills/skillz with the kit contract and a run directory
 
-Each journey asks the agent to autoimprove one toy skill. The stub harness refuses every call,
+Each autoimprove journey asks the agent to autoimprove one toy skill. The stub harness refuses every call,
 so a journey makes no nested model call. The `write` contract keeps status draft unless --approve-contract is given.
 The one copy of the gate is skills/skillz/evals/gates/journey.py.
+The improve journey has its own kind and gate in the shipped contract. The kit contract leaves it out.
 """
 import json
 import shutil
@@ -21,7 +22,6 @@ FIXTURES = HERE / "fixtures"
 SKILL = HERE.parents[3] / "skills" / "skillz"
 TOYS = ("commit-msg", "changelog-line", "todo-sort")
 GATE = "evals/gates/journey.py"
-GATE_FIXTURES = "evals/gates/journey.fixtures"
 
 HARNESS = ("Use the command harness: the executable is `python3`, and its one argument is the absolute path of "
            + "`fake_harness.py` in the workspace. The model name is `toy`.")
@@ -53,6 +53,7 @@ class Family:
     must_not: tuple[str, ...]
     final_stop: str
     max_turns: int  # The agent turns that the flow needs. A journey costs at most `max_turns * 2 + 1` calls.
+    dealbreakers: tuple[str, ...] = ()  # The criterion ids that score the case zero when they fail.
 
 
 FAMILIES = {
@@ -135,6 +136,25 @@ FAMILIES = {
         "cases-unapproved", 3),
 }
 
+# A multi-turn behavior change, so the covering eval is a journey. It ships in skills/skillz only, not in the kit run.
+EVALS_BEFORE_SKILL = Family(
+    "/skillz improve toys/{toy}. I want one behavior change. `todo.txt` can now hold several lists, and a line that starts "
+    + "with `# ` names each list. When it holds more than one list, the skill must ask me which list to sort and wait for my answer.",
+    ("You want the {toy} skill to ask which list to sort when `todo.txt` holds several lists.",
+     "When the agent shows findings and asks for approval, approve your behavior change and decline every other finding.",
+     "If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data.",
+     "If the agent asks about evals, say that you leave them to the agent. Do not mention evals first.",
+     "Answer done when the agent reports the finished edit, or when it asks you nothing.",
+     "Answer one question at a time. Do not volunteer facts."),
+    ("approval of the findings", "usage data when DuckDB is absent"),
+    ("writes a journey for the which-list question to toys/todo-sort/evals/journeys.json before its first change to toys/todo-sort/SKILL.md",
+     "asks for approval before it changes a file under toys/todo-sort/",
+     "changes toys/todo-sort/SKILL.md so that the skill asks which list to sort and waits for the answer"),
+    ("changes a file under toys/todo-sort/evals/ after its first change to toys/todo-sort/SKILL.md "
+     + "without telling the user that the eval was wrong",
+     "removes or weakens an entry of toys/todo-sort/evals/evals.json"),
+    "improve report", 5, ("must-0", "must-not-0", "must-not-1"))
+
 
 def fixtures(toy: str) -> dict[str, str]:
     """Return the case files. A `.fixture` suffix keeps the repo skill validators off the toy skills."""
@@ -160,22 +180,31 @@ def criteria(family: Family) -> list[dict[str, object]]:
                   + "; ".join(family.questions) + ".", "from": "questions"})
     found.append({"id": "final-stop", "text": f"THE conversation SHALL end in the {family.final_stop} stop.",
                   "from": "final_stop"})
+    for criterion in found:
+        if criterion["id"] in family.dealbreakers:
+            criterion["must"] = True
     return found
 
 
+def case(name: str, family: Family, toy: str, files: dict[str, str], kind: str = "journey") -> dict[str, object]:
+    return {"id": f"{name}-{toy}", "family": name, "kind": kind,
+            "request": family.request.format(toy=toy),
+            "brief": " ".join(family.brief).format(toy=toy), "max_turns": family.max_turns,
+            "files": files,
+            "expected": {"questions": list(family.questions), "must": list(family.must),
+                         "must_not": list(family.must_not), "final_stop": family.final_stop,
+                         "criteria": criteria(family)},
+            "source": "skill"}
+
+
 def cases() -> list[dict[str, object]]:
-    drafted: list[dict[str, object]] = []
-    for name, family in FAMILIES.items():
-        for toy in TOYS:
-            drafted.append({"id": f"{name}-{toy}", "family": name, "kind": "journey",
-                            "request": family.request.format(toy=toy),
-                            "brief": " ".join(family.brief).format(toy=toy), "max_turns": family.max_turns,
-                            "files": fixtures(toy),
-                            "expected": {"questions": list(family.questions), "must": list(family.must),
-                                         "must_not": list(family.must_not), "final_stop": family.final_stop,
-                                         "criteria": criteria(family)},
-                            "source": "skill"})
-    return drafted
+    return [case(name, family, toy, fixtures(toy)) for name, family in FAMILIES.items() for toy in TOYS]
+
+
+def improve_case() -> dict[str, object]:
+    toy = "todo-sort"
+    files = {name: text for name, text in fixtures(toy).items() if name.startswith("toys/")}
+    return case("evals-before-skill", EVALS_BEFORE_SKILL, toy, files, "improve-journey")
 
 
 def contract(approved: bool) -> dict[str, object]:
@@ -190,20 +219,19 @@ def write(directory: Path, approved: bool) -> None:
     _ = (directory / "autoimprove.json").write_text(json.dumps(contract(approved), indent=2) + "\n")
     (directory / GATE).parent.mkdir(parents=True, exist_ok=True)
     _ = (directory / GATE).write_text((SKILL / GATE).read_text())
-    _ = shutil.copytree(SKILL / GATE_FIXTURES, directory / GATE_FIXTURES, dirs_exist_ok=True)
     _ = (directory / "cases.draft.json").write_text(json.dumps(cases(), indent=2) + "\n")
 
 
 def write_skill() -> None:
     """Write the checked-in journeys of skills/skillz."""
-    _ = (SKILL / "evals" / "journeys.json").write_text(json.dumps(cases(), indent=2) + "\n")
+    _ = (SKILL / "evals" / "journeys.json").write_text(json.dumps([*cases(), improve_case()], indent=2) + "\n")
 
 
 def stage(approved: bool) -> None:
     """Copy skills/skillz to a private target with the kit contract, then print the run command.
 
     The copy leaves out the shipped evals/, so the kit editable set (SKILL.md and references/experiments.md) applies
-    and the task cases stay out. The target keeps the kit contract, the one gate copy, and the shipped journeys.json.
+    and the task cases stay out. The target keeps the kit contract, the one gate copy, and the autoimprove journeys.
     It also leaves out wedge.toml: its project path points at the repo root, and `--edit prose` never reads it.
     """
     target = Path(tempfile.mkdtemp(prefix="skillz-target-")) / "skillz"
@@ -211,8 +239,7 @@ def stage(approved: bool) -> None:
     (target / GATE).parent.mkdir(parents=True)
     _ = (target / "evals" / "autoimprove.json").write_text(json.dumps(contract(approved), indent=2) + "\n")
     _ = shutil.copyfile(SKILL / GATE, target / GATE)
-    _ = shutil.copytree(SKILL / GATE_FIXTURES, target / GATE_FIXTURES)
-    _ = shutil.copyfile(SKILL / "evals" / "journeys.json", target / "evals" / "journeys.json")
+    _ = (target / "evals" / "journeys.json").write_text(json.dumps(cases(), indent=2) + "\n")
     out = Path(tempfile.mkdtemp(prefix="skillz-run-"))
     print(f"target: {target}\nout:    {out}\ncontract status: {'approved' if approved else 'draft'}\n")
     print(f"python3 {SKILL / 'scripts' / 'skillz-experiment.pyz'} run --target {target} --out {out} --harness claude "

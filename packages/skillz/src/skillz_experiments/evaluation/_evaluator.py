@@ -9,12 +9,14 @@ from typing import Protocol, cast, runtime_checkable
 from skillz_experiments import _audit, _graders
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import MET_LEVEL, Case, CodedError, digest, mapping, string, text_files
-from skillz_experiments._contract import Contract, resolve
+from skillz_experiments._contract import Contract
 from skillz_experiments.evaluation._scoring import executed, grade, usage, witnessed_events
 from skillz_experiments._budget import Budget
 from skillz_experiments._protocol import LEDGER_KEY
+from skillz_experiments._records import open_check
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation._evidence import judge_evidence, observe_decisions
+from skillz_experiments.evaluation._gate_step import case_checks, gate_step
 from skillz_experiments.evaluation._memo import Checker, CheckMemo
 from skillz_experiments.evaluation._trace import command_steps, judge_data
 
@@ -105,7 +107,7 @@ def evaluate(task: _Responder, judge_transport: _Responder, candidate: Candidate
 
     `steps` renders the raw events of a journey task. Its bounded result reaches the judge as `trace`.
     """
-    rules = resolve(candidate.contract)
+    rules = candidate.contract
     checked = checks.check(task, candidate)
     if not checked.passed:
         return {"score": 0.0, "status": "candidate-contract-rejected", "rejection": checked.reason,
@@ -124,7 +126,10 @@ def evaluate(task: _Responder, judge_transport: _Responder, candidate: Candidate
                        + json.dumps(_audit.REPORT_SCHEMA) + ".")
     else:
         instruction = "Return the requested result as JSON text in result_json."
-    if grader.type in ("command", "hybrid", "journey"):
+    if steps is None and case_checks(grader, case):
+        raise CodedError("journey-checks-unsupported", "the checks of a journey need a task adapter whose steps the runner can read; "
+                         + "choose the claude or codex adapter")
+    if grader.argv:
         _graders.require_sandbox(task)
     if grader.capture:
         _graders.require_viewer(task, judge_transport)
@@ -137,7 +142,9 @@ def evaluate(task: _Responder, judge_transport: _Responder, candidate: Candidate
         simulate = _simulator(simulator or judge_transport, case, holdout, spent)
         result = cast(Conversant, task).converse(prompt, candidate, case, holdout, simulate)
         raw = cast(list[dict[str, object]], result.pop("raw_events"))
-        journey = {"transcript": result.pop("transcript"), "trace": raw, "steps": None if steps is None else steps(raw)}
+        journey = {"transcript": result.pop("transcript"), "trace": raw, "steps": None if steps is None else steps(raw),
+                   "workspace": result.get("workspace", ""), "hidden": result.pop("hidden_files", {}),
+                   "unread": result.pop("unread_files", {})}
     else:
         result = task.invoke(prompt, candidate, case, holdout=holdout)
     commands = command_steps(result.get("events")) if case.journey is None else None
@@ -245,7 +252,7 @@ def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contr
                      answer: dict[str, object], files: dict[str, str] | None, *, holdout: bool,
                      journey: dict[str, object] | None = None,
                      commands: list[dict[str, object]] | None = None) -> dict[str, object]:
-    """Score a judged or command kind, with the raw journey trace available only to its command gate."""
+    """Score a judged or command kind, with the raw journey trace available only to its gate."""
     grader = rules.grader(case.kind)
     scores: dict[str, object] = {}
     result["scores"] = scores
@@ -253,13 +260,7 @@ def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contr
         result["status"] = "activation-rejected"
         return result
     if grader.type in ("command", "hybrid", "journey"):
-        trace = cast(list[dict[str, object]], journey["trace"]) if journey is not None else None
-        command, diagnostic, fault, stdout_chars = _graders.command(task, grader.argv, case, files, trace)
-        scores["command"] = result["score"] = command
-        if command < 1:
-            result.update({"gate_diagnostic": diagnostic, "gate_stdout_chars": stdout_chars})
-        if fault is not None:
-            result["gate_fault"] = fault
+        scores["command"] = result["score"] = command = gate_step(task, grader, case, files, journey, result)
         if grader.type in ("hybrid", "journey") and command <= 0:
             scores["judge"] = None
             result["status"] = "gate-failed"
@@ -278,7 +279,7 @@ def _evaluate_scored(task: _Responder, judge_transport: _Responder, rules: Contr
                 return result
             result["capture_files"] = sorted(attachments)
         retain = (judge_evidence(case, journey) if not holdout and not grader.capture and scores.get("command") == 1
-                  else None)
+                  and not open_check(result) else None)
         score, verdicts, judge = _graders.judge(judge_transport, grader, case, answer.get("result_json"), files,
                                                 attachments, holdout=holdout, journey=judge_data(case, journey, commands),
                                                 retain=retain)

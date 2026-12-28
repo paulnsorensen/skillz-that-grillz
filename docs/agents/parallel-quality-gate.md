@@ -66,15 +66,18 @@ Set `GATE_HOST_SLOTS=1` for a gate that an agent runs on a shared host.[^15]
 
 `GATE_SKIP` holds a comma list of lane names that the scheduler skips.
 An unknown name fails before any work.
-The CI `gate (just ci)` job skips `skillz-e2e-pytest` and `skillz-pytest`.
-Six parallel `skillz shard (<n>/6)` jobs run those two lanes through `just test-skillz`.
+The CI `gate (just ci)` job skips `skillz-e2e-pytest`, `skillz-pytest`, and `wedge-pytest`.
+Eight parallel `skillz shard (<n>/8)` jobs run those three lanes through `just test-skillz`.
 The required `skillz tests` check passes only when every shard passes.
-Before the split, these lanes set the full wait on all 12 sampled pull-request runs.
+Before the original split, the two skillz lanes set the full wait on all 12 sampled pull-request runs.
 The median full wait was 560.5 seconds.[^10]
 Local `just build` and `just ci` leave `GATE_SKIP` unset and run every lane.
 
 `GATE_SHARD=<index>/<count>` applies only to `run_gate.py skillz`; another mode or a malformed value exits 2.
-Each skillz lane then runs one pytest-split group: `--splits <count> --group <index> --splitting-algorithm least_duration`.
+Each shard runs its wedge group after both skillz lanes finish, so wedge does not compete with the timed tests.
+Wedge uses the same split without a durations file and contributes coverage but no skillz timing data.
+
+Each skillz lane runs one pytest-split group: `--splits <count> --group <index> --splitting-algorithm least_duration`.
 `least_duration` gives each test, longest first, to the group with the smallest sum of durations.
 The durations come from the committed `packages/skillz/.test_durations` file.
 A test without an entry gets the mean duration of the tests that have entries.
@@ -115,7 +118,8 @@ Until then, a human can open a PR from the pushed branch and merge it; otherwise
 One unsharded `skillz tests` job took 478 to 509 seconds on four runs.
 The 4-vCPU runner was CPU-bound: a tmpfs on `/tmp` saved about 3 percent.
 With four shards, the shards took 87 to 157 seconds and the full wait was 164 seconds.
-Six shards aim to keep each shard under the gate job's 115 seconds on that run.
+The [six-shard run with Wedge](https://github.com/paulnsorensen/skillz-that-grillz/actions/runs/52021924081) finished its last shard 108 seconds after the gate job.
+Eight shards spread those tests across two more standard runners.
 
 ## Merge queue title validation
 

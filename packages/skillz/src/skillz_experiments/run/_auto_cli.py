@@ -165,9 +165,9 @@ class AutoCli:
 
     def _check_paths(self, paths: tuple[str, ...]) -> None:
         contract = self.seed.contract
-        mcp = mcp_text(self.seed.files, contract) if contract is not None else ""
+        mcp = mcp_text(self.seed.files, contract)
         for name in paths:
-            if contract is not None and contract.read_only(name, mcp):
+            if contract.read_only(name, mcp):
                 raise CodedError("contract-surface", f"the generated path {name} is read-only")
             path = self.root / name
             parents = (part for part in path.parents if part != self.root and part.is_relative_to(self.root))

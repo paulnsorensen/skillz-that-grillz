@@ -466,7 +466,7 @@ def test_drafted_contract_is_rejected_with_contract_unapproved_before_any_model_
     monkeypatch.setattr(Codex, "invoke", invoke)
     target, _ = _target_with_contract(tmp_path, "draft")
     _draft(tmp_path / "live")
-    code = main(["run", "--target", str(target), "--out", str(tmp_path / "live"), "--model", "controlled", "--live"])
+    code = main(["run", "--target", str(target), "--out", str(tmp_path / "live"), "--model", "controlled", "--harness", "claude", "--live"])
     error = cast(dict[str, object], json.loads(capsys.readouterr().err))
     assert code == 1 and error["code"] == "contract-unapproved" and calls == []
     assert not (tmp_path / "live/run.json").exists()
@@ -479,7 +479,7 @@ def test_the_same_contract_reaches_the_case_approval_once_the_user_approves_it(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target, _ = _target_with_contract(tmp_path, "approved")
     _draft(tmp_path / "run")
-    code = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", "controlled", "--live"])
+    code = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", "controlled", "--harness", "claude", "--live"])
     assert code == 1 and json.loads(capsys.readouterr().err)["code"] == "cases-unapproved"
 
 
@@ -503,11 +503,15 @@ SKILL = SKILL_DIR / "SKILL.md"
 OFFLOAD = SKILL_DIR / "references/offload.md"
 WEDGE_BRIEF = SKILL_DIR / "references/wedge-brief.md"
 EXPERIMENTS = SKILL_DIR / "references/experiments.md"
+AUTOIMPROVE_RUN = SKILL_DIR / "references/autoimprove-run.md"
 ADD_NAME = ("1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, "
             "and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.")
+ADD_PARENT = ("3. The parent writes the evals first (§ Evals first). "
+              "Write `evals/evals.json` from `references/harness-layout.md § Evals`.")
 ADD_EVALS = ("Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger. "
-             "Draft at least three task cases from the purpose and the Flow. "
-             "Give each task case `assertions` that a grader can check in the output.")
+             "Draft at least three task cases from the purpose. "
+             "Give each task case `assertions` that a grader can check in the output. "
+             "A use of more than one turn also needs a journey in `evals/journeys.json`.")
 IMPROVE_AUDIT = (
     "1. Get a current audit of the target. "
     "Reuse an audit report from this conversation when its target and content id match. Name the reused report. "
@@ -518,9 +522,20 @@ IMPROVE_OFFLOAD = ("Recommend `offload` or `decline` for a Deterministic offload
                    "An offload changes protocol semantics, so it needs explicit approval.")
 IMPROVE_ASK = (
     "3. Ask the user one approval question that covers every surfaced finding. "
+    "Before you apply an edit that changes protocol semantics or behavior, the parent writes or confirms its eval (§ Evals first). "
     "Apply the approved findings. Implement each approved offload with `references/offload.md`. "
     "Record the declined findings as residuals. "
     "A delegated run returns the findings to its parent, and the parent asks. A PR body or a report is not approval.")
+EVALS_FIRST = (
+    "1. The parent writes or confirms the covering evals before anyone writes or edits the skill's instructions. "
+    "A use that takes more than one turn needs a journey in `evals/journeys.json`.")
+EVALS_UNCHANGED = (
+    "Brief the skill writer: edit the skill, but never write, change, or weaken these evals. "
+    "3. After the edit, run `diff -r <copy> <skill-dir>/evals`. It must print nothing. "
+    "If the writer changed an eval, restore it from the copy.")
+EVALS_ONE_AGENT = (
+    "When one agent does everything, keep this order. Do not change the evals to fit the skill. "
+    "When an eval is wrong, the parent fixes it, says so, and makes a new copy.")
 IMPROVE_NEVER = ("`improve` never edits before the user answers its approval question, "
                  "and it never changes protocol semantics without approval.")
 WEDGE_ASK = (
@@ -539,8 +554,12 @@ STEPS: list[tuple[str, Path, str | None, str]] = [
     ("add", SKILL, "Mode: add",
      "User-only (`§ Rules` 3): set `disable-model-invocation: true` and sidecar `allow_implicit_invocation: false`."),
     ("add", SKILL, "Mode: add", "Register the skill in its repo's index"),
-    ("add", SKILL, "Mode: add", "4. Write `evals/evals.json` from `references/harness-layout.md § Evals`."),
+    ("add", SKILL, "Mode: add", ADD_PARENT),
     ("add", SKILL, "Mode: add", ADD_EVALS),
+    ("add", SKILL, "Mode: add", "4. Write the skill from `references/harness-layout.md § Template`."),
+    ("add", SKILL, "Evals first", EVALS_FIRST),
+    ("add", SKILL, "Evals first", EVALS_UNCHANGED),
+    ("add", SKILL, "Evals first", EVALS_ONE_AGENT),
     ("add", SKILL, "Mode: add", "The inspector reports an empty `long_sentences` list."),
     ("improve", SKILL, "Mode: improve", IMPROVE_AUDIT),
     ("improve", SKILL, "Mode: improve", IMPROVE_SHOW),
@@ -557,6 +576,9 @@ STEPS: list[tuple[str, Path, str | None, str]] = [
     ("improve", SKILL, "Mode: improve", "Change them only for an approved item."),
     ("improve", SKILL, "Mode: improve", "Report before/after tokens and the residual findings."),
     ("wedge", SKILL, "Mode: wedge", WEDGE_ASK),
+    ("wedge", SKILL, "Mode: wedge", "4. Follow § Evals first. Then run Implement, Deliver, and Wire for each selected candidate."),
+    ("autoimprove", AUTOIMPROVE_RUN, None,
+     "3. The parent checks the fresh agent's draft and owns it. The skill writer never changes these cases."),
     ("wedge", OFFLOAD, "1. Find", WEDGE_CANDIDATES),
     ("wedge", SKILL, "Mode: wedge", "For an agent file, report that `wedge` changes only skills, then stop."),
     ("wedge", OFFLOAD, "2. Contract",
@@ -606,7 +628,7 @@ def test_a_seeded_regression_in_a_skill_copy_fails_the_pinned_step(tmp_path: Pat
 
 
 def test_every_fixture_kind_has_pinned_steps() -> None:
-    assert {mode for mode, _, _, _ in STEPS} == {"add", "improve", "wedge", "contract", "self-update"}
+    assert {mode for mode, _, _, _ in STEPS} == {"add", "improve", "wedge", "autoimprove", "contract", "self-update"}
 
 
 # self-update: a stale Checked date, offline, on a fixture copy

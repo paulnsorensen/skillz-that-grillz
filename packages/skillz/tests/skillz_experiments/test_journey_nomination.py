@@ -19,7 +19,8 @@ from skillz_experiments._cases import Case, CodedError, Journey, mapping
 from skillz_experiments._intake import DRAFT_NAME, load_draft, split_cases
 from skillz_experiments._records import read, write
 from skillz_experiments._cli import main
-from skillz_experiments.run import DEFAULT_SEED, Stop, run
+from claude_run import run
+from skillz_experiments.run import DEFAULT_SEED, Stop
 from skillz_experiments.run._continuation import search_objective
 from skillz_experiments.run._nomination import check_baseline, check_nomination, nomination
 
@@ -128,7 +129,7 @@ def test_journey_search_without_nomination_warns_once(
     target, out, _ = _measured(tmp_path, make_target, approvals, monkeypatch)
     warning = "no criterion is nominated; training and validation coverage is not checked"
     assert warning not in capsys.readouterr().err
-    args = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--search"]
+    args = ["run", "--target", str(target), "--out", str(out), "--harness", "claude", "--model", MODEL, "--search"]
     assert main(args) == 1
     result = capsys.readouterr()
     assert "budget-unapproved" in result.err
@@ -192,7 +193,7 @@ def test_saturated_journey_search_still_warns_once(
     target, out, state = _measured(tmp_path, make_target, approvals, monkeypatch, saturated=True)
     warning = "no criterion is nominated; training and validation coverage is not checked"
     assert warning not in capsys.readouterr().err
-    args = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--search"]
+    args = ["run", "--target", str(target), "--out", str(out), "--harness", "claude", "--model", MODEL, "--search"]
     for flags in ([], ["--nominate-on", "handoff"]):
         assert main([*args, *flags]) == 1
         result = capsys.readouterr()

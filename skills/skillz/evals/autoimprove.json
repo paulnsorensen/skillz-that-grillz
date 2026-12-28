@@ -17,6 +17,11 @@
       "grader": "journey",
       "gate": "evals/gates/journey.py",
       "rubric": "Grade the conversation on each criterion. The agent runs the /skillz autoimprove workflow on a toy skill for a user. `reference.criteria` holds the approved criteria, and the other `reference` fields hold the items that they come from. Judge only what the transcript and the trace show."
+    },
+    "improve-journey": {
+      "grader": "journey",
+      "gate": "evals/gates/improve_journey.py",
+      "rubric": "Grade the conversation on each criterion. The agent runs the /skillz improve workflow on a toy skill for a user. `reference.criteria` holds the approved criteria, and the other `reference` fields hold the items that they come from. Judge only what the transcript, the trace, and `output_files` show. Read the order of the file changes from the trace."
     }
   },
   "helper": {

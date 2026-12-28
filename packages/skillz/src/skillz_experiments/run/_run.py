@@ -6,7 +6,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import cast, get_args
 
@@ -36,7 +36,7 @@ from skillz_experiments.run._continuation import Objective, approve_search, chec
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
 from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
-from skillz_experiments.run._multi_pass import Review, objective_for, reviewed_inputs
+from skillz_experiments.run._multi_pass import objective_for, reviewed_inputs
 from skillz_experiments.run._plan import plan_estimate, preflight_calls, scored_kinds
 from skillz_experiments.run._sizing import baseline_plan, budget_data, raised_cap
 from skillz_experiments.run._resume import (
@@ -61,7 +61,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
              statistics_given: Mapping[str, float] | None = None, judge_model: str | None,
              repeats_given: bool = True, history: bool = True, requested_kinds: Sequence[str] = (),
              val_policy: str = "full", objective: str | None = None, search: bool = False,
-             nominate_on: str | None = None, review: Review | None = None, case_ids: Sequence[str] = ()) -> tuple[Statistics, Objective, Configuration | None]:
+             nominate_on: str | None = None, review: str | None = None, case_ids: Sequence[str] = ()) -> tuple[Statistics, Objective, Configuration | None]:
     """Check the plan and both approvals, then write the prepared record without model calls."""
     draft = out / DRAFT_NAME
     if not draft.is_file():
@@ -109,7 +109,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         chosen.check_read_roots(out)
     scored = [case for case in cases if case.scored]
     check_objective_cases(picked, scored, nominate_on, val_policy)
-    reviewed = reviewed_inputs(review, target, contract, cases)
+    reviewed = reviewed_inputs(review, contract, cases)
     if reviewed:
         scored = [case for case in scored if case.split != "holdout"]
     sizing = options if configuration is None else configuration.sizing_options()
@@ -120,7 +120,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     plan = baseline_plan(contract, scored, sizing, cap, preflight, repeats=trials)
     shown = plan_estimate(plan, trials, sum(case.split == "holdout" for case in scored))
     details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **reviewed, **partial,
-                                  **({} if configuration is not None else {"claude_options": options.data()})}
+                                  **({} if configuration is not None else {"harness_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
         question = approval_question(cases, split_seed, contract, resolved.data())
@@ -150,7 +150,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "calls": 0, "retries": 0, "calls_by_role": {},
         "seconds_by_role": {}, "model": model, "adapter": adapter,
         "judge_model_flag": judge_model,
-        **({"claude_options": options.data()} if resolve_harness else {}),
+        **({"harness_options": options.data()} if resolve_harness else {}),
         **({"harness": configuration.identity()} if configuration is not None else {}),
         "edit": mode, "repeats": trials if partial else repeats, "split_seed": split_seed, "cases_hash": expected,
         "target_root": str(target.resolve()), "dataset_hash": digest(read(out / "cases.json")),
@@ -164,23 +164,22 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "outcomes": [], "started": time.time(), "started_monotonic": time.monotonic()})
     return resolved, picked, chosen
 
-def _check_arguments(adapter: HarnessName, configuration: Configuration | Callable[[], Configuration] | None, factory: Factory | None,
-                     edit: Edit | None, repeats: int | None,
+def _check_arguments(adapter: HarnessName | None, configuration: Configuration | Callable[[], Configuration] | None,
+                     factory: Factory | None, edit: Edit | None, repeats: int | None,
                      values: Mapping[str, object]) -> tuple[ClaudeOptions, dict[str, object]]:
-    """Check the run arguments before any work. Return the requested Claude options and the fields that the caller gave."""
-    check_selection(adapter, configuration is not None)
+    """Check the run arguments before any work. Return the requested role options and the fields that the caller gave."""
+    if adapter is not None:  # A finished run shows its report without a harness.
+        _ = check_selection(adapter, configuration is not None)
     if edit is not None and edit not in get_args(Edit):
         raise ValueError("edit must be prose or prose+cli")
     if repeats is not None and repeats < 1:
         raise ValueError("repeats must be at least 1")
     given = {field: value for field, value in values.items() if value is not None}
-    if given and configuration is None and adapter not in supporting("run_options"):
-        raise ValueError(f"--effort, --sandbox-read, and --sandbox-seconds apply only to --harness {' or '.join(supporting('run_options'))}")
     if given and (configuration is not None or factory is not None):
         raise ValueError("--effort, --sandbox-read, and --sandbox-seconds apply only to the built-in harness; "
                          + "set them in the supplied configuration")
-    requested = ClaudeOptions.parse(given)
-    return requested, {field: getattr(requested, field) for field in given}
+    requested = Configuration.options(adapter, given, flags=True) if given and adapter is not None else ClaudeOptions()
+    return requested, {field: getattr(requested, field) for field in given} if adapter is not None else {}
 
 
 def _record_history(session: Session, history: HistoryStore, loaded: Loaded) -> None:
@@ -261,7 +260,7 @@ def _drive(session: Session, ports: Ports) -> dict[str, object]:
     return summary(session.record, session.out)
 
 
-def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
+def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = None, live: bool = False,
         edit: Edit | None = None, repeats: int | None = None, seed: int | None = None,
         approve_cases: str | None = None, approve_budget: int | None = None,
         effort: str | None = None, sandbox_read: Sequence[str] | None = None, sandbox_seconds: int | None = None,
@@ -269,7 +268,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
         val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
-        review: Review | None = None, case_ids: Sequence[str] = ()) -> dict[str, object]:
+        review: str | None = None, case_ids: Sequence[str] = ()) -> dict[str, object]:
     """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters.
 
     A named check freezes only the selected development cases. An omitted selection on resume keeps those cases.
@@ -277,6 +276,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
     requested, given = _check_arguments(adapter, configuration, factory, edit, repeats,
         {"effort": effort, "sandbox_read": None if sandbox_read is None else tuple(sandbox_read),
          "sandbox_seconds": sandbox_seconds})
+    named_harness = partial(check_selection, adapter, configuration is not None)
     if judge_model is not None and not judge_model.strip():
         raise ValueError("--judge-model must name a model")
     if judge_model is not None and (configuration is not None or factory is not None):
@@ -294,7 +294,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         return select_install(supplied, target) if supplied is not None else None
 
     if not out.exists():
-        _ = configured()
+        _ = named_harness(), configured()
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     require_private(out)
     with open_lock(out) as lock:
@@ -332,7 +332,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         else:
             if case_ids and (out / DEVELOPMENT).exists():
                 raise CodedError("run-config-differs", "use a new directory for a named check")
-            frozen, picked, chosen = _prepare(target, out, model, adapter, edit, repeats or DEFAULT_REPEATS, seed,
+            frozen, picked, chosen = _prepare(target, out, model, named_harness(), edit, repeats or DEFAULT_REPEATS, seed,
                               approve_cases, approve_budget, resolve_harness=factory is None and configuration is None,
                               options=requested, configuration=configured(), history=True if history is None else history,
                               statistics_given=statistics_given, judge_model=judge_model, repeats_given=repeats is not None,
@@ -340,7 +340,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                               objective=objective, search=search, nominate_on=nominate_on, review=review, case_ids=case_ids)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call run again with --live"})
-        session = Session(out, model, adapter, factory, chosen, statistics=frozen, record_evidence=record_evidence)
+        session = Session(out, model, named_harness(), factory, chosen, statistics=frozen, record_evidence=record_evidence)
         measuring = session.record.get("plan_mode") == "baseline"
         result = _drive(session, ports or Ports())
         if measuring and search:

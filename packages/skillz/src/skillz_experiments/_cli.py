@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable, Generator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal, cast
 
@@ -27,16 +27,14 @@ Metric = Literal[
     "power_effect_10", "power_effect_20", "power_effect_30",
     "cheaper_loss_5_margin_0", "cheaper_loss_5_margin_2", "cheaper_loss_5_margin_5", "cheaper_loss_0_margin_5",
     "cheaper_loss_0_margin_5_fixed_1"]
-REMOVED_COMMANDS = frozenset({"dataset", "baseline", "search", "evaluate"})
+REMOVED_COMMANDS = frozenset({"dataset", "baseline", "search", "evaluate", "test"})
 
 class _Reported(BaseException):
     """A coded error that the command already wrote to stderr; `fromargs` lets it pass."""
 
 @contextmanager
 def _coded() -> Generator[None]:
-    """Report a `CodedError` as JSON with its `code` on stderr. Then raise `_Reported`.
-    A `Stop` also prints its question data on stdout, so the outer agent can read it.
-    """
+    """Report the coded error on stderr and any Stop question on stdout."""
     try:
         yield
     except CodedError as error:
@@ -52,24 +50,25 @@ def _coded() -> Generator[None]:
 app = fromargs.App("skillz-experiment", help="Local, bounded skill experiments. No automatic installation.")
 
 def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | None,
-                 command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | Callable[[], Configuration] | None]:
-    """Parse the selection without running a manager. A saved report needs no installation."""
+                 command: list[str] | None, out: Path, search: bool) -> tuple[str | None, Configuration | Callable[[], Configuration] | None]:
     adapter = configured_selection(harness, harness_config, command)
     if harness_config is None and command is None:
         return adapter, None
     def load() -> Configuration:
         return (Configuration.load(harness_config, model) if harness_config is not None
                 else Configuration.command(cast(list[str], command), model))
-
     try:
         return adapter, load()
     except (ValueError, OSError):
         from skillz_experiments.run import summary
-        with suppress(OSError, ValueError):
+        try:
             record = open_record(out / "run.json")
             finished = record.get("partial_finished") is True or summary(record)["baseline_finished"]
             if (not search and finished) or record.get("phase") == "complete" or stop_kind(record.get("failure_code")) == "terminal":
                 return adapter, load
+        except (OSError, ValueError) as error:
+            if isinstance(error, CodedError) and error.code == "run-schema-old":
+                return adapter, load  # Let the run reject the record under its lock.
         raise
 
 @app.command(name="run")
@@ -90,7 +89,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     Parameters
     ----------
     harness
-        claude (default) or codex, or command for your own command (requires --command).
+        claude, codex, or command for your own command (requires --command). No default.
     harness_config
         Per-role configuration. Cannot combine with --harness or --command.
     command
@@ -100,11 +99,11 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     edit
         prose+cli edits helpers and own wedge sources; prose edits Markdown. Omitted mode can fall back.
     effort
-        Claude Code effort level for every role (claude harness only).
+        Reasoning effort for every role (claude or codex harness). ultra and persistent need a codex model that lists them.
     sandbox_read
-        Absolute host path that the runner's OS sandbox mounts read-only. Repeat for more paths.
+        Absolute host path that the runner's OS sandbox mounts read-only (claude harness only). Repeat for more paths.
     sandbox_seconds
-        Time limit of one OS sandbox command, in seconds.
+        Time limit of one OS sandbox command, in seconds (claude harness only).
     min_gain
         Smallest mean holdout delta that can promote. At least 0. Overrides the contract value.
     min_lower_bound
@@ -135,8 +134,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     with _coded():
         from skillz_experiments.run import run
         adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
-        return run(target, out, model, adapter=cast(RunHarness, adapter), configuration=configuration, live=live, edit=edit,
-                   review=(reviewed_plan, CaseProofs.review_hash) if reviewed_plan is not None else None,
+        return run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan,
                    repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], objective=objective,
                    sandbox_seconds=sandbox_seconds, statistics=statistics or None,
@@ -144,10 +142,9 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
                    search=search, record_evidence=record_evidence, nominate_on=nominate_on)
 
 @app.command(name="doctor")
-def doctor_command(*, harness: Harness = "claude") -> dict[str, object]:
-    """Check the host for a run with no model call: tools, login, sandbox, and skill isolation, in one pass.
-
-    The command exits 0 even when a check fails. Read `ok` in the report: it is false when any check fails.
+def doctor_command(*, harness: Harness | None = None) -> dict[str, object]:
+    """Check tools, login, sandbox, and skill isolation without a model call.
+    Name the harness: there is no default. Exit 0 even on failed checks. Read `ok` in the report.
     """
     with _coded():
         return doctor(harness)
@@ -184,14 +181,6 @@ def _checked(report: dict[str, object]) -> dict[str, object]:
         raise _Reported
     return report
 
-@app.command(name="test")
-def test_command(*, target: Path, draft: Path, case: str | None = None, baseline: Path | None = None,
-                 kind: list[str] | None = None, check_proofs: bool = False, regrade: Path | None = None) -> dict[str, object]:
-    """Inspect one draft case offline. Grading proofs or using saved observations requires an approved contract."""
-    from skillz_experiments._validate import assess
-    with _coded():
-        return _checked(assess(target, draft, case, kind or (), baseline, check_proofs, regrade))
-
 @app.command(name="validate")
 def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
                      kind: list[str] | None = None, edit: Edit | None = None) -> dict[str, object]:
@@ -204,7 +193,7 @@ def plan_command(*, target: Path, draft: Path | None = None, seed: int | None = 
                  kind: list[str] | None = None, edit: Edit | None = None, repeats: int | None = None,
                  planning_call_cap: int | None = None, harness_config: Path | None = None,
                  sandbox_seconds: int | None = None, multi_pass: bool = False, nominate_on: str | None = None) -> dict[str, object]:
-    """Preview a free run. --multi-pass checks trusted controls. --nominate-on checks a required journey criterion."""
+    """Preview a free run. --multi-pass binds reviewed inputs. --nominate-on checks a required journey criterion."""
     from skillz_experiments._validate import validate as check_target
     return _checked(check_target(target, draft, seed, kind or (), edit, preview=True, repeats=repeats, multi_pass=multi_pass,
                                  planning_call_cap=planning_call_cap, harness_config=harness_config, sandbox_seconds=sandbox_seconds, nominate_on=nominate_on))
@@ -250,11 +239,11 @@ def _simulation_figure(metric: Metric) -> int | float:
 
 @app.command(name="self-test")
 def self_test(*, model: str | None = None, preflight_only: bool = False, simulate: bool = False,
-              metric: Metric | None = None, harness_config: Path | None = None, max_invocations: int = 20,
-              max_seconds: float = 1200) -> dict[str, object] | int | float:
+              metric: Metric | None = None, harness: Harness | None = None, harness_config: Path | None = None,
+              max_invocations: int = 20, max_seconds: float = 1200) -> dict[str, object] | int | float:
     """Check the harness without a run (--preflight-only) or print the gate's false-promotion rates and power (--simulate).
     With --simulate, --metric NAME prints only that number, so `ratchet.py measure` can read it.
-    With --preflight-only and no --harness-config, every role runs on Claude Code, as `run` does.
+    --preflight-only needs --harness, which runs every role on it, or --harness-config.
     """
     if preflight_only == simulate:
         raise ValueError("choose exactly one of --preflight-only or --simulate")
@@ -263,10 +252,11 @@ def self_test(*, model: str | None = None, preflight_only: bool = False, simulat
     if simulate:
         return _simulation_report() if metric is None else _simulation_figure(metric)
     with _coded():
+        _ = configured_selection(harness, harness_config, None)
         if model is None and harness_config is None:
             raise CodedError("usage", "--preflight-only needs models for task, reflection, judge; pass --model or a --harness-config with each model")
         configuration = (Configuration.load(harness_config, model) if harness_config is not None
-                         else Configuration.single("claude", cast(str, model)))
+                         else Configuration.single(harness, cast(str, model)))
         adapter = configuration.installed().create(model or "", Budget(max_invocations, max_seconds, reserve=0), lambda: None)
         warning: str | None = None
         try:
@@ -303,8 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if arguments and arguments[0] in REMOVED_COMMANDS:
             with _coded():
-                raise CodedError("command-removed", f"`{arguments[0]}` is removed; use `run` for the whole flow, "
-                                 + "then `export` to write the patch")
+                raise CodedError("command-removed", f"`{arguments[0]}` is removed; use `validate` to check a skill that you trust "
+                                 + "(it can run the gate files), `run` for the whole flow, then `export` to write the patch")
         return CaseProofs.replay_diagnostics(app.run, arguments)
     except _Reported:
         return 1

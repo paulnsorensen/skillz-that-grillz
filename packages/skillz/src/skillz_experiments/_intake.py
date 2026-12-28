@@ -14,7 +14,7 @@ from skillz_experiments._cases import (
 from skillz_experiments._contract import INVOCATION, LOCATION, RUBRIC_GRADERS, Contract, Grader, load_contract, parse
 from skillz_experiments._evals_format import EVAL_KINDS, SOURCES, TASK_FIXTURE, regression_of
 from skillz_experiments._frontmatter import skill_frontmatter as skill_frontmatter
-from skillz_experiments._records import approval_digest, share_files, write_cases
+from skillz_experiments._records import approval_digest, share_files, warn_legacy_proof, write_cases
 
 DRAFT_NAME = "cases.draft.json"
 PENDING_KINDS = ("trigger", "near-miss")
@@ -28,7 +28,7 @@ MINIMUM_FAMILIES = TRAIN_FAMILIES_MINIMUM + 2
 SPLITS: tuple[Split, ...] = ("train", "validation", "holdout")
 TASK_RUBRIC = ("Grade the answer on each criterion. `reference` holds the expected output and the assertions that the "
                "criteria come from. Ignore differences in JSON shape, quoting, or whitespace.")
-DRAFT_FIELDS = {"id", "family", "kind", "request", "files", "expected", "source", "regression", "proof", "human_review"} | JOURNEY_FIELDS
+DRAFT_FIELDS = {"id", "family", "kind", "request", "files", "expected", "source", "regression", "human_review"} | JOURNEY_FIELDS
 DRAFT_REQUIRED = {"id", "family", "kind", "request", "source"}
 
 
@@ -43,8 +43,7 @@ class DraftCase:
     expected: object
     journey: Journey | None = None
     regression: bool = False
-    proof: object = field(default_factory=dict[str, object], kw_only=True)
-    proof_origin: tuple[str, str] | None = field(default=None, kw_only=True)
+    origin: tuple[str, str] | None = field(default=None, kw_only=True)
     human_review: str | None = field(default=None, kw_only=True)
 
     @property
@@ -78,8 +77,8 @@ def _case(value: object, position: int, journeys: Collection[str], fixtures: Map
         raise ValueError(f"draft case {position} must be a JSON object")
     item = cast(dict[str, object], value)
     name = item.get("id") if isinstance(item.get("id"), str) and item.get("id") else f"#{position}"
-    if set(item) - DRAFT_FIELDS:
-        raise ValueError(f"case {name}: unknown fields {', '.join(sorted(set(item) - DRAFT_FIELDS))}")
+    if unknown := set(item) - DRAFT_FIELDS - {"proof"}:
+        raise ValueError(f"case {name}: unknown fields {', '.join(sorted(unknown))}")
     item = {"family": item.get("id")} | item if item.get("kind") == "task" and not scores_task else item
     if missing := sorted(DRAFT_REQUIRED - set(item)):
         raise CodedError("cases-invalid", f"case {name}: missing fields {', '.join(missing)}; add each field "
@@ -96,8 +95,7 @@ def _case(value: object, position: int, journeys: Collection[str], fixtures: Map
             raise CodedError("cases-invalid", f"a task case needs files and an expected reference; {TASK_FIXTURE}")
         return DraftCase(string(item["id"], "id"), string(item["family"], "family"), cast(str, kind),
                           string(item["request"], "request"), cast(str, source), files, expected,
-                          journey_of(item, kind in journeys), regression_of(item, source, kind not in PENDING_KINDS),
-                          proof=item.get("proof", {}), proof_origin=origin,
+                          journey_of(item, kind in journeys), regression_of(item, source, kind not in PENDING_KINDS), origin=origin,
                           human_review=string(item["human_review"], "human_review") if "human_review" in item else None)
     except CodedError as error:
         raise CodedError(error.code, f"case {name}: {error}") from None
@@ -105,7 +103,8 @@ def _case(value: object, position: int, journeys: Collection[str], fixtures: Map
         raise ValueError(f"case {name}: {error}") from None
 
 
-def load_draft(path: Path, journeys: Collection[str] = ("journey",), scores_task: bool = True) -> list[DraftCase]:
+def load_draft(path: Path, journeys: Collection[str] = ("journey",), scores_task: bool = True, *,
+               findings: list[dict[str, object]] | None = None) -> list[DraftCase]:
     """Read and strictly validate `cases.draft.json`. Raise `ValueError` that names the bad case.
 
     The draft is a list of cases, or an object whose `cases` list paths into its shared `fixtures` map (gh-580).
@@ -119,8 +118,8 @@ def load_draft(path: Path, journeys: Collection[str] = ("journey",), scores_task
         raise ValueError("draft must be a nonempty list of cases, or an object with only fixtures and a nonempty cases list")
     fixtures = text_map(shared.get("fixtures", {}))
     prefix = "/cases" if isinstance(document, dict) else ""
-    cases = [_case(item, position, journeys, fixtures, scores_task,
-                   (str(path), f"{prefix}/{position - 1}/proof"))
+    warn_legacy_proof(shared["cases"], str(path), findings)
+    cases = [_case(item, position, journeys, fixtures, scores_task, (str(path), f"{prefix}/{position - 1}"))
              for position, item in enumerate(cast(list[object], shared["cases"]), 1)]
     names = [case.identifier for case in cases]
     if len(set(names)) != len(names):
@@ -331,8 +330,8 @@ def split_cases(cases: Sequence[DraftCase], seed: int, kind: str | None = "task"
     for family in sorted({case.family for case in cases} - set(assigned)):
         assigned[family] = rng.choice(SPLITS)
     return [IntakeCase(c.identifier, c.family, kind if scores(c) and c.journey is None and kind is not None else c.kind,
-                       c.request, c.source, c.files, c.expected, c.journey, c.regression, proof=c.proof,
-                       proof_origin=c.proof_origin, human_review=c.human_review, split=assigned[c.family],
+                       c.request, c.source, c.files, c.expected, c.journey, c.regression, origin=c.origin,
+                       human_review=c.human_review, split=assigned[c.family],
                        scored=scores(c) or (not c.pending and c.journey is not None and c.kind in also)) for c in cases]
 
 
@@ -380,6 +379,7 @@ def approval_question(cases: Sequence[IntakeCase], seed: int, contract: Contract
             lines.extend(f"  - criterion {criterion.id} | must {str(criterion.must).lower()} "
                          + f"| from {criterion.source or '-'} | {' '.join(criterion.text.split())}"
                          for criterion in case_criteria(case.expected, case.identifier))
+        lines.extend(f"  - check {check.line()}" for check in (case.journey.checks if case.journey is not None else ()))
     lines.append(f"case hash: {case_hash(cases, seed, statistics)}")
     return "\n".join(lines)
 
@@ -399,7 +399,6 @@ def freeze(out: Path, cases: Sequence[IntakeCase], seed: int, approved_hash: str
     if unscored := [data for case, data in zip(cases, shared) if not case.scored and not case.pending]:
         document["not_scored"] = unscored
     write_cases(out, document)
-
 
 
 def skill_facts(target: Path) -> dict[str, object]:

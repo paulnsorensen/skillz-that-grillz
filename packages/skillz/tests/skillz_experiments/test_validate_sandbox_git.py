@@ -10,7 +10,7 @@ import pytest
 from skillz_experiments._cases import Fixture, Journey
 from skillz_experiments._intake import DraftCase
 from skillz_experiments.proof._git_forms import git_form_findings
-from test_case_proof_cli import _validate, proof_target  # pyright: ignore[reportPrivateUsage]
+from test_command_cases import command_target, validate_target
 
 CODES = ("sandbox-git-config", "sandbox-git-hooks", "sandbox-git-add-all")
 FAILING = ("git init -q -b main\ngit config user.email fixture@example.com\n"
@@ -23,7 +23,7 @@ WORKING = ("git init -q -b main\ngit config --global user.email fixture@example.
 def _case(request: str = "Run the skill.", files: dict[str, Fixture] | None = None, brief: str | None = None,
           origin: tuple[str, str] | None = None) -> DraftCase:
     return DraftCase("repo-case", "repo", "journey" if brief else "task", request, "skill", files or {}, None,
-                     Journey(brief) if brief else None, proof_origin=origin)
+                     Journey(brief) if brief else None, origin=origin)
 
 
 def _codes(case: DraftCase) -> list[str]:
@@ -36,13 +36,12 @@ def _codes(case: DraftCase) -> list[str]:
 @pytest.mark.ac("gh-717:AC-4")
 @pytest.mark.ac("gh-717:AC-5")
 def test_packaged_validate_warns_with_a_remedy_and_keeps_the_contract_valid(tmp_path: Path) -> None:
-    target, draft = proof_target(tmp_path)
-    _ = (target / "evals/proofs/a-1/pass/output/answer.txt").write_text("pass\n")
+    target, draft = command_target(tmp_path)
     cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
     cast(dict[str, str], cases[3]["files"])["restore-repo.sh"] = FAILING
     cast(dict[str, str], cases[4]["files"])["restore-repo.sh"] = WORKING
     _ = draft.write_text(json.dumps(cases))
-    code, report = _validate(target, draft, "--edit", "prose")
+    code, report = validate_target(target, draft, "--edit", "prose")
     findings = cast(list[dict[str, object]], report["findings"])
     found = {str(item["code"]): item for item in findings if item["code"] in CODES}
     assert code == 0 and report["ok"] is True, [item for item in findings if item["severity"] == "error"]
@@ -87,7 +86,7 @@ def test_a_working_form_or_a_case_without_git_init_stays_quiet(case: DraftCase) 
 @pytest.mark.ac("gh-717:AC-1")
 def test_a_finding_names_the_case_entry_and_each_source_once() -> None:
     case = _case("Run `git config user.email a@example.com`.", {"setup.sh": "git init\ngit config user.name A\n"},
-                 origin=("evals/journeys.json", "/2/proof"))
+                 origin=("evals/journeys.json", "/2"))
     [found] = git_form_findings([case])
     assert (found["file"], found["pointer"]) == ("evals/journeys.json", "/2")
     assert cast(dict[str, object], found["data"])["sources"] == ["request", "fixture setup.sh"]

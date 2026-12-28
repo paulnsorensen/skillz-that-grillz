@@ -13,21 +13,22 @@ from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import write
 from test_journey_kinds import journeys, task_and_journey, tasks
 from test_journey_progress import journey_expected
-from test_multi_pass_proofs import Capture, plan_multi_pass
+from test_reviewed_plan import Capture, plan_multi_pass
 
 ARGS = ("--kind", "journey", "--seed", "20261006", "--edit", "prose")
 
 
 def _preview(target: Path, draft: Path, capsys: Capture, *args: str) -> dict[str, object]:
-    report = plan_multi_pass(target, draft, capsys, *ARGS, *args, success=False)
-    assert "case-proof-missing" in str(report)
+    cases = cast(list[dict[str, object]], loads_untrusted(draft.read_text()))
+    write(draft, [case | {"human_review": "Synthetic reviewer checked the reference."} for case in cases])
+    report = plan_multi_pass(target, draft, capsys, *ARGS, *args)
     preview = mapping(report["preview"])
-    assert "review_hash" not in preview
+    assert "review_hash" in preview
     return preview
 
 
 @pytest.mark.ac("gh-811:AC-1")
-def test_count_families_not_siblings_before_proofs(
+def test_count_families_not_siblings(
     tmp_path: Path, make_target: Callable[..., Path], capsys: Capture,
 ) -> None:
     target = make_target(tmp_path)
@@ -153,7 +154,7 @@ def test_plan_checks_the_nominated_criterion_before_measurement(
     else:
         assert mapping(report["preview"])["estimate"] is not None
 
-    run = ["run", "--target", str(target), "--out", str(out), "--model", "offline", *ARGS]
+    run = ["run", "--target", str(target), "--out", str(out), "--harness", "claude", "--model", "offline", *ARGS]
     if error is not None:
         assert main([*run, "--search", "--nominate-on", target_id]) == 1
         assert error in capsys.readouterr().err

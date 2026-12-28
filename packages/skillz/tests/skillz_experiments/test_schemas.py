@@ -125,7 +125,7 @@ EXAMPLES: list[tuple[SchemaName, object, bool, str]] = [
 ]
 
 
-def _python_accepts(name: SchemaName, document: object, scratch: Path) -> bool:
+def python_accepts(name: SchemaName, document: object, scratch: Path) -> bool:
     try:
         if name == "evals":
             return not parse_evals(document, strict=True).errors
@@ -142,7 +142,7 @@ def _python_accepts(name: SchemaName, document: object, scratch: Path) -> bool:
         return False
 
 
-def _schema_accepts(name: SchemaName, document: object) -> bool:
+def schema_accepts(name: SchemaName, document: object) -> bool:
     return Draft202012Validator(schema(name)).is_valid(document)  # pyright: ignore[reportArgumentType]
 
 
@@ -163,8 +163,8 @@ def test_the_committed_schema_equals_the_schema_command_output(name: SchemaName,
 @pytest.mark.parametrize(("marker", "valid"), [("Synthetic sign-off", True), (" \t", False), (True, False)])
 def test_draft_signoff_must_be_nonblank_text(tmp_path: Path, marker: object, valid: bool) -> None:
     document = [_with(DRAFT, human_review=marker)]
-    assert _schema_accepts("draft", document) is valid
-    assert _python_accepts("draft", document, tmp_path) is valid
+    assert schema_accepts("draft", document) is valid
+    assert python_accepts("draft", document, tmp_path) is valid
 
 
 @pytest.mark.ac("gh-370:AC-13")
@@ -202,8 +202,8 @@ def test_every_committed_author_file_names_its_schema_and_passes_schema_and_load
         assert isinstance(reference, str), f"{path} needs a relative {SCHEMA_KEY}"
         assert (path.parent / reference).resolve() == (path.parents[1] / "references/schemas" / FILES[name]).resolve()
         assert (path.parent / reference).is_file()
-        assert _schema_accepts(name, document), path
-        assert _python_accepts(name, document, path.parents[1]), path
+        assert schema_accepts(name, document), path
+        assert python_accepts(name, document, path.parents[1]), path
     if name == "contract":
         for path in files:
             _ = load_contract(path.parents[1])
@@ -216,8 +216,8 @@ def test_every_committed_journeys_file_passes_schema_and_loader_and_carries_no_s
     for path in files:
         document = cast(object, json.loads(path.read_text(encoding="utf-8")))
         assert isinstance(document, list), "journeys.json is a bare list, so it has no place for a schema key"
-        assert _schema_accepts("journeys", document), path
-        assert _python_accepts("journeys", document, path.parents[1]), path
+        assert schema_accepts("journeys", document), path
+        assert python_accepts("journeys", document, path.parents[1]), path
 
 
 @pytest.mark.ac("gh-370:AC-7")
@@ -225,8 +225,8 @@ def test_every_committed_journeys_file_passes_schema_and_loader_and_carries_no_s
                          ids=[example[3] for example in EXAMPLES])
 def test_schema_and_python_reader_agree_on_the_shared_examples(
         name: SchemaName, document: object, good: bool, tmp_path: Path) -> None:
-    assert _schema_accepts(name, document) is good
-    assert _python_accepts(name, document, tmp_path) is good
+    assert schema_accepts(name, document) is good
+    assert python_accepts(name, document, tmp_path) is good
 
 
 # The format page

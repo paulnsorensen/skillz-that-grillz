@@ -21,6 +21,26 @@ Each package keeps its own history:
 - README install steps for the Claude desktop app, claude.ai, and coding apps,
   without a terminal.
 
+### Changed
+
+- **Breaking:** `run`, `doctor`, and `self-test --preflight-only` have no
+  default harness. Pass `--harness` to `doctor`. For the other two commands,
+  pass `--harness` or `--harness-config`. A role file must name an `adapter`
+  for each role or at the top level.
+- **Breaking:** the run record and the compatibility fingerprint use the key
+  `harness_options` in place of `claude_options`. An earlier run directory
+  stops with `run-schema-old`, and new runs start a new comparison cohort.
+- When a run flags a criterion, `autoimprove` case drafting offers the session
+  analytics that `skillz` bundles. It no longer names a separate
+  `/session-analytics` skill.
+
+### Removed
+
+- **Breaking:** the analytics engine no longer falls back to the old
+  `<cache>/dotfiles/session-analytics/sessions.duckdb` database. It always
+  defaults to `<cache>/agent-session-analytics/sessions.duckdb` and builds that
+  file from the session logs. `SESSIONS_DB` still overrides the path.
+
 ## [0.4.0] - 2026-10-25
 
 This release turns the repository into a library repository. It publishes one

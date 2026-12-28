@@ -25,21 +25,23 @@ from wedge._build import build_many
 
 from skillz_experiments.run import _plan, _session
 from skillz_experiments._candidate import NEW_CLI, FROZEN_FILE_LIMIT, FROZEN_TOTAL_LIMIT, PACKAGE_LIMIT, Candidate, make_workspace
-from skillz_experiments._cases import Case, CodedError
+from skillz_experiments._cases import Case, CodedError, mapping
 from skillz_experiments._contract import Contract, load_contract
-from skillz_experiments._cases import mapping, repo_root
+from skillz_experiments._cases import repo_root
 from skillz_experiments.gate import DEFAULT_STATISTICS
 from skillz_experiments._graders import Sandbox
 from skillz_experiments.harness import Configuration
 from skillz_experiments._records import read, write
 from skillz_experiments._budget import Budget
 from skillz_experiments.search import Edit
+from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._wedge_fit import WEDGE_EDIT_LIMIT
 from skillz_experiments.run._wedge_targets import Rebuilder, plan_targets
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider, search_approval
 from wedge_setup import copy_setup_archives, empty_closure
-from test_development_check import check_draft
+from skillz_contract import SKILLZ_CONTRACT
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -212,9 +214,9 @@ def test_foreign_pyz_non_utf8_and_large_text_are_frozen_and_never_editable(world
 
 
 def test_frozen_bytes_do_not_count_against_the_package_limit() -> None:
-    assert Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": bytes(PACKAGE_LIMIT + 500_000)}).frozen
+    assert Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": bytes(PACKAGE_LIMIT + 500_000)}).frozen
     with pytest.raises(ValueError, match="size limit"):
-        _ = Candidate({"SKILL.md": "x" * (PACKAGE_LIMIT + 1)}, ("SKILL.md",))
+        _ = Candidate({"SKILL.md": "x" * (PACKAGE_LIMIT + 1)}, ("SKILL.md",), SKILLZ_CONTRACT)
 
 
 def test_edit_prose_runs_with_a_non_utf8_file_and_records_the_frozen_bytes(
@@ -244,17 +246,17 @@ def test_frozen_files_over_the_total_limit_stop_and_name_the_largest() -> None:
     blob = bytes(FROZEN_FILE_LIMIT)
     frozen = {f"f{index}.bin": blob for index in range(2)}
     frozen["remainder.bin"] = bytes(FROZEN_TOTAL_LIMIT - 2 * FROZEN_FILE_LIMIT)
-    assert Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen=frozen)
+    assert Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen=frozen)
     with pytest.raises(CodedError) as caught:
-        _ = Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen=frozen | {"extra.bin": b"1"})
+        _ = Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen=frozen | {"extra.bin": b"1"})
     assert caught.value.code == "frozen-file-too-large" and "f0.bin" in str(caught.value)
 
 
 def test_a_frozen_byte_change_changes_the_identity_but_not_the_text_total() -> None:
-    first = Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": b"1"})
+    first = Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": b"1"})
     second = first.with_frozen({"a.pyz": b"2"})
     assert first.files == second.files and first.identity != second.identity
-    assert first.identity == Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": b"1"}).identity
+    assert first.identity == Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": b"1"}).identity
 
 
 # --- AC-5: editable order and limits -----------------------------------------------------------------------------
@@ -327,28 +329,12 @@ def test_a_helper_that_names_an_own_pyz_is_not_a_missing_file(
     assert caught.value.code == "helper-file-missing"
 
 
-@pytest.mark.ac("gh-819:AC-1")
-def test_editable_wedge_history_compares_the_current_source_without_rebuilding(
-        world: World, write_draft: Callable[..., list[str]], approvals: Callable[..., tuple[str, int]]) -> None:
-    _ = world.contract("scripts/beta.pyz")
-    out = world.repo.parent / "run"
-    _ = write_draft(out)
-    approved, calls = approvals(world.skill, out, edit="prose+cli")
-    recorder = Recorder()
-    for _ in range(2):
-        _ = run(world.skill, out, MODEL, edit="prose+cli", approve_cases=approved,
-                approve_budget=calls, live=True, factory=recorder.factory)
-    args = ("--baseline", str(out))
-    draft = out / "cases.draft.json"
-
-    def statuses() -> set[object]:
-        rows = mapping(check_draft(world.skill, draft, *args)["cases"])
-        return {mapping(mapping(row)["baseline"])["status"] for row in rows.values()}
-
-    assert statuses() == {"recorded"}
-    archive = world.pyz("beta")
+def test_the_recorded_target_hash_follows_an_editable_wedge_source(world: World) -> None:
+    contract, archive = world.contract("scripts/beta.pyz"), world.pyz("beta")
+    before = plan_edit(world.skill, contract, "prose+cli").target_hash
+    assert plan_edit(world.skill, contract, "prose+cli").target_hash == before
     world.put("beta/__init__.py", BETA_SOURCE.replace("v1", "v2"))
-    assert statuses() == {"skill-or-companion-changed"}
+    assert plan_edit(world.skill, contract, "prose+cli").target_hash != before
     assert world.pyz("beta") == archive
 
 
@@ -991,8 +977,8 @@ def test_the_rebuild_cache_keeps_four_results_and_builds_equal_content_once(
 
 
 def test_a_changed_candidate_carries_the_parent_frozen_digests() -> None:
-    parent = Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": b"1", "b.pyz": b"2"})
+    parent = Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": b"1", "b.pyz": b"2"})
     assert parent.changed({"SKILL.md": "y"}).frozen_digests is parent.frozen_digests
     built = parent.with_frozen({"b.pyz": b"3", "c.pyz": b"4"})
-    fresh = Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": b"1", "b.pyz": b"3", "c.pyz": b"4"})
+    fresh = Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": b"1", "b.pyz": b"3", "c.pyz": b"4"})
     assert built.frozen_digests == fresh.frozen_digests and built.identity == fresh.identity

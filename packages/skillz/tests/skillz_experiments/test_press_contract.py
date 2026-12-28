@@ -13,6 +13,7 @@ import pytest
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cli import main
 from skillz_experiments._contract import load_contract, parse
+from skillz_contract import SKILLZ_CONTRACT
 
 ECHO = Path(__file__).parent / "fixtures/echo-skill"
 
@@ -37,7 +38,7 @@ def run_intake(tmp_path: Path, target: Path, capsys: pytest.CaptureFixture[str])
               "files": {"input.txt": "hello\n"}, "expected": {"echo": "hello"}, "source": "skill"}
              for family in range(6) for index in range(2)]
     _ = (out / "cases.draft.json").write_text(json.dumps(cases))
-    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]
     code = main(command)
     captured = capsys.readouterr()
     error = cast(dict[str, object], json.loads(captured.err)) if captured.err.strip() else {}
@@ -209,7 +210,7 @@ def test_capture_skips_nested_ignored_directories_with_undecodable_files(tmp_pat
     _ = (deep / "blob.bin").write_bytes(b"\xff\xfe\x00\x80")
     (target / "build").mkdir()
     _ = (target / "build/out.bin").write_bytes(b"\xc3\x28")
-    candidate = Candidate.capture(target, ["SKILL.md"])
+    candidate = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT)
     assert set(candidate.files) == {"SKILL.md"}
 
 
@@ -224,7 +225,7 @@ def test_capture_keeps_an_ignored_built_archive_of_a_declared_target(tmp_path: P
     (target / "scripts").mkdir()
     _ = (target / "scripts/note.pyz").write_bytes(b"PK\x03\x04\x00")
     _ = (target / "scripts/stray.pyz").write_bytes(b"PK\x03\x04\x00")
-    candidate = Candidate.capture(target, ["SKILL.md"])
+    candidate = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT)
     assert set(candidate.frozen) == {"scripts/note.pyz"}
 
 
@@ -234,28 +235,28 @@ def test_capture_skips_an_ignored_directory_that_holds_a_symlink_loop(tmp_path: 
     (target / "cache").mkdir()
     (target / "cache/loop").symlink_to(target / "cache")
     (target / "cache/self").symlink_to("self")
-    assert set(Candidate.capture(target, ["SKILL.md"]).files) == {"SKILL.md"}
+    assert set(Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT).files) == {"SKILL.md"}
 
 
 def test_capture_rejects_a_live_symlink_loop_without_hanging(tmp_path: Path) -> None:
     target = echo_skill(tmp_path)
     (target / "loop").symlink_to(target)
     with pytest.raises(ValueError, match="symlink"):
-        _ = Candidate.capture(target, ["SKILL.md"])
+        _ = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT)
 
 
 def test_capture_rejects_a_dangling_symlink_with_a_value_error(tmp_path: Path) -> None:
     target = echo_skill(tmp_path)
     (target / "gone").symlink_to(tmp_path / "nowhere")
     with pytest.raises(ValueError, match="symlink"):
-        _ = Candidate.capture(target, ["SKILL.md"])
+        _ = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT)
 
 
 def test_run_with_a_non_utf8_file_freezes_its_bytes_and_does_not_stop(tmp_path: Path) -> None:
     target = echo_skill(tmp_path)
     (target / "references").mkdir()
     _ = (target / "references/data.txt").write_bytes(b"\xff\xfe\x00")
-    captured = Candidate.capture(target, ["SKILL.md"])
+    captured = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT)
     assert captured.frozen["references/data.txt"] == b"\xff\xfe\x00"
     assert "references/data.txt" not in captured.files
 
@@ -270,7 +271,7 @@ def test_a_non_utf8_file_outside_git_freezes_its_bytes(
         _ = (harness_only / name).write_text("#!/bin/sh\nexit 0\n")
         (harness_only / name).chmod(0o755)
     monkeypatch.setenv("PATH", str(harness_only))
-    assert Candidate.capture(target, ["SKILL.md"]).frozen["notes.dat"] == b"\x80abc"
+    assert Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT).frozen["notes.dat"] == b"\x80abc"
     code, error = run_intake(tmp_path, target, capsys)
     assert code == 1 and error.get("code") == "budget-unapproved", error
 
@@ -301,17 +302,17 @@ def test_capture_with_the_skill_root_itself_a_symlink_is_rejected(tmp_path: Path
     link = tmp_path / "link"
     link.symlink_to(target)
     with pytest.raises(ValueError, match="symlink"):
-        _ = Candidate.capture(link, ["SKILL.md"])
+        _ = Candidate.capture(link, ["SKILL.md"], SKILLZ_CONTRACT)
 
 
 def test_capture_with_an_oversized_text_file_freezes_its_bytes(tmp_path: Path) -> None:
     target = echo_skill(tmp_path)
     _ = (target / "big.md").write_text("x" * 262145)
-    captured = Candidate.capture(target, ["SKILL.md"])
+    captured = Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT)
     assert captured.frozen["big.md"] == b"x" * 262145 and "big.md" not in captured.files
 
 
 def test_capture_with_a_file_that_is_a_fifo_does_not_hang(tmp_path: Path) -> None:
     target = echo_skill(tmp_path)
     os.mkfifo(target / "pipe")
-    assert set(Candidate.capture(target, ["SKILL.md"]).files) == {"SKILL.md"}
+    assert set(Candidate.capture(target, ["SKILL.md"], SKILLZ_CONTRACT).files) == {"SKILL.md"}

@@ -68,8 +68,10 @@ class _Child:
         self.turns = turns
         self.sent: list[str] = []
 
-    def turn(self, line: str, remaining: float, is_result: Callable[[str], bool]) -> tuple[list[str], bool]:
+    def turn(self, line: str, remaining: float, is_result: Callable[[str], bool],
+             ready: Callable[[], None]) -> tuple[list[str], bool]:
         del remaining, is_result
+        ready()
         self.sent.append(line)
         return self.turns.pop(0)
 
@@ -83,7 +85,8 @@ def _result(*, error: bool = False) -> str:
     return json.dumps({"type": "result", "is_error": error, "result": "done"}) + "\n"
 
 
-def _runner(turns: list[tuple[list[str], bool]], replies: list[Reply], max_turns: int) -> tuple[TurnRunner, _Child]:
+def _runner(workspace: Path, turns: list[tuple[list[str], bool]], replies: list[Reply],
+            max_turns: int) -> tuple[TurnRunner, _Child]:
     inventory = Inventory(frozenset(), frozenset())
 
     def adopt(events: list[dict[str, object]], expected: list[str], current: Inventory, declared: object) -> Inventory:
@@ -97,7 +100,7 @@ def _runner(turns: list[tuple[list[str], bool]], replies: list[Reply], max_turns
     def simulate(transcript: Transcript) -> Reply:
         del transcript
         return replies.pop(0)
-    runner = TurnRunner(cast(ClaudeCode, cast(object, claude)), cast(Live, cast(object, child)), expected=["cand"],
+    runner = TurnRunner(cast(ClaudeCode, cast(object, claude)), cast(Live, cast(object, child)), workspace, expected=["cand"],
                         builtin=frozenset(), request="hi", shown="hi", max_turns=max_turns, holdout=False, simulate=simulate)
     return runner, child
 
@@ -109,23 +112,23 @@ def _runner(turns: list[tuple[list[str], bool]], replies: list[Reply], max_turns
     ([([_init(), _result()], True)], [], 5, Exit.NOT_LOADED, 1),
     ([([_init("cand"), _result()], True), ([], False)], [Reply("more", False)], 5, Exit.PROCESS_DIED, 2),
 ]))
-def test_the_turn_runner_ends_with_exactly_one_exit(turns: list[tuple[list[str], bool]], replies: list[Reply],
+def test_the_turn_runner_ends_with_exactly_one_exit(tmp_path: Path, turns: list[tuple[list[str], bool]], replies: list[Reply],
                                                    max_turns: int, expected: Exit, sent: int) -> None:
-    runner, child = _runner(turns, replies, max_turns)
+    runner, child = _runner(tmp_path, turns, replies, max_turns)
     assert runner.run() is expected
     assert len(child.sent) == sent and not replies
     assert len(runner.transcript) == (2 * sent if expected is not Exit.PROCESS_DIED else 2)
 
 
 @pytest.mark.ac("gh-396:AC-4")
-def test_the_turn_runner_keeps_raises_as_exceptions() -> None:
-    runner, _ = _runner([([_init("cand"), _result(error=True)], True)], [], 3)
+def test_the_turn_runner_keeps_raises_as_exceptions(tmp_path: Path) -> None:
+    runner, _ = _runner(tmp_path, [([_init("cand"), _result(error=True)], True)], [], 3)
     with pytest.raises(RuntimeError, match="error-result \\(turn 1"):
         _ = runner.run()
-    runner, _ = _runner([([_result()], True)], [], 3)
+    runner, _ = _runner(tmp_path, [([_result()], True)], [], 3)
     with pytest.raises(CodedError, match="turn 1 has no init event"):
         _ = runner.run()
-    runner, _ = _runner([([_init("cand"), _result()], True), ([_init("cand", "extra"), _result()], True)],
+    runner, _ = _runner(tmp_path, [([_init("cand"), _result()], True), ([_init("cand", "extra"), _result()], True)],
                         [Reply("more", False)], 3)
     with pytest.raises(CodedError, match="inventory changed in turn 2"):
         _ = runner.run()

@@ -317,6 +317,43 @@ def test_a_criterion_that_needs_a_gate_run_passes_only_when_the_task_trace_shows
     assert not any("trace" in untrusted(cast(str, entry["prompt"])) for entry in log if entry["role"] == "simulator")
 
 
+RAN_GATE = {"name": "ran-gate", "ran": {"needs": ["gate.py"]}}
+SHARED_CHECKS = [{"name": "question-kept", "changed": {"never": ["question.txt"]}},
+                 {"name": "asked-first", "before": {"first": ["said:^Which (code|label)"], "then": ["ran:gate.py"]}}]
+
+
+def checks_scenario(base: Path) -> Scenario:
+    """Return a journey scenario with checks and no gate command. No criterion asks about the gate run, so only a check can."""
+    scenario = gate_scenario(base)
+    contract_path = scenario.target / "evals/autoimprove.json"
+    contract = cast(dict[str, dict[str, dict[str, object]]], json.loads(contract_path.read_text()))
+    del contract["kinds"]["journey"]["argv"]
+    contract["kinds"]["journey"]["checks"] = SHARED_CHECKS
+    _ = contract_path.write_text(json.dumps(contract))
+    draft = [item | {"checks": [RAN_GATE], "expected": cast(dict[str, object], item["expected"]) | {
+        "criteria": cast(list[object], cast(dict[str, object], item["expected"])["criteria"])[:1]}} for item in scenario.draft]
+    return Scenario(scenario.target, scenario.out, scenario.export, draft, scenario.original)
+
+
+@pytest.mark.ac("journey-checks:AC-10")
+@pytest.mark.parametrize("cli", [pytest.param(CLI, id="source"), pytest.param(BUNDLE, id="bundle")])
+def test_a_journey_with_checks_and_no_gate_command_promotes_only_the_skill_that_passes_them(tmp_path: Path, cli: Path) -> None:
+    scenario = checks_scenario(tmp_path)
+    result = run_scenario(scenario, tmp_path, harness="claude", mode="journey", cli=cli)
+    assert_promoted(scenario, result, kinds=frozenset({"journey"}))
+    held = {arm: [item for item in holdout(read_record(scenario.out)) if item["arm"] == arm] for arm in ("baseline", "winner")}
+    names = ["question-kept", "asked-first", "ran-gate"]
+    assert held["baseline"] and held["winner"]
+    for item in held["baseline"]:
+        assert item["checks"] == [{"name": name, "pass": name != "ran-gate"} for name in names]
+        assert item["status"] == "gate-failed" and item["gate_diagnostic"] == "1 failed check\nran-gate: never ran: gate.py"
+        assert cast(dict[str, object], item["scores"])["judge"] is None and "criteria" not in item
+    for item in held["winner"]:
+        assert item["checks"] == [{"name": name, "pass": True} for name in names] and item["score"] == 1
+    reflections = [cast(str, entry["prompt"]) for entry in read_events(scenario.out) if entry["role"] == "reflection"]
+    assert reflections and all("ran-gate: never ran: gate.py" in prompt for prompt in reflections)
+
+
 @pytest.mark.ac("autoimprove-observability:AC-6")
 def test_gate_evidence_alone_changes_a_valid_journey_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     cast(Callable[[str], None], monkeypatch.syspath_prepend)(str(FIXTURES))

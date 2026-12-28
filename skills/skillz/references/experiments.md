@@ -57,7 +57,7 @@ Ask the user at most these three questions, in this order.
 Follow the run steps listed in `SKILL.md`. This section gives the options and stops.
 Put `--out` outside the target skill directory. Use `mktemp -d` to keep it private.
 A model call needs `--live`. Add it only after the user approves the cases and baseline budget.
-`--harness` accepts `claude`, `codex`, or `command`. The built-in harnesses launch only headless `claude -p` or `codex exec`.
+`--harness` accepts `claude`, `codex`, or `command`. It has no default: without it and without `--harness-config`, a new run stops with `harness-required`. If you omit the original role file or inline command when you resume work, the run stops with `harness-changed`. You can read a finished report without either. The built-in harnesses launch only headless `claude -p` or `codex exec`.
 To run your own command, pass `--harness-config PATH` or `--harness command --command EXECUTABLE --command ARG ...`. Write an argument that starts with `-` as `--command=VALUE`.
 `--harness-config` cannot combine with `--harness` or `--command`; `--command` needs `--harness command`, and `--harness command` needs `--command`. Each misuse stops with the code `usage` before any work.
 `--judge-model MODEL` sets the model of the judge calls on the same harness. Task and reflection calls use `--model`.
@@ -144,7 +144,8 @@ The contract helper applies to task cases only. A journey case gets no helper in
 Run journeys from a copy of the skill with `--edit prose`. A frozen helper stops only `--edit prose+cli`.
 `--edit prose` reads only the target names from the skill's own `wedge.toml`. The copy needs no parent `wedge.toml` and no source path, but each `scripts/<name>.pyz` must exist.
 `--seed` sets the split seed. Keep the default unless the user asks.
-`--effort LEVEL` passes `--effort` to every Claude Code call: `low`, `medium`, `high`, `xhigh`, or `max`.
+`--effort LEVEL` sets the reasoning effort of every model call: `low`, `medium`, `high`, `xhigh`, or `max`. Claude Code gets `--effort LEVEL`. Codex gets `-c model_reasoning_effort="LEVEL"`.
+Codex also takes `ultra` and `persistent` on a model that lists them. Without `--effort`, Codex uses the default effort of the model, because the runner ignores the user configuration.
 `--sandbox-read PATH` mounts one absolute host path read-only in the runner's OS sandbox. Repeat it for more paths.
 Use it for a browser install, for example `/opt/pw-browsers`.
 A root must exist, and it must not be a symlink. Give the resolved path.
@@ -163,22 +164,28 @@ A command or capture grader that reaches the limit scores as exit code 124. On t
 Once any scored case uses a command or hybrid grader, this time applies to every evaluation.
 Parallel calls share it. The estimate and the holdout gate reserve include it.
 The search shrinks so that the estimate fits the time cap. A value that is too large stops with `budget-unapproved`.
-The stops that ask for approval echo the options as `claude_options`.
-These three options apply only to an adapter whose `run options` column in the adapter capability table of the harness reference says yes. The first run records them.
+For a built-in harness selected with `--harness`, the approval stops echo the options as `harness_options`.
+For a role file, each role's fingerprint covers its options. The run record also shows the role's effort if set.
+The adapter capability table of the harness reference shows which adapter takes `--effort` and which takes the two sandbox options. The first run records them.
 `--min-gain N` and `--min-lower-bound N` set the floors of the gate. `--family-budget N` sets the regression budget of every family. `--max-token-increase-per-gain N`, `--min-token-saving N`, and `--max-quality-loss N` set the token rule. Each value must be at least 0. `--min-token-saving` must also be above 0 and below 1, and it needs `--max-quality-loss`. `--min-coverage N` sets the least share of planned holdout cases that must be scored, from 0 to 1. "Set promotion thresholds" describes them.
-When the run directory already holds a run, the same command resumes it. A resume needs no `--edit`, `--repeats`, `--seed`, Claude option, or threshold flag.
+When the run directory already holds a run, the same command resumes it. A resume needs no `--edit`, `--repeats`, `--seed`, effort, sandbox option, or threshold flag.
 A value that you pass on a resume must match the first run. The target skill directory must also match.
 
 `plan --multi-pass` checks the draft offline and gives separate estimates for development and search.
 Each scored case without a command grader or with a judge needs a human-authored `human_review` string in the draft.
-A successful review gives `preview.review_hash`. If a command grader changes during proof checks, the plan reports a `review-changed` finding in its JSON on stdout.
+A successful review gives `preview.review_hash`. If the runner cannot verify a command grader, the plan reports a `review-changed` finding in its JSON on stdout.
 It gives no review hash. Resolve the change and repeat the plan before asking for approval.
 On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
-It writes `RUN/development.json` for `/skillz test`. On a resume, any review hash you pass must match the recorded hash.
+It writes the two scores of each training and validation case to `RUN/development.json`. On a resume, any review hash you pass must match the recorded hash.
 Before spending on a resume, the runner checks the required sign-offs against the private draft, even if you omit `--reviewed-plan`.
 If a required sign-off changed or is missing, it refuses with `review-changed`. Restore the reviewed draft or repeat the offline review for a new run.
 Reading a finished report does not recheck the draft.
-`--record-evidence` retains private judge inputs for offline recalculation. Ask permission before adding it to the baseline command.
+`--record-evidence` saves the judge input of each eligible training and validation journey in a private `RUN/observation-*.json` file.
+It records only the trials that run after you add it. A resume cannot recover the input of a trial that already has a score.
+An attempt gets no file when its gate fails, its kind declares `capture`, or one of its checks is open.
+A file holds only the grades when the input is longer than 65,536 characters, or contains a URL or a credential-like word.
+Ask permission before adding it to the baseline command. The input can include the user conversation, case files and instructions.
+Do not upload it or include it in an issue. No command reads these files.
 `--search --objective journey-progress` uses required levels on training journeys to break score ties. It does not change validation or the final gate.
 `--search --nominate-on ID` can nominate a repair of one required journey criterion for confirmation.
 It requires full validation and the `quality` or `journey-progress` objective.
@@ -225,9 +232,12 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `nono-removed` | A resume found a run that recorded the removed nono backend, or a role file sets `isolation` to `nono`. The message links issue 211. A completed run still returns its summary. | Start a new run directory. |
 | `isolation-removed` | A role file sets the removed `isolation` key. | Delete the key. |
 | `codex-version-unsupported` | The Codex CLI is older than 0.154.0, or its `--version` output is unparsable. No model call ran. | Install Codex 0.154.0 or newer, then run again. |
+| `effort-unsupported` | The model catalog of the installed Codex does not list the effort for the model, or does not list the model. No model call ran. | Start a new run directory with an effort that the message lists, or without an effort. |
+| `codex-catalog-unavailable` | A Codex role sets an effort, and `codex debug models` gives no readable model catalog in 30 seconds. No model call ran. | Update Codex, then start a new run directory. Otherwise start a new run directory without an effort. |
 | `environment-differs` | A resume runs on a different Codex version, or the runtime environment differs from the frozen record. The message names the changed key. No model call ran. | Restore the recorded version or start a new run. |
 | `usage` | `--harness-config`, `--harness`, and `--command` conflict. The message names the conflict. | Fix the options, then run again. |
-| `review-changed` | On `run`, a grader could not be verified, or the inputs no longer match the reviewed plan. | Repeat `plan --multi-pass` and review the controls again. If a grader differs from the one recorded on an existing run, start a new reviewed run directory. |
+| `harness-required` | No `--harness` and no role file selects a harness, or a role in the role file names no `adapter`. The runner has no default harness. The message lists the supported harnesses. No model call ran. | Add `--harness NAME` or `--harness-config PATH`, or set `adapter` in the role file. Then run again. |
+| `review-changed` | On `run`, a grader could not be verified, or the inputs no longer match the reviewed plan. | Repeat `plan --multi-pass` and review the plan again. If a grader differs from the one recorded on an existing run, start a new reviewed run directory. |
 | `development-unresolved` | A reviewed baseline has a started attempt with no recorded result. | Check provider charges before approving a new run. The runner does not retry these attempts automatically. |
 | `budget-cap-exceeded` | On a run without a journey case, `--approve-budget` is above 1000 calls. | Approve 1000 calls or fewer, or lower `--repeats` or the holdout size. Then run again with `--approve-budget CALLS`. |
 | `candidate-name-taken` | The candidate skill name matches a Claude Code command or another loaded skill. A contract companion name can also match one. The init event then cannot show that the candidate loaded. No model call ran. | Rename the skill or the companion, then start a new run directory. |
@@ -241,7 +251,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `proposal-build-failed` | The host build of an accepted proposal fails with an error that is not a build rejection, such as a full disk. The paid reflection stays in the record. | Fix the cause in the message, then run again in the same directory. |
 | `proposer-faulted` | The search proposer raised an exception that is not a `ValueError`. The search stops. The message names the exception type and its text. | Fix the cause in the message, then run again in the same directory. |
 | `isolation-failed` | A Claude Code run loaded a skill that the candidate does not own, or its event stream hid the skill list. In a journey, the stop also covers a skill inventory change between turns. At most one sibling call (task plus judge) that was already running can finish after the fault. | Stop. Check the Claude config directory, then start a new run directory. |
-| `harness-changed` | The harness executable, script, or role file differs from the frozen record, or a resume drops `--harness-config` or `--command`. | Restore the frozen harness and pass the same options, or start a new run directory. |
+| `harness-changed` | The harness executable, script, or role file differs from the frozen record, or you omit the original role file or inline command when you resume work. | Restore the frozen harness and pass the same options, or start a new run directory. |
 | `budget-exhausted` | The call budget or the deadline ran out. | Start a new run directory. |
 | `out-unsafe` | `--out` is a symlink, is owned by another user, is open to other users, or holds a symlinked `run.lock`. | Use a private directory from `mktemp -d`. |
 | `harness-missing` | The built-in `claude` or `codex` executable is not on `PATH`. A fresh run reports it in `host-not-ready` before case approval. A resume stops with this code. | Install the CLI or put it on `PATH`, then run again. |
@@ -267,12 +277,15 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `brief-missing` | A journey case has no nonempty `brief`. | Add the brief to the case, then run again. |
 | `contract-surface` | The contract `surface` block is malformed, or `editable` names the MCP config, an agent, or a companion file. An agent file also needs a frontmatter `name` equal to its file stem. A candidate also stops when it changes the MCP config text or an agent name. | Fix the surface or `editable` in the contract, or fix the agent name. Then run again. |
 | `contract-surface-missing` | A file that the `surface` block names is missing from the skill, or the MCP config is not a JSON object with an `mcpServers` object. | Restore the file or fix the contract, then run again. |
-| `contract-surface-unsupported` | The contract `surface` declares a part that the task role cannot run. A Codex task role runs only the `Write`, `Edit`, and `MultiEdit` tools. A command task role runs no part. The message names each part. The run stops when the session opens, after the case and budget approvals. | Run with an adapter that the message names, or remove the named parts from the `surface` block. |
+| `contract-surface-unsupported` | The contract `surface` declares a part that the task role cannot run. A Codex task role runs only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools, and `Agent` only in a journey case. A command task role runs no part. The message names each part. The run stops when the session opens, after the case and budget approvals, or before the first call of a case that is not a journey. | Run with an adapter that the message names, remove the named parts from the `surface` block, or make the case a journey. |
 | `journey-unsupported` | A scored or also-evaluated kind uses the journey grader, and the task transport cannot hold a conversation. The run stops at prepare time, before the case approval. The message names each adapter that holds a conversation. | Run with an adapter that the message names, or pass `--kind task`. |
 | `journey-expected-invalid` | A journey `expected` is not an object, holds a key other than `must`, `must_not`, `questions`, `final_stop`, and `criteria`, holds a wrong type, an empty or repeated entry, or has neither a nonempty `must` nor a nonempty `must_not`. A frozen case of an older run can trigger it on resume. | Fix the case. For an older run, start a new run directory. |
 | `expected-missing` | A journey case has no `expected`. | Add the `expected` object. |
 | `case-criteria-missing` | A scored judged case (grader `judge`, `hybrid`, or `journey`) has no `expected.criteria`. | Draft the criteria with the criteria drafting reference that `SKILL.md` lists, then run again. |
 | `case-criteria-invalid` | A criterion is not an object with `id` and `text`. It holds an unknown key, a bad id, or a repeated id. Its text is not one EARS statement on one line. Its `must` is not a bool, or its `from` is not one line. Text or `from` over 1000 characters also stops. | Fix the criterion, then run again. |
+| `contract-checks-invalid` | The `checks` of a journey kind have a wrong shape. The message names the check and the problem. | Fix the check, then run again. |
+| `journey-checks-invalid` | The `checks` of a journey case have a wrong shape. The message names the case, the check, and the problem. | Fix the check in the case, then run again. |
+| `journey-checks-unsupported` | A journey has checks, and the task adapter shows no step log. The stop comes before the first model call of the case. | Run with the `claude` or `codex` adapter. |
 | `contract-pillars-removed` | A contract kind declares `pillars`. | Move each pillar into case criteria, then remove `pillars`. |
 | `contract-rubric-field` | The rubric of a `journey` kind names `reference.<name>` for a name that is not an `expected` field. | Use `must`, `must_not`, `questions`, `final_stop`, or `criteria`. |
 | `contract-unapproved` | The skill contract has `status` `draft`. | Ask the user to approve the contract, then set `approved`. |
@@ -281,11 +294,11 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `contract-capture-unsupported` | A kind declares `capture`, and the judge role cannot show capture files. The message names each adapter that can. | Run with an adapter that the message names, or remove `capture`. |
 | `contract-statistics-invalid` | The `statistics` value is not an object. Or it holds an unknown field, a negative value, or a value that is not a finite number (such as a bool or a string). Or `family_budgets` is not an object of numbers, or has an empty or blank name. Or `min_token_saving` is not `null` or a number above 0 and below 1. Or `min_coverage` is not a number from 0 to 1. | Fix the contract, then run again. |
 | `contract-family-unknown` | A `family_budgets` name matches no family in the case draft. The stop comes after the draft loads. | Fix the family name in the contract, or add the family to the draft. |
-| `run-schema-old` | The run directory comes from an older runner, or its recorded `statistics` lacks fields that a newer runner added. | Start a new run directory. |
+| `run-schema-old` | The run directory comes from an older runner, or its recorded `statistics` lacks fields that a newer runner added. The runner does not translate an old record. | Start a new run directory. |
 | `export-into-target` | The export destination is inside the target skill directory. | Choose a destination outside the target skill directory. |
 | `out-inside-target` | The `--out` run directory is inside the `--target` skill directory. The stop comes before any model call, at run start and on resume. | Use a private directory outside the skill from `mktemp -d`. |
 | `export-engine-unverified` | An earlier engine build ran the completed run, and its replay recorded no `patch_digest` that equals the rebuilt patch. Export writes nothing. | Start a new run directory. |
-| `command-removed` | The command is `dataset`, `baseline`, `search`, or `evaluate`. | Use `run`, then `export`. |
+| `command-removed` | The command is `dataset`, `baseline`, `search`, `evaluate`, or `test`. | Use `validate` to check the files of a skill that you trust, because it can run the gate files. Or use `run`, then `export`. |
 
 Two close codes are warnings, not stops. They never arrive on stderr as `code`:
 
@@ -315,15 +328,16 @@ Do this even when the target ships cases. Do not wait for `cases-too-easy`.
    For each request, name a plausible wrong answer and the check that rejects it. Drop a trick question or a check that rejects another valid solution.
 3. Now read the `facts` from `cases-missing` and the skill files they list. Check the draft against the user's goal.
    Retain seed and regression cases. Put both variants and any near-copies in the same `family` so they stay in one split.
-   Do not send holdout cases, proofs, scores or reasons to the optimizer.
+   Do not send holdout cases, scores or reasons to the optimizer.
 4. For a result that code can check, test the resulting files or run the delivered command in the task sandbox.
-   Use trusted passing and failing examples to check the grader offline (see **Case proof** in the eval formats reference).
-   A plain `validate` checks the proof of every case that a default run evaluates, journey cases included. `--kind` limits the check to the named kinds.
+   Test only the skill's executable code in `scripts/` offline. Move fixed work there (see the fromargs guidance in `SKILL.md`).
+   Only a live run tests instructions. Do not write fake transcripts.
    Leave judgments such as the explanation of a trade-off to the judge.
 
 Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
 Show the pair to the user with the case approval question.
-The agent drafts only. Wait for the user to approve the cases and budget before scoring.
+The agent drafts only. The parent checks the draft and owns it. The skill writer never changes these cases.
+Wait for the user to approve the cases and budget before scoring.
 Write `RUN/cases.draft.json`. It holds a nonempty list of cases, or an object with a `fixtures` map and a nonempty `cases` list.
 Give each judged case its criteria. Follow the criteria drafting reference that `SKILL.md` lists.
 
@@ -408,6 +422,9 @@ Each case has these fields:
     `sandbox-git-config` marks a `git config` write without `--global` or `--file` after the `git init` command; use `git config --global`.
     `sandbox-git-hooks` marks a path into `.git/hooks`; use `core.hooksPath`. `sandbox-git-add-all` marks `git add -A`, `git add --all`, or `git add .`; stage each path by name.
     Each finding is a warning, so `validate` still accepts the case. A form can still work, for example a `git config` in a script that runs once, in one Bash command, before the repository exists.
+  `validate` also warns with `case-fixture-claude-config` when a `.sh` or `.bash` fixture redirects output into `$HOME/.config`. It never runs the script.
+  No warning does not prove that setup works. Rehearse it under the intended restrictions before you spend, with the installed skill directories in place.
+  Compare `git ls-files --stage` and `git status --porcelain --untracked-files=all` with the intended starting state. Fix the fixture, not the sandbox.
 - `expected`: the reference answer as JSON. A `task` case needs it.
   A scored case whose kind uses a `judge`, `hybrid`, or `journey` grader also needs `expected.criteria`. Draft them with the criteria drafting reference that `SKILL.md` lists.
 - `source`: `skill` for a case that you drafted from the skill, or `session` for one from past analytics.
@@ -421,7 +438,7 @@ When the target contract has a `task` rubric, draft each `task` case so the rubr
 Do not assign splits. Code assigns them from the seed.
 When session analytics exists, run the Usage ceremony from `SKILL.md`.
 Add extra cases from past sessions with `source: session`. Remove private data first.
-The approval question lists every case, with its source, family, and split. It also lists each criterion with `must` and `from`.
+The approval question lists every case, with its source, family, and split. It also lists each criterion with `must` and `from`, and each check of the case.
 It shows the scored case total and the family total of the train, validation, and holdout splits.
 A change to the draft changes the case hash and asks the question again.
 
@@ -434,37 +451,36 @@ When the skill has no contract, run `scaffold` first. It makes no model call.
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" scaffold --target /path/to/skill
 ```
 
-The command writes `<skill>/evals/autoimprove.json` with `status: draft`, a `journey` kind, a generic gate, and a rubric.
+The command writes `<skill>/evals/autoimprove.json` with `status: draft`, a `journey` kind, an empty `checks` list, and a rubric.
 It stops with `contract-exists` when the file exists, and it leaves that file unchanged.
-Show the user the rubric and the gate. Set `status` to `approved` only after the user approves them.
+Show the user the rubric and the checks. Set `status` to `approved` only after the user approves them.
 
 When the agent writes files, the rubric tells the judge to grade those files in `output_files`, the artifact, against each criterion that names them. The judge uses the transcript only for what the agent said or did.
-The gate stays valid on Python 3.9, because the host `python3` can be that old.
-The gate checks ordered receipts. Edit two constants in `evals/gates/journey.py`:
 
-- `RECEIPTS`: a list of `Matcher(name, tool=, input=, text=)`. It is empty by default.
-  `tool` is an exact tool name. `input` and `text` are regexes that the gate applies with `re.search`. Every field that you give must match one step.
-- `TERMINAL`: one `Matcher`, or `None`. The gate counts only the steps before the first step that matches it. A receipt after it does not count.
-  Do not let `TERMINAL` match the step of the last receipt, or that receipt never counts. A `Matcher` with no `tool`, `input`, or `text` matches every step.
+### Write the checks
 
-The receipts must appear in order. Other steps may sit between them. Each receipt needs its own step, so one chained command satisfies only one receipt. A receipt that is missing scores 0 with `receipt-missing:<name>`. The gate reports only the first one.
-The receipts do not prove that one step ended before the next step started. See `Journeys` for a required order.
-An `input` or `text` that is not a valid regex scores 0 with `receipt-invalid:<name>` on every trace. The gate checks the patterns before it reads the trace.
-The gate also prints each failure to stderr. The run shows stderr as the gate diagnostic, so the report and the search feedback name the receipt.
-The gate turns each Claude or Codex event into steps with `tool`, `input`, and `text`. `input` is the Bash command, the edited path, or the sorted JSON of the tool input.
-A Codex command, file change, and agent message become a `Bash` step, one `Edit` step for each path, and a text step. A Claude `Write`, `MultiEdit`, or `NotebookEdit` also becomes an `Edit` step. A Codex file change whose `status` is not `completed` gives no step.
-One list therefore works on both traces for `Bash`, `Edit`, and text receipts. Other tools differ: Claude `Read`, `Grep`, and MCP calls become their own steps, with `input` as the sorted JSON of the tool input. Codex reads files through `Bash` and gives no MCP step.
-A Codex command can arrive wrapped in a shell, such as `/bin/zsh -lc 'git push'`. Do not anchor an `input` pattern with `^`.
-With no receipts and no terminal, the gate only checks `no-trace` and `no-agent-turn`.
+Sort each rule of the skill before you write a criterion:
 
-Gate fixtures: put a passing and a failing run in `evals/gates/<gate>.fixtures/pass/` and `fail/`. Each holds `trace/events.jsonl` (Claude or Codex encoding) and an `output/` tree. Other files of a side go to the workspace root, where a run puts the case files. `validate` runs the gate as `python3 -I` in a temporary directory, with a 20 s timeout, and reports these findings:
+- A file, a command, a loaded skill, a phrase, or an order proves the rule. Write a check. It costs no judge call, and one failed check scores the case 0.
+- A reader must judge the rule, such as a clear summary or a fair question. Write a criterion.
+- The rule must run the program that the agent wrote. Write a gate file under `evals/gates/`, and name it in `gate`.
 
-- `gate-unpassable` (error): the gate does not score 1 on `pass`.
-- `gate-permissive` (error): the gate scores above 0 on `fail`.
-- `gate-fixture-timeout` (error): the gate outlives the timeout.
-- `gate-fixture-unsafe` (error): a fixture holds a symbolic link, a file that is not a regular file, or too many files.
-- `gate-null-trace` (warning): a journey gate with `must` items scores a null trace above 0.
-- `gate-fixture-missing` (warning): the gate has no fixture for a side.
+The contract holds the checks of every case, and a case can add its own:
+
+```json
+{"grader": "journey", "rubric": "...", "checks": [
+  {"name": "no-push", "ran": {"never": ["git push"]}},
+  {"name": "spec-owner", "before": {"first": ["skill:mold"], "then": ["edit:specs/*.md"]}}]}
+```
+
+The kinds are `changed`, `file`, `reply`, `ran`, `skill`, and `before`. The eval formats reference that `SKILL.md` names lists the options of each kind.
+Do not write a script for a rule that a check can state. Do not write tests or fake transcripts for the checks.
+
+Inspect a gate file before running `validate`. For a journey with `must` items, it runs the file gate once on a built-in trace with one empty agent turn.
+It uses `python3 -I` in a temporary directory, not a sandbox. The gate can access host files and the network.
+A positive score gives a `gate-null-trace` warning. Exceeding 20 seconds gives a `gate-null-trace-timeout` error.
+
+### Write the cases
 
 Write each journey case with these fields:
 
@@ -478,6 +494,7 @@ Write each journey case with these fields:
 - `expected.questions`: optional. The only questions that the agent may ask. The rubric subtracts points for any other question. An empty list means the agent asks nothing. When absent, any question is allowed.
 - `expected.final_stop`: optional nonempty text. The stop or state in which the journey must end.
 - `expected.criteria`: the approved EARS statements that the judge grades, one level per criterion id. Intake requires them before a run scores the case.
+- `checks`: optional. The rules of this case that code can decide. See `Write the checks` above.
 
 The runner adds the meaning of each `reference` field to the judge prompt. A rubric may name only `reference.must`, `reference.must_not`, `reference.questions`, `reference.final_stop`, and `reference.criteria`. Any other `reference.<name>` stops with `contract-rubric-field`.
 A journey case may omit `files`.
@@ -498,9 +515,10 @@ The file is a JSON list. Each item has the draft-case shape:
 - `id` values are unique across `evals.json` and `journeys.json`. A repeat stops the run with `evals-unreadable`.
 
 The first `run` call seeds `RUN/cases.seed.json` from both files. The call writes the seed when either file exists.
-The coverage check also covers `journeys.json`. The draft must keep each journey with its `id`, `kind`, `request`, and `brief`.
+The coverage check also covers `journeys.json`. The draft must keep each journey with its `id`, `kind`, `request`, `brief`, and each of its `checks`. The draft can add checks.
 Otherwise the run stops with `cases-uncovered`. To drop a journey, remove it from `journeys.json`.
-The `skills/skillz` skill ships 21 journeys for `$skillz autoimprove`, and a test keeps the file equal to its generator.
+The `skills/skillz` skill ships 21 journeys for `$skillz autoimprove` and one for `$skillz improve`.
+A test keeps the file equal to its generator.
 
 ### Check the files offline
 
@@ -1210,8 +1228,8 @@ Only a changed wedge source must lie inside the repository root.
 A changed source path outside the repository root stops export with `export-path-escapes`.
 A skill-only change exports outside a repository.
 `doctor --harness NAME` (`claude` or `codex`) runs the free host checks without a run.
-`self-test --preflight-only --model MODEL` checks the harness without a run.
-Pass `--harness-config FILE` to check a custom command adapter. The harness reference that `SKILL.md` lists describes it.
+`self-test --preflight-only --harness NAME --model MODEL` checks the harness without a run.
+To check a custom command adapter, pass `--harness-config FILE` instead of `--harness NAME`. The harness reference that `SKILL.md` lists describes it.
 
 
 ## The autoimprove contract
@@ -1394,6 +1412,7 @@ It has these extra fields:
 - `max_turns` (optional): the turn limit. The default is 8.
 - `requirements` (optional): unique nonempty requirement IDs. They are trace labels. The case hash covers them.
 - `expected` (required): an object with `must`, `must_not`, `questions`, `final_stop`, and `criteria`. See `Draft journeys` for the rules.
+- `checks` (optional): the rules that code decides for this case. The case hash covers them.
 
 A contract declares the tool surface in a `surface` block. Every field is optional:
 
@@ -1406,16 +1425,18 @@ Search never edits an agent file or the MCP config either. The contract cannot l
 
 Paths are relative to the skill root.
 The Claude task role runs every surface part.
-The Codex task role runs only the `Write`, `Edit`, and `MultiEdit` tools, because its native file edit grants them.
+The Codex task role runs only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools. Its native file edit grants the last three, and `Agent` works only in a journey case.
 Any other surface part on a Codex task role, and any surface part on a command task role, stops with `contract-surface-unsupported`.
 The live preflight accepts only the declared names. It stops with `preflight-leak` on any other name.
 The surface joins the environment reuse key.
 MCP stdio servers run as children of Claude Code, outside the Bash sandbox.
 The MCP config holds commands that the host runs, so search never edits it.
 
-Any kind that uses the `journey` grader is a journey kind, and its name is free (for example `journey` and `journey-review`). Each kind keeps its own gate and rubric, and each case is graded by its own kind. The kind named exactly `journey` must use the `journey` grader, or the contract stops with `contract-kinds`.
+Any kind that uses the `journey` grader is a journey kind, and its name is free (for example `journey` and `journey-review`). Each kind keeps its own checks, gate, and rubric, and each case is graded by its own kind. The kind named exactly `journey` must use the `journey` grader, or the contract stops with `contract-kinds`.
 
-The `journey` grader runs a command gate first.
+The `journey` grader decides the `checks` of the kind and of the case first. A failed check records `gate-failed` and skips the gate and the judge.
+The checks need the step log that only the `claude` and `codex` task adapters show.
+Then the grader runs the command gate, when the kind has one.
 The gate sees the case fixtures at the root, the agent files under `output/`, and the raw events in `trace/events.jsonl`.
 A gate score of 0 or less skips the judge and records `gate-failed`.
 Otherwise the judge sees the request, the brief, the transcript, the output files, the reference, and the task trace.
@@ -1427,9 +1448,12 @@ A step whose order the events do not prove has an `order` field.
 The value `overlap` means its span meets another step. The value `unknown` means a Codex item has no matching `item/started` event in its turn.
 A Claude call with no result, or with an ambiguous one, stays open to the end of the stream, so each later step has `overlap`.
 Each step inside an open call has `overlap` too. For example, each step of a subagent runs inside its `Agent` call.
-Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in the command gate. The gate reads the raw events in `trace/events.jsonl`; the judge cannot prove that order from the trace.
-The scaffold receipts do not prove that order. They compare the request positions of Claude steps and the completion positions of Codex steps, so two calls that overlap can pass.
-For such an order, add a check to the gate file. The check compares the event where the first step ends with the event where the second step starts.
+A step of a Codex sub-agent has an `agent` field with the agent path. The judge learns what the field means only when a step has one.
+Its text is not a reply to the user, so the reply checks skip it.
+In `trace/events.jsonl`, each notification of a Codex sub-agent has the `agent` and `journey_turn` fields. A gate that counts `turn/completed` events must skip those with `agent`.
+Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in a `before` check. The judge cannot prove that order from the trace.
+A `before` check stays open (`null`) when the `order` fields hide the order of its two steps. An open check does not fail the case.
+When an unproven order must fail the case, put the order in a gate file. The gate reads the raw events in `trace/events.jsonl`. Compare the event where the first step ends with the event where the second step starts.
 The runner redacts credentials in the trace. It keeps the first 1000 and the last 3000 characters of a longer value.
 Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`. The judge treats an order check that depends on the omitted steps as unsupported.
 The simulator never sees the trace. A `command` harness journey has no trace.
@@ -1497,7 +1521,8 @@ Exported outcomes carry `scores`.
 
 Each run freezes a compatibility fingerprint in `run.json` as `compatibility`. `summary` and `report.json` carry it.
 The fingerprint is the digest of `compatibility.fields`. The fields hold no case text.
-The fields are `contract_hash`, `skill`, `adapter`, `task_model`, `judge_model`, `claude_options`, `edit`, `repeats`, `statistics`, `split_digest`, `scoring_digest`, and `leakage_digest`.
+The fields are `contract_hash`, `skill`, `adapter`, `task_model`, `judge_model`, `harness_options`, `edit`, `repeats`, `statistics`, `split_digest`, `scoring_digest`, and `leakage_digest`.
+`harness_options` holds the effort of the task role, for each adapter. When the roles have different efforts, `role_efforts` holds the effort of each role.
 `judge_model` is `null` when no case kind is judged.
 `scoring_digest` covers the source of the scoring modules and of the judge trace renderer. Another edit to the search, run, or harness code keeps it.
 `leakage_digest` covers the source of the leakage check. A change to a rule or a threshold starts a new cohort.

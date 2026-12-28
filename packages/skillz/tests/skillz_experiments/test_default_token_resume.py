@@ -11,7 +11,8 @@ from fake_provider import search_approval
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, mapping
 from skillz_experiments._records import write
-from skillz_experiments.run import _session, run
+from claude_run import run
+from skillz_experiments.run import _session
 from skillz_experiments.run._phase_record import PhaseRecord
 from skillz_experiments.search import search as pareto_search
 from test_run_search import MODEL, Provider, Search

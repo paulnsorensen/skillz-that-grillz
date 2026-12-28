@@ -27,7 +27,8 @@ from skillz_experiments.evaluation import CheckMemo, CheckResult, evaluate
 from skillz_experiments.harness import _command
 from skillz_experiments.harness._codex import Codex
 from skillz_experiments.harness._command import Command
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._export import _frozen, calls_upper_bound  # pyright: ignore[reportPrivateUsage]
 from skillz_experiments.run._outcomes import holdout_scores
 from skillz_experiments.run._session import Session

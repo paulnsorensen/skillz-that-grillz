@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from skillz_experiments._protocol import USAGE_KEYS, VERSION
-from skillz_experiments.harness._codex import configuration
+from skillz_experiments.harness._codex_config import configuration
 from skillz_experiments.harness._isolation import prepare_git_root, private_task_tmpdir, task_tmpdir
 
 

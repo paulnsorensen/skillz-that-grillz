@@ -13,7 +13,8 @@ from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._cli import main
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.search import Edit
 from test_journey_kinds import journeys, task_and_journey, tasks
 from test_journey_progress import journey_expected

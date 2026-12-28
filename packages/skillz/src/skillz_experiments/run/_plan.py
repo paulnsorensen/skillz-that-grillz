@@ -91,9 +91,9 @@ class Plan:
 def command_seconds(contract: Contract, cases: Sequence[Case | IntakeCase], options: ClaudeOptions) -> int:
     """Return the sandbox time of one evaluation: one limit per sandbox run, taken at the costliest scored kind.
 
-    A command or hybrid grader runs one sandbox. A `capture` argv runs one more. The result is 0 when no scored case runs one.
+    A grader with an argv runs one sandbox. A `capture` argv runs one more. The result is 0 when no scored case runs one.
     """
-    runs = max((int(grader.type in ("command", "hybrid", "journey")) + int(bool(grader.capture))
+    runs = max((int(bool(grader.argv)) + int(bool(grader.capture))
                 for grader in (contract.grader(case.kind) for case in cases)), default=0)
     return runs * options.sandbox_seconds
 

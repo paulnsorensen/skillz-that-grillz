@@ -11,7 +11,8 @@ from default_token_support import count_field as _count, read_record as _record,
 from fake_provider import search_approval
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, mapping
-from skillz_experiments.run import _session, run
+from claude_run import run
+from skillz_experiments.run import _session
 from skillz_experiments.run._phase_record import PhaseRecord
 from test_run_search import MODEL, Provider, Search
 from test_search_objective import Approver, Drafter, Maker

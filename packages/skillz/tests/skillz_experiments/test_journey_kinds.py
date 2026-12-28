@@ -58,7 +58,7 @@ def walk(tmp_path: Path, target: Path, items: list[dict[str, object]], capsys: p
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(items))
-    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose",
+    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose",
                "--repeats", "1", *flags]
     _ = main(command)
     first = capsys.readouterr()
@@ -178,7 +178,7 @@ def test_task_families_do_not_fill_the_holdout_of_a_journey_run(tmp_path: Path, 
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(items))
-    _ = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose",
+    _ = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose",
               "--kind", "journey"])
     error = cast(dict[str, object], json.loads(capsys.readouterr().err))
     assert "scored families" in str(error["error"]) and error["code"] == "cases-too-few" and "has 2" in str(error["error"])
@@ -227,12 +227,14 @@ def test_missing_contract_explains_the_task_default(tmp_path: Path, capsys: pyte
     _ = (target / "SKILL.md").write_text("---\nname: example\n---\nPlan the work.\n")
     draft = tmp_path / "cases.draft.json"
     _ = draft.write_text(json.dumps(journeys(kind, "j", 1, 1)))
-    assert main(["test", "--target", str(target), "--draft", str(draft), "--kind", kind, "--case", "j0-0"]) == 1
-    error = cast(dict[str, str], json.loads(capsys.readouterr().err))
-    assert error["code"] == "contract-kinds"
-    assert f"--kind {kind}" in error["error"] and "no evals/autoimprove.json" in error["error"]
-    assert "scores only task" in error["error"]
-    assert ("scaffold --target" in error["error"]) == (kind == "journey")
+    assert main(["validate", "--target", str(target), "--draft", str(draft), "--kind", kind]) == 1
+    report = cast(dict[str, list[dict[str, str]]], json.loads(capsys.readouterr().out))
+    finding, = [row for row in report["findings"] if row["code"] == "contract-kinds"]
+    message = finding["message"]
+    assert finding["severity"] == "error"
+    assert f"--kind {kind}" in message and "no evals/autoimprove.json" in message
+    assert "scores only task" in message
+    assert ("scaffold --target" in message) == (kind == "journey")
     assert not (target / "evals").exists()
 
 

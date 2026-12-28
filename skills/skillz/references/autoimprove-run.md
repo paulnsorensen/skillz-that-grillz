@@ -13,7 +13,7 @@ Set `HARNESS` once to the flags of the selected harness. Pass `"${HARNESS[@]}"` 
 - A role file: `HARNESS=(--harness-config /absolute/path/to/harness.json)`.
 - Your own command: `HARNESS=(--harness command --command /absolute/path/to/wrapper)`.
 
-Only the `claude` adapter takes `--effort`, `--sandbox-read`, and `--sandbox-seconds`. Add them to `HARNESS`.
+The `claude` and `codex` adapters take `--effort`. Only the `claude` adapter takes `--sandbox-read` and `--sandbox-seconds`. Add them to `HARNESS`.
 A role file sets them per role instead. The adapter capability table in the harness reference lists what each adapter runs.
 
 ```bash
@@ -37,27 +37,24 @@ Obtain any required review or case approval before using the call-count-only sho
    If no fresh agent is available within the approved budget, ask for an independent draft or permission to use a fresh session. Do not run a trial.
 2. Ask for realistic requests and observable results. Include a pair in which one constraint changes the correct decision.
    Name a plausible wrong result and a check that rejects it without rejecting other valid results.
-3. Check the draft against the facts in the stop. Start from `seed_file` when present. Keep seed and regression cases.
+3. The parent checks the fresh agent's draft and owns it. The skill writer never changes these cases.
+   A direct edit of the skill in this workflow also follows `SKILL.md` § Evals first.
+   Check the draft against the facts in the stop. Start from `seed_file` when present. Keep seed and regression cases.
    Put variants in one family. Use independent families to check the same rule in each split. Keep reserved cases and evidence away from the optimizer.
 4. For a result that code can check, test the delivered files or command in the task sandbox. Give each judged case its criteria.
-   Use trusted passing and failing examples to check graders offline. Inspect any command before running it.
-   A plain `validate` checks proofs for the cases in a default run, including journeys.
+   Inspect any command before running it. Only a live run tests the skill's instructions.
+   Move fixed work into `scripts/` (see the fromargs guidance in `SKILL.md`) and test that code offline.
 
-Optional: use `/skillz test` on a draft case before the offline plan. Fix known missing instructions first, with permission.
+The offline plan below also reports draft errors and setup warnings. Fix known missing instructions first, with permission.
 
 For improvement, currently use the reviewed plan below. It works with tasks, journeys or both.
 For baseline only, use the ordinary full measurement unless the user chooses development only.
 For an ordinary baseline, rerun the preparation command with the draft in place, then check the cost.
 
 Run the reviewed plan only after you review and trust the local graders. Match the run's kinds, edit mode, seed and sizing options.
-Each command grader must accept a good example and reject a close failure for each evaluated case.
 For each case with no command grader or with a judge, ask a human to review it.
-Have them check the request, expected answer, criteria, and known good and bad examples.
+Have them check the request, expected answer and criteria. A passing command does not verify a judge.
 Ask that person to add a nonblank `"human_review": "Reviewer sign-off"` string to the case in the draft. Do not add it for them.
-A passing command does not verify a judge. Offer human sign-off alone or human sign-off plus live judge scoring of the known good and bad examples.
-`/skillz test` does not support a single-case live judge check.
-If the user delegates the choice and you can do the live check, count it against the approved run budget.
-Ask first if that approval does not cover it.
 Do not weaken a criterion or drop a difficult case to get a review hash.
 
 ```bash
@@ -71,9 +68,9 @@ For journeys, check `preview.nomination` before proposing `--nominate-on` (see E
 If search does not fit, show the development estimate on its own. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Resolve the review issues and repeat the offline plan.
 Set `REVIEW` to that hash after review. Keep it through baseline approval. This is not the case hash.
-The review binds the human sign-offs, resolved executable and any directly invoked absolute Python script.
+The review binds the cases, split, contract, human sign-offs, resolved executable and any directly invoked absolute Python script.
 A sign-off and a review hash are not live scores or permission to spend. Change or remove a sign-off and you must review the plan again.
-Relative paths in the command, Python script, or executable lookup must stay within the proof directory.
+Relative paths in the command, Python script or executable lookup must stay within the grading workspace.
 The review does not bind imports, modules run with `-m`, or other files the grader opens.
 
 ```bash
@@ -114,7 +111,7 @@ The ordinary baseline scores the seed twice on each scored train, validation, an
 The default run prints the baseline summary, writes `$OUT/report.json`, and exits 0.
 It runs no search, reflection, holdout gate, or replay. Do not run `export` for a baseline-only run.
 Rerunning the default command on a finished baseline prints the saved summary without model calls.
-Optional: use `/skillz test` with `$OUT/development.json` to inspect saved development results. It does not measure the draft edit.
+`$OUT/development.json` holds both scores of each training and validation case. It never holds a holdout case.
 
 Report the family means for the measured splits, the two scores for each case, and the reasons for unmet criteria.
 Show saturated families, `criteria_flags`, `zero_cases`, and calls, seconds, and tokens by role.
@@ -134,7 +131,7 @@ A pass and a failure count as one successful trial but no case passing twice.
 For a journey, check the required handoffs and end state on the same attempt. Do not combine successes from different attempts.
 These counts describe training and validation only. They do not confirm an improvement.
 
-- `check-evidence`: resolve missing or inconsistent grades or receipts. On `development-unresolved`, check provider charges. Never automatically retry an unanswered attempt.
+- `check-evidence`: resolve missing or inconsistent grades or receipts, and each check with the verdict `null`. On `development-unresolved`, check provider charges. Never automatically retry an unanswered attempt.
 - `repair-or-search-quality`: classify the failed cases before deciding what to do. This status is not approval to search.
 - `development-complete`: report the result. This is not a release verdict.
 - `check-task-usage`: missing or zero usage cannot establish savings.
@@ -142,6 +139,34 @@ These counts describe training and validation only. They do not confirm an impro
 
 Search reuses one saved training result per case and both validation results. If the seed wins, no reviewed holdout runs.
 Otherwise both versions run on the reserved cases before replay. Never reuse exposed results as independent confirmation.
+
+### Check a structured handoff
+
+A simulated user can give a decision as one complete turn, for example:
+
+```json
+{"decision_id":"review-1","receiver_skill":"cook","selected_ids":["a"],"excluded_ids":["b"]}
+```
+
+The object must have exactly these four keys. Use each decision ID once in a journey.
+An ID has 1 to 64 ASCII letters, digits, or `.`, `_`, `:`, `-`, and starts with a letter or digit. Do not use a credential-like word such as `key` or `token` in an ID.
+Each list holds at most 64 unique IDs. No ID can be in both lists.
+
+The runner checks a completed Claude `Skill` call. Its skill must match, and its `args` must encode that decision.
+A wrong recipient, changed scope, early call or duplicate delivery fails. Missing or incomplete evidence is unknown.
+The runner ignores a turn in any other form. Then it checks no handoff, and `conformance` can still be `pass`.
+To confirm that it checked the handoff, list the results. An attempt without a row had no check:
+
+```bash
+jq -c '.outcomes[] | select(.split != "holdout" and .decision_counts) | [.case_id, .repeat // 0, .decision_counts]' "$OUT/run.json"
+```
+
+Never treat an assistant's claim as proof of delivery. The judge still checks what the assistant told the user.
+
+Read `journey_scores` in `$OUT/development.json` for each attempt.
+`required_progress` is the average of (level − 1) / 3 for the required criteria.
+`conformance` is `pass` only with a passing command, every required level at 4, no `null` check and no failed or unresolved decision.
+A strict score can be positive without conformance. Neither measure is a release verdict.
 
 ## Check named cases
 
@@ -165,8 +190,7 @@ It cannot be used for search, the holdout gate, promotion, or a reviewed baselin
 ## 4. Decide on search
 
 Conformance protects settled behavior. It never starts a search.
-Use the suite as a regression gate only after contract approval, offline example checks, and one reviewed baseline.
-Check both a passing and a failing example offline for each case.
+Use the suite as a regression gate only after contract approval and one reviewed live baseline.
 Protect a case that passes both baseline trials. Report a failing case as a known gap, not a blocker.
 Keep the 19 easy-cheese suites regression-only unless the user explicitly requests improvement.
 Even then, keep them regression-only unless the preview shows that at least six candidates fit.
@@ -174,7 +198,7 @@ Even then, keep them regression-only unless the preview shows that at least six 
 Classify each failing case before recommending search. This is operator guidance, not a runner check.
 
 - **Settled but missing rule:** Fix the known instruction with permission. Do not search for it.
-- **Broken or ambiguous case:** Fix the setup, expected result, or check. Verify the revised examples offline before measuring again.
+- **Broken or ambiguous case:** Fix the setup, expected result, or check. Validate the revised cases before measuring again.
 - **Unresolved fix:** The case is sound and the desired behavior is clear, but the fix is not known. Only this label makes a failing case eligible for search.
 
 **Measurement example:** The user asks whether Cheese sends only the agreed sales-file scope to Cook.
@@ -185,8 +209,8 @@ Report the protected case and the known gap, then stop without `--search`, a pat
 Preview search and check that at least six candidates fit. Start only after separate search budget approval.
 Freeze any selected candidate for one independent release decision. Do not use evidence that informed the edit as confirmation.
 
-Before recommending search, review a complete example and a close failure for each required decision.
-A passing local proof checks the grader, not the agent.
+Before recommending search, review the actual development results for each required decision.
+If a rule is known but missing from the skill, fix the instruction first. Do not pay for search to rediscover it.
 Keep the same run directory and configuration. When the user requests improvement and search is appropriate, get the `--search` estimate without `--live` or budget approval.
 New ordinary searches with no explicit token settings report a default token-phase plan or a reason to skip before search.
 The plan needs complete uncached seed task-token counts, a plausible saving within the edit boundary, and room in the search budget.
@@ -281,7 +305,8 @@ This is a skillz comparison of paired case means, not a separate margin on every
 For an experiment, name a single required criterion with `--search --nominate-on ID`.
 Use the same ID for the same behavior across different scenarios, not for unrelated checks.
 Pass the option from the draft check through search approval. Use full validation and `quality` or `journey-progress`.
-For offline recalculation with `/skillz test`, ask for permission to retain private judge inputs before adding `--record-evidence` to baseline measurement.
+To keep the private judge inputs of the baseline for your own review, add `--record-evidence` to that call. Ask for permission first.
+The option leaves out some inputs. The experiments reference lists them.
 
 In `plan --multi-pass`, `preview.nomination.required_families` counts distinct training and validation families per required ID.
 It excludes holdouts. A zero means the ID is not required on that side.

@@ -67,7 +67,7 @@ FAMILIES = {"ask-harness", "revise-cases", "failed-run", "unsafe-out", "stale-ha
 @pytest.mark.ac("gh-649:AC-1")
 def test_the_kit_writes_twenty_one_journeys_in_seven_families_with_a_six_case_holdout(tmp_path: Path) -> None:
     rules = contract(tmp_path)
-    assert (tmp_path / "evals/gates/journey.fixtures/pass/trace/events.jsonl").is_file()
+    assert [path.name for path in (tmp_path / "evals/gates").iterdir()] == ["journey.py"]
     assert sorted(rules.kinds) == ["journey"] and rules.editable == ("SKILL.md", "references/experiments.md")
     cases = split_cases(load_draft(tmp_path / "cases.draft.json"), SEED, None, ["journey"])
     assert len(cases) == 21 and {case.family for case in cases} == FAMILIES
@@ -146,7 +146,7 @@ def test_a_task_only_plan_keeps_the_fixed_search_factor_above_the_candidate_floo
 
 
 @pytest.mark.ac("kit-harder-journeys:AC-13")
-def test_stage_copies_the_skill_with_the_kit_contract_the_one_gate_and_the_shipped_journeys(tmp_path: Path) -> None:
+def test_stage_copies_the_skill_with_the_kit_contract_the_one_gate_and_the_autoimprove_journeys(tmp_path: Path) -> None:
     env = {**os.environ, "TMPDIR": str(tmp_path)}
     done = subprocess.run([sys.executable, str(KIT / "journeys.py"), "stage", "--approve-contract"], env=env, capture_output=True,
                           text=True, timeout=30, check=True)
@@ -154,11 +154,12 @@ def test_stage_copies_the_skill_with_the_kit_contract_the_one_gate_and_the_shipp
     assert target.is_relative_to(tmp_path)
     assert not (target / "wedge.toml").exists()
     shipped = KIT.parents[3] / "skills" / "skillz" / "evals"
-    for name in ("journeys.json", "gates/journey.py"):
-        assert (target / "evals" / name).read_bytes() == (shipped / name).read_bytes(), name
+    assert (target / "evals/gates/journey.py").read_bytes() == (shipped / "gates/journey.py").read_bytes()
+    staged, journeys = (cast(list[dict[str, object]], json.loads((evals / "journeys.json").read_text()))
+                        for evals in (target / "evals", shipped))
+    assert staged == [case for case in journeys if case["kind"] == "journey"]
     assert sorted(path.relative_to(target / "evals").as_posix() for path in (target / "evals").rglob("*")
-                  if path.is_file() and "journey.fixtures" not in path.parts) == ["autoimprove.json", "gates/journey.py", "journeys.json"]
-    assert (target / "evals/gates/journey.fixtures/pass/trace/events.jsonl").is_file()
+                  if path.is_file()) == ["autoimprove.json", "gates/journey.py", "journeys.json"]
     rules = load_contract(target)
     assert sorted(rules.kinds) == ["journey"] and rules.editable == ("SKILL.md", "references/experiments.md")
     seeded = seed_cases(target)
@@ -497,7 +498,7 @@ def test_the_gate_accepts_budget_approval_after_an_earlier_runner_stop(
         make_target: Callable[..., Path], write_draft: Callable[..., list[str]]) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
-    args = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    args = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]
     assert main(args) == 1
     first = capsys.readouterr()
     assert json.loads(first.err)["code"] == "cases-unapproved"

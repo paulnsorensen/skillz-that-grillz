@@ -16,8 +16,8 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import CodedError
 from skillz_experiments._contract import load_contract, parse
 from skillz_experiments._records import read
-from skillz_experiments._scaffold import scaffold
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -198,37 +198,6 @@ def test_the_mode_fixtures_hold_no_argv_and_one_longest() -> None:
     found = [path for path in (FIXTURES / "mode").rglob("*.py")
              if path.is_file() and re.search(r"^def longest\b", path.read_text(encoding="utf-8"), re.M)]
     assert found == [FIXTURES / "mode/evals/gates/mode/_markdown.py"]
-
-
-def _skill(root: Path) -> Path:
-    skill = root / "toy"
-    skill.mkdir()
-    _ = (skill / "SKILL.md").write_text("---\nname: toy-skill\ndescription: A toy.\n---\n# Toy\n", encoding="utf-8")
-    return skill
-
-
-@pytest.mark.ac("gh-367:AC-8")
-def test_scaffold_writes_the_gate_file_and_a_contract_that_names_it(tmp_path: Path) -> None:
-    skill = _skill(tmp_path)
-    _ = scaffold(skill)
-    source = (ROOT / "packages/skillz/src/skillz_experiments/_journey_gate.py").read_bytes()
-    assert (skill / "evals/gates/journey.py").read_bytes() == source
-    kind = cast(dict[str, dict[str, dict[str, object]]], json.loads((skill / "evals/autoimprove.json").read_text(encoding="utf-8")))["kinds"]["journey"]
-    assert kind["gate"] == "evals/gates/journey.py" and "argv" not in kind
-
-
-@pytest.mark.ac("gh-367:AC-8")
-@pytest.mark.parametrize("existing", ["evals/autoimprove.json", "evals/gates/journey.py"])
-def test_scaffold_stops_and_writes_nothing_when_the_contract_or_the_gate_exists(tmp_path: Path, existing: str) -> None:
-    skill = _skill(tmp_path)
-    (skill / existing).parent.mkdir(parents=True)
-    _ = (skill / existing).write_text("mine\n", encoding="utf-8")
-    before = sorted(path.relative_to(skill).as_posix() for path in skill.rglob("*"))
-    with pytest.raises(CodedError) as caught:
-        _ = scaffold(skill)
-    assert caught.value.code == "contract-exists"
-    assert sorted(path.relative_to(skill).as_posix() for path in skill.rglob("*")) == before
-    assert (skill / existing).read_text(encoding="utf-8") == "mine\n"
 
 
 def test_the_kit_stage_moves_the_gate_into_the_target(tmp_path: Path) -> None:

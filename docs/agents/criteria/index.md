@@ -34,6 +34,8 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [autoimprove-observability](./autoimprove-observability.md) — autoimprove-observability: trace a run, and let the judge see the task's evidence
 - [autoimprove-seed-signals](./autoimprove-seed-signals.md) — autoimprove-seed-signals: a command gate keeps its output tails and records a gate fault
 - [autoimprove-useful-answer](./autoimprove-useful-answer.md) — autoimprove-useful-answer: a stopped baseline answers a diagnosis, and a missing fixture stops before a call
+- [codex-agents](./codex-agents.md) — codex-agents: a Codex journey runs sub-agents when the contract declares `Agent`
+- [codex-effort](./codex-effort.md) — codex-effort: a Codex role takes a reasoning effort
 - [creation-harness-neutral](./creation-harness-neutral.md) — creation-harness-neutral: skill creation names no host as the unstated default
 - [fromargs-benefit-smoke](./fromargs-benefit-smoke.md) — fromargs-benefit-smoke: autoimprove writes its own eval and ships a fromargs CLI
 - [fromargs-cli-library](./fromargs-cli-library.md) — fromargs-cli-library: fromargs public contract
@@ -194,6 +196,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-819](./gh-819.md) — gh-819: compare a draft with the original development trials
 - [gh-820](./gh-820.md) — gh-820: Keep invocation arguments out of the Portability warning
 - [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
+- [journey-checks](./journey-checks.md) — journey-checks: a journey declares rules that code decides before the judge
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
 - [proposer-cli-early](./proposer-cli-early.md) — proposer-cli-early: the reflection prompt offers @new-cli early and keeps room for its two edits

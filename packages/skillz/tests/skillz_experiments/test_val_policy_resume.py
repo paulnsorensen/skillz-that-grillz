@@ -9,7 +9,7 @@ import pytest
 
 from skillz_experiments._cases import CodedError
 from skillz_experiments._records import read
-from skillz_experiments.run import run
+from claude_run import run
 from test_run_search import MODEL, _allowance, _start, run_search  # pyright: ignore[reportPrivateUsage]
 from test_val_policy_finalists import _subset_done  # pyright: ignore[reportPrivateUsage]
 

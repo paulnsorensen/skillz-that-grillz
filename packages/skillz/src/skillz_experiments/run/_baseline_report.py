@@ -92,7 +92,7 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         report["passes"] = record["passes"]
         trials = cast(dict[str, list[str]], mapping(record["passes"])["trials"])
         report["development_reliability"] = development_reliability(trials)
-    # Project the same two observations. A development check must never open the mixed-split report.
+    # Project the same two observations into an index that never names a holdout case.
     development: dict[str, dict[str, object]] = {}
     for case in cases:
         if case.split not in ("train", "validation"):

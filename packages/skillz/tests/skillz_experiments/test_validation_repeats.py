@@ -17,7 +17,8 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._records import read, write
 from skillz_experiments.gate import DEFAULT_STATISTICS, Statistics
-from skillz_experiments.run import Stop, _leaderboard, _outcomes, _plan, _search_phase, _session, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, _leaderboard, _outcomes, _plan, _search_phase, _session, export
 from skillz_experiments.run._export import criteria_flags
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._open import engine_hash, validation_policy

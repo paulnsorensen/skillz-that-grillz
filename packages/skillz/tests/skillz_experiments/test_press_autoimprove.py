@@ -37,7 +37,8 @@ from skillz_experiments._records import read, write
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS, Budget
 from skillz_experiments.search import Edit, search
 from skillz_experiments.search._engine import Cheaper, Evaluate, Propose
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider, approved_search, search_approval
 
 pytestmark = pytest.mark.usefixtures("host_login")
@@ -997,7 +998,7 @@ def test_no_token_variable_reaches_the_child_environment(
         workspace = tmp_path / "workspace"
         for directory in ("home", "tmp", ".agents/skills"):
             (workspace / directory).mkdir(parents=True, exist_ok=True)
-        _code, _stderr, events = session._run(workspace, "hello", None, [])
+        _code, _stderr, events = session._run(workspace, "hello", [])
         child = cast(dict[str, str], events[0])
         assert "sk-secret-value" not in json.dumps(child)
         assert not any(key.upper().replace(" ", "") == name.upper().replace(" ", "") for key in child)

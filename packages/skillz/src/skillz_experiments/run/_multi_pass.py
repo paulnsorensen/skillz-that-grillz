@@ -1,33 +1,31 @@
 """Keep review, development, optional search and independent confirmation separate."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from skillz_experiments._cases import Case, CodedError, case_criteria, digest, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import DRAFT_NAME, IntakeCase, load_draft
-from skillz_experiments._records import conformance
+from skillz_experiments._records import conformance, open_check
+from skillz_experiments._seed import review_hash
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.run._record_fields import judged_levels
 from skillz_experiments.run._stop import Stop
 
-# The app supplies the proof reader. The runner never invokes an author command to verify a review.
-Review = tuple[str, Callable[[Path, Contract, Sequence[IntakeCase]], tuple[str, str | None]]]
 
-
-def reviewed_inputs(review: Review | None, target: Path, contract: Contract,
-                    cases: Sequence[IntakeCase]) -> dict[str, object]:
+def reviewed_inputs(review: str | None, contract: Contract, cases: Sequence[IntakeCase]) -> dict[str, object]:
     if review is None:
         return {}
-    expected, fingerprint = review
-    actual, graders = fingerprint(target, contract, cases)
-    if actual != expected:
-        raise CodedError("review-changed", "the cases, split, contract, graders, examples or human sign-offs differ from the reviewed plan; "
-                         + "repeat plan --multi-pass and review the controls again")
+    actual, graders = review_hash(contract, cases)
+    if actual != review:
+        raise CodedError("review-changed", "the cases, split, contract, graders or human sign-offs differ from the reviewed plan; "
+                         + "repeat plan --multi-pass and review the new plan")
     signoffs = {case.identifier: case.human_review for case in cases
                 if case.scored and _requires_signoff(contract, case.kind)}
-    return {"reviewed_plan": expected, **({"reviewed_graders": graders} if graders is not None else {}),
+    if None in signoffs.values():
+        raise CodedError("review-changed", "missing human sign-off; repeat plan --multi-pass")
+    return {"reviewed_plan": review, **({"reviewed_graders": graders} if graders is not None else {}),
             **({"reviewed_signoffs": digest(signoffs)} if signoffs else {})}
 
 
@@ -50,9 +48,9 @@ def check_signoffs(record: Mapping[str, object], out: Path, contract: Contract, 
         raise CodedError("review-changed", "required human sign-offs differ from the reviewed plan; repeat plan --multi-pass")
 
 
-def objective_for(record: Mapping[str, object], review: Review | None, given: str | None, search: bool) -> str | None:
+def objective_for(record: Mapping[str, object], review: str | None, given: str | None, search: bool) -> str | None:
     """Never silently pool the quality and token budgets of a reviewed run."""
-    if record and review is not None and record.get("reviewed_plan") != review[0]:
+    if record and review is not None and record.get("reviewed_plan") != review:
         raise CodedError("run-config-differs", "--reviewed-plan differs from this run")
     if review is None and "reviewed_plan" not in record:
         return given
@@ -93,7 +91,8 @@ def development_pass(contract: Contract, cases: Sequence[Case], measured: Mappin
     tokens: dict[str, list[int | None]] = {}
     for case in cases:
         pair = measured[case.identifier]
-        trials[case.identifier] = [_grade(case, item, contract) for item in pair]
+        grades = [_grade(case, item, contract) for item in pair]
+        trials[case.identifier] = ["unknown" if grade == "pass" and open_check(item) else grade for grade, item in zip(grades, pair)]
         tokens[case.identifier] = [task_tokens(item) for item in pair]
     unknown = sorted(name for name, pair in trials.items() if "unknown" in pair)
     failed = sorted(name for name, pair in trials.items() if "fail" in pair)

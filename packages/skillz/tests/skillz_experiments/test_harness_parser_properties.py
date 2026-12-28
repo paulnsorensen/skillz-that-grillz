@@ -216,7 +216,8 @@ def test_parse_role_accepts_a_valid_command_role(root: Path) -> None:
     check()
 
 
-FOREIGN_FIELDS = [("codex", field) for field in ("command", "identity", *sorted(OPTION_FIELDS))] + [
+SANDBOX_FIELDS = sorted(OPTION_FIELDS - {"effort"})
+FOREIGN_FIELDS = [("codex", field) for field in ("command", "identity", *SANDBOX_FIELDS)] + [
     ("command", field) for field in sorted(OPTION_FIELDS)]
 
 
@@ -227,8 +228,9 @@ def test_parse_role_refuses_a_field_that_the_adapter_does_not_take(case: tuple[s
     if adapter == "command":
         value.update(command=[PYTHON], identity="tool")
 
-    message = ("^effort, sandbox_read, and sandbox_seconds apply only to a claude role$" if field in OPTION_FIELDS
-               else "^Codex role accepts only adapter and model$")
+    message = ("^effort applies only to a claude or codex role$" if field == "effort"
+               else "^sandbox_read and sandbox_seconds apply only to a claude role$" if field in SANDBOX_FIELDS
+               else "^Codex role accepts only adapter, model, and effort$")
     with pytest.raises(ValueError, match=message):
         _ = parse_role(value | {field: given_value}, "m", Path("/nonexistent-root"))
 
@@ -236,9 +238,9 @@ def test_parse_role_refuses_a_field_that_the_adapter_does_not_take(case: tuple[s
 def test_parse_role_accepts_a_valid_codex_role(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", str(root))
 
-    @given(st.booleans(), MODELS, st.none() | MODELS)
-    def check(named: bool, default: str, model: str | None) -> None:
-        value: dict[str, object] = {"adapter": "codex"} if named else {}
+    @given(MODELS, st.none() | MODELS)
+    def check(default: str, model: str | None) -> None:
+        value: dict[str, object] = {"adapter": "codex"}
         if model is not None:
             value["model"] = model
 

@@ -14,7 +14,8 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._records import read
 from skillz_experiments.harness import EnvironmentDiffers
-from skillz_experiments.run import Stop, _session, run
+from claude_run import run
+from skillz_experiments.run import Stop, _session
 from skillz_experiments.run._plan import (
     HOLDOUT_RETRIES_PER_ARM, MINIMUM_SEARCH_MARGIN, PREFLIGHT_CALLS, VALIDATION_REPEATS,
 )

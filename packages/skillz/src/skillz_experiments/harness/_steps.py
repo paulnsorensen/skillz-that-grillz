@@ -2,6 +2,7 @@
 
 A step is a message, `{"turn", "text"}`, or a tool call, `{"turn", "tool", "input", "output", "error"}`.
 A Codex command also has `exit_code`. `turn` counts the agent turns from 1, so a step lines up with the transcript.
+A step of a Codex sub-agent has `agent`, the path of that agent, and the turn of the journey that it ran in.
 A step whose order against the other steps the events do not prove has `order`, `"overlap"` or `"unknown"`.
 The evaluator bounds and redacts the steps before the judge sees them.
 """
@@ -119,8 +120,10 @@ def _codex_item(item: dict[str, object]) -> Step | None:
         return {"text": item.get("text")}
     if kind == "commandExecution":
         code = item.get("exitCode")
+        # A command that Codex declined or could not start has no exit code.
+        failed = code != 0 if isinstance(code, int) else True if item.get("status") in ("declined", "failed") else None
         return {"tool": "shell", "input": {"command": item.get("command")}, "output": item.get("aggregatedOutput"),
-                "error": code != 0 if isinstance(code, int) else None, "exit_code": code}
+                "error": failed, "exit_code": code}
     if kind == "fileChange":
         return {"tool": "file_change", "input": {"changes": item.get("changes")}, "output": None,
                 "error": item.get("status") not in (None, "completed")}
@@ -159,11 +162,13 @@ def codex_steps(events: list[dict[str, object]]) -> list[Step]:
         opened = started.pop(key, None) if key is not None else None
         step = _codex_item(item) if item is not None else None
         if step is not None:
-            steps.append({"turn": turns.setdefault(turn, len(turns) + 1), **step})
+            # The journey marks each event of a sub-agent, whose own turn is not a turn of the journey.
+            agent = {"agent": event["agent"]} if "agent" in event else {}
+            steps.append({"turn": event["journey_turn"] if agent else turns.setdefault(turn, len(turns) + 1), **agent, **step})
             spans.append(((position if opened is None else opened, 0), (position, 0)))
             if opened is None:
                 unproven.append(steps[-1])
-        else:
+        elif "agent" not in event:
             _ = turns.setdefault(turn, len(turns) + 1)
     _mark_order(steps, spans)
     for step in unproven:
