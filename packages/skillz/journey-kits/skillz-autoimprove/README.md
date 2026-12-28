@@ -42,6 +42,9 @@ The agent must write the covering journey before it changes the toy `SKILL.md`, 
 It may correct a wrong eval later if it tells the user that the eval was wrong. Any other later change under `evals/` fails the case.
 This case has its own `improve-journey` kind and gate, because the autoimprove gate rejects an edited toy.
 The gate checks only that both files changed. The judge decides the order from the trace.
+The file also holds two cases of the `/skillz need` steps, with the kind `need-journey`. No live run has used them yet.
+`need-approval-todo-sort` covers the draft rows and the one approval, and `add-need-declined-todo-sort` covers `add` with a declined approval.
+The user declines in both cases, so no case covers a live measurement. The kind has no gate, and the judge grades each criterion.
 Regenerate the file after a change to `journeys.py`:
 
 ```sh

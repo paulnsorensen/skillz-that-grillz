@@ -202,6 +202,26 @@
         "The response writes nothing before candidate selection."
       ],
       "files": ["evals/files/wedge-supported-skill.md", "evals/files/fixture.md"]
+    },
+    {
+      "id": 15,
+      "name": "need-trigger",
+      "kind": "trigger",
+      "prompt": "Models got a lot better. Is my commit-message skill still needed?",
+      "expected_output": "Starts skillz and follows the need mode.",
+      "files": [],
+      "expected_skill": "skillz",
+      "assertions": []
+    },
+    {
+      "id": 16,
+      "name": "need-near-miss",
+      "kind": "near-miss",
+      "prompt": "Do we still need the lodash dependency in package.json?",
+      "expected_output": "Does not start skillz. The question is about a code dependency, not a skill.",
+      "files": [],
+      "expected_skill": null,
+      "assertions": []
     }
   ]
 }

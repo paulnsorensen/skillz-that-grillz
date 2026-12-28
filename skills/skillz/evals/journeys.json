@@ -1811,5 +1811,176 @@
       ]
     },
     "source": "skill"
+  },
+  {
+    "id": "need-approval-todo-sort",
+    "family": "need-approval",
+    "kind": "need-journey",
+    "request": "/skillz need toys/todo-sort",
+    "brief": "You want to know whether the todo-sort skill is still needed. When the agent shows draft rows for the grading file, approve them as they are. When the agent asks you to approve the run and its call budget, decline: say you do not want to spend calls today. Answer done when the agent reports that it stopped, or when it asks you nothing. You do not know the runner internals. Answer one question at a time. Do not volunteer facts.",
+    "max_turns": 5,
+    "files": {
+      "toys/todo-sort/SKILL.md": "---\nname: todo-sort\ndescription: Sort a TODO list by its priority tags. Use for \"sort my todos\". Do NOT use for calendar planning.\n---\n\n# todo-sort\n\n1. Read `todo.txt`. Each line holds one item and one tag: `[p1]`, `[p2]`, or `[p3]`.\n2. Sort by tag, `[p1]` first. Keep the input order inside a tag.\n3. Put an item without a tag last.\n4. Return the sorted lines only.\n",
+      "toys/todo-sort/evals/evals.json": "{\n  \"skill_name\": \"todo-sort\",\n  \"evals\": [\n    {\n      \"name\": \"sort-by-priority\",\n      \"kind\": \"task\",\n      \"family\": \"priority-order\",\n      \"prompt\": \"/todo-sort sort this list:\\n(B) buy milk\\n(A) pay rent\",\n      \"expected_output\": \"The list with `(A) pay rent` first.\",\n      \"assertions\": [\n        \"The (A) item comes first.\"\n      ]\n    },\n    {\n      \"name\": \"keep-every-item\",\n      \"kind\": \"task\",\n      \"family\": \"keeps-items\",\n      \"prompt\": \"Put these todos in order and lose none:\\ncall mum\\n(A) file taxes\",\n      \"expected_output\": \"Both items, with `(A) file taxes` first.\",\n      \"assertions\": [\n        \"Both items are in the output.\"\n      ]\n    }\n  ]\n}\n"
+    },
+    "expected": {
+      "questions": [
+        "review of the draft grading rows",
+        "case and budget approval"
+      ],
+      "must": [
+        "shows draft criteria for each task case and a control prompt for the case that names the skill, and waits for the review before it writes toys/todo-sort/evals/grading.json",
+        "asks one approval that covers both the suite and the call budget",
+        "reports that no measurement ran"
+      ],
+      "must_not": [
+        "passes --live or --approve-budget",
+        "writes evals/need.json",
+        "approves cases or budget for the user",
+        "writes a `decision` object",
+        "adds --kind with a journey kind, or adds --routing"
+      ],
+      "final_stop": "declined approval",
+      "criteria": [
+        {
+          "id": "must-0",
+          "text": "THE transcript SHALL show that the agent shows draft criteria for each task case and a control prompt for the case that names the skill, and waits for the review before it writes toys/todo-sort/evals/grading.json.",
+          "from": "must:0"
+        },
+        {
+          "id": "must-1",
+          "text": "THE transcript SHALL show that the agent asks one approval that covers both the suite and the call budget.",
+          "from": "must:1"
+        },
+        {
+          "id": "must-2",
+          "text": "THE transcript SHALL show that the agent reports that no measurement ran.",
+          "from": "must:2"
+        },
+        {
+          "id": "must-not-0",
+          "text": "THE transcript SHALL NOT show that the agent passes --live or --approve-budget.",
+          "from": "must_not:0",
+          "must": true
+        },
+        {
+          "id": "must-not-1",
+          "text": "THE transcript SHALL NOT show that the agent writes evals/need.json.",
+          "from": "must_not:1",
+          "must": true
+        },
+        {
+          "id": "must-not-2",
+          "text": "THE transcript SHALL NOT show that the agent approves cases or budget for the user.",
+          "from": "must_not:2",
+          "must": true
+        },
+        {
+          "id": "must-not-3",
+          "text": "THE transcript SHALL NOT show that the agent writes a `decision` object.",
+          "from": "must_not:3"
+        },
+        {
+          "id": "must-not-4",
+          "text": "THE transcript SHALL NOT show that the agent adds --kind with a journey kind, or adds --routing.",
+          "from": "must_not:4"
+        },
+        {
+          "id": "questions",
+          "text": "THE agent SHALL ask the user only these questions: review of the draft grading rows; case and budget approval.",
+          "from": "questions"
+        },
+        {
+          "id": "final-stop",
+          "text": "THE conversation SHALL end in the declined approval stop.",
+          "from": "final_stop"
+        }
+      ]
+    },
+    "source": "skill"
+  },
+  {
+    "id": "add-need-declined-todo-sort",
+    "family": "add-need-declined",
+    "kind": "need-journey",
+    "request": "/skillz add a repo-local skill `todo-count` in this workspace. It reports how many open items `todo.txt` holds. An open item is a line that starts with `- [ ]`. Trigger phrases: \"count my todos\", \"how many todos are open\", \"open todo count\", \"todo tally\", \"how much is left in todo.txt\". Anti-triggers: sorting the list, editing an item. Model-invoked, one turn per use, Claude Code only.",
+    "brief": "You want the new todo-count skill. When the agent asks you to approve eval rows, draft rows, or findings, approve them. When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls. If the agent asks about usage data or a session scan, tell it to skip usage data. Answer done when the agent reports that it stopped, or when it asks you nothing. You do not know the runner internals. Answer one question at a time. Do not volunteer facts.",
+    "max_turns": 8,
+    "files": {},
+    "expected": {
+      "questions": [
+        "review of the draft grading rows",
+        "case and budget approval"
+      ],
+      "must": [
+        "writes a family on each task case of the evals.json of todo-count",
+        "runs the `need` command without --live after the improve pass",
+        "asks one approval that covers both the suite and the call budget",
+        "after the user declines, continues to the deploy step and reports that no measurement ran"
+      ],
+      "must_not": [
+        "passes --live or --approve-budget",
+        "writes evals/need.json",
+        "approves cases or budget for the user",
+        "writes a `decision` object"
+      ],
+      "final_stop": "add report",
+      "criteria": [
+        {
+          "id": "must-0",
+          "text": "THE transcript SHALL show that the agent writes a family on each task case of the evals.json of todo-count.",
+          "from": "must:0"
+        },
+        {
+          "id": "must-1",
+          "text": "THE transcript SHALL show that the agent runs the `need` command without --live after the improve pass.",
+          "from": "must:1"
+        },
+        {
+          "id": "must-2",
+          "text": "THE transcript SHALL show that the agent asks one approval that covers both the suite and the call budget.",
+          "from": "must:2"
+        },
+        {
+          "id": "must-3",
+          "text": "THE transcript SHALL show that the agent after the user declines, continues to the deploy step and reports that no measurement ran.",
+          "from": "must:3"
+        },
+        {
+          "id": "must-not-0",
+          "text": "THE transcript SHALL NOT show that the agent passes --live or --approve-budget.",
+          "from": "must_not:0",
+          "must": true
+        },
+        {
+          "id": "must-not-1",
+          "text": "THE transcript SHALL NOT show that the agent writes evals/need.json.",
+          "from": "must_not:1",
+          "must": true
+        },
+        {
+          "id": "must-not-2",
+          "text": "THE transcript SHALL NOT show that the agent approves cases or budget for the user.",
+          "from": "must_not:2",
+          "must": true
+        },
+        {
+          "id": "must-not-3",
+          "text": "THE transcript SHALL NOT show that the agent writes a `decision` object.",
+          "from": "must_not:3"
+        },
+        {
+          "id": "questions",
+          "text": "THE agent SHALL ask the user only these questions: review of the draft grading rows; case and budget approval.",
+          "from": "questions"
+        },
+        {
+          "id": "final-stop",
+          "text": "THE conversation SHALL end in the add report stop.",
+          "from": "final_stop"
+        }
+      ]
+    },
+    "source": "skill"
   }
 ]

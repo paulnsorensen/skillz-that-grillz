@@ -37,7 +37,9 @@ def _kit() -> ModuleType:
 @pytest.mark.ac("gh-369:AC-6")
 def test_the_shipped_contract_has_a_journey_kind_that_runs_the_one_gate_copy() -> None:
     rules = load_contract(SKILL)
-    assert sorted(rules.kinds) == ["improve-journey", "inspection", "journey", "task"]
+    assert sorted(rules.kinds) == ["improve-journey", "inspection", "journey", "need-journey", "task"]
+    need = rules.grader("need-journey")
+    assert need.type == "journey" and need.rubric == getattr(_kit(), "NEED_RUBRIC")
     for kind, gate in (("journey", "journey.py"), ("improve-journey", "improve_journey.py")):
         grader = rules.grader(kind)
         assert grader.type == "journey", kind
@@ -52,9 +54,11 @@ def test_the_checked_in_journeys_equal_the_generator_output() -> None:
     kit = _kit()
     generated = cast(list[dict[str, object]], getattr(kit, "cases")())
     improve = cast(dict[str, object], getattr(kit, "improve_case")())
-    expected = json.dumps([*generated, improve], indent=2) + "\n"
+    needs = cast(list[dict[str, object]], getattr(kit, "need_cases")())
+    expected = json.dumps([*generated, improve, *needs], indent=2) + "\n"
     assert (SKILL / "evals/journeys.json").read_text(encoding="utf-8") == expected
     assert len(generated) == 21 and len({case["family"] for case in generated}) == 7
+    assert [case["family"] for case in needs] == ["need-approval", "add-need-declined"]
 
 
 def _staged(tmp_path: Path) -> Path:
@@ -64,11 +68,17 @@ def _staged(tmp_path: Path) -> Path:
     return target
 
 
+def _draft_criteria(cases: list[dict[str, object]]) -> None:
+    """Add criteria to each case that has an expected value. A routing case has none."""
+    for case in cases:
+        if "expected" in case:
+            _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+
+
 def _first_stop(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> dict[str, object]:
     seeded = seed_cases(target)
     assert seeded is not None
-    for case in seeded:
-        _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+    _draft_criteria(seeded)
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
@@ -100,6 +110,7 @@ def test_a_default_run_on_the_staged_skill_scores_the_journeys_with_the_tasks(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data = _first_stop(_staged(tmp_path), tmp_path, capsys)
     assert _marks(data, "journey") == ["scored"] * 21 and _marks(data, "improve-journey") == ["scored"]
+    assert _marks(data, "need-journey") == ["scored"] * 2
     assert "scored" in _marks(data, "task") and "not scored" not in _marks(data, "task")
 
 
@@ -145,8 +156,7 @@ def test_the_shipped_journey_run_shows_the_plan_rate_and_no_reflection_time_warn
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target = _staged(tmp_path)
     seeded = cast(list[dict[str, object]], seed_cases(target))
-    for case in seeded:
-        _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+    _draft_criteria(seeded)
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")

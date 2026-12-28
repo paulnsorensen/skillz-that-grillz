@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import fields
+from functools import partial
 from typing import Literal, cast
 
 from skillz_experiments._cases import CRITERION_ID, CRITERION_TEXT_LIMIT, JOURNEY_EXPECTED_FIELDS
@@ -22,10 +23,11 @@ from skillz_experiments._evals_format import EVAL_FIELDS, EVAL_KINDS, FIXTURES, 
 from skillz_experiments._intake import DRAFT_FIELDS, DRAFT_REQUIRED
 from skillz_experiments.gate import Statistics
 
-SchemaName = Literal["evals", "journeys", "contract", "draft"]
-NAMES: tuple[SchemaName, ...] = ("evals", "journeys", "contract", "draft")
+SchemaName = Literal["evals", "journeys", "contract", "draft", "grading", "need"]
+NAMES: tuple[SchemaName, ...] = ("evals", "journeys", "contract", "draft", "grading", "need")
 FILES: dict[SchemaName, str] = {"evals": "evals.schema.json", "journeys": "journeys.schema.json",
-                                "contract": "autoimprove.schema.json", "draft": "draft-case.schema.json"}
+                                "contract": "autoimprove.schema.json", "draft": "draft-case.schema.json",
+                                "grading": "grading.schema.json", "need": "need.schema.json"}
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 REGENERATE = "skillz-experiment.pyz schema {name} > skills/skillz/references/schemas/{file}"
 
@@ -263,7 +265,14 @@ def contract() -> Json:
     })
 
 
-_BUILDERS = {"evals": evals, "journeys": journeys, "contract": contract, "draft": draft}
+def _need_file(name: Literal["grading", "need"]) -> Json:
+    """Wrap the schema of a file of `need`. The `run` slice owns its body, beside its reader."""
+    from skillz_experiments.run import run
+    return _top(f"evals/{name}.json", run.file_schema(name, NONEMPTY, _criteria()))
+
+
+_BUILDERS = {"evals": evals, "journeys": journeys, "contract": contract, "draft": draft,
+             "grading": partial(_need_file, "grading"), "need": partial(_need_file, "need")}
 
 
 def schema(name: SchemaName) -> Json:

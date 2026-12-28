@@ -102,7 +102,8 @@ def test_a_case_that_names_the_skill_with_no_control_prompt_is_skipped(tmp_path:
     suite = _need_suite.load(write_skill(tmp_path, [entry("c1", prompt), entry("c2")]))
 
     assert [case.identifier for case in suite.cases] == (["c2"] if named else ["c1", "c2"])
-    assert list(suite.skipped) == ([{"case_id": "c1", "reason": "not-applicable"}] if named else [])
+    assert list(suite.skipped) == ([{"case_id": "c1", "reason": "not-applicable",
+                                     "input_hash": _need_suite.input_hash(prompt, {})}] if named else [])
 
 
 @pytest.mark.parametrize("entries", [

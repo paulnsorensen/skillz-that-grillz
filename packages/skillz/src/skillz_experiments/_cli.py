@@ -212,7 +212,10 @@ def plan_command(*, target: Path, draft: Path | None = None, seed: int | None = 
 
 @app.command(name="schema")
 def schema_command(name: SchemaName) -> None:
-    """Print the JSON Schema of an author file: evals, journeys, contract, or draft. Python stays the source of truth."""
+    """Print the JSON Schema of a skill file: evals, journeys, contract, draft, grading, or need.
+
+    Python stays the source of truth.
+    """
     _ = sys.stdout.write(render_schema(name))
 
 
@@ -220,15 +223,17 @@ def schema_command(name: SchemaName) -> None:
 def need_command(*, target: Path, out: Path, model: str, harness: Harness = "claude", judge_model: str | None = None,
                  effort: Effort | None = None, live: bool = False, approve_cases: str | None = None,
                  approve_budget: int | None = None, kind: list[str] | None = None,
-                 routing: bool = False) -> dict[str, object]:
+                 routing: bool = False, keep: bool = False) -> dict[str, object]:
     """Score a skill with the skill and with no skill. Approve the cases and the calls first. With no --kind, run task.
 
     --routing also probes which skill each trigger and near-miss prompt starts.
+    --keep writes the record of the complete run into evals/need.json of the skill.
     """
     from skillz_experiments.run import run
     with _coded():
         return run.need(target, out, model, adapter=harness, judge_model=judge_model, effort=effort, live=live,
-                        approve_cases=approve_cases, approve_budget=approve_budget, kinds=kind or (), routing=routing)
+                        approve_cases=approve_cases, approve_budget=approve_budget, kinds=kind or (), routing=routing,
+                        keep=keep)
 
 
 @app.command(name="self-test")

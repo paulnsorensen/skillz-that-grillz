@@ -25,13 +25,16 @@ from skillz_experiments.run._plan import scored_kinds
 GRADING = "evals/grading.json"
 RECORDS = "evals/need.json"
 FILE_LIMIT = 1_000_000
+# Only a person writes the `decision` object of `evals/need.json`.
+DECISION_CHOICES = ("keep", "shorten", "retire")
+DECISION_KEYS = ("choice", "reason", "revisit")
 DEFAULT_FAMILY = "default"
 KIND = "task"
 ROUTED_KINDS = ("trigger", "near-miss")
 _UNSUPPORTED_GRADERS = frozenset({"journey", "audit"})  # Neither arm can grade a task case with one of these.
-_ROW_KEYS = frozenset({"input_hash", "criteria", "control_prompt"})
-_RECORD_TEXTS = ("harness", "date", "requested_model", "suite_hash", "skill_hash", "engine_hash")
-_OPTIONAL_TEXTS = ("observed_model", "cli_version", "judge_model", "effort")
+ROW_KEYS = frozenset({"input_hash", "criteria", "control_prompt"})
+RECORD_TEXTS = ("harness", "date", "requested_model", "suite_hash", "skill_hash", "engine_hash")
+OPTIONAL_TEXTS = ("observed_model", "cli_version", "judge_model", "effort")
 
 
 @dataclass(frozen=True)
@@ -87,7 +90,7 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
     _ = scored_kinds(contract, selected_kinds)
     seeded = seed_cases(target) or []
     entries = [entry for entry in seeded if entry["kind"] in selected_kinds]
-    rows = _grading(target)
+    rows = read_grading(target)
     _check_control_prompts(contract.skill, entries, rows)
     named = re.compile(rf"(?<![\w-])[/$]?{re.escape(contract.skill)}(?![\w-])")
     selected: list[Mapping[str, object]] = []
@@ -95,7 +98,7 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
     for entry in entries:
         identifier = cast(str, entry["id"])
         if named.search(cast(str, entry["request"])) and "control_prompt" not in rows.get(identifier, {}):
-            skipped.append({"case_id": identifier, "reason": "not-applicable"})
+            skipped.append({"case_id": identifier, "reason": "not-applicable", "input_hash": _entry_hash(entry)})
         elif any("skills" in PurePosixPath(path).parts for path in _files(entry)):
             # The contamination scan voids a control trial that names a `skills/` path.
             skipped.append({"case_id": identifier, "reason": "files-under-skills"})
@@ -127,24 +130,42 @@ def _check_task_kind(contract: Contract) -> None:
 
 def earlier_records(target: Path) -> list[Mapping[str, object]]:
     """Return the records that `evals/need.json` holds, or none when the skill has no such file."""
+    return cast(list[Mapping[str, object]], read_records(target)["records"])
+
+
+def read_records(target: Path) -> dict[str, object]:
+    """Return the checked document of `evals/need.json`, or an empty one when the skill has no such file."""
     if not os.path.lexists(target / RECORDS):
-        return []
+        return {"version": 1, "records": []}
     try:
         document = mapping(loads_untrusted(read_text(target, RECORDS, FILE_LIMIT)))
         records = document.get("records")
         if document.get("version") != 1 or not isinstance(records, list):
             raise ValueError("the file needs `version` 1 and a `records` list")
-        return [_record(value) for value in cast(list[object], records)]
+        if set(document) - {"version", "records", "decision"}:
+            raise ValueError("the file holds only `version`, `records`, and `decision`")
+        if "decision" in document:
+            _check_decision(document["decision"])
+        return dict(document) | {"records": [_record(value) for value in cast(list[object], records)]}
     except (ValueError, OSError) as error:
         raise CodedError("need-records-unreadable", f"{RECORDS} is not readable: {error}") from None
+
+
+def _check_decision(value: object) -> None:
+    """Check the `decision` object that only a person writes."""
+    decision = mapping(value)
+    if set(decision) != set(DECISION_KEYS) or decision["choice"] not in DECISION_CHOICES:
+        raise ValueError(f"`decision` needs {', '.join(DECISION_KEYS)}, and a choice of {', '.join(DECISION_CHOICES)}")
+    for name in DECISION_KEYS:
+        _ = string(decision[name], f"decision.{name}")
 
 
 def _record(value: object) -> Mapping[str, object]:
     """Check the fields of a committed record that the comparison reads."""
     record = mapping(value)
-    for name in _RECORD_TEXTS:
+    for name in RECORD_TEXTS:
         _ = string(record.get(name), name)
-    for name in _OPTIONAL_TEXTS:
+    for name in OPTIONAL_TEXTS:
         if record.get(name) is not None:
             _ = string(record[name], name)
     families = record.get("families")
@@ -159,7 +180,8 @@ def _record(value: object) -> Mapping[str, object]:
     return record
 
 
-def _grading(target: Path) -> dict[str, Mapping[str, object]]:
+def read_grading(target: Path) -> dict[str, Mapping[str, object]]:
+    """Return the checked rows of `evals/grading.json`, or none when the skill has no such file."""
     if not os.path.lexists(target / GRADING):
         return {}
     try:
@@ -173,7 +195,7 @@ def _grading(target: Path) -> dict[str, Mapping[str, object]]:
 
 def _row(identifier: str, value: object) -> Mapping[str, object]:
     row = mapping(value)
-    if set(row) - _ROW_KEYS:
+    if set(row) - ROW_KEYS:
         raise ValueError(f"case {identifier} has an unknown key")
     _ = string(row.get("input_hash"), f"{identifier}.input_hash")
     if "control_prompt" in row and not string(row["control_prompt"], f"{identifier}.control_prompt").strip():

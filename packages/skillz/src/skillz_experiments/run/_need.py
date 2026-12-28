@@ -16,6 +16,7 @@ from skillz_experiments._cases import CodedError, loads_untrusted, mapping
 from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import Configuration, check_selection, run_with, stop_kind, supporting
 from skillz_experiments.run._export import is_inside
+from skillz_experiments.run._need_keep import keep_record
 from skillz_experiments.run._need_report import TRIALS, answer, compare, cost, family_rows, render
 from skillz_experiments.run._need_routing import Probe, build, run_probe
 from skillz_experiments.run._need_suite import Suite, earlier_records, load
@@ -36,11 +37,12 @@ _REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("judge", "j
 
 def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
          approve_cases: str | None = None, approve_budget: int | None = None, judge_model: str | None = None,
-         effort: str | None = None, kinds: Sequence[str] = (), routing: bool = False,
+         effort: str | None = None, kinds: Sequence[str] = (), routing: bool = False, keep: bool = False,
          configuration: Configuration | None = None, factory: NeedFactory | None = None) -> dict[str, object]:
     """Score each case of `kinds` (`task` with none) in both arms and return the record. A Stop carries the question.
 
     `routing` also probes which skill each `trigger` and `near-miss` prompt starts.
+    `keep` writes the record of the complete run into `evals/need.json` of the skill.
     """
     check_selection(adapter, configuration is not None)
     supplied = configuration is not None or factory is not None
@@ -73,8 +75,9 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
             judge = configuration.roles["judge"].model if configuration else None
         probe = build(target, candidate, suite) if routing else None
         if stored is not None:
-            return _stored(stored, {"requested_model": asked, "harness": task, "judge_model": judge, "effort": level,
-                                    "suite_hash": suite.identity, "skill_hash": candidate.identity}, probe)
+            found = _stored(stored, {"requested_model": asked, "harness": task, "judge_model": judge, "effort": level,
+                                     "suite_hash": suite.identity, "skill_hash": candidate.identity}, probe)
+            return keep_record(target, found) if keep else found
         records = earlier_records(target)
         _check_control(task)
         _check_conversation(task, suite)
@@ -130,7 +133,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
             code = error.code if isinstance(error, CodedError) else type(error).__name__
             write(path, head | {"phase": "failed", "error": code, "trials": trials})
             raise
-        return result
+        return keep_record(target, result) if keep else result
 
 
 def _stored(document: dict[str, object], requested: Mapping[str, object], probe: Probe | None) -> dict[str, object]:
@@ -193,7 +196,7 @@ def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: 
         shown["routing"] = {"calls": routed}
     shown |= {"preflight": {"calls": preflight}, "calls": sized.calls, "seconds": sized.seconds}
     data: dict[str, object] = {"question": _question(suite, candidate, probe, sized.calls),
-                               "suite_hash": suite.identity, "estimate": shown}
+                               "suite_hash": suite.identity, "estimate": shown, "skipped": list(suite.skipped)}
     if not approved:
         raise Stop("cases-unapproved", "approve the suite before any model call",
                    data | {"approve": "call need with --approve-cases HASH --approve-budget CALLS"})
@@ -245,7 +248,8 @@ def _record(suite: Suite, candidate: Candidate, trials: list[dict[str, object]],
     families = family_rows(trials)
     spent = cost(trials)
     verdict, reason = answer(families, cast(Mapping[str, Mapping[str, int]], spent["controls"]))
-    skipped: list[Mapping[str, str]] = list(suite.skipped)
+    # The `input_hash` of a skipped case helps a draft of its row, and it is not part of the record.
+    skipped = [{"case_id": case["case_id"], "reason": case["reason"]} for case in suite.skipped]
     return {
         "harness": harness, "cli_version": cli_version, "engine_hash": engine_hash(), "requested_model": model,
         "observed_model": _joined(trials, "model"), "judge_model": judge_model, "effort": effort,

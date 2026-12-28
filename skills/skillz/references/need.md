@@ -1,0 +1,120 @@
+# Measure the need for a skill
+
+`need` runs each task case with the skill and with no skill.
+The answer is a measurement on these cases. The runner gives no verdict.
+Read this file for `need <path>`, and for `add` after its improve pass.
+
+In each command, `<need>` is `python3 <this-skill-directory>/scripts/skillz-experiment.pyz need`.
+
+## Steps
+
+### 1. Size the run
+
+Make one run directory `RUN` with `mktemp -d`. Keep it for the whole mode.
+Use the model that the user names. With no name, use the model of this session and say so in step 3.
+
+```sh
+<need> --target <path> --out RUN --model <model>
+```
+
+Run it with no approval. This call makes no model call.
+It stops and prints JSON. Read the `stop` or `code` key.
+
+### 2. Draft the missing rows
+
+Do this step for each of these cases:
+
+- The stop is `case-criteria-missing` or `grading-stale`. Its `data.cases` list names each case and its `input_hash`.
+- A `skipped` case has the reason `not-applicable`. Its row in the list holds its `input_hash`.
+
+A row of `evals/grading.json` has this shape:
+
+```json
+{"version": 1, "cases": {"<case id>": {"input_hash": "<hash>", "criteria": [], "control_prompt": "<text>"}}}
+```
+
+- Write `criteria` for a task case. Follow `references/criteria-drafting.md`.
+- Write no `criteria` for a journey case.
+- Add a `control_prompt` to a case whose request names the skill.
+  It is the same task in plain words. It holds no `/name` and no `$name`.
+
+Show the draft rows and get the user's review. Then write the file.
+Do step 1 again. A later stop can show a `skipped` case that the first stop did not show.
+Stop when the stop is `cases-unapproved` and no `not-applicable` case lacks a `control_prompt`.
+
+### 3. Ask one approval
+
+Show the `question`, the `suite_hash`, and the `estimate` of the stop.
+Ask ONE approval for the suite and the call budget. Do not start a live run before the user approves.
+If the user declines, stop the mode. Report that no measurement ran.
+
+### 4. Run
+
+```sh
+<need> --target <path> --out RUN --model <model> --live --approve-cases HASH --approve-budget CALLS --keep
+```
+
+`HASH` is the `suite_hash`. `CALLS` is `estimate.calls`.
+`--keep` writes the `record` object into `evals/need.json`.
+It replaces only the record of the same harness and model. The model is the observed model, or else the requested model.
+It keeps the other records and the `decision` object. A record with no `routing` keeps the earlier `routing`.
+Do not write `evals/need.json` by hand.
+If the run completed without `--keep`, run the same command again with `--keep`. It makes no model call.
+
+### 5. Report
+
+Show these items from the output:
+
+- The `report` text.
+- The answer and its reason, with the words "on these cases".
+- The cost line of the report.
+- The `comparison` with the earlier record, or that no earlier record exists.
+- The path in `kept`.
+
+Tell the user that they can record `keep`, `shorten`, or `retire` in the `decision` object.
+Its keys are `choice`, `reason`, and `revisit`.
+Only a person writes `decision`. Never write or change it.
+
+## Kinds and routing
+
+Run the kind `task` alone by default.
+Add `--kind <journey kind>` only when the user asks for a journey kind.
+Add `--routing` only when the user asks for routing. It probes each `trigger` and `near-miss` prompt.
+Keep the same flags on every call of one run.
+
+## Stop codes
+
+| Stop | Fix |
+| --- | --- |
+| `cases-unapproved` | Ask the approval of step 3. |
+| `budget-unapproved` | Pass `estimate.calls`, or more, to `--approve-budget`. |
+| `live-required` | Add `--live` after the approval. |
+| `case-criteria-missing`, `grading-stale` | Do step 2. |
+| `case-criteria-invalid` | Fix the named criterion. See `references/criteria-drafting.md`. |
+| `control-prompt-names-skill` | Remove `/name` and `$name` from the control prompt. |
+| `grading-unreadable`, `need-records-unreadable` | Show the message. Fix the file with the user. |
+| `cases-missing` | Do step 2 for the `skipped` cases, or add task cases to `evals/evals.json`. |
+| `expected-missing` | Give the case an expected value, or change the grader of its kind. |
+| `contract-kinds` | Name a declared kind, or change the contract with the user. |
+| `control-unsupported`, `routing-unsupported`, `journey-unsupported` | Choose a `--harness` that the message names. |
+| `review-changed` | Fix the grader command that the message describes. |
+| `need-run-incomplete`, `run-directory-in-use` | Make a new `RUN` with `mktemp -d`. |
+| `out-inside-target` | Make `RUN` outside the skill directory. |
+
+Report any other stop with its message. Do not retry a failed live run without a new approval.
+
+## After add
+
+`add` runs these steps after its improve pass and before its deploy step.
+
+1. Write a `family` on each task case of `evals/evals.json`.
+   The family is the behavior that the case tests, in kebab case.
+   Cases that test the same behavior share one family.
+2. Do steps 1 to 5 on the task cases. Step 4 writes the record to `evals/need.json`.
+3. Show the report before the deploy step.
+4. If the answer is `not-needed` or `harmful`, ask the user whether to deploy.
+   Do not decide for the user.
+5. If the user declines the approval of step 3, continue to the deploy step.
+   Report that no measurement ran.
+
+Done means: `evals/need.json` holds the record of the run, or the report says that no measurement ran.
