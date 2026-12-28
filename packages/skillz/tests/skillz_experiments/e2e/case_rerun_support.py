@@ -10,13 +10,13 @@ from typing import cast
 
 import pytest
 
-from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import digest
+from skillz_experiments._candidate import NEW_CLI, Candidate
+from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._cli import main
-from skillz_experiments._intake import IntakeCase, case_hash, freeze, intake_contract, load_draft
+from skillz_experiments._intake import DRAFT_NAME, IntakeCase, case_hash, freeze, intake_contract, load_draft
 from skillz_experiments._records import SCHEMA_VERSION, read, write
-from skillz_experiments.harness import Configuration
-from support import Scenario, call_cli, make_scenario, make_vendor_bin, read_events, snapshot
+from skillz_experiments.harness import Configuration, Harness
+from support import Scenario, call_cli, cli_error, make_scenario, make_vendor_bin, read_cases, read_events, snapshot
 
 CaseCli = Callable[[list[str], Path], tuple[int, dict[str, object], str]]
 
@@ -123,3 +123,105 @@ def local_cli(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatc
         return status, data, output.err
 
     return invoke
+
+
+def check_rerun_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scratch: Path, local_cli: CaseCli,
+    harness_name: str, mode: str, code: str, failure: str | None,
+) -> None:
+    scenario, log, args = saved(tmp_path, monkeypatch, harness_name, mode=mode)
+    flags = approval(args, tmp_path)
+    before = snapshot(scenario.out), snapshot(scenario.target), snapshot(scratch)
+    close = Harness.close
+
+    def failed_close(harness: Harness) -> None:
+        close(harness)
+        raise CodedError(code, "PRIVATE-FAKE-LOGIN-ERROR")
+
+    monkeypatch.setattr(Harness, "close", failed_close)
+    status, result, error = local_cli([*args, *flags], tmp_path)
+    calls = 8 if harness_name == "claude" else 1
+    if failure is None:
+        assert status == 0 and result["status"] == "scored" and result["live_calls"] == calls, error
+        assert result["judge_score"] is not None and not error
+    else:
+        assert status == 3 and not result and failure in error
+        assert f"after {calls} claimed calls" in error and "no retry" in error
+        if code == "credential-changed":
+            assert code in error
+    assert "PRIVATE-FAKE-LOGIN-ERROR" not in error + str(result)
+    events = read_events(log.parent)
+    roles = ["preflight"] * 6 + ["task", "judge"] if harness_name == "claude" else ["sandbox-probe"] * 3 + ["task"]
+    assert [entry["role"] for entry in events] == roles
+    status, result, error = local_cli([*args, *flags], tmp_path)
+    assert status == 3 and not result and "preview first" in error
+    assert read_events(log.parent) == events
+    assert (snapshot(scenario.out), snapshot(scenario.target), snapshot(scratch)) == before
+
+
+def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_winner: bool) -> None:
+    scenario, log, args = saved(tmp_path, monkeypatch, "codex")
+    _ = (scenario.target / "SKILL.md").write_text(scenario.original.replace(
+        "Copy fixture.md unchanged.", "Sort the lines in fixture.md."))
+    # Prepare a real seed without --live; the selected outcome is synthetic.
+    ordinary = tmp_path / "ordinary"
+    ordinary.mkdir(mode=0o700)
+    write(ordinary / DRAFT_NAME, scenario.draft)
+    config = tmp_path / "codex.json"
+    write(config, {"schema_version": 1, "adapter": "codex"})
+    command = ["run", "--target", str(scenario.target), "--out", str(ordinary), "--harness-config", str(config),
+               "--model", "offline-test", "--json"]
+    status, plan, error = call_cli(command, tmp_path)
+    assert status == 1 and cli_error(error)["code"] == "cases-unapproved", (plan, error)
+    estimate = cast(dict[str, int], plan["estimate"])
+    status, _, error = call_cli([*command, "--approve-cases", str(plan["case_hash"]),
+                                 "--approve-budget", str(estimate["calls"])], tmp_path)
+    assert status == 1 and cli_error(error)["code"] == "live-required", error
+    record_path = ordinary / "run.json"
+    record = read(record_path)
+    case = next(row for row in read_cases(ordinary) if row["split"] == "validation")
+    identifier = str(case["id"])
+    write(tmp_path / "trusted.json", [row for row in scenario.draft if row["id"] == identifier])
+    seed = cast(dict[str, str], record["seed"])
+    assert seed[NEW_CLI] == ""
+    winner = record["seed_hash"]
+    outcome = {"arm": "baseline"}
+    if new_winner:
+        prose = seed["SKILL.md"].replace("Sort the lines in fixture.md.", "Sort the input.")
+        winner = digest(seed | {"SKILL.md": prose})
+        assert winner != record["seed_hash"]
+        _ = (scenario.target / "SKILL.md").write_text(prose)
+        outcome = {"arm": "search", "search_candidate": winner}
+    write(record_path, record | {"winner_hash": winner, "outcomes": [outcome | {
+        "case_id": identifier, "case_hash": digest(identifier), "split": "validation",
+        "repeat": 0, "candidate_hash": winner, "scores": {"judge": 0.5},
+    }]})
+    arms = ("winner",) if new_winner else ("seed", "winner")
+    args[1] = str(ordinary)
+    change(args, "--case", identifier)
+    before = snapshot(ordinary), snapshot(scenario.target)
+    for arm in arms:
+        change(args, "--arm", arm)
+        status, preview, error = call_cli(args, tmp_path)
+        assert status == 0 and preview["arm"] == arm and preview["live_calls"] == 0, error
+        assert (snapshot(ordinary), snapshot(scenario.target)) == before
+    assert not log.exists()
+    if new_winner:
+        complete = read(record_path)
+        write(record_path, complete | {"seed": seed | {NEW_CLI: "nonempty"}})
+        status, result, error = call_cli(args, tmp_path)
+        assert status == 3 and not result and "frozen candidate" in error
+        write(record_path, complete)
+
+    reserved = scenario.target / NEW_CLI
+    _ = reserved.write_text("")
+    status, result, error = call_cli(args, tmp_path)
+    assert status == 3 and not result and error
+    reserved.unlink()
+
+    _ = (scenario.target / "SKILL.md").write_text(scenario.original)
+    for arm in arms:
+        change(args, "--arm", arm)
+        status, result, error = call_cli(args, tmp_path)
+        assert status == 3 and not result and "frozen candidate" in error
+    assert not log.exists()
