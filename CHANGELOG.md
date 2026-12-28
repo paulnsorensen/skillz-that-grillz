@@ -24,8 +24,9 @@ Each package keeps its own history:
 ### Changed
 
 - **Breaking:** `run`, `doctor`, and `self-test --preflight-only` have no
-  default harness. Pass `--harness` or `--harness-config`, or the command stops
-  with `harness-required`. A role file must name each `adapter`.
+  default harness. Pass `--harness` to `doctor`. For the other two commands,
+  pass `--harness` or `--harness-config`. A role file must name an `adapter`
+  for each role or at the top level.
 - **Breaking:** the run record and the compatibility fingerprint use the key
   `harness_options` in place of `claude_options`. An earlier run directory
   stops with `run-schema-old`, and new runs start a new comparison cohort.

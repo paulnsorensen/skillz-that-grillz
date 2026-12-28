@@ -52,7 +52,9 @@ def _prepared(target: Path, out: Path, write_draft: Drafter, approvals: Approver
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-9")
 @pytest.mark.parametrize("command, choices", [
-    (["run", "--model", MODEL, "--live"], ADAPTERS), (["doctor"], BUILTIN_ADAPTERS),
+    (["run", "--model", MODEL, "--live"], ADAPTERS),
+    (["run", "--model", MODEL, "--live", "--effort", "high"], ADAPTERS),
+    (["doctor"], BUILTIN_ADAPTERS),
     (["self-test", "--preflight-only", "--model", MODEL], BUILTIN_ADAPTERS)])
 def test_a_command_without_a_harness_stops_and_lists_the_supported_harnesses(
         tmp_path: Path, make_target: Maker, capsys: pytest.CaptureFixture[str], command: list[str],
@@ -63,6 +65,15 @@ def test_a_command_without_a_harness_stops_and_lists_the_supported_harnesses(
     error = _error(capsys)
     assert error["code"] == "harness-required" and error["error"].endswith(run_with(choices))
     assert not out.exists()
+
+
+@pytest.mark.ac("autoimprove-harness-neutral:AC-9")
+def test_preflight_refuses_both_a_named_harness_and_a_role_file(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    config = tmp_path / "harness.json"
+    assert main(["self-test", "--preflight-only", "--model", MODEL, "--harness", "claude", "--harness-config", str(config)]) == 1
+    error = _error(capsys)
+    assert error["code"] == "usage" and "--harness-config cannot combine with --harness" in error["error"]
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-9")
@@ -95,13 +106,14 @@ def test_a_resume_without_a_harness_stops_and_keeps_the_record(
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-9")
+@pytest.mark.parametrize("options", [[], ["--effort", "high"]], ids=["no-options", "effort"])
 def test_a_finished_run_shows_its_report_without_a_harness(
         tmp_path: Path, make_target: Maker, approved_run: Callable[..., dict[str, object]],
-        capsys: pytest.CaptureFixture[str]) -> None:
+        capsys: pytest.CaptureFixture[str], options: list[str]) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     result = approved_run(target, out, factory=Recorder().factory)
     _ = capsys.readouterr()
-    assert main(["run", "--target", str(target), "--out", str(out), "--model", MODEL]) == 0
+    assert main(["run", "--target", str(target), "--out", str(out), "--model", MODEL, *options]) == 0
     assert json.loads(capsys.readouterr().out) == json.loads(json.dumps(result))
 
 
@@ -120,7 +132,8 @@ def test_the_record_and_the_fingerprint_hold_the_options_under_a_neutral_key(
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-11")
 def test_a_record_with_the_old_option_key_is_refused_and_not_translated(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
+        capsys: pytest.CaptureFixture[str]) -> None:
     """Rebuild a schema 6 record: the version before the neutral key, with the options under `claude_options`."""
     target, out = make_target(tmp_path), tmp_path / "run"
     record = _prepared(target, out, write_draft, approvals, "claude")
@@ -132,4 +145,10 @@ def test_a_record_with_the_old_option_key_is_refused_and_not_translated(
     with pytest.raises(CodedError) as exported:
         _ = export(out, tmp_path / "export")
     assert resumed.value.code == exported.value.code == "run-schema-old"
+    config = tmp_path / "harness.json"
+    write(config, {"schema_version": 1})
+    _ = capsys.readouterr()
+    assert main(["run", "--target", str(target), "--out", str(out), "--model", MODEL,
+                 "--live", "--harness-config", str(config)]) == 1
+    assert _error(capsys)["code"] == "run-schema-old"
     assert (out / "run.json").read_bytes() == before and not (tmp_path / "export").exists()

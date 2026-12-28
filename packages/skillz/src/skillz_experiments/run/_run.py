@@ -185,8 +185,8 @@ def _check_arguments(adapter: HarnessName | None, configuration: Configuration |
     if given and (configuration is not None or factory is not None):
         raise ValueError("--effort, --sandbox-read, and --sandbox-seconds apply only to the built-in harness; "
                          + "set them in the supplied configuration")
-    requested = Configuration.options(check_selection(adapter, False), given, flags=True) if given else ClaudeOptions()
-    return requested, {field: getattr(requested, field) for field in given}
+    requested = Configuration.options(adapter, given, flags=True) if given and adapter is not None else ClaudeOptions()
+    return requested, {field: getattr(requested, field) for field in given} if adapter is not None else {}
 
 
 def _record_history(session: Session, history: HistoryStore, loaded: Loaded) -> None:

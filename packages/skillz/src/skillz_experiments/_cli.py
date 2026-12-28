@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable, Generator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal, cast
 
@@ -57,24 +57,24 @@ app = fromargs.App("skillz-experiment", help="Local, bounded skill experiments. 
 
 def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | None,
                  command: list[str] | None, out: Path, search: bool) -> tuple[str | None, Configuration | Callable[[], Configuration] | None]:
-    """Parse the selection without running a manager. A saved report needs no installation."""
     adapter = configured_selection(harness, harness_config, command)
     if harness_config is None and command is None:
         return adapter, None
     def load() -> Configuration:
         return (Configuration.load(harness_config, model) if harness_config is not None
                 else Configuration.command(cast(list[str], command), model))
-
     try:
         return adapter, load()
     except (ValueError, OSError):
         from skillz_experiments.run import summary
-        # If there is work under the run lock, retry the same selection, never a default.
-        with suppress(OSError, ValueError):
+        try:
             record = open_record(out / "run.json")
             report = summary(record)
             if report["phase"] == "complete" or (not search and report["baseline_finished"]) or stop_kind(record.get("failure_code")) == "terminal":
                 return adapter, load
+        except (OSError, ValueError) as error:
+            if isinstance(error, CodedError) and error.code == "run-schema-old":
+                return adapter, load  # Let the run reject the record under its lock.
         raise
 
 

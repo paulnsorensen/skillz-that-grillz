@@ -53,7 +53,7 @@ Ask the user at most these three questions, in this order.
 Follow the run steps listed in `SKILL.md`. This section gives the options and stops.
 Put `--out` outside the target skill directory. Use `mktemp -d` to keep it private.
 A model call needs `--live`. Add it only after the user approves the cases and baseline budget.
-`--harness` accepts `claude`, `codex`, or `command`. It has no default: without it and without `--harness-config`, the run stops with `harness-required`. The built-in harnesses launch only headless `claude -p` or `codex exec`.
+`--harness` accepts `claude`, `codex`, or `command`. It has no default: without it and without `--harness-config`, a new run stops with `harness-required`. If you omit the original role file or inline command when you resume work, the run stops with `harness-changed`. You can read a finished report without either. The built-in harnesses launch only headless `claude -p` or `codex exec`.
 To run your own command, pass `--harness-config PATH` or `--harness command --command EXECUTABLE --command ARG ...`. Write an argument that starts with `-` as `--command=VALUE`.
 `--harness-config` cannot combine with `--harness` or `--command`; `--command` needs `--harness command`, and `--harness command` needs `--command`. Each misuse stops with the code `usage` before any work.
 `--judge-model MODEL` sets the model of the judge calls on the same harness. Task and reflection calls use `--model`.
@@ -160,7 +160,8 @@ A command or capture grader that reaches the limit scores as exit code 124. On t
 Once any scored case uses a command or hybrid grader, this time applies to every evaluation.
 Parallel calls share it. The estimate and the holdout gate reserve include it.
 The search shrinks so that the estimate fits the time cap. A value that is too large stops with `budget-unapproved`.
-The stops that ask for approval echo the options as `harness_options`.
+For a built-in harness selected with `--harness`, the approval stops echo the options as `harness_options`.
+For a role file, each role's fingerprint covers its options. The run record also shows the role's effort if set.
 The adapter capability table of the harness reference shows which adapter takes `--effort` and which takes the two sandbox options. The first run records them.
 `--min-gain N` and `--min-lower-bound N` set the floors of the gate. `--family-budget N` sets the regression budget of every family. `--max-token-increase-per-gain N`, `--min-token-saving N`, and `--max-quality-loss N` set the token rule. Each value must be at least 0. `--min-token-saving` must also be above 0 and below 1, and it needs `--max-quality-loss`. `--min-coverage N` sets the least share of planned holdout cases that must be scored, from 0 to 1. "Set promotion thresholds" describes them.
 When the run directory already holds a run, the same command resumes it. A resume needs no `--edit`, `--repeats`, `--seed`, effort, sandbox option, or threshold flag.
@@ -242,7 +243,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `proposal-build-failed` | The host build of an accepted proposal fails with an error that is not a build rejection, such as a full disk. The paid reflection stays in the record. | Fix the cause in the message, then run again in the same directory. |
 | `proposer-faulted` | The search proposer raised an exception that is not a `ValueError`. The search stops. The message names the exception type and its text. | Fix the cause in the message, then run again in the same directory. |
 | `isolation-failed` | A Claude Code run loaded a skill that the candidate does not own, or its event stream hid the skill list. In a journey, the stop also covers a skill inventory change between turns. At most one sibling call (task plus judge) that was already running can finish after the fault. | Stop. Check the Claude config directory, then start a new run directory. |
-| `harness-changed` | The harness executable, script, or role file differs from the frozen record, or a resume drops `--harness-config` or `--command`. | Restore the frozen harness and pass the same options, or start a new run directory. |
+| `harness-changed` | The harness executable, script, or role file differs from the frozen record, or you omit the original role file or inline command when you resume work. | Restore the frozen harness and pass the same options, or start a new run directory. |
 | `budget-exhausted` | The call budget or the deadline ran out. | Start a new run directory. |
 | `out-unsafe` | `--out` is a symlink, is owned by another user, is open to other users, or holds a symlinked `run.lock`. | Use a private directory from `mktemp -d`. |
 | `harness-missing` | The built-in `claude` or `codex` executable is not on `PATH`. A fresh run reports it in `host-not-ready` before case approval. A resume stops with this code. | Install the CLI or put it on `PATH`, then run again. |
