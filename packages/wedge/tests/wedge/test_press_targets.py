@@ -43,7 +43,6 @@ ENTRY = "cheese_cave:main"
 HEAD = (
     'project = "../../../../.."\n'
     'include = ["../../../../fromargs/src/fromargs"]\n'
-    'repo = "paulnsorensen/skillz-that-grillz"\n'
 )
 CopySubset = Callable[[Path], Path]
 
@@ -108,7 +107,7 @@ def _hand_layer(root: Path, groups: tuple[str, ...] = (), *, dangling: bool = Fa
 
 
 def _target(name: str = "app", groups: tuple[str, ...] = ()) -> WedgeConfig:
-    return WedgeConfig(name=name, entry="app:main", source="app.py", repo="o/n", groups=groups)
+    return WedgeConfig(name=name, entry="app:main", source="app.py", groups=groups)
 
 
 def _sources(root: Path) -> Path:
@@ -214,7 +213,7 @@ def test_load_targets_unknown_top_level_key_next_to_tables_is_a_config_error(
 
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-3")
-@pytest.mark.parametrize("key", ["project", "repo", "target", "bogus"])
+@pytest.mark.parametrize("key", ["project", "target", "bogus"])
 def test_load_targets_per_table_keys_outside_the_allowed_set_are_rejected(
     tmp_path: Path, copy_repo_subset: CopySubset, key: str
 ) -> None:
@@ -835,7 +834,7 @@ def test_build_from_layer_output_has_no_bytecode_or_install_metadata_and_keeps_l
     _ = (sources / "__pycache__" / "app.cpython-311.pyc").write_bytes(b"\0")
     before = _tree_digest(layer.path)
 
-    target = WedgeConfig(name="app", entry="app:main", source="app.py", repo="o/n", bytecode=("3.11",))
+    target = WedgeConfig(name="app", entry="app:main", source="app.py", bytecode=("3.11",))
     out = build_from_layer(layer, sources, target, tmp_path / "out")
 
     members = _pyz_members(out)
@@ -1393,6 +1392,4 @@ def test_config_errors_name_the_target_table(tmp_path: Path, copy_repo_subset: C
 def test_a_config_made_in_memory_gets_the_checks_of_a_parsed_one() -> None:
     for bad_name in ("../escape", "", "a/b"):
         with pytest.raises(ConfigError, match="safe filename component"):
-            _ = WedgeConfig(name=bad_name, entry="app:main", source="app.py", repo="o/n")
-    with pytest.raises(ConfigError, match="owner/name"):
-        _ = WedgeConfig(name="app", entry="app:main", source="app.py", repo="nope")
+            _ = WedgeConfig(name=bad_name, entry="app:main", source="app.py")

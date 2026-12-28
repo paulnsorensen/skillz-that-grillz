@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Protocol, cast
+from typing import Callable, cast
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
@@ -17,17 +16,7 @@ from wedge._build import BuildResult, build
 from wedge._config import ConfigError
 import wedge._digest as wedge_digest
 from wedge._digest import content_sha256
-from wedge._lock import load_lock
 from wedge._resolve import export_requirements
-
-FIXTURE_NAME = "cheese-cave"
-
-
-class _HashLike(Protocol):
-    def update(self, data: bytes, /) -> None: ...
-
-    def hexdigest(self) -> str: ...
-
 
 @pytest.mark.parametrize("suffix", [".so", ".pyd"])
 def test_build_rejects_first_party_native_modules(
@@ -49,7 +38,6 @@ def test_build_rejects_first_party_native_modules(
 def test_build_is_byte_identical_across_checkouts(
     tmp_path: Path,
     copy_repo_subset: Callable[[Path], Path],
-    fixture_skill_dir: Path,
 ) -> None:
     skill_a = copy_repo_subset(tmp_path / "checkout-a")
     skill_b = copy_repo_subset(tmp_path / "checkout-b")
@@ -64,18 +52,13 @@ def test_build_is_byte_identical_across_checkouts(
         assert not any(name.startswith("site-packages/bin/") for name in archive.namelist())
         files = [info for info in archive.infolist() if not info.is_dir()]
         assert files and all(info.compress_type == ZIP_DEFLATED for info in files)
+        # The host umask, clock, and operating system must not reach the archive.
+        assert {(info.create_system, info.external_attr, info.date_time) for info in files} == {
+            (3, 0o100644 << 16, (1980, 1, 1, 0, 0, 0))
+        }
         assert "environment.json" in archive.namelist()
         assert "__main__.py" in archive.namelist()
         assert archive.namelist() == sorted(archive.namelist())
-
-    lock = load_lock(fixture_skill_dir, FIXTURE_NAME)
-    if result_a.content_sha256 != lock.content_sha256:
-        fingerprints = _archive_fingerprints(result_a.path)
-        detail = "\n".join(
-            f"{name}: content={content} metadata={metadata}"
-            for name, (content, metadata) in fingerprints.items()
-        )
-        pytest.fail(f"Archive contents differ from lock:\n{detail}", pytrace=False)
 
 
 @pytest.mark.ac("gh-581:AC-11")
@@ -178,23 +161,7 @@ def test_build_ignores_an_edited_uv_cache(
     assert after.content_sha256 == clean.content_sha256
 
 
-def _archive_fingerprints(path: Path) -> dict[str, tuple[str, str]]:
-    """Group archive content and ZIP metadata to diagnose cross-OS drift."""
-    groups: dict[str, tuple[_HashLike, _HashLike]] = {}
-    with ZipFile(path) as archive:
-        for info in sorted(archive.infolist(), key=lambda item: item.filename):
-            parts = info.filename.split("/")
-            group = parts[1] if parts[0] == "site-packages" and len(parts) > 1 else parts[0]
-            content, metadata = groups.setdefault(group, (hashlib.sha256(), hashlib.sha256()))
-            content.update(info.filename.encode())
-            content.update(archive.read(info))
-            metadata.update(
-                repr((info.filename, info.external_attr, info.create_system, info.date_time)).encode()
-            )
-    return {name: (content.hexdigest(), metadata.hexdigest()) for name, (content, metadata) in groups.items()}
-
-
-@pytest.mark.ac("wedge-skill-packaging:AC-W6")
+@pytest.mark.ac("wedge-skill-packaging:AC-W9")
 @pytest.mark.parametrize("collision", ["file", "directory"])
 def test_build_rejects_local_source_over_installed_dependency(
     tmp_path: Path,
@@ -225,7 +192,7 @@ def test_build_rejects_local_source_over_installed_dependency(
         _ = build(skill, tmp_path / "out")
 
 
-@pytest.mark.ac("wedge-skill-packaging:AC-W6")
+@pytest.mark.ac("wedge-skill-packaging:AC-W9")
 def test_copy_source_rejects_existing_file_without_overwriting(tmp_path: Path) -> None:
     source = tmp_path / "source.py"
     _ = source.write_text("new\n")

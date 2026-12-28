@@ -76,8 +76,6 @@ of truth for repo-local skills (tooling for work on this repository only).
 - A ticket's PR adds `docs/agents/criteria/gh-<n>.md` (its Acceptance list, one row per criterion) and marks each test
   `@pytest.mark.ac("gh-<n>:AC-<m>")`. `just build` fails on an untested `test` criterion or an unknown marker;
   see `docs/agents/criteria/index.md`.
-- After a `uv.lock` change, regenerate the example wedge locks:
-  `uv run --locked --project packages/wedge wedge lock --root packages/wedge/examples/skills --root packages/wedge/examples/consumer/skills`.
 - Conventional Commits format for all commits
 - Architecture (Sliced Bread):
   - A slice is a subpackage of `packages/skillz/src/skillz_experiments/`. Import it only through its

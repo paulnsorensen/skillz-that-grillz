@@ -40,6 +40,13 @@ Each package keeps its own history:
   `<cache>/dotfiles/session-analytics/sessions.duckdb` database. It always
   defaults to `<cache>/agent-session-analytics/sessions.duckdb` and builds that
   file from the session logs. `SESSIONS_DB` still overrides the path.
+- **Breaking:** the download mode of `wedge`. The commands `wedge lock`,
+  `wedge check`, and `wedge publish`, the generated launcher, the
+  `.wedge.json` lock, and the `actions/wedge` GitHub Action are gone. Use
+  `wedge bundle` to write `scripts/<name>.pyz`, and `wedge bundle --check` in
+  CI. Install `wedge` from git, as the README shows.
+- **Breaking:** the `repo` key of `wedge.toml`. Only the download mode read it.
+  `wedge` now rejects it as an unknown key. Delete the line.
 
 ## [0.4.0] - 2026-10-25
 
