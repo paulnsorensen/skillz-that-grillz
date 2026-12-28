@@ -1,6 +1,7 @@
 """Fixtures shared by the inspector tests and the experiment tests."""
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
 import re
@@ -34,11 +35,12 @@ def _start_node_once(items: list[pytest.Item]) -> None:
 
     The first `node` start on a CI runner reads a binary of about 150 MB and takes 2 s to 7 s; a later start takes
     0.1 s. Without this call, each xdist worker that waits for that read charges it to a test, and the test-time
-    ratchet adds the waits of every shard. A missing `node` still fails in the test that needs it.
+    ratchet adds the waits of every shard. A missing or broken `node` still fails only in the tests that need it.
     """
     node = shutil.which("node")
     if node is not None and any(item.path.name == "test_hooks_catalog.py" for item in items):
-        _ = subprocess.run([node, "--version"], capture_output=True, check=False)
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            _ = subprocess.run([node, "--version"], capture_output=True, timeout=30, check=False)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
