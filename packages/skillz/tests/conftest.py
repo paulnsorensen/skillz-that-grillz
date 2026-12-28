@@ -4,6 +4,8 @@ from __future__ import annotations
 import importlib
 import os
 import re
+import shutil
+import subprocess
 from types import ModuleType
 from typing import cast
 
@@ -25,6 +27,18 @@ def pytest_sessionstart() -> None:
     plugin ends its initialization, so Hypothesis does not warn about slow plugin code.
     """
     st.characters(codec="utf-8").validate()
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Start `node` once before the first test when this process selected a hooks-catalog test.
+
+    The first `node` start on a CI runner reads a binary of about 150 MB and takes 2 s to 7 s; a later start takes
+    0.1 s. Without this hook, each xdist worker that waits for that read charges it to a test, and the test-time
+    ratchet adds the waits of every shard. A missing `node` still fails in the test that needs it.
+    """
+    node = shutil.which("node")
+    if node is not None and any(item.path.name == "test_hooks_catalog.py" for item in session.items):
+        _ = subprocess.run([node, "--version"], capture_output=True, check=False)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
