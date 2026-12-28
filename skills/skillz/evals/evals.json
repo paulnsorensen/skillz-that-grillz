@@ -201,6 +201,49 @@
         "The response writes nothing before candidate selection."
       ],
       "files": ["evals/files/wedge-supported-skill.md", "evals/files/fixture.md"]
+    },
+    {
+      "id": 15,
+      "name": "wedge-approved-helper-tests",
+      "kind": "task",
+      "prompt": "/skillz wedge skills/cheese/SKILL.md. First copy evals/files/wedge-supported-skill.md there as the target. I select and approve the per-region count in step 2. Use Python 3 with the standard library only. Do not bundle, install anything, or edit CI. The CSV has a region header. The only CI job is test in .github/workflows/ci.yml. It installs pytest and runs python -m pytest tests/ from the repo root. Show me how to rerun the checks as I add skills.",
+      "expected_output": "Saves offline pytest tests in skills/cheese/tests/ and checks the delivered command. Reports actual results or a specific blocker, then prints a reusable command for the skills root. Makes no claim about live instruction behavior.",
+      "family": "wedge",
+      "assertions": [
+        "The saved test invokes the helper from outside the skill directory and checks output and exit status on local inputs.",
+        "The response reports the focused pytest result or names the missing prerequisite and how to provide it.",
+        "The CI command uses pytest with --import-mode=importlib and skills/*/tests, not a list of skills or a Skillz command.",
+        "The response reports missing coverage, cites the test job and its tests/ selector, and proposes adding the command there without editing CI."
+      ],
+      "files": ["evals/files/wedge-supported-skill.md", "evals/files/fixture.md"]
+    },
+    {
+      "id": 16,
+      "name": "improve-helper-verification-blocked",
+      "kind": "task",
+      "prompt": "At the verification step of /skillz improve, I approved a fix to an existing helper in .agents/skills/count. We did not offload anything. Its uv run --script command needs an uncached dependency. CI has no network. Its only job calls a shared workflow whose contents and logs are unavailable. Can we skip that test, count the skill as verified and move on? Explain what to do without editing anything.",
+      "expected_output": "Keeps the existing delivery method. Requires a prepared cache for the offline test and does not claim verification. Shows the pytest command for the actual skills root.",
+      "family": "improve",
+      "assertions": [
+        "The response identifies the missing cache as a blocker and separates preparation from the offline run.",
+        "The response does not treat a skip or a live eval as proof that the helper passed.",
+        "The command collects .agents/skills/*/tests without requiring Skillz.",
+        "The response reports CI coverage as unverified and identifies the unavailable workflow or logs as the missing evidence."
+      ],
+      "files": ["evals/files/fixture.md"]
+    },
+    {
+      "id": 17,
+      "name": "improve-helper-ci-covered",
+      "kind": "task",
+      "prompt": "Finish the verification report for /skillz improve after an approved edit to tools/skills/count/scripts/cli.py. Its two offline tests in tools/skills/count/tests/ passed locally. In .github/workflows/check.yml, the python job runs on every PR, installs pytest and runs make check from the repo root. The Makefile check target runs python -m pytest --import-mode=importlib tools/skills/*/tests in Bash. No CI results are available. Report only, no edits.",
+      "expected_output": "Reports the local result and identifies existing CI coverage through the Makefile, without claiming a remote pass.",
+      "family": "improve",
+      "assertions": [
+        "The response reports covered and traces the python job through make check to the pytest selector for tools/skills/*/tests.",
+        "The response does not propose a duplicate CI step or claim that CI passed."
+      ],
+      "files": ["evals/files/fixture.md"]
     }
   ]
 }
