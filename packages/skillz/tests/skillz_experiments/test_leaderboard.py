@@ -14,6 +14,7 @@ from skillz_experiments.gate import DEFAULT_STATISTICS
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._state import RunState
 from skillz_experiments.search import protected
+from skillz_contract import SKILLZ_CONTRACT
 
 VALIDATION = ("v1", "v2")
 TRAIN = ("t1", "t2")
@@ -52,7 +53,7 @@ def _state(seed: Candidate, built: Candidate, score: float) -> RunState:
 
 
 def _built() -> tuple[Candidate, Candidate]:
-    seed = Candidate({"SKILL.md": "x", "@wedge/a/main.py": "VERSION = 1\n"}, ("@wedge/a/main.py",),
+    seed = Candidate({"SKILL.md": "x", "@wedge/a/main.py": "VERSION = 1\n"}, ("@wedge/a/main.py",), SKILLZ_CONTRACT,
                      frozen={"scripts/a.pyz": b"1"})
     return seed, seed.changed({"@wedge/a/main.py": "VERSION = 2\n"}).with_frozen({"scripts/a.pyz": b"2"})
 

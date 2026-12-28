@@ -18,7 +18,6 @@ from tenacity import RetryCallState, Retrying
 
 from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
 from skillz_experiments._cases import Case, CodedError, digest, loads_untrusted, mapping, string
-from skillz_experiments._contract import resolve
 from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._codex_config import CODEX_EFFORTS, check_effort, configuration
 from skillz_experiments.harness._discovery import discover
@@ -367,7 +366,7 @@ class Codex:
     def check_candidate(self, candidate: Candidate) -> CheckResult:
         with tempfile.TemporaryDirectory(prefix="skillz-contract-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
-            rules = resolve(candidate.contract)
+            rules = candidate.contract
             candidate.materialize(workspace / ".agents/skills" / rules.skill)
             if not self._discover(workspace, rules.skill):
                 return CheckResult(False, None, "fail")

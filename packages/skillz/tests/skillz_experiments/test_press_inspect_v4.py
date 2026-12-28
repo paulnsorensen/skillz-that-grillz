@@ -24,7 +24,7 @@ from skillz_experiments._candidate import Candidate, make_workspace
 from skillz_experiments._cases import CodedError
 from skillz_experiments.harness._codex import Codex
 from skillz_experiments.harness._command import Command
-from skillz_experiments._contract import HELPER_FIXTURES, load_contract, resolve
+from skillz_experiments._contract import load_contract
 from skillz_experiments.evaluation._scoring import fixture_failure, helper_failure
 from skillz_experiments.evaluation import CheckResult
 from skillz_experiments._graders import Sandbox
@@ -32,6 +32,7 @@ from skillz_experiments.harness import Configuration, Harness
 from skillz_experiments._budget import Budget
 from skillz_experiments.harness._seatbelt import command_profile
 from skillz_experiments.run._wedge_targets import Rebuilder, plan_targets, reopen, seal, settle
+from skillz_contract import HELPER_FIXTURES
 
 ROOT = Path(__file__).resolve().parents[4]
 REAL_SKILL = ROOT / "skills/skillz"
@@ -632,7 +633,7 @@ class _ScriptedSandbox:
 ])
 def test_helper_failure_names_the_failing_fixture_and_stream(
         tmp_path: Path, answers: list[tuple[int, str, str]], detail: str | None) -> None:
-    rules = resolve(load_contract(REAL_SKILL))
+    rules = load_contract(REAL_SKILL)
     sandbox = cast(Sandbox, cast(object, _ScriptedSandbox(answers)))
     result = helper_failure(sandbox, make_workspace(tmp_path / "w"), rules)
     assert result == (CheckResult(True, None, "pass") if detail is None else CheckResult(False, detail, "fail"))
