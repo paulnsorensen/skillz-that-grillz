@@ -62,7 +62,47 @@ def test_fixed_step_without_project_offers_automatic_setup(
         _ = run(target, out, MODEL, search=True, edit=edit)
     assert asked.value.code == "budget-unapproved"
     assert asked.value.data["objective"] == "quality-then-tokens"
+    warnings = cast(list[str], asked.value.data["search_warnings"])
+    assert any("below min_token_saving 0.03" in warning for warning in warnings)
     assert all(not (target / name).exists() for name in ("wedge.toml", "pyproject.toml", "uv.lock"))
+
+
+@pytest.mark.ac("gh-875:AC-7")
+def test_automatic_setup_refuses_a_parent_manifest_added_after_the_estimate(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
+    target, out = make_target(tmp_path), tmp_path / "run"
+    skill = target / "SKILL.md"
+    _ = skill.write_text(skill.read_text() + "\nSort the records by identifier.\n")
+    _ = write_draft(out, families=6, per_family=2)
+    case_hash, calls = approvals(target, out)
+    state = Search(target)
+    state.extra = {"usage": _usage(50_000)}
+    _ = run(target, out, MODEL, live=True, approve_cases=case_hash, approve_budget=calls, factory=state.factory)
+    with pytest.raises(Stop) as asked:
+        _ = run(target, out, MODEL, search=True)
+    assert asked.value.code == "budget-unapproved"
+    estimate = mapping(asked.value.data["estimate"])
+    assert "setup" in mapping(estimate["default_token_phase"])
+    approval = estimate["calls"]
+    assert isinstance(approval, int)
+
+    _ = (target.parent / "wedge.toml").write_text("# added after the estimate\n")
+    before = (state.search_calls, state.holdout_calls, state.invokes)
+    frozen = (out / "run.json").read_bytes()
+    with pytest.raises(CodedError, match="existing project or wedge configuration") as refused:
+        _ = run(target, out, MODEL, live=True, search=True, approve_budget=approval, factory=state.factory)
+    assert refused.value.code == "new-cli-unavailable"
+    for prose_only in (True, False):
+        with pytest.raises(Stop) as fresh:
+            _ = run(target, out, MODEL, search=True, edit="prose" if prose_only else None,
+                    objective=None if prose_only else "quality")
+        assert fresh.value.code == "budget-unapproved"
+        assert fresh.value.data["objective"] == "quality"
+        assert "setup" not in mapping(mapping(fresh.value.data["estimate"]).get("default_token_phase", {}))
+    assert (state.search_calls, state.holdout_calls, state.invokes) == before
+    assert (out / "run.json").read_bytes() == frozen
+    assert not (out / "auto-cli").exists()
+
 
 @pytest.mark.ac("gh-875:AC-7")
 @pytest.mark.parametrize("opt_out", ["prose", "quality", "search-prose"])

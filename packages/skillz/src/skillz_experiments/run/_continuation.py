@@ -145,13 +145,15 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     ready = setup = False
     policy: dict[str, object] = {}
     if eligible:
-        can_setup = (requested_edit != "prose" and record.get("val_policy") == "full"
-                     and not any(case.journey is not None for case in cases)
-                     and files.get(NEW_CLI) == "" and NEW_CLI not in editable
-                     and available(Path(text_field(record, "target_root"))))
-        proposed_editable = [*editable, NEW_CLI] if can_setup else editable
-        ready, reason = token_opportunity(record, cases, files, proposed_editable, "prose+cli" if can_setup else edit)
-        setup = ready and can_setup
+        reserved_setup = (requested_edit != "prose" and record.get("val_policy") == "full"
+                          and not any(case.journey is not None for case in cases)
+                          and files.get(NEW_CLI) == "" and NEW_CLI not in editable)
+        proposed_editable = [*editable, NEW_CLI] if reserved_setup else editable
+        ready, reason = token_opportunity(record, cases, files, proposed_editable, "prose+cli" if reserved_setup else edit)
+        setup = ready and reserved_setup
+        if setup and not available(Path(text_field(record, "target_root"))):
+            raise CodedError("new-cli-unavailable", "an existing project or wedge configuration prevents automatic setup. "
+                             + "Request a fresh quality-only or prose estimate, or start a new run.")
         policy = {"status": "planned" if ready else "skipped", "reason": reason, **AUTO_TOKEN_THRESHOLDS}
         if ready:
             objective = "quality-then-tokens"
@@ -168,7 +170,8 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
                          + "Start a new run with an editable helper or --edit prose.")
     notes = ReflectionNotes.for_edit(chars, edit, offer_prose=record.get("offer_prose") is True)
     prose = {"objective_warning": PROSE_TOKENS_WARNING} if not eligible and objective in TOKEN_OBJECTIVES and edit == "prose" else {}
-    weak = search_warnings(record, cases, chars, tokens=objective in TOKEN_OBJECTIVES)
+    weak = search_warnings(record, cases, chars, tokens=objective in TOKEN_OBJECTIVES,
+                           saving=AUTO_TOKEN_THRESHOLDS["min_token_saving"] if ready else None)
     warn(weak)
     weak.extend(coverage_warnings)
     details: dict[str, object] = {"statistics": record["statistics"], "objective": objective, **prose,

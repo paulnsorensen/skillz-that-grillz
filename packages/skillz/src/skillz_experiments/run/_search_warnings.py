@@ -45,12 +45,15 @@ def token_opportunity(record: dict[str, object], cases: Sequence[Case], files: M
     return False, "editable prose is too small and no usable fixed-step opportunity was found"
 
 
-def search_warnings(record: Mapping[str, object], cases: Sequence[Case], chars: int, *, tokens: bool) -> list[str]:
+def search_warnings(record: Mapping[str, object], cases: Sequence[Case], chars: int, *, tokens: bool,
+                    saving: float | None = None) -> list[str]:
     """Return the weak-search warnings of `record` for the eligible `cases` and `chars` editable characters.
 
     With `tokens`, the token objective, the editable-share and the saturated-family warnings also apply.
     """
-    found = [_editable_share(record, chars), _saturated(record)] if tokens else []
+    if tokens and saving is None:
+        saving = frozen_statistics(dict(record)).min_token_saving
+    found = [_editable_share(record, chars, saving), _saturated(record)] if tokens else []
     found.append(_case_count(cases))
     return [text for text in found if text is not None]
 
@@ -68,8 +71,8 @@ def _seed_tokens(record: Mapping[str, object]) -> float | None:
     return mean_tokens([count for count in counts if count is not None])
 
 
-def _editable_share(record: Mapping[str, object], chars: int) -> str | None:
-    saving, task = frozen_statistics(dict(record)).min_token_saving, _seed_tokens(record)
+def _editable_share(record: Mapping[str, object], chars: int, saving: float | None) -> str | None:
+    task = _seed_tokens(record)
     if saving is None or not task:
         return None
     editable = chars / CHARS_PER_TOKEN

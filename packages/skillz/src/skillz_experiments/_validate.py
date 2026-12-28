@@ -247,7 +247,10 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             for warning in cast(list[str], preview_data["warnings"]):
                 findings.append(_finding("edit-warning", "warning", "wedge.toml", warning))
         except FAILURES as error:
-            findings.append(_failure(error, "wedge.toml"))
+            if isinstance(error, CodedError) and error.code == "nomination-coverage":
+                findings.append(_finding("invalid", "error", str(draft), str(error)))
+            else:
+                findings.append(_failure(error, "wedge.toml"))
     checks = CaseProofs(contract, evaluated if multi_pass or not preview else chosen)
     findings.extend(checks.validate(drafted or []))
     if contract is not None and document is not None:

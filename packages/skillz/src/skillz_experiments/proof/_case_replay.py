@@ -12,7 +12,7 @@ from typing import cast
 
 from skillz_experiments._cases import MET_LEVEL, digest, loads_untrusted, mapping, string
 from skillz_experiments._contract import GRADERS
-from skillz_experiments._records import SCHEMA_VERSION, read_text
+from skillz_experiments._records import SCHEMA_VERSION, read_text, stored_outcomes
 from skillz_experiments._redact import redact
 
 
@@ -68,40 +68,8 @@ def _trial(row: dict[str, object], repeat: int | None, judge_detail: bool) -> di
     return trial
 
 
-def _trials(record: dict[str, object], case: str, split: str, identity: str, seed: bool,
-            judge_detail: bool) -> list[dict[str, object]]:
-    trials: list[dict[str, object]] = []
-    seen: set[tuple[object, int]] = set()
-    expected_case = digest(case)
-    outcomes = record.get("outcomes")
-    if not isinstance(outcomes, list):
-        raise ValueError("run record outcomes must be a list")
-    for item in cast(list[object], outcomes):
-        row = mapping(item)
-        if row.get("case_id") != case:
-            continue
-        arm = row.get("arm")
-        if not ((arm == "search" and row.get("search_candidate") == identity) or (seed and arm == "baseline")):
-            continue
-        if row.get("split") != split:
-            raise ValueError("outcome split differs from the frozen case")
-        if row.get("status") == "evaluation-failed":
-            continue
-        if row.get("case_hash") != expected_case or row.get("candidate_hash") != identity:
-            raise ValueError("outcome identity differs from the selected case or arm")
-        repeat = row.get("repeat")
-        if repeat is None and split == "validation":
-            raise ValueError("validation outcome requires a numbered repeat")
-        if repeat is not None and (type(repeat) is not int or repeat < 0):
-            raise ValueError("invalid stored repeat")
-        # A baseline and a search row are separate observations of the same seed.
-        # Older training observations may share an unindexed slot.
-        if repeat is not None:
-            slot = arm, repeat
-            if slot in seen:
-                raise ValueError("ambiguous stored repeat for the selected case and arm")
-            seen.add(slot)
-        trials.append(_trial(row, repeat, judge_detail))
+def _trials(record: dict[str, object], case: str, split: str, identity: str, judge_detail: bool) -> list[dict[str, object]]:
+    trials = [_trial(row, repeat, judge_detail) for row, repeat in stored_outcomes(record, case, split, identity)]
     if not trials:
         raise ValueError("no stored outcome for the selected case and arm")
     return sorted(trials, key=lambda trial: (trial["repeat"] is None, cast(int | None, trial["repeat"]) or 0))
@@ -122,7 +90,7 @@ def replay_case(run: Path, *, case: str, arm: str, judge_detail: bool = False,
     identity = record.get("seed_hash" if arm == "seed" else "winner_hash")
     if not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{64}", identity):
         raise ValueError("the selected arm has no frozen identity")
-    trials = _trials(record, case, split, identity, identity == record.get("seed_hash"), judge_detail)
+    trials = _trials(record, case, split, identity, judge_detail)
     return {"case": redact(case), "split": split, "arm": arm, "source": "stored", "live_calls": 0, "trials": trials}
 
 def replay_diagnostics(run: Callable[[list[str]], int], arguments: list[str]) -> int:

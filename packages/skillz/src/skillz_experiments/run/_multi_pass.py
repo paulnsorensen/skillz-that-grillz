@@ -7,10 +7,10 @@ from pathlib import Path
 from skillz_experiments._cases import Case, CodedError, case_criteria, digest, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import DRAFT_NAME, IntakeCase, load_draft
-from skillz_experiments._records import conformance, open_check
+from skillz_experiments._records import open_check
 from skillz_experiments._seed import review_hash
 from skillz_experiments.evaluation import task_tokens
-from skillz_experiments.run._record_fields import judged_levels
+from skillz_experiments.run._record_fields import judged_levels, required_result
 from skillz_experiments.run._stop import Stop
 
 
@@ -81,7 +81,7 @@ def _grade(case: Case, item: dict[str, object], contract: Contract) -> str:
     if levels is None:
         return "unknown"
     required = [levels[check.id] for check in criteria if check.must]
-    return conformance(required or list(levels.values()), mapping(item.get("decision_counts", {})))
+    return required_result(required or list(levels.values()), mapping(item.get("decision_counts", {})))
 
 
 def development_pass(contract: Contract, cases: Sequence[Case], measured: Mapping[str, list[dict[str, object]]],

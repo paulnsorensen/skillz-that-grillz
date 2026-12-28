@@ -14,8 +14,10 @@ from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._cli import main
 from skillz_experiments._intake import DRAFT_NAME, IntakeCase, case_hash, freeze, intake_contract, load_draft
+from skillz_experiments._new_cli import parse_value
 from skillz_experiments._records import SCHEMA_VERSION, read, write
 from skillz_experiments.harness import Configuration, Harness
+from skillz_experiments.run._auto_cli import expansion, project_files
 from support import Scenario, call_cli, cli_error, make_scenario, make_vendor_bin, read_cases, read_events, snapshot
 
 CaseCli = Callable[[list[str], Path], tuple[int, dict[str, object], str]]
@@ -127,10 +129,10 @@ def local_cli(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatc
 
 def check_rerun_close(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scratch: Path, local_cli: CaseCli,
-    harness_name: str, mode: str, code: str, failure: str | None,
+    harness_name: str, mode: str, code: str, failure: str | None, *, judge_score: float | None = None,
 ) -> None:
     scenario, log, args = saved(tmp_path, monkeypatch, harness_name, mode=mode)
-    flags = approval(args, tmp_path)
+    flags = approval(args, tmp_path, cli=local_cli)
     before = snapshot(scenario.out), snapshot(scenario.target), snapshot(scratch)
     close = Harness.close
 
@@ -148,7 +150,11 @@ def check_rerun_close(
         assert status == 3 and not result and failure in error
         assert f"after {calls} claimed calls" in error and "no retry" in error
         if code == "credential-changed":
-            assert code in error
+            assert code in error and "Check provider charges" in error
+            if judge_score is None:
+                assert "Judge score" not in error
+            else:
+                assert f"Judge score: {judge_score}." in error, error
     assert "PRIVATE-FAKE-LOGIN-ERROR" not in error + str(result)
     events = read_events(log.parent)
     roles = ["preflight"] * 6 + ["task", "judge"] if harness_name == "claude" else ["sandbox-probe"] * 3 + ["task"]
@@ -159,7 +165,8 @@ def check_rerun_close(
     assert (snapshot(scenario.out), snapshot(scenario.target), snapshot(scratch)) == before
 
 
-def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_winner: bool) -> None:
+def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_winner: bool,
+                        generated: bool = False, cli: CaseCli = call_cli) -> None:
     scenario, log, args = saved(tmp_path, monkeypatch, "codex")
     _ = (scenario.target / "SKILL.md").write_text(scenario.original.replace(
         "Copy fixture.md unchanged.", "Sort the lines in fixture.md."))
@@ -171,11 +178,11 @@ def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_
     write(config, {"schema_version": 1, "adapter": "codex"})
     command = ["run", "--target", str(scenario.target), "--out", str(ordinary), "--harness-config", str(config),
                "--model", "offline-test", "--json"]
-    status, plan, error = call_cli(command, tmp_path)
+    status, plan, error = cli(command, tmp_path)
     assert status == 1 and cli_error(error)["code"] == "cases-unapproved", (plan, error)
     estimate = cast(dict[str, int], plan["estimate"])
-    status, _, error = call_cli([*command, "--approve-cases", str(plan["case_hash"]),
-                                 "--approve-budget", str(estimate["calls"])], tmp_path)
+    status, _, error = cli([*command, "--approve-cases", str(plan["case_hash"]),
+                            "--approve-budget", str(estimate["calls"])], tmp_path)
     assert status == 1 and cli_error(error)["code"] == "live-required", error
     record_path = ordinary / "run.json"
     record = read(record_path)
@@ -186,11 +193,24 @@ def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_
     assert seed[NEW_CLI] == ""
     winner = record["seed_hash"]
     outcome = {"arm": "baseline"}
+    archive = "scripts/sort-lines.pyz"
+    archive_bytes = b"PK\x00original archive"
     if new_winner:
-        prose = seed["SKILL.md"].replace("Sort the lines in fixture.md.", "Sort the input.")
-        winner = digest(seed | {"SKILL.md": prose})
-        assert winner != record["seed_hash"]
+        instruction = "Run python3 scripts/sort-lines.pyz." if generated else "Sort the input."
+        prose = seed["SKILL.md"].replace("Sort the lines in fixture.md.", instruction)
         _ = (scenario.target / "SKILL.md").write_text(prose)
+        winner_files = seed | {"SKILL.md": prose}
+        if generated:
+            value = 'name = "sort-lines"\nmodule = "def main():\\n    return 0\\n"\n'
+            project = project_files()
+            winner_files |= expansion(parse_value(value), project) | {NEW_CLI: value}
+            built = Candidate(winner_files, (), intake_contract(scenario.target), {archive: archive_bytes})
+            built.materialize(scenario.target)
+            winner = built.identity
+            record |= {"winner": built.files, "auto_cli": digest(project)}
+        else:
+            winner = digest(winner_files)
+        assert winner != record["seed_hash"]
         outcome = {"arm": "search", "search_candidate": winner}
     write(record_path, record | {"winner_hash": winner, "outcomes": [outcome | {
         "case_id": identifier, "case_hash": digest(identifier), "split": "validation",
@@ -202,26 +222,32 @@ def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_
     before = snapshot(ordinary), snapshot(scenario.target)
     for arm in arms:
         change(args, "--arm", arm)
-        status, preview, error = call_cli(args, tmp_path)
+        status, preview, error = cli(args, tmp_path)
         assert status == 0 and preview["arm"] == arm and preview["live_calls"] == 0, error
         assert (snapshot(ordinary), snapshot(scenario.target)) == before
     assert not log.exists()
-    if new_winner:
+    if generated:
+        archive_path = scenario.target / archive
+        _ = archive_path.write_bytes(b"PK\x00changed archive")
+        status, result, error = cli(args, tmp_path)
+        assert status == 3 and not result and "frozen candidate" in error
+        _ = archive_path.write_bytes(archive_bytes)
+    elif new_winner:
         complete = read(record_path)
         write(record_path, complete | {"seed": seed | {NEW_CLI: "nonempty"}})
-        status, result, error = call_cli(args, tmp_path)
+        status, result, error = cli(args, tmp_path)
         assert status == 3 and not result and "frozen candidate" in error
         write(record_path, complete)
 
     reserved = scenario.target / NEW_CLI
     _ = reserved.write_text("")
-    status, result, error = call_cli(args, tmp_path)
+    status, result, error = cli(args, tmp_path)
     assert status == 3 and not result and error
     reserved.unlink()
 
     _ = (scenario.target / "SKILL.md").write_text(scenario.original)
     for arm in arms:
         change(args, "--arm", arm)
-        status, result, error = call_cli(args, tmp_path)
+        status, result, error = cli(args, tmp_path)
         assert status == 3 and not result and "frozen candidate" in error
     assert not log.exists()

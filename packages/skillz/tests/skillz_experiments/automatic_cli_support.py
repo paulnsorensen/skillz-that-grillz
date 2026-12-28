@@ -136,13 +136,22 @@ def check_automatic_cli_build(
 
         layer_entry = project / "layer" / "unexpected.py"
         _ = layer_entry.write_text("changed layer")
-        with pytest.raises(CodedError, match="automatic fromargs layer changed"):
-            _ = run(target, out, MODEL, live=True, search=True, approve_budget=approval, factory=state.factory)
+        read_bytes = Path.read_bytes
+
+        def read_non_layer(path: Path) -> bytes:
+            assert path != layer_entry, "layer validation must not buffer the unexpected file"
+            return read_bytes(path)
+
+        with monkeypatch.context() as stream_check:
+            stream_check.setattr(Path, "read_bytes", read_non_layer)
+            with pytest.raises(CodedError, match="automatic fromargs layer changed"):
+                _ = run(target, out, MODEL, live=True, search=True, approve_budget=approval, factory=state.factory)
         assert layer_entry.read_text() == "changed layer"
         layer_entry.unlink()
 
         project_inode = project.stat().st_ino
         assert (state.search_calls, state.holdout_calls, state.invokes) == before
+    _check_missing_project_before_provider(target, out, approval)
     with pytest.raises(CodedError, match="after the automatic CLI validated"):
         _ = run(target, out, MODEL, live=True, search=True, approve_budget=approval, factory=state.factory)
     if project_inode is not None:
@@ -192,3 +201,23 @@ def check_automatic_cli_build(
     for name in ("wedge.toml", "pyproject.toml", "uv.lock", "src/sort_records/__init__.py"):
         assert (replay / name).is_file() and not (target / name).exists()
     assert not (target / _ARCHIVE).exists()
+
+
+def _check_missing_project_before_provider(target: Path, out: Path, approval: int) -> None:
+    def stop_at_provider(*_args: object) -> Provider:
+        raise CodedError("test-provider-open", "provider factory reached")
+
+    with pytest.raises(CodedError, match="provider factory reached"):
+        _ = run(target, out, MODEL, live=True, search=True, approve_budget=approval, factory=stop_at_provider)
+    path = out / "run.json"
+    approved = path.read_bytes()
+    without_project = _record(out)
+    assert "setup" in mapping(mapping(without_project["estimate"])["default_token_phase"])
+    _ = without_project.pop("auto_cli")
+    _ = path.write_text(json.dumps(without_project))
+    try:
+        with pytest.raises(CodedError, match="automatic fromargs project identity is missing") as missing:
+            _ = run(target, out, MODEL, live=True, factory=stop_at_provider)
+        assert missing.value.code == "run-record-tampered"
+    finally:
+        _ = path.write_bytes(approved)

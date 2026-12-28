@@ -54,7 +54,10 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
     options = ClaudeOptions() if options is None else options
     scored = _eligible(cases) if cases is not None else []
     if nominate_on is not None and cases is not None:
-        check_nomination([case for case in cases if case.scored], nominate_on, "quality", "full")
+        try:
+            check_nomination([case for case in cases if case.scored], nominate_on, "quality", "full")
+        except ValueError as error:
+            raise CodedError("nomination-coverage", str(error)) from error
     visible = [case for case in scored if case.split != "holdout"] if multi_pass else []
     journey = any(case.journey is not None for case in scored) if cases is not None else _journey(contract, kinds)
     cap = development_cap = 0

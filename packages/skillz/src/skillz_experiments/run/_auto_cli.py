@@ -19,6 +19,7 @@ from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import CodedError, digest, mapping
 from skillz_experiments._new_cli import NewCli, parse_value, validate_cli
 from skillz_experiments.run._record_fields import field, text_field
+from skillz_experiments.run._resume import implicit_token_policy
 from skillz_experiments.run._wedge_targets import BuildFailed, Rebuilder, mcp_text, reopen
 
 _PROJECT_FILES = ("pyproject.toml", "uv.lock")
@@ -83,8 +84,11 @@ def _layer_seal(directory: Path, run_id: str) -> str:
     for path in (key, *root.rglob("*")):
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
             raise ValueError(f"unexpected automatic fromargs layer entry: {path.name}")
-        entries[path.relative_to(directory).as_posix()] = (
-            hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "/")
+        fingerprint = "/"
+        if path.is_file():
+            with path.open("rb") as stream:
+                fingerprint = hashlib.file_digest(stream, "sha256").hexdigest()
+        entries[path.relative_to(directory).as_posix()] = fingerprint
     return digest({"run_id": run_id, "entries": entries})
 
 
@@ -194,4 +198,7 @@ def open_rebuilder(record: dict[str, object], seed: Candidate, out: Path) -> Reb
     root = Path(text_field(record, "target_root"))
     if "auto_cli" in record:
         return _reopen_auto(out / "auto-cli", root, seed, record["auto_cli"], text_field(record, "run_id"))
+    policy = implicit_token_policy(record)
+    if policy is not None and "setup" in policy:
+        raise CodedError("run-record-tampered", "the approved automatic fromargs project identity is missing; create a new run")
     return reopen(root, mapping(field(record, "own_targets")), seed, out / "site")

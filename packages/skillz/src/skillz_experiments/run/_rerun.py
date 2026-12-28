@@ -1,20 +1,22 @@
 """One new development trial from independently supplied local sources."""
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 from typing import cast, final
 
 from skillz_experiments._budget import SECONDS_PER_CALL, Budget, CallRateLimited, CallTimeout
 from skillz_experiments._candidate import NEW_CLI, Candidate
-from skillz_experiments._cases import Case, CodedError, Fixture, Split, digest, loads_untrusted, mapping, string, text_map
+from skillz_experiments._cases import Case, CodedError, Fixture, Split, digest, mapping, string, text_map
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase, check_criteria, check_helper_input, intake_contract, load_draft
-from skillz_experiments._records import SCHEMA_VERSION, read_text
+from skillz_experiments._records import SCHEMA_VERSION, read_text, stored_outcomes
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import ClaudeOptions, Configuration, Effort, stop_kind
 from skillz_experiments.run._auto_cli import available
+from skillz_experiments.run._record_fields import unique_json_keys
 from skillz_experiments.run._run import run as _run
 from skillz_experiments.run._rerun_grant import consume, issue
 
@@ -25,8 +27,8 @@ class _Refused(ValueError):
 
 def _object(root: Path, name: str, limit: int) -> dict[str, object]:
     try:
-        return mapping(loads_untrusted(read_text(root, name, limit)))
-    except ValueError:
+        return mapping(cast(object, json.loads(read_text(root, name, limit), object_pairs_hook=unique_json_keys)))
+    except (ValueError, RecursionError):
         raise _Refused(f"cannot read a valid {name}") from None
 
 
@@ -80,46 +82,38 @@ def _local_case(path: Path, row: dict[str, object], manifest: dict[str, object],
 
 
 def _check_outcome(record: dict[str, object], case: Case, identity: str) -> None:
-    found = False
-    seen: set[tuple[object, int]] = set()
-    for item in _rows(record.get("outcomes")):
-        row = mapping(item)
-        if row.get("case_id") != case.identifier:
-            continue
-        arm = row.get("arm")
-        chosen = ((arm == "search" and row.get("search_candidate") == identity)
-                  or (arm == "baseline" and record.get("seed_hash") == identity))
-        if not chosen:
-            continue
-        if row.get("split") != case.split:
-            raise _Refused("stored outcome split differs from the frozen case")
-        if row.get("status") == "evaluation-failed":
-            continue
-        if (row.get("case_hash"), row.get("candidate_hash")) != (digest(case.identifier), identity):
-            raise _Refused("stored outcome differs from the frozen case or candidate")
-        repeat = row.get("repeat")
-        if repeat is None:
-            if case.split == "validation":
-                raise _Refused("validation outcome requires a numbered repeat")
-        elif type(repeat) is not int or repeat < 0 or (arm, repeat) in seen:
-            raise _Refused("invalid or duplicate stored repeat for the selected case and arm")
-        else:
-            seen.add((arm, repeat))
-        found = True
-    if not found:
+    try:
+        rows = list(stored_outcomes(record, case.identifier, case.split, identity))
+    except CodedError as error:
+        repeat = "invalid or duplicate stored repeat for the selected case and arm"
+        messages = {
+            "outcome-list": "saved cases and outcomes must be lists",
+            "outcome-split": "stored outcome split differs from the frozen case",
+            "outcome-identity": "stored outcome differs from the frozen case or candidate",
+            "outcome-repeat": repeat,
+            "outcome-repeat-duplicate": repeat,
+        }
+        raise _Refused(messages.get(error.code, str(error))) from None
+    if not rows:
         raise _Refused("no stored outcome for the selected case and arm")
 
 
-def _local_candidate(target: Path, contract: Contract, record: dict[str, object], arm: str) -> Candidate:
+def _local_candidate(target: Path, contract: Contract, record: dict[str, object], arm: str) -> tuple[Candidate, str]:
     candidate = Candidate.capture(target, [], contract)
     identity = record.get("seed_hash" if arm == "seed" else "winner_hash")
+    if not isinstance(identity, str):
+        raise _Refused("local target differs from the selected frozen candidate")
     if candidate.identity == identity:
-        return candidate
+        return candidate, identity
+    value: object = None
     if available(target) and mapping(record.get("seed", {})).get(NEW_CLI) == "":
-        # Export omits the virtual empty slot. Do not restore any content from the record.
-        reserved = replace(candidate, files=candidate.files | {NEW_CLI: ""})
-        if reserved.identity == identity:
-            return reserved
+        value = ""
+    elif arm == "winner" and "auto_cli" in record:
+        value = mapping(record.get("winner", {})).get(NEW_CLI)
+    # Export omits the virtual component. Compare it with all locally captured text and frozen bytes,
+    # but send only the local candidate to the harness.
+    if isinstance(value, str) and replace(candidate, files=candidate.files | {NEW_CLI: value}).identity == identity:
+        return candidate, identity
     raise _Refused("local target differs from the selected frozen candidate")
 
 
@@ -141,8 +135,8 @@ def _inputs(saved: Path, target: Path, case_file: Path, case: str, arm: str) -> 
     if contract.surface is not None and (contract.surface.mcp_config or contract.surface.agents or contract.surface.companions):
         raise _Refused("rerun does not support MCP, custom agents, or companion skills")
     selected = _local_case(case_file, row, manifest, contract)
-    candidate = _local_candidate(target, contract, record, arm)
-    _check_outcome(record, selected, candidate.identity)
+    candidate, identity = _local_candidate(target, contract, record, arm)
+    _check_outcome(record, selected, identity)
     return record, candidate, selected, unlabeled
 
 
@@ -151,6 +145,7 @@ def _perform(configuration: Configuration, identity: dict[str, object], candidat
     total = preflight + 2
     budget = Budget(total, total * SECONDS_PER_CALL, reserve=0, rerun_preflight=preflight)
     stage = "preflight"
+    score: float | None = None
     try:
         harness = configuration.create(configuration.roles["task"].model, budget, lambda: None,
                                        surface=candidate.contract.surface if candidate.contract else None,
@@ -164,18 +159,27 @@ def _perform(configuration: Configuration, identity: dict[str, object], candidat
                 raise _Refused("preflight count differs from the plan")
             stage = "evaluation"
             result = harness.evaluate(candidate, case, checks=CheckMemo(retry_timeouts=False))
+            report = _report(result, budget)
+            if report["status"] == "scored":
+                score = cast(float, report["judge_score"])
+            return report
         finally:
             try:
                 harness.close()
             except CodedError as error:
                 if stop_kind(error.code) != "notice":
                     raise
-        return _report(result, budget)
     except Exception as error:
         # Provider errors can contain task text, stderr, and workspace paths. Never forward or log them.
         if isinstance(error, CodedError) and error.code == "credential-changed":
+            scored = f" Judge score: {score}." if score is not None else ""
             raise _Refused(f"rerun stopped with credential-changed after {budget.calls} claimed calls; no retry. "
-                           + "Check provider charges. Log in again with Claude Code before starting a new trial.") from None
+                           + "Check provider charges. Log in again with Claude Code before starting a new trial."
+                           + scored) from None
+        if stage == "preflight" and isinstance(error, CodedError) and error.code == "network-isolation-failed":
+            raise _Refused(f"rerun preflight stopped with network-isolation-failed after {budget.calls} claimed calls; no retry. "
+                           + "Repair Claude Code sandbox isolation so Bash cannot reach the host network or Unix sockets. "
+                           + "There is no unsafe fallback.") from None
         reason = ("timed out" if isinstance(error, CallTimeout)
                   else "rate limited" if isinstance(error, CallRateLimited)
                   else "failed")

@@ -10,8 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import cast
 
-from skillz_experiments._cases import JOURNEY_FIELDS, CodedError, journey_of, string, text_map
-from skillz_experiments._records import fixture_problem
+from skillz_experiments._cases import JOURNEY_FIELDS, CodedError, journey_of, relative, string, text_map
 
 EVAL_KINDS = ("trigger", "near-miss", "task")
 SOURCES = ("skill", "session")
@@ -20,6 +19,14 @@ EVAL_FIELDS = ("id", "name", "prompt", "expected_output", "files", "assertions",
 _TEXT_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 TASK_FIXTURE = ("add a starting fixture to the files of its evals/evals.json entry, name the fixture in the entry prompt, "
                 "and copy the new seed case into the draft; the draft cannot change a seed request")
+
+
+def fixture_problem(path: str) -> bool:
+    try:
+        _ = relative(path)
+    except ValueError:
+        return True
+    return not path.startswith(FIXTURES)
 
 
 @dataclass(frozen=True)

@@ -30,6 +30,26 @@ def test_refuses_explicit_private_or_invalid_visibility(
 
 
 @pytest.mark.ac("gh-306:AC-4")
+def test_refuses_conflicting_visibility_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_cli: CaseCli,
+) -> None:
+    scenario, log, args = saved(tmp_path, monkeypatch, "codex")
+    set_visibility(scenario, "public")
+    flags = approval(args, tmp_path, cli=local_cli)
+    manifest = scenario.out / "cases.json"
+    text = manifest.read_text(encoding="utf-8")
+    assert '"visibility": "public"' in text
+    _ = manifest.write_text(text.replace('"visibility": "public"', '"visibility": "private", "visibility": "public"'),
+                            encoding="utf-8")
+    before = snapshot(scenario.out), snapshot(scenario.target), snapshot(tmp_path / "state")
+    for extras in ([], flags):
+        status, result, error = local_cli([*args, *extras], tmp_path)
+        assert status == 3 and not result and "cannot read a valid cases.json" in error
+    assert not log.exists()
+    assert (snapshot(scenario.out), snapshot(scenario.target), snapshot(tmp_path / "state")) == before
+
+
+@pytest.mark.ac("gh-306:AC-4")
 @pytest.mark.parametrize(("invalid", "reason"), [
     ("run-schema", "run record schema"), ("dataset", "dataset differs"), ("rows", "must be lists"),
     ("absent-outcome", "no stored outcome"), ("failed-outcome", "no stored outcome"),

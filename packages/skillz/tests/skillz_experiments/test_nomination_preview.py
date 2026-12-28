@@ -150,7 +150,8 @@ def test_plan_checks_the_nominated_criterion_before_measurement(
     report = mapping(loads_untrusted(planned.out))
     assert report["ok"] is (error is None)
     if error is not None:
-        assert error in planned.out
+        findings = cast(list[dict[str, object]], report["findings"])
+        assert [finding["file"] for finding in findings if finding["message"] == error] == [str(draft)]
     else:
         assert mapping(report["preview"])["estimate"] is not None
 

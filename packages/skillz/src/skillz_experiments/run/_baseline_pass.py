@@ -41,9 +41,8 @@ def development_tokens(record: dict[str, object], cases: Sequence[Case]) -> floa
             continue
         for arm, repeat in _slots(case):
             item = scored.get((arm, case.identifier, repeat))
-            count = None if item is None else task_tokens(item)
-            counts.append(count if count and count > 0 else None)
-    return mean_tokens(counts)
+            counts.append(None if item is None else task_tokens(item))
+    return mean_tokens(counts, positive_only=True)
 
 
 def check_reservations(record: dict[str, object]) -> None:

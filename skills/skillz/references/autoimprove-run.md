@@ -219,7 +219,6 @@ An approved default token search can propose the first command if the skill lack
 The skill must also have no build project or wedge configuration.
 The runner builds the command in isolation with its own locked dependencies.
 It never widens `--edit prose` or sets up a project during baseline measurement.
-If the command wins, apply the exported patch and run `wedge bundle --skill-dir .` in the skill directory.
 If dependency setup for the new project fails, the runner stops without starting a fallback search.
 To try a quality-only search, get a new estimate with `--search --objective quality` and obtain fresh search budget approval.
 If the frozen edit requires a CLI, start with a new `--edit prose` baseline.
@@ -270,6 +269,7 @@ The call that measures the baseline cannot also approve search, regardless of th
 Only the separate search approval starts the search, gate, and replay.
 Run `export` only after phase `complete`. Report the `runner`, `export`, and `improvement` claims with their status and evidence.
 Apply a winner only when `claims.apply` is true and the user approves it.
+If the approved patch adds a command, apply the patch and then run `wedge bundle --skill-dir .` in the skill directory.
 
 ### Optional training signal for journeys
 
