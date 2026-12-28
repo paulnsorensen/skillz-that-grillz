@@ -291,6 +291,7 @@ def test_the_page_of_a_run_marks_the_cases_that_the_run_does_not_score(tmp_path:
     split = re.search(r"- j0-0 \| family j0 \| split (\w+)", str(stop["question"]))
     assert "19 cases in 7 families, 4 not scored in this run" in _plain(html)
     assert "This run does not score this case" in left_out and "The answer must equal" not in left_out and "Judge checks" not in left_out
+    assert "This run does not score it either." in left_out and "the same checks" not in left_out and "the same checks as the example" in scored
     assert "does not score" not in scored and "Judge checks" in scored
     assert split is not None and f"Split: {split[1]}" in scored
 

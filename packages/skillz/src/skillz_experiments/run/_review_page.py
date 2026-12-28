@@ -208,7 +208,8 @@ def _other(page: Page, first: Case, case: Case, family: str) -> str:
     """Fold one more case of the family. Show only the parts that differ from the example."""
     body = _request(case)
     if _same(first, case):
-        body += p("It has the same good answer and the same checks as the example.")
+        body += p("It has the same good answer and the same checks as the example." if _scored(case)
+                  else "It has the same good answer as the example. This run does not score it either.")
     else:
         rows = [("Good answer", _good(page, case))]
         rows += [("Counts against it", points(refused))] if (refused := _field(case, "must_not")) else []
