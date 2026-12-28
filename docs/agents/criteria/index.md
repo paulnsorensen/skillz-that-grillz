@@ -34,6 +34,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [autoimprove-observability](./autoimprove-observability.md) — autoimprove-observability: trace a run, and let the judge see the task's evidence
 - [autoimprove-seed-signals](./autoimprove-seed-signals.md) — autoimprove-seed-signals: a command gate keeps its output tails and records a gate fault
 - [autoimprove-useful-answer](./autoimprove-useful-answer.md) — autoimprove-useful-answer: a stopped baseline answers a diagnosis, and a missing fixture stops before a call
+- [codex-agents](./codex-agents.md) — codex-agents: a Codex journey runs sub-agents when the contract declares `Agent`
 - [codex-effort](./codex-effort.md) — codex-effort: a Codex role takes a reasoning effort
 - [creation-harness-neutral](./creation-harness-neutral.md) — creation-harness-neutral: skill creation names no host as the unstated default
 - [fromargs-benefit-smoke](./fromargs-benefit-smoke.md) — fromargs-benefit-smoke: autoimprove writes its own eval and ships a fromargs CLI

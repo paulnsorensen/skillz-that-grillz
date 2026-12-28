@@ -133,6 +133,8 @@ def test_profile_denies_host_and_cleans_tool_environment(tmp_path: Path) -> None
     assert 'shell_environment_policy.inherit="none"' in joined
     assert 'shell_environment_policy.experimental_use_profile=false' in joined
     assert 'skills.bundled.enabled=false' in joined
+    assert "features.multi_agent=false" in arguments
+    assert "agents.enabled=false" in arguments
     assert "--sandbox" not in arguments
 
 def test_startup_failure_evidence_keeps_stderr_only_in_the_private_excerpt() -> None:
