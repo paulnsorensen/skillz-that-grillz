@@ -29,7 +29,9 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
 **Prepare the cases** before the first baseline. Reuse committed cases unchanged only if they already form a valid draft. Put that draft at the path named by `cases-missing`.
 Shipped `evals/evals.json` is not a draft. When `cases-missing` names `cases.seed.json`, use that generated file as the starting point instead.
 Complete and check the draft. Add criteria to judged cases.
-Obtain any required review or case approval before using the call-count-only shortcut.
+Before you draft, ask the user each open design choice, one at a time. Follow the eval design reference that `SKILL.md` lists.
+Give the answers to the fresh agent as constraints. When an answer changes a case later, change the draft before the approval.
+
 **Draft the cases** at the path named by `cases-missing` if you cannot reuse a valid committed draft unchanged:
 
 1. Have a fresh agent draft cases that a plausible generic answer would fail. Give it only the goal, constraints, representative inputs and redacted failures.
@@ -41,6 +43,7 @@ Obtain any required review or case approval before using the call-count-only sho
    A direct edit of the skill in this workflow also follows `SKILL.md` § Evals first.
    Check the draft against the facts in the stop. Start from `seed_file` when present. Keep seed and regression cases.
    Put variants in one family. Use independent families to check the same rule in each split. Keep reserved cases and evidence away from the optimizer.
+   Record the design choices and one plausible wrong answer for each family in `$OUT/cases.design.json`.
 4. For a result that code can check, test the delivered files or command in the task sandbox. Give each judged case its criteria.
    Inspect any command before running it. Only a live run tests the skill's instructions.
    Move fixed work into `scripts/` (see the fromargs guidance in `SKILL.md`) and test that code offline.
@@ -52,9 +55,7 @@ For baseline only, use the ordinary full measurement unless the user chooses dev
 For an ordinary baseline, rerun the preparation command with the draft in place, then check the cost.
 
 Run the reviewed plan only after you review and trust the local graders. Match the run's kinds, edit mode, seed and sizing options.
-For each case with no command grader or with a judge, ask a human to review it.
-Have them check the request, expected answer and criteria. A passing command does not verify a judge.
-Ask that person to add a nonblank `"human_review": "Reviewer sign-off"` string to the case in the draft. Do not add it for them.
+Do not ask for a sign-off on each case. A passing command does not verify a judge.
 Do not weaken a criterion or drop a difficult case to get a review hash.
 
 ```bash
@@ -68,8 +69,8 @@ For journeys, check `preview.nomination` before proposing `--nominate-on` (see E
 If search does not fit, show the development estimate on its own. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Resolve the review issues and repeat the offline plan.
 Set `REVIEW` to that hash after review. Keep it through baseline approval. This is not the case hash.
-The review binds the cases, split, contract, human sign-offs, resolved executable and any directly invoked absolute Python script.
-A sign-off and a review hash are not live scores or permission to spend. Change or remove a sign-off and you must review the plan again.
+The review binds the cases, split, contract, resolved executable and any directly invoked absolute Python script.
+A review hash is not a live score, an approval of the cases, or permission to spend. The user approves the whole set once, on `cases-unapproved`.
 Relative paths in the command, Python script or executable lookup must stay within the grading workspace.
 The review does not bind imports, modules run with `-m`, or other files the grader opens.
 
@@ -81,14 +82,15 @@ python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNES
 
 On `cases-unapproved`, check the offline plan warnings. Do not run an untrusted local check.
 If setup cannot create the starting state under the chosen harness, fix the case and plan again.
-Show the representative pair, the case question, the full `case_hash`, and the baseline estimate in calls and seconds.
-Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
+The stop names a review page in `page`. It shows every case, how each one is graded, and the design choices. Its hash is the `case_hash`.
+Give the user the path of the page, the full `case_hash`, and the baseline estimate in calls and seconds, all in one message.
+Name the representative pair. Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
 Case approval does not lock those files. Use `case_hash`, not the snapshot, for `--approve-cases`.
+Ask one question to approve the whole set and the call count together. Do not ask about each case.
 Use the shortcut only if the valid case draft is committed in Git, reused unchanged, and the contract is approved.
 In that case, ask only for the call count.
 Ask: “How many calls do you approve for this baseline?”
 Record the full `case_hash` from the runner and pass it yourself as `--approve-cases`.
-Otherwise ask the user to approve the case list and the call count together.
 If search does not fit, show the cost of measuring training and validation only before asking for approval.
 Explain that this measurement cannot produce a patch or confirm improvement.
 Wait for clear approval of the scope and budget before spending.
@@ -171,7 +173,7 @@ A strict score can be positive without conformance. Neither measure is a release
 ## Check named cases
 
 Use the repeatable `--case ID` option to measure the seed on specific training or validation cases.
-Use a separate output directory with a copy of the full case draft. Keep the full draft so the split does not change.
+Use a separate output directory with a copy of the full case draft and of its `cases.design.json`. Keep the full draft so the split does not change.
 Unknown IDs and holdout IDs stop before any model call.
 
 ```bash

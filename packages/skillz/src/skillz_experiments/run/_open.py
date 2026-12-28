@@ -19,7 +19,6 @@ from skillz_experiments._contract import RUBRIC_GRADERS, Contract, parse
 from skillz_experiments._records import read
 from skillz_experiments._seed import reviewed_graders
 from skillz_experiments.harness import ClaudeOptions, Configuration
-from skillz_experiments.run._multi_pass import check_signoffs
 from skillz_experiments.run._plan import VALIDATION_REPEATS, plan_estimate, preflight_calls, size_plan
 from skillz_experiments.run._sizing import baseline_plan
 from skillz_experiments.run._record_fields import (
@@ -112,7 +111,6 @@ def frozen_inputs(record: dict[str, object], out: Path, configuration: Configura
         graders = reviewed_graders(contract, (case.kind for case in cases if case.eligible))
         if record.get("reviewed_graders") != graders:
             raise CodedError("review-changed", "command grader differs from the reviewed plan; create a new reviewed run")
-        check_signoffs(record, out, contract, cases)
     return contract, cases
 
 
