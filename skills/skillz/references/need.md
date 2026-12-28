@@ -79,6 +79,8 @@ Show these items from the output:
 - The `comparison` with the earlier record, or that no earlier record exists.
 - The path in `kept`.
 - The `replaced_kinds`, when the output has it. The replaced record held these `kinds`.
+- The `touched` list of each trial in `trials` with the status `control-contaminated`.
+  Each entry names the `tool` and the `input` that touched a skill. The run directory keeps the list in `need.json`.
 
 Tell the user that they can record `keep`, `shorten`, or `retire` in the `decision` object.
 Its keys are `choice`, `reason`, and `revisit`.

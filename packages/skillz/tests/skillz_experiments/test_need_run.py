@@ -307,6 +307,19 @@ def test_a_failed_control_leaves_the_family_unscored(
     assert family["finding"] == "unscored"
 
 
+@pytest.mark.ac("gh-933:AC-40")
+def test_a_contaminated_control_row_holds_what_the_control_touched(tmp_path: Path) -> None:
+    touched = [{"tool": "Bash", "input": "ls .claude/skills"}]
+    fake = FakeNeed(control={"status": "control-contaminated", "touched": touched})
+
+    result = measured(write_skill(tmp_path), tmp_path / "run", fake)
+
+    rows = rows_of(result)
+    assert [row["touched"] for row in rows if row["status"] == "control-contaminated"] == [touched] * 2
+    assert all("touched" not in row for row in rows if row["status"] == "scored")
+    saved = cast(list[dict[str, object]], json.loads((tmp_path / "run/need.json").read_text())["trials"])
+    assert [row["touched"] for row in saved if row["arm"] == "control"] == [touched] * 2
+
 @pytest.mark.ac("gh-933:AC-20")
 def test_an_earlier_record_of_another_model_is_compared(tmp_path: Path) -> None:
     target = write_skill(tmp_path)

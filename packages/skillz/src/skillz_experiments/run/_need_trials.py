@@ -109,6 +109,8 @@ def _row(case: Case, arm: str, repeat: int, result: Mapping[str, object]) -> dic
     elif fault is not None:
         status = GRADER_FAILED  # The 0 of a grader that reached no verdict is not a score of the answer.
     score = float(cast(float, result["score"])) if status == "scored" else None
-    return {"arm": arm, "case_id": case.identifier, "family": case.family, "repeat": repeat, "score": score,
-            "status": status, "fault": fault, "task_tokens": task_tokens(result), "cost_usd": result.get("cost_usd"),
-            "model": result.get("model"), "cli_version": result.get("cli_version")}
+    row = {"arm": arm, "case_id": case.identifier, "family": case.family, "repeat": repeat, "score": score,
+           "status": status, "fault": fault, "task_tokens": task_tokens(result), "cost_usd": result.get("cost_usd"),
+           "model": result.get("model"), "cli_version": result.get("cli_version")}
+    # The tool and the input of each touch, so that a person can tell a real contamination from a false positive.
+    return row | {"touched": result.get("touched", [])} if status == CONTAMINATED else row

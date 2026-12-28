@@ -180,7 +180,7 @@ def item(**fields: object) -> list[dict[str, object]]:
     (item(type="command_execution", command="cat my-skills/a upskills/b skills.md"), 0),
 ])
 def test_the_scan_counts_skill_calls_and_skill_paths_in_tool_inputs(events: list[dict[str, object]], touches: int) -> None:
-    assert _skill_touches(events) == touches
+    assert len(_skill_touches(events)) == touches
 
 
 @pytest.mark.ac("gh-933:AC-8")
@@ -198,7 +198,34 @@ def test_the_scan_counts_skill_calls_and_skill_paths_in_tool_inputs(events: list
 ], ids=["written-content", "edit-strings", "change-content", "claude-dir", "agents-dir", "glob-dir", "read-file",
         "other-words", "grep-content-pattern", "glob-file-pattern"])
 def test_the_scan_reads_path_and_command_inputs_only(events: list[dict[str, object]], touches: int) -> None:
-    assert _skill_touches(events) == touches
+    assert len(_skill_touches(events)) == touches
+
+
+@pytest.mark.ac("gh-933:AC-40")
+@pytest.mark.parametrize("events, touched", [
+    (item(type="tool_use", tool="Skill", input={"skill": "pdf"}), {"tool": "Skill", "input": "pdf"}),
+    (item(type="tool_use", tool="Read", input={"file_path": "/h/.claude/skills/x/SKILL.md"}),
+     {"tool": "Read", "input": "/h/.claude/skills/x/SKILL.md"}),
+    (item(type="command_execution", command="ls .claude/skills"), {"tool": "command_execution", "input": "ls .claude/skills"}),
+    (item(type="command_execution", command="ls skills/ password=hunter2"),
+     {"tool": "command_execution", "input": "ls skills/ [redacted]"}),
+    (item(type="command_execution", command="ls skills/ " + "x" * 300), {"tool": "command_execution", "input": "ls skills/ " + "x" * 189}),
+], ids=["skill-tool", "path", "command", "redacted", "bounded"])
+def test_the_scan_names_the_tool_and_the_input_of_each_touch(events: list[dict[str, object]], touched: dict[str, str]) -> None:
+    assert _skill_touches(events) == [touched]
+
+
+@pytest.mark.ac("gh-933:AC-40")
+def test_the_scan_keeps_at_most_five_touches() -> None:
+    assert len(_skill_touches(item(type="command_execution", command="ls skills/") * 7)) == 5
+
+
+@pytest.mark.ac("gh-933:AC-40")
+def test_a_contaminated_control_trial_holds_what_it_touched(tmp_path: Path) -> None:
+    with claude_session(tmp_path, "control-skill-tool") as (session, _):
+        result = control(session)
+    touched = cast(list[dict[str, str]], result["touched"])
+    assert [touch["tool"] for touch in touched] == ["Skill"]
 
 
 @pytest.mark.ac("gh-933:AC-15")
