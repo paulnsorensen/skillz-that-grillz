@@ -23,11 +23,12 @@ from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._search_phase import SearchPhase
 from skillz_experiments.run._state import RunState
 from test_run_search import MODEL, Search, _start, run_search  # pyright: ignore[reportPrivateUsage]
+from skillz_contract import SKILLZ_CONTRACT
 
 
 @pytest.mark.ac("gh-245:AC-3")
 def test_resume_keeps_completed_comparisons_in_proposal_order(tmp_path: Path) -> None:
-    seed = Candidate({"SKILL.md": "seed"}, ("SKILL.md",))
+    seed = Candidate({"SKILL.md": "seed"}, ("SKILL.md",), SKILLZ_CONTRACT)
     candidates = [seed.changed({"SKILL.md": name}) for name in ("A", "B", "C")]
     cases = [Case(str(index), "guarded" if index < 2 else "other", "validation", "request",
                   {}, {}, "fixture", True) for index in range(12)]

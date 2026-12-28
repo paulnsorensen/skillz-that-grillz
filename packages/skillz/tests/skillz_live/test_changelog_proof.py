@@ -255,7 +255,7 @@ def test_the_proposer_feedback_of_a_planted_rule_failure_carries_the_check_messa
     result: dict[str, object] = {"score": 0.0, "scores": {"command": 0.0, "judge": None}, "gate_diagnostic": diagnostic,
                                  "gate_stdout_chars": stdout_chars}
     harness = HarnessText.build([], phrases=[f"${NAME}", "output/entries.md"])
-    _, feedback = feedback_for(result, case, harness, Candidate({"SKILL.md": "x"}, ("SKILL.md",)))
+    _, feedback = feedback_for(result, case, harness, Candidate({"SKILL.md": "x"}, ("SKILL.md",), parse(CONTRACT, "test")))
     assert "entries.md:1: rule 1 (ticket id)" in cast(str, feedback["gate_feedback"]), feedback
 
 

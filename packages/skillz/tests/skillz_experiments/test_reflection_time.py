@@ -24,6 +24,7 @@ from skillz_experiments.run._edit_plan import ReflectionNotes, editable_chars, r
 from skillz_experiments.search import Edit
 from test_default_edit import MODEL
 from test_run_search import Search
+from skillz_contract import SKILLZ_CONTRACT
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -180,7 +181,7 @@ def test_no_reflection_calls_add_no_time_and_no_warning() -> None:
 @pytest.mark.parametrize(("offer_prose", "names_prose"), [(True, True), (False, False)])
 def test_a_time_warning_without_the_size_warning_gives_the_advice(offer_prose: bool, names_prose: bool) -> None:
     # 150000 characters stay under the size limit, but 10 calls of 780 seconds pass the cap.
-    notes = ReflectionNotes.size(Candidate({"SKILL.md": "x" * 150_000}, ("SKILL.md",)), "prose+cli", offer_prose=offer_prose)
+    notes = ReflectionNotes.size(Candidate({"SKILL.md": "x" * 150_000}, ("SKILL.md",), SKILLZ_CONTRACT), "prose+cli", offer_prose=offer_prose)
     _ = notes.time(10, Estimate(100, APPROVED_SECONDS))
     assert set(notes.warnings) == {"reflection_time_warning"}
     warning = notes.warnings["reflection_time_warning"]
@@ -190,7 +191,7 @@ def test_a_time_warning_without_the_size_warning_gives_the_advice(offer_prose: b
 @pytest.mark.ac("gh-571:AC-2")
 def test_reflection_notes_return_and_print_both_warnings_for_a_very_large_seed(
         capsys: pytest.CaptureFixture[str]) -> None:
-    seed = Candidate({"SKILL.md": "x" * 250_000}, ("SKILL.md",))
+    seed = Candidate({"SKILL.md": "x" * 250_000}, ("SKILL.md",), SKILLZ_CONTRACT)
     notes = ReflectionNotes.size(seed, "prose+cli", offer_prose=True)
     assert set(notes.warnings) == {"reflection_warning"}
     block = notes.time(3, Estimate(100, APPROVED_SECONDS))
@@ -203,7 +204,7 @@ def test_reflection_notes_return_and_print_both_warnings_for_a_very_large_seed(
 
 @pytest.mark.ac("gh-571:AC-2")
 def test_the_time_warning_leaves_the_advice_to_the_size_warning_when_both_fire() -> None:
-    seed = Candidate({"SKILL.md": "x" * 250_000}, ("SKILL.md",))
+    seed = Candidate({"SKILL.md": "x" * 250_000}, ("SKILL.md",), SKILLZ_CONTRACT)
     notes = ReflectionNotes.size(seed, "prose+cli", offer_prose=True)
     _ = notes.time(3, Estimate(100, APPROVED_SECONDS))
     assert "name fewer files" in notes.warnings["reflection_warning"]
@@ -214,7 +215,7 @@ def test_the_time_warning_leaves_the_advice_to_the_size_warning_when_both_fire()
 
 @pytest.mark.ac("gh-571:AC-3")
 def test_reflection_notes_for_a_small_seed_print_nothing(capsys: pytest.CaptureFixture[str]) -> None:
-    seed = Candidate({"SKILL.md": "x" * 100}, ("SKILL.md",))
+    seed = Candidate({"SKILL.md": "x" * 100}, ("SKILL.md",), SKILLZ_CONTRACT)
     notes = ReflectionNotes.size(seed, "prose", offer_prose=False)
     block = notes.time(3, Estimate(100, 1000))
     assert block["editable_chars"] == 100 and notes.warnings == {}

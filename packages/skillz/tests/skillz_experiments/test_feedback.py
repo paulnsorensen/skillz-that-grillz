@@ -12,6 +12,7 @@ from skillz_experiments._cases import Case, load_cases
 from skillz_experiments._contract import parse
 from skillz_experiments.run._outcomes import FIELDS_LIMIT, TRUNCATED, feedback_for
 from skillz_experiments.search import HarnessText
+from skillz_contract import SKILLZ_CONTRACT
 
 RULE = "THE summary SHALL list every overdue invoice by its due date."
 
@@ -43,7 +44,7 @@ def test_the_edit_hint_names_each_editable_file_that_shares_four_words_with_an_u
         tmp_path: Path, files: dict[str, str], hint: list[str]) -> None:
     case = _case(tmp_path, [{"id": "overdue", "text": RULE}])
     # A file that the proposer may not edit is never a hint, even when it holds the words.
-    candidate = Candidate(files | {"notes.txt": "list every overdue invoice"}, ("SKILL.md", "reference.md"))
+    candidate = Candidate(files | {"notes.txt": "list every overdue invoice"}, ("SKILL.md", "reference.md"), SKILLZ_CONTRACT)
     feedback = _feedback(case, {"overdue": (2, "misses two invoices")}, candidate)
     assert feedback["edit_hint"] == hint
     assert candidate.editable == ("SKILL.md", "reference.md")
@@ -54,7 +55,7 @@ def test_more_unmet_criteria_than_the_markers_fit_keep_every_id_within_the_limit
     criteria: list[dict[str, object]] = [{"id": f"c{index:03}", "text": "THE summary SHALL list it."} for index in range(200)]
     case = _case(tmp_path, criteria)
     levels = {cast(str, item["id"]): (2, "missing") for item in criteria}
-    unmet = cast(list[dict[str, object]], _feedback(case, levels, Candidate({"SKILL.md": "x"}, ("SKILL.md",)))["unmet"])
+    unmet = cast(list[dict[str, object]], _feedback(case, levels, Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT))["unmet"])
     assert len(unmet) == 200 and {cast(str, entry["id"]) for entry in unmet} == {f"c{index:03}" for index in range(200)}
     fields = [cast(str, entry[key]) for entry in unmet for key in ("text", "reason")]
     assert sum(map(len, fields)) <= FIELDS_LIMIT
@@ -67,7 +68,7 @@ def test_the_gate_feedback_is_masked_before_its_cut_so_it_stays_within_1000_char
     case = _case(tmp_path, [{"id": "overdue", "text": RULE}])
     result: dict[str, object] = {"score": 0.0, "gate_diagnostic": "missing output/x " * 58 + "exit 1"}
     harness = HarnessText.build([], phrases=["output/x"])
-    gate = cast(str, feedback_for(result, case, harness, Candidate({"SKILL.md": "x"}, ("SKILL.md",)))[1]["gate_feedback"])
+    gate = cast(str, feedback_for(result, case, harness, Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT))[1]["gate_feedback"])
     diagnostic = cast(str, result["gate_diagnostic"])
     # The mask makes the text longer than the limit, so the cut must come after it.
     assert len(diagnostic) <= 1000 < len(harness.mask(diagnostic))
@@ -76,7 +77,7 @@ def test_the_gate_feedback_is_masked_before_its_cut_so_it_stays_within_1000_char
 
 def test_a_fully_met_outcome_has_no_unmet_criteria_and_no_hint(tmp_path: Path) -> None:
     case = _case(tmp_path, [{"id": "overdue", "text": RULE}])
-    feedback = _feedback(case, {"overdue": (4, "complete")}, Candidate({"SKILL.md": "x"}, ("SKILL.md",)))
+    feedback = _feedback(case, {"overdue": (4, "complete")}, Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT))
     assert "unmet" not in feedback and "edit_hint" not in feedback
 
 
@@ -87,7 +88,7 @@ def test_thirty_long_unmet_criteria_keep_every_id_and_cap_the_text_and_reason_fi
     assert {len(cast(str, item["text"])) for item in criteria} == {1000}
     case = _case(tmp_path, criteria)
     levels = {cast(str, item["id"]): (1 + index % 3, "y" * 1000) for index, item in enumerate(criteria)}
-    unmet = cast(list[dict[str, object]], _feedback(case, levels, Candidate({"SKILL.md": "x"}, ("SKILL.md",)))["unmet"])
+    unmet = cast(list[dict[str, object]], _feedback(case, levels, Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT))["unmet"])
     assert sorted(cast(str, entry["id"]) for entry in unmet) == [f"c{index:02}" for index in range(30)]
     assert all(entry["must"] == (int(cast(str, entry["id"])[1:]) % 3 == 0) for entry in unmet)
     assert all(entry["level"] == levels[cast(str, entry["id"])][0] for entry in unmet)
@@ -114,7 +115,7 @@ def test_a_kept_field_at_or_under_300_characters_is_unchanged_and_one_over_gets_
     case = _case(tmp_path, [{"id": "exact", "text": exact}, {"id": "over", "text": over}])
     levels = {"exact": (1, "r" * 300), "over": (2, "short reason")}
     unmet = {cast(str, entry["id"]): entry for entry in cast(
-        list[dict[str, object]], _feedback(case, levels, Candidate({"SKILL.md": "x"}, ("SKILL.md",)))["unmet"])}
+        list[dict[str, object]], _feedback(case, levels, Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT))["unmet"])}
     assert unmet["exact"]["text"] == exact and unmet["exact"]["reason"] == "r" * 300
     assert unmet["over"]["text"] == over[:300 - len(TRUNCATED)] + TRUNCATED and len(cast(str, unmet["over"]["text"])) == 300
     assert unmet["over"]["reason"] == "short reason"
@@ -127,7 +128,7 @@ def test_a_credential_whose_closing_quote_lies_past_the_field_limit_is_redacted_
     long = 'password="ZZCANARYR ' + "word " * 400 + '" tail'
     assert 300 < len(short) < 1000 < 1200 < len(long)
     case = _case(tmp_path, [{"id": "quoted", "text": "THE summary SHALL hide " + short}])
-    feedback = _feedback(case, {"quoted": (1, "reason " + long)}, Candidate({"SKILL.md": "x"}, ("SKILL.md",)))
+    feedback = _feedback(case, {"quoted": (1, "reason " + long)}, Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT))
     unmet = cast(list[dict[str, object]], feedback["unmet"])
     assert "ZZCANARY" not in json.dumps(feedback)
     assert unmet[0]["text"] == "THE summary SHALL hide [redacted] tail"
@@ -138,5 +139,5 @@ def test_a_credential_whose_closing_quote_lies_past_the_field_limit_is_redacted_
 def test_an_escaped_quote_credential_in_a_criterion_text_and_reason_is_redacted(tmp_path: Path) -> None:
     secret = r'password=\"one\\\" two zzcanary\" kept'
     case = _case(tmp_path, [{"id": "escaped", "text": "THE summary SHALL hide " + secret}])
-    feedback = _feedback(case, {"escaped": (1, "reason " + secret)}, Candidate({"SKILL.md": "x"}, ("SKILL.md",)))
+    feedback = _feedback(case, {"escaped": (1, "reason " + secret)}, Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT))
     assert "zzcanary" not in json.dumps(feedback) and "two" not in json.dumps(feedback)

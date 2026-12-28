@@ -21,6 +21,7 @@ from skillz_experiments.harness import Configuration, Harness
 from skillz_experiments.harness._roles import Role
 from skillz_experiments._budget import Budget, BudgetExhausted
 from fake_provider import FakeProvider
+from skillz_contract import SKILLZ_CONTRACT
 
 RUBRIC = "RUBRIC_SENTINEL: rate how readable the rewrite is."
 EXPECTED = "EXPECTED_SENTINEL"
@@ -481,4 +482,4 @@ def test_capture_skips_host_and_vcs_placeholder_files(tmp_path: Path, name: str)
     (root / "references").mkdir(parents=True)
     _ = (root / "SKILL.md").write_text("seed")
     _ = (root / name).write_bytes(b"\xff")
-    assert Candidate.capture(root, ["SKILL.md"]).files == {"SKILL.md": "seed"}
+    assert Candidate.capture(root, ["SKILL.md"], SKILLZ_CONTRACT).files == {"SKILL.md": "seed"}

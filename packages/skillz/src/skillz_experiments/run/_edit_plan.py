@@ -166,7 +166,7 @@ class FreeEdit:
     @property
     def target_hash(self) -> str:
         """Fingerprint the local inputs before settling dependencies or sealing the built seed."""
-        return Candidate(self.skeleton.files | self.wedge.sources, (),
+        return Candidate(self.skeleton.files | self.wedge.sources, (), self.skeleton.contract,
                          frozen=self.skeleton.frozen | self.wedge.frozen).identity
 
 
