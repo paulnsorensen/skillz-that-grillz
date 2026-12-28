@@ -46,7 +46,6 @@ BETA = "@wedge/proj/beta/__init__.py"
 ALPHA_SOURCE = 'def main() -> None:\n    print("alpha v1")\n'
 BETA_SOURCE = 'def main() -> None:\n    print("beta v1")\n'
 WEDGE_TOML = """project = "../proj"
-repo = "o/n"
 
 [[target]]
 name = "alpha"

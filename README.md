@@ -145,18 +145,6 @@ This repo no longer publishes other skills. See the [changelog](CHANGELOG.md#unr
   skill. It is not on PyPI. Run it from git, for example
   `uvx --from 'git+https://github.com/paulnsorensen/skillz-that-grillz#subdirectory=packages/wedge' wedge bundle --root skills`.
   See [`packages/wedge/README.md`](packages/wedge/README.md).
-- **[`actions/wedge`](actions/wedge/README.md)** runs `wedge` in your repository.
-  It checks locks on pull requests and merge groups, then publishes assets
-  after a merge. See the
-  [merge-queue setup](actions/wedge/README.md#check-pull-requests-and-merge-groups).
-
-  ```yaml
-  - uses: paulnsorensen/skillz-that-grillz/actions/wedge@<full-commit-sha>
-    with:
-      command: publish # or: check
-      roots: skills
-  ```
-
 - **[`fromargs`](https://pypi.org/project/fromargs/)** is the self-healing
   Cyclopts CLI library that `wedge` builds on. Install it with
   `pip install fromargs`. See [`packages/fromargs/README.md`](packages/fromargs/README.md).

@@ -218,7 +218,7 @@ def test_capture_keeps_an_ignored_built_archive_of_a_declared_target(tmp_path: P
     """Main ignores built archives (ADR-012), but the skill runs them, so capture freezes them."""
     target = echo_skill(tmp_path)
     git_repo(target, "scripts/*.pyz\n")
-    _ = (target / "wedge.toml").write_text('name = "note"\nentry = "note:main"\nsource = "note.py"\nrepo = "o/n"\n')
+    _ = (target / "wedge.toml").write_text('name = "note"\nentry = "note:main"\nsource = "note.py"\n')
     _ = (target / "note.py").write_text("def main() -> None: ...\n")
     _ = (target / "pyproject.toml").write_text('[project]\nname = "p"\nversion = "0"\n')
     _ = (target / "uv.lock").write_text("version = 1\n")

@@ -1,9 +1,7 @@
 """wedge: package a fromargs CLI into a content-addressed .pyz.
 
-The build-only bundle command writes an executable skill archive directly under scripts.
-Legacy lock, check, and publish commands retain their launcher and release workflows.
-
-See wedge bundle, wedge build, wedge lock, wedge check, and wedge publish.
+``wedge bundle`` writes one executable archive per CLI under the skill's ``scripts`` directory.
+``wedge build`` writes the same archives to another directory.
 """
 
 from typing import TYPE_CHECKING

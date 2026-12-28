@@ -1,24 +1,19 @@
 ---
 name: cheese-cave
-description: Example wedge fixture. Tracks wheels of cheese as they ripen through a self-healing fromargs CLI, shivved into a single .pyz.
+description: Example wedge fixture. Tracks wheels of cheese as they ripen through a self-healing fromargs CLI, bundled into a single .pyz.
 ---
 
 # cheese-cave
 
-An example skill wedged with `wedge`. It ships a committed launcher
-(`scripts/cheese-cave`) and a committed lock (`scripts/cheese-cave.wedge.json`).
-The `.pyz` itself is not committed; a post-merge job builds it and uploads it
-as a release asset.
+An example skill for `wedge`. `wedge.toml` names the CLI source and the project whose `uv.lock` pins its dependencies.
+The `.pyz` is build output, so Git ignores it.
 
 ## Use
 
-Run the launcher directly. It downloads the matching `.pyz` on first use,
-verifies its content sha256 against the lock, caches it, and execs it.
+Build the archive from the repository root, then run it from any directory:
 
 ```bash
-scripts/cheese-cave wheels list
-scripts/cheese-cave age brie --weeks "2 --dry-run"
+uv run --locked --project packages/wedge wedge bundle packages/wedge/examples/skills/cheese-cave
+packages/wedge/examples/skills/cheese-cave/scripts/cheese-cave.pyz wheels list
+packages/wedge/examples/skills/cheese-cave/scripts/cheese-cave.pyz age brie --weeks "2 --dry-run"
 ```
-
-Set `WEDGE_PYZ=<path>` to run a local build instead of downloading a release
-asset. Set `WEDGE_CACHE` to change the cache directory.

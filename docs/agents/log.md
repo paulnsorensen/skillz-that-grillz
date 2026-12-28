@@ -213,6 +213,7 @@
 
 
 - 2026-12-12 · a51bab865542d207 · new-page · sources/demystifying-evals-for-ai-agents.md · Anthropic on evaluating agent outcomes, choosing graders and interpreting repeated trials.
+- 2026-12-28 · wedge-drop-download-mode · updated · decisions/wedge-skill-packaging.md; criteria/index.md; criteria/wedge-skill-packaging.md; criteria/gh-412.md; criteria/gh-413.md; criteria/gh-581.md; parallel-quality-gate.md · ADR-015: the direct bundle is the only wedge delivery mode. Removed the lock, launcher, publish, Action, and `repo` key, and the criteria whose behavior is gone.
 - 2026-12-12 · a51bab865542d207 · merged · research/skill-behavior-specifications-for-evals.md · Pair action and restraint cases. Check a delivered tag counter against known inputs and reject a missing helper.
 - 2026-12-12 · a51bab865542d207 · merged · research/skill-behavior-specifications-for-evals.md · Distinguish capability from regression coverage, and one successful attempt from consistent success.
 - 2026-12-12 · a51bab865542d207 · merged · research/llm-judge-scoring-and-binary-criteria.md · Calibrate with human labels and transcripts. ADR-027 supersedes the single 0-100 score.

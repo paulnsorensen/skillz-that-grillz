@@ -195,13 +195,13 @@ A still-live descendant fails after the observation deadline.[^9]
 
 ## References
 
-[^1]: .github/workflows/validate.yml:3-6,38-82. The workflow runs on pull requests or pushes to main.
+[^1]: .github/workflows/validate.yml:3-6,16-60. The workflow runs on pull requests or pushes to main.
 [^2]: .context/parallelism/run-plan.md; .context/parallelism/gate-failures.md:43-55. These local evidence files are gitignored.
 [^3]: justfile:1-34.
 [^4]: .github/scripts/run_gate.py:110-161; pyproject.toml:17-24.
 [^5]: .github/scripts/run_gate.py:164-172; CONTRIBUTING.md:60-65.
 [^6]: .github/scripts/run_gate.py:69-85,198-212,527-594; .github/scripts/test_run_gate.py:368-408; packages/skillz/tests/skillz_experiments/test_claude.py:2292-2315,2513-2529.
-[^7]: packages/wedge/pyproject.toml:37-38; packages/fromargs/pyproject.toml:28-29; uv.lock; packages/wedge/src/wedge/_key.py:134-152; packages/wedge/examples/skills/cheese-cave/scripts/cheese-cave.wedge.json.
+[^7]: packages/wedge/pyproject.toml:37-38; packages/fromargs/pyproject.toml:28-29; uv.lock; packages/wedge/src/wedge/_key.py:137-157.
 
 [^8]: [Linux CI run 38102417849](https://github.com/paulnsorensen/skillz-that-grillz/actions/runs/38102417849); .context/parallelism/linux-ci-failure.log. The local log is gitignored.
 [^9]: packages/skillz/tests/skillz_experiments/test_runtime.py:14-32; .context/parallelism/implementation-contract.md:55-64. The user approves the test-only correction and CI rerun.

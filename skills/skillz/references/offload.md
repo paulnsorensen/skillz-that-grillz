@@ -64,7 +64,7 @@ By default, wedge each supported CLI. Honor explicit constraints without asking 
 Check these requirements before proposing delivery:
 
 - The target repository has a uv project with `pyproject.toml` and a committed `uv.lock`.
-- The build host has `uv` on `PATH`. The installed launcher needs Python 3.11 or later, not `uv`.
+- The build host has `uv` on `PATH`. The installed archive needs Python 3.11 or later, not `uv`.
 - Every dependency is a pure-Python wheel without a platform marker.
 - No dependency is a path or URL requirement.
 - fromargs resolves: it is in the project's `pyproject.toml` and `uv.lock`, or the manifest vendors it through `include`.
@@ -75,11 +75,11 @@ Wedge each CLI from its own directory, as `<skill>/<cli>/wedge.toml`; the wedge 
 
 A CLI that runs an external binary through a subprocess can still be wedged.
 Read the wedge packaging reference before you create a manifest or run the builder.
-Then generate the launcher and lock, and verify the installed path.
+Then run `wedge bundle`, and verify the installed path.
 
 If packaging is unsupported or the user declines it, ship the CLI unpackaged.
-“Do not bundle” rules out both wedge modes, not just the `wedge bundle` command.
-Omit the manifest, launcher, lock, archive, and release. This restriction does not rule out fromargs.
+“Do not bundle” rules out packaging with wedge. It does not rule out fromargs.
+Omit the manifest and the archive.
 Keep fromargs with PEP 723 metadata when the deployment host can run `uv run --script` and allows dependencies.
 Otherwise use the stdlib or shell fallback in § 3.
 Write each call site in the target `SKILL.md` relative to its skill directory, as the table shows.
@@ -104,8 +104,8 @@ In this repository, do not change the `packages/fromargs` closure to make packag
 2. Compare repeated outputs for the same input.
 3. Test default truncation and `--full` separately.
 4. Run the invocation line from a directory outside the source checkout, with the script path resolved against the loaded skill directory.
-5. For a wedged CLI, build a local archive and run it through the launcher with `WEDGE_PYZ`.
-6. For a wedged CLI, change one archive member and confirm that the launcher exits with status 3.
+5. For a wedged CLI, run the installed `scripts/<name>.pyz`, not the source file.
+6. For a wedged CLI, change the source and confirm that `wedge bundle --check` reports a stale archive. Then restore the source.
 7. Run the project's canonical gate and inspect the final diff.
 
 ## 5. Wire
@@ -119,11 +119,11 @@ Tell the agent to run the CLI, not to read its source on each use.
 
 ## Red flags
 
-Stop when you see a hand-copied `.pyz`, a `.pyz` beside a launcher, a handler-owned `--full`, or an assumed dependency installation.
+Stop when you see a hand-copied `.pyz`, a handler-owned `--full`, or an assumed dependency installation.
 
 | Rationalization | Why it fails | Required action |
 | --- | --- | --- |
-| "Copy the archive; it already runs." | A hand-copied `.pyz` bypasses the launcher and the committed lock. | Generate the launcher and lock, or use `wedge bundle` for direct mode. |
+| "Copy the archive; it already runs." | Nothing ties a hand-copied `.pyz` to its source, so nobody can verify or rebuild it. | Keep the source and manifest in the skill, and run `wedge bundle`. |
 | "The handler needs a full flag." | fromargs reserves `--full` and `--json`. | Use decorator limits and the global flags. |
 | "The parser makes it deterministic." | Types do not define domain validation or ordering. | Validate constraints and sort explicitly. |
 | "A mapping containing rows is bounded." | Decorator limits do not truncate nested sequences. | Return a top-level sequence or bound the mapping explicitly. |
@@ -134,4 +134,4 @@ Stop when you see a hand-copied `.pyz`, a `.pyz` beside a launcher, a handler-ow
 Report the extracted behavior, the command contract, the delivery, and the changed files.
 Report the verification results.
 When the run did not wedge, report the reason.
-Keep local launcher success separate from remote asset availability.
+For a wedged CLI, report the results of `wedge bundle --check` and of the installed run.

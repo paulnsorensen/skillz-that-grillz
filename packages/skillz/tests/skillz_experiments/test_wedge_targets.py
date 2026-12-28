@@ -51,7 +51,6 @@ BETA = "@wedge/proj/beta/__init__.py"
 ALPHA_SOURCE = 'def main() -> None:\n    print("alpha v1")\n'
 BETA_SOURCE = 'def main() -> None:\n    print("beta v1")\n'
 WEDGE_TOML = """project = "../proj"
-repo = "o/n"
 
 [[target]]
 name = "alpha"
@@ -714,7 +713,7 @@ def test_a_source_that_a_nested_skill_target_builds_from_is_never_editable(world
     nested = world.skill / "sub"
     nested.mkdir()
     _ = (nested / "wedge.toml").write_text(
-        'project = "../../proj"\nrepo = "o/n"\n\n[[target]]\nname = "alpha"\nentry = "alpha:main"\nsource = "../../proj/alpha.py"\n')
+        'project = "../../proj"\n\n[[target]]\nname = "alpha"\nentry = "alpha:main"\nsource = "../../proj/alpha.py"\n')
     assert _editable_targets(world, "scripts/beta.pyz") == ["beta"]
     assert _editable_targets(world, "scripts/alpha.pyz") == []
 
@@ -841,7 +840,7 @@ def test_a_helper_that_shares_a_source_with_an_oversized_named_target_keeps_its_
     alpha = WEDGE_TOML.split("\n[[target]]\n")[1]
     big = '\n[[target]]\nname = "big"\nentry = "big:main"\nsource = "../proj/big"\ninclude = ["../proj/shared.py"]\n'
     _ = (world.skill / "wedge.toml").write_text(
-        'project = "../proj"\nrepo = "o/n"\n\n[[target]]\n' + alpha + 'include = ["../proj/shared.py"]\n' + big)
+        'project = "../proj"\n\n[[target]]\n' + alpha + 'include = ["../proj/shared.py"]\n' + big)
     world.put("shared.py", "VALUE = 1\n")
     world.put("big/__init__.py", "def main() -> None:\n    pass\n\n# " + "#" * WEDGE_EDIT_LIMIT + "\n")
     world.build()
@@ -868,7 +867,7 @@ def test_a_small_named_target_after_an_oversized_one_stays_frozen(world: World) 
 
 def test_named_targets_keep_the_order_of_wedge_toml(world: World) -> None:
     alpha, beta = WEDGE_TOML.split("\n[[target]]\n")[1:]
-    _ = (world.skill / "wedge.toml").write_text('project = "../proj"\nrepo = "o/n"\n\n[[target]]\n' + beta + "\n[[target]]\n" + alpha)
+    _ = (world.skill / "wedge.toml").write_text('project = "../proj"\n\n[[target]]\n' + beta + "\n[[target]]\n" + alpha)
     world.build()
     world.mention("Run scripts/alpha.pyz, then scripts/beta.pyz.")
     assert _editable_targets(world, None) == ["beta", "alpha"]

@@ -88,7 +88,7 @@ def make_world(tmp_path: Path, make_target: Callable[..., Path], setup_archives:
         path.parent.mkdir(parents=True, exist_ok=True)
         _ = path.write_text(text)
     _ = (skill / "wedge.toml").write_text(
-        f'project = "{prefix}"\nrepo = "o/n"\nname = "alpha"\nentry = "alpha:main"\n'
+        f'project = "{prefix}"\nname = "alpha"\nentry = "alpha:main"\n'
         + f'source = "{prefix}/alpha"\ninclude = ["{prefix}/lib/{include}"]\n')
     copy_setup_archives(skill, setup_archives)
     return World(repo, base, skill)
@@ -226,7 +226,7 @@ def test_a_single_target_file_becomes_the_multi_target_form_and_still_loads(worl
     assert added["src/hello_cli/__init__.py"] == HELLO
     text = added["wedge.toml"]
     assert text.count("[[target]]") == 2
-    assert text.startswith('project = ".."\nrepo = "o/n"\n')
+    assert text.startswith('project = ".."\n')
     old, new = parse_targets(world.skill, text)
     before = load_targets(world.skill)[0]
     assert (old.name, old.entry, old.source, old.include) == (before.name, before.entry, before.source, before.include)
@@ -672,7 +672,7 @@ def test_a_layer_that_an_editable_target_needs_still_fails_hard(
 
 def test_a_top_level_source_paths_withdraws_the_component(world: World) -> None:
     _ = (world.skill / "wedge.toml").write_text(
-        'project = ".."\nrepo = "o/n"\nsource_paths = ["__init__.py"]\n\n[[target]]\nname = "alpha"\n'
+        'project = ".."\nsource_paths = ["__init__.py"]\n\n[[target]]\nname = "alpha"\n'
         + 'entry = "alpha:main"\nsource = "../alpha"\ninclude = ["../lib/fromargs"]\n')
     assert load_targets(world.skill)[0].source_paths == ("__init__.py",)
     plan = plan_targets(world.skill, world.files(), load_contract(world.skill), "prose+cli")
