@@ -19,6 +19,8 @@ The format steps write only root Markdown and tracked YAML, and the sync reads n
 A failed format step stops the gate before the archive build.
 The packages share the root `.venv` and `uv.lock`.
 Concurrent uv readers use `--no-sync` after that preparation.
+Before launching the Skillz unit test lane, the full gate and the shard runner stage the pinned standalone CLI wheels and check their sizes and SHA-256 hashes.
+The pytest fixture reads only the staged wheels. For a cold offline run, set `SKILLZ_TEST_OFFLOAD_WHEELS` to a directory with the pinned wheels.[^19]
 With the default `GATE_JOBS` value, the first four lanes are the skillz-e2e, wedge, skillz, and fromargs pytest lanes.
 The smaller test lanes start as these lanes finish.
 Each failed lane prints its captured diagnostics.
@@ -217,5 +219,7 @@ A still-live descendant fails after the observation deadline.[^9]
 [^16]: [PR #780](https://github.com/paulnsorensen/skillz-that-grillz/pull/780). `test_budget_cap_run.py` took 43.90 s on main run 46322847672 (C tracer) and 6.19 s on PR #780 run 46345864928 (`sysmon`).
 [^17]: Workflow `refresh test durations`, runs 42633586060, 43881036994, and 45216877253.
 [^18]: [GitHub Docs: Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+
+[^19]: [PR #891](https://github.com/paulnsorensen/skillz-that-grillz/pull/891). See `.github/scripts/run_gate.py` and `packages/skillz/tests/skillz_experiments/offload_wheels.py`.
 
 _Source: Approved parallel-build contract, workspace rebase, local verification, Linux CI finding, approved queue-title exception, Linux sandbox-marker reproduction, 2026-11-13 gate-temp fixture regression, and the 2026-11-30 gate and refresh-workflow observations · Updated: 2026-11-30 · Supersedes: immediate descendant-state observation_

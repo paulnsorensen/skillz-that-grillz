@@ -246,9 +246,9 @@ def repeat_feedback(results: Sequence[dict[str, object]], case: Case, harness: H
     mean = math.fsum(scored) / len(scored)
     return mean, {"task_correct": mean, "request": harness.mask(case.request), "case_id": case.identifier}
 
-def mean_tokens(counts: Sequence[int | None]) -> float | None:
-    """Return the mean of `counts`, or None when it is empty, lacks a count, or overflows a float."""
-    known = [count for count in counts if count is not None]
+def mean_tokens(counts: Sequence[int | None], *, positive_only: bool = False) -> float | None:
+    """Return the mean with complete counts, or None if unusable. Implicit savings require positive counts."""
+    known = [count for count in counts if count is not None and (not positive_only or count > 0)]
     if not counts or len(known) != len(counts):
         return None
     try:

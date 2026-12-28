@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
-from skillz_experiments._cases import Case, CodedError, case_criteria, mapping
+from skillz_experiments._cases import Case, CodedError, case_criteria, digest, mapping
 from skillz_experiments._contract import Contract
-from skillz_experiments._intake import IntakeCase
-from skillz_experiments._records import conformance, open_check
+from skillz_experiments._intake import DRAFT_NAME, IntakeCase, load_draft
+from skillz_experiments._records import open_check
 from skillz_experiments._seed import review_hash
 from skillz_experiments.evaluation import task_tokens
-from skillz_experiments.run._record_fields import judged_levels
+from skillz_experiments.run._record_fields import judged_levels, required_result
 from skillz_experiments.run._stop import Stop
 
 
@@ -18,9 +19,33 @@ def reviewed_inputs(review: str | None, contract: Contract, cases: Sequence[Inta
         return {}
     actual, graders = review_hash(contract, cases)
     if actual != review:
-        raise CodedError("review-changed", "the cases, split, contract or graders differ from the reviewed plan; "
+        raise CodedError("review-changed", "the cases, split, contract, graders or human sign-offs differ from the reviewed plan; "
                          + "repeat plan --multi-pass and review the new plan")
-    return {"reviewed_plan": review, **({"reviewed_graders": graders} if graders is not None else {})}
+    signoffs = {case.identifier: case.human_review for case in cases
+                if case.scored and _requires_signoff(contract, case.kind)}
+    if None in signoffs.values():
+        raise CodedError("review-changed", "missing human sign-off; repeat plan --multi-pass")
+    return {"reviewed_plan": review, **({"reviewed_graders": graders} if graders is not None else {}),
+            **({"reviewed_signoffs": digest(signoffs)} if signoffs else {})}
+
+
+def _requires_signoff(contract: Contract, kind: str) -> bool:
+    return not contract.grader(kind).argv or contract.judged(kind)
+
+
+def check_signoffs(record: Mapping[str, object], out: Path, contract: Contract, cases: Sequence[Case]) -> None:
+    """Read sign-offs by frozen case ID without recomputing the split or running a grader."""
+    scored = [case for case in cases if case.eligible]
+    required = {case.identifier for case in scored if _requires_signoff(contract, case.kind)}
+    if not required:
+        return
+    try:
+        draft = load_draft(out / DRAFT_NAME, contract.journey_kinds(), any(case.journey is None for case in scored))
+    except (OSError, ValueError):
+        raise CodedError("review-changed", "cannot read the reviewed case draft; restore it or repeat plan --multi-pass") from None
+    signoffs = {case.identifier: case.human_review for case in draft if case.identifier in required}
+    if signoffs.keys() != required or None in signoffs.values() or digest(signoffs) != record.get("reviewed_signoffs"):
+        raise CodedError("review-changed", "required human sign-offs differ from the reviewed plan; repeat plan --multi-pass")
 
 
 def objective_for(record: Mapping[str, object], review: str | None, given: str | None, search: bool) -> str | None:
@@ -56,7 +81,7 @@ def _grade(case: Case, item: dict[str, object], contract: Contract) -> str:
     if levels is None:
         return "unknown"
     required = [levels[check.id] for check in criteria if check.must]
-    return conformance(required or list(levels.values()), mapping(item.get("decision_counts", {})))
+    return required_result(required or list(levels.values()), mapping(item.get("decision_counts", {})))
 
 
 def development_pass(contract: Contract, cases: Sequence[Case], measured: Mapping[str, list[dict[str, object]]],

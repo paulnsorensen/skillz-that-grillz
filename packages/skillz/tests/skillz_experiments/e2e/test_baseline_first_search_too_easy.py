@@ -12,4 +12,4 @@ from baseline_support import check_first_approval_search
 @pytest.mark.ac("gh-756:AC-16")
 @pytest.mark.ac("gh-756:AC-18")
 def test_first_search_call_stops_when_the_cases_are_too_easy(tmp_path: Path) -> None:
-    check_first_approval_search(tmp_path, saturated=True, token_rule=False, expected="cases-too-easy")
+    check_first_approval_search(tmp_path, saturated=True, token_rule=False, expected="cases-too-easy", objective="quality")

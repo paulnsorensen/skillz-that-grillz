@@ -5,11 +5,13 @@ import shlex
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
+from typing import final
 
 from skillz_experiments._cases import CodedError
 from skillz_experiments._contract import LOCATION, Contract
 from skillz_experiments._intake import DraftCase, IntakeCase
 from skillz_experiments._seed import review_hash, reviewed_graders
+from skillz_experiments.proof._case_replay import replay_case, replay_diagnostics
 from skillz_experiments.proof._git_forms import git_form_findings
 
 
@@ -52,12 +54,16 @@ def _review_finding(error: CodedError) -> dict[str, object]:
             "fix": "restore the checked grader or repeat plan --multi-pass"}
 
 
+@final
 @dataclass(frozen=True)
 class CaseProofs:
     """Apply the runner's kind selection to suite validation and plan review."""
 
     contract: Contract | None
     chosen: Sequence[str] | None
+
+    replay = staticmethod(replay_case)
+    replay_diagnostics = staticmethod(replay_diagnostics)
 
     def _selected(self, cases: Sequence[DraftCase]) -> dict[str, str]:
         """Map each scored, non-pending case to the kind that `run` scores it as."""
@@ -89,8 +95,15 @@ class CaseProofs:
             return
         commands = {case.identifier for case in planned if case.scored and self.contract.grader(case.kind).argv}
         preview["command_cases"] = len(commands)
-        preview["manual_cases"] = sum(case.scored and (case.identifier not in commands or self.contract.judged(case.kind))
-                                      for case in planned)
+        manual = [case for case in planned if case.scored and (case.identifier not in commands or self.contract.judged(case.kind))]
+        preview["manual_cases"] = len(manual)
+        for case in manual:
+            if case.human_review is None:
+                file, pointer = case.origin or ("", "")
+                findings.append({"code": "case-human-review-missing", "severity": "error", "file": file,
+                                 "pointer": pointer + "/human_review",
+                                 "message": f"case {case.identifier} needs human sign-off",
+                                 "fix": "Have a human check this case and add a human_review sign-off."})
         if not any(item["severity"] == "error" for item in findings):
             preview["review_hash"] = digest
 

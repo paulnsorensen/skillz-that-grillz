@@ -7,12 +7,15 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import cast
 
+from skillz_experiments._candidate import NEW_CLI, WEDGE_PREFIX
 from skillz_experiments._cases import Case
+from skillz_experiments._new_cli import offload_sites
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.gate import close
 from skillz_experiments.run._baseline import saturated_families
+from skillz_experiments.run._baseline_pass import development_tokens
 from skillz_experiments.run._outcomes import mean_tokens
-from skillz_experiments.run._resume import frozen_statistics
+from skillz_experiments.run._resume import AUTO_TOKEN_THRESHOLDS, frozen_statistics
 
 # A token holds about four characters of English text, so the editable text holds about `editable_chars / 4` tokens.
 CHARS_PER_TOKEN = 4
@@ -20,12 +23,37 @@ CHARS_PER_TOKEN = 4
 MINIMUM_SEARCH_CASES = 30
 
 
-def search_warnings(record: Mapping[str, object], cases: Sequence[Case], chars: int, *, tokens: bool) -> list[str]:
+def token_opportunity(record: dict[str, object], cases: Sequence[Case], files: Mapping[str, str],
+                      editable: Sequence[str], edit: str) -> tuple[bool, str]:
+    """Find a plausible, not proven, saving inside the frozen edit boundary."""
+    task = development_tokens(record, cases)
+    if task is None:
+        return False, "the seed lacks complete positive development task-token counts"
+    if record.get("val_policy") != "full" or any(case.journey is not None for case in cases):
+        return False, "the default requires ordinary tasks and full validation"
+    sites = offload_sites(files, editable)
+    helper = any(name.startswith((WEDGE_PREFIX, "scripts/")) and not name.endswith("/__init__.py") for name in editable)
+    if sites and edit == "prose+cli" and (NEW_CLI in editable or helper):
+        path, line = sites[0]["path"], sites[0]["line"]
+        return True, f"possible fixed step at {path}:{line}; prefer an available fromargs command"
+    prose = sum(len(files[name]) for name in editable if name.endswith(".md")) / CHARS_PER_TOKEN
+    share = prose / task
+    if share >= AUTO_TOKEN_THRESHOLDS["min_token_saving"] or close(share, AUTO_TOKEN_THRESHOLDS["min_token_saving"]):
+        return True, f"editable prose is about {share:.2%} of mean uncached task tokens"
+    if sites:
+        return False, "a possible fixed step has no editable helper or fromargs target in this run; see preview.offload"
+    return False, "editable prose is too small and no usable fixed-step opportunity was found"
+
+
+def search_warnings(record: Mapping[str, object], cases: Sequence[Case], chars: int, *, tokens: bool,
+                    saving: float | None = None) -> list[str]:
     """Return the weak-search warnings of `record` for the eligible `cases` and `chars` editable characters.
 
     With `tokens`, the token objective, the editable-share and the saturated-family warnings also apply.
     """
-    found = [_editable_share(record, chars), _saturated(record)] if tokens else []
+    if tokens and saving is None:
+        saving = frozen_statistics(dict(record)).min_token_saving
+    found = [_editable_share(record, chars, saving), _saturated(record)] if tokens else []
     found.append(_case_count(cases))
     return [text for text in found if text is not None]
 
@@ -43,8 +71,8 @@ def _seed_tokens(record: Mapping[str, object]) -> float | None:
     return mean_tokens([count for count in counts if count is not None])
 
 
-def _editable_share(record: Mapping[str, object], chars: int) -> str | None:
-    saving, task = frozen_statistics(dict(record)).min_token_saving, _seed_tokens(record)
+def _editable_share(record: Mapping[str, object], chars: int, saving: float | None) -> str | None:
+    task = _seed_tokens(record)
     if saving is None or not task:
         return None
     editable = chars / CHARS_PER_TOKEN
