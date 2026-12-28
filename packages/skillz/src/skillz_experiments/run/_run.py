@@ -14,15 +14,7 @@ from skillz_experiments._budget import BudgetUnapproved, approve
 from skillz_experiments._candidate import Candidate, store_frozen
 from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._intake import (
-    DRAFT_NAME,
-    approval_question,
-    case_hash,
-    check_criteria,
-    freeze,
-    intake_contract,
-    load_draft,
-    split_cases,
-    too_few,
+    DRAFT_NAME, approval_question, check_criteria, freeze, intake_contract, load_draft, split_cases, too_few,
 )
 from skillz_experiments._records import DEVELOPMENT, SCHEMA_VERSION, open_record, read, write
 from skillz_experiments._seed import check_draft
@@ -43,6 +35,7 @@ from skillz_experiments.run._resume import (
     check_resume, check_statistics, check_statistics_flags, check_val_policy, frozen_statistics,
     host_not_ready, open_lock, refuse_nono, refuse_terminated, require_private, resolve_statistics, select_install,
 )
+from skillz_experiments.run._review import case_page, run_approval
 from skillz_experiments.run._open import check_engine, engine_hash, validation_policy
 from skillz_experiments.run._ports import HistoryStore, Ports
 from skillz_experiments.run._record_fields import text_field
@@ -99,9 +92,8 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     if (shortfall := too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))) is not None:
         raise shortfall
     partial = {"partial": True, "selected_cases": sorted(set(case_ids))} if case_ids else {}
-    if partial:
-        cases = select_cases(cases, case_ids)
-    expected = case_hash(cases, split_seed, resolved.data())
+    draft_cases, cases = cases, select_cases(cases, case_ids) if partial else cases
+    design, frozen_hash, expected = run_approval(out, target, draft_cases, cases, split_seed, resolved.data())
     chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
     if chosen is not None:
         chosen.check_read_roots(out)
@@ -121,9 +113,10 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
                                   **({} if configuration is not None else {"harness_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
-        question = approval_question(cases, split_seed, contract, resolved.data())
+        question = approval_question(cases, split_seed, contract, resolved.data(), expected)
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
-                   details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected, "seed": split_seed})
+                   details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected,
+                              "seed": split_seed, "page": case_page(out, target, contract, cases, design, expected)})
     auto_tokens = not partial and default_token_eligible(
         contract.statistics, statistics_given, objective, nominate_on, reviewed=bool(reviewed))
     free = plan_edit(target, contract, edit, skeleton=skeleton, auto_cli=auto_tokens and val_policy == "full" and not any(case.journey is not None for case in scored))
@@ -131,7 +124,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         budget = approve(plan.sized, approve_budget, reserve=0)
     except BudgetUnapproved as error:
         raise Stop(error.code, str(error), details | {"approve": "call run with --approve-budget CALLS"}) from None
-    freeze(out / "cases.json", cases, split_seed, expected, resolved.data())
+    freeze(out / "cases.json", cases, split_seed, frozen_hash, resolved.data())
     mode, wedge, skeleton, seed_candidate = free.mode, free.wedge, free.skeleton, free.seed
     wedge, layers = settle(wedge, out / "site")
     if free.wedge.capable is not None and wedge.capable is None:

@@ -25,7 +25,7 @@ The product is a **predictable** definition: the same process on every run and o
 Every lens asks one question of each line: *does this make the run more predictable, or is it sediment?*
 
 The mode is the first word after the skill name.
-Every mode requires a target. Ask for a missing mode or target.
+Ask for a missing mode or target.
 
 ## Modes
 
@@ -37,13 +37,13 @@ Every mode requires a target. Ask for a missing mode or target.
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, its helper tests, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 
-The Usage ceremony of `audit`, `improve`, and `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
-See `references/analytics-ceremony.md`. Skip Usage and the raw-log fallback write no cache.
+Usage in `audit`, `improve`, and `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which refreshes the analytics cache.
+Skip Usage and the raw-log fallback write no cache.
 
 Only a live run tests instructions. Move fixed work into `scripts/` (see `references/fromargs.md`) and test that code offline.
 For `autoimprove`, use `references/experiments.md` for cases. Improvement starts with a reviewed plan.
 Use `references/autoimprove-run.md`, not the shared protocol.
-Before you write or check `evals/evals.json`, `evals/journeys.json`, or `evals/autoimprove.json`, read `references/eval-formats.md`.
+Before you write or check a file in `evals/`, read `references/eval-formats.md`.
 
 ## Shared protocol
 
@@ -102,8 +102,6 @@ Kernel: `references/calibration.md`. Defaults:
    Rewrite each `advisory_sentences` entry (21 to 25 words) that is a procedural step.
 3. For a changed reference file, apply both limits by hand: 25 words, or 20 words for a procedural step.
 
-The helper rejects files without frontmatter.
-
 ## Evals first
 
 The **parent** is the thread that talks to the user. The **skill writer** writes or edits the skill.
@@ -111,16 +109,17 @@ The **parent** is the thread that talks to the user. The **skill writer** writes
 1. The parent writes or confirms the covering evals before anyone writes or edits the skill's instructions.
    A use that takes more than one turn needs a journey in `evals/journeys.json`.
    A single-turn use needs task cases in `evals/evals.json` instead.
+   To add or change a case, follow `references/eval-design.md`.
+   Ask the user each open design choice on its own, before you write its cases. Then get one approval of the whole set.
 2. Copy `evals/` outside the skill.
    Brief the skill writer: edit the skill, but never write, change, or weaken these evals.
 3. After the edit, run `diff -r <copy> <skill-dir>/evals`. It must print nothing.
    If the writer changed an eval, restore it from the copy.
 
 When one agent does everything, keep this order. Do not change the evals to fit the skill.
-When an eval is wrong, the parent fixes it, says so, and makes a new copy.
+When an eval is wrong, the parent fixes it, says so, gets a new approval, and makes a new copy.
 Skip this rule for an agent file, or for an edit that keeps semantics and behavior.
 
-Offline helper tests do not replace live evals.
 After approval, use [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest) for new offloads and edits to existing helpers.
 Check whether the target repository's CI runs those tests. Ask for separate approval before editing CI.
 
@@ -128,8 +127,7 @@ Check whether the target repository's CI runs those tests. Ask for separate appr
 
 1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.
 2. Collect from the argument, or ask for: a one-sentence purpose, ≥5 trigger phrases, anti-triggers, invocation policy, and the harness set.
-   The invocation policy is model-invoked or user-only.
-   Also collect whether a use takes more than one turn.
+   The invocation policy is model-invoked or user-only. Also ask whether a use takes more than one turn.
 3. The parent writes the evals first (§ Evals first). Write `evals/evals.json` from `references/harness-layout.md § Evals`.
    Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger.
    Draft at least three task cases from the purpose.
@@ -146,8 +144,7 @@ Check whether the target repository's CI runs those tests. Ask for separate appr
    Then run the repo's deploy step (a sync script, `npx skills add`, or a copy) when one exists.
 
 Done means: the file exists and the repo index names it, or every repo-local host path resolves.
-`evals/evals.json` holds a case for each trigger phrase and anti-trigger, plus at least three task cases.
-A use of more than one turn has a journey. The last `evals/` check of § Evals first prints nothing.
+The evals meet step 3, and the user approved the set. The last `evals/` check of § Evals first prints nothing.
 The deploy step exits 0 when one exists. The Invocation lens passes.
 The inspector reports an empty `long_sentences` list.
 
@@ -175,7 +172,7 @@ The inspector reports an empty `long_sentences` list.
 7. Run the repo's deploy step for distributed `skills/` or `agents/` targets. Confirm the copy matches source. A same-name vendored skill overwrites a local one (`harness-layout.md § Layout`).
 
 Done means: the report names the reused audit or states that the audit is fresh.
-The user sees every surfaced finding before the first edit. The user approves or declines each finding that the approval question covers.
+The user saw every surfaced finding before the first edit and approved or declined each one.
 The run applies every approved finding. Each behavior change follows § Evals first.
 The body is ≤5k tok. The inspector reports an empty `long_sentences` list. The repo's quality gate exits 0.
 
@@ -233,7 +230,7 @@ Each CLI that is not wedged states the reason.
 Rules that must hold every time, from `references/hooks-catalog.md`. Omit when none.
 
 ### Below the bar
-N findings were `<don't know>` or trivial (not shown).
+N findings were `<don't know>` or trivial.
 ```
 
 ## What this skill never does
@@ -247,8 +244,6 @@ N findings were `<don't know>` or trivial (not shown).
 - Over-indexing on missing `disallowedTools` when the host default already constrains the tool list.
 
 ## References
-
-Read on demand:
 
 - `references/harness-layout.md` — Portability or Tool scoping lens fires, or `add`.
 - `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
@@ -274,6 +269,7 @@ Read on demand:
 - `references/stop-codes.md` — a run reports a coded stop.
   Read it before proposing a retry.
 - `references/criteria-drafting.md` — `autoimprove` case drafting.
+- `references/eval-design.md` — you add or change an eval case.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks custom commands or role files.
 - `references/harness-recipes.md` — the user wants experiments on Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, or Pi.
