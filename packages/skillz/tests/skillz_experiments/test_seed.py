@@ -98,9 +98,12 @@ def test_a_seeded_trigger_and_near_miss_draft_loads_with_family_equal_to_id(tmp_
 @pytest.mark.ac("gh-292:AC-1")
 def test_the_repository_skill_seed_loads_as_a_draft(tmp_path: Path) -> None:
     target = Path(__file__).resolve().parents[4] / "skills/skillz"
+    path = tmp_path / DRAFT_NAME
+    _ = path.write_bytes((target / "evals/evals.json").read_bytes())
+    with pytest.raises(ValueError, match="nonempty list"):
+        _ = load_draft(path)
     seed = seed_cases(target)
     assert seed
-    path = tmp_path / DRAFT_NAME
     _ = path.write_text(json.dumps(seed), encoding="utf-8")
     contract = load_contract(target)
     drafted = load_draft(path, contract.journey_kinds())

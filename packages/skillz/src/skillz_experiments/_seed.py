@@ -295,6 +295,6 @@ def reviewed_graders(contract: Contract, kinds: Iterable[str]) -> str | None:
 
 
 def review_hash(contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:
-    """Bind the split, cases, contract and external grader files without running a command."""
     graders = reviewed_graders(contract, (case.kind for case in cases if case.scored))
-    return approval_digest({"contract": contract.identity, "graders": graders, "cases": [c.data() for c in cases]}), graders
+    reviewed = [case.data() | {"human_review": case.human_review} for case in cases]
+    return approval_digest({"contract": contract.identity, "graders": graders, "cases": reviewed}), graders

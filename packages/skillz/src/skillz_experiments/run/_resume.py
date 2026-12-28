@@ -23,6 +23,7 @@ from skillz_experiments.run._stop import Stop
 from skillz_experiments.search import Edit
 
 _OPTION_FLAGS = (("--effort", "effort"), ("--sandbox-read", "sandbox_read"), ("--sandbox-seconds", "sandbox_seconds"))
+AUTO_TOKEN_THRESHOLDS = {"min_token_saving": 0.03, "max_quality_loss": 0.01}
 
 
 def host_not_ready(report: dict[str, object]) -> Stop:
@@ -85,6 +86,33 @@ def frozen_statistics(record: dict[str, object]) -> Statistics:
         raise CodedError("run-schema-old", "the run record lacks statistics fields of a newer runner; "
                          + "start a new run with `skillz-experiment run`")
     return Statistics.parse(recorded)
+
+
+def implicit_token_policy(record: dict[str, object]) -> dict[str, object] | None:
+    """Read the approved policy, never infer it for a historical record."""
+    policy = mapping(record.get("estimate", {})).get("default_token_phase")
+    if not isinstance(policy, dict) or record.get("plan_mode") != "search":
+        return None
+    policy = cast(dict[str, object], policy)
+    return policy if policy.get("status") == "planned" else None
+
+
+def search_statistics(record: dict[str, object], statistics: Statistics) -> Statistics:
+    """Apply only the frozen default token policy to the search statistics."""
+    frozen = _frozen_fields(record) or {}
+    policy = implicit_token_policy(record)
+    requires_implicit_policy = (record.get("plan_mode") == "search"
+                                and record.get("objective") in ("tokens", "quality-then-tokens")
+                                and statistics.min_token_saving is None)
+    if policy is None and "default_token_phase" not in frozen and not requires_implicit_policy:
+        return statistics
+    if (policy is None or frozen.get("default_token_phase") != AUTO_TOKEN_THRESHOLDS
+            or any(policy.get(name) != value for name, value in AUTO_TOKEN_THRESHOLDS.items())
+            or policy.get("observed_loss_allowed") is not False
+            or record.get("objective") != "quality-then-tokens"
+            or statistics.token_rule or statistics.max_quality_loss is not None):
+        raise Stop("run-record-tampered", "the recorded default token policy differs from the approved policy; create a new run", {})
+    return Statistics.parse(statistics.data() | AUTO_TOKEN_THRESHOLDS)
 
 
 def _config_differs(field: str) -> CodedError:

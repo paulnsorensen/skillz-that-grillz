@@ -21,6 +21,8 @@ from typing import cast
 
 
 from skillz_experiments._redact import redact
+from skillz_experiments.run._record_fields import unique_json_keys
+
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")
 _KEYS = {"decision_id", "receiver_skill", "selected_ids", "excluded_ids"}
 
@@ -48,17 +50,10 @@ def _rows(value: object) -> list[object]:
     return cast(list[object], value) if isinstance(value, list) else []
 
 
-def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate decision key")
-    return result
-
-
 def _json_object(value: object) -> dict[str, object]:
     if isinstance(value, str) and len(value) <= 16_384:
         try:
-            return _object(cast(object, json.loads(value, object_pairs_hook=_unique_keys)))
+            return _object(cast(object, json.loads(value, object_pairs_hook=unique_json_keys)))
         except (ValueError, RecursionError):
             return {}
     return {}

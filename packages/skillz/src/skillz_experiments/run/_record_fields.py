@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Collection, Mapping
 from typing import cast
 
 from skillz_experiments._cases import MET_LEVEL, Case, Criterion, case_criteria, mapping
 from skillz_experiments._graders import score_levels
-from skillz_experiments._records import conformance as required_result, open_check, required_progress
+from skillz_experiments._records import open_check
 
 # The phases in order. The phase of a record is one of them.
 PHASES = ("prepared", "searched", "gated", "replayed", "complete")
 
 # The phases after the gate. A run in one of them makes no model call without a deadline check.
 POST_GATE_PHASES = ("gated", "replayed")
+
+
+def unique_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return result
 
 
 def subset_indices(seed: int, count: int) -> tuple[int, ...]:
@@ -133,6 +141,19 @@ def judged_levels(criteria: tuple[Criterion, ...], item: dict[str, object]) -> d
 def _grade(item: dict[str, object], kind: str) -> object:
     scores = item.get("scores")
     return cast(dict[str, object], scores).get(kind) if isinstance(scores, dict) else None
+
+
+def required_progress(levels: Collection[int]) -> float:
+    return sum(level - 1 for level in levels) / ((MET_LEVEL - 1) * len(levels))
+
+
+def required_result(levels: Collection[int], decisions: Mapping[str, object]) -> str:
+    """A high rubric grade cannot excuse a contradictory or unobserved explicit handoff."""
+    if not levels:
+        return "unknown"
+    if min(levels) < MET_LEVEL or decisions.get("fail"):
+        return "fail"
+    return "unknown" if decisions.get("unknown") else "pass"
 
 
 def journey_scores(case: Case, item: dict[str, object]) -> dict[str, object]:
