@@ -19,4 +19,13 @@ def test_previews_new_winner_from_ordinary_run(tmp_path: Path, monkeypatch: pyte
 def test_previews_generated_winner_with_matching_local_archive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_cli: CaseCli,
 ) -> None:
-    check_reserved_slot(tmp_path, monkeypatch, new_winner=True, generated=True, cli=local_cli)
+    value = 'name = "sort-lines"\nmodule = "def main():\\n    return 0\\n"\n'
+    check_reserved_slot(tmp_path, monkeypatch, new_winner=True, auto_value=value, cli=local_cli)
+
+
+@pytest.mark.ac("gh-306:AC-3")
+@pytest.mark.ac("gh-306:AC-4")
+def test_previews_automatic_winner_with_whitespace_only_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_cli: CaseCli,
+) -> None:
+    check_reserved_slot(tmp_path, monkeypatch, new_winner=True, auto_value=" \t\n ", cli=local_cli)

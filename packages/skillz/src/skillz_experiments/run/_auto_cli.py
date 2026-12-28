@@ -37,15 +37,14 @@ def project_files() -> dict[str, str]:
 
 
 def _target(cli: NewCli) -> WedgeConfig:
-    # Wedge requires owner/name even for a local build. Set a release repository only when publishing.
-    return WedgeConfig(cli.name, f"{cli.package}:main", f"src/{cli.package}", "local/offload")
+    return WedgeConfig(cli.name, f"{cli.package}:main", f"src/{cli.package}")
 
 
 def expansion(cli: NewCli, project: dict[str, str]) -> dict[str, str]:
     config = _target(cli)
     manifest = "".join(f'{key} = "{value}"\n' for key, value in (
         ("name", config.name), ("entry", config.entry), ("source", config.source),
-        ("project", config.project), ("repo", config.repo)))
+        ("project", config.project)))
     return project | {"wedge.toml": manifest, cli.path: cli.module}
 
 
@@ -198,7 +197,10 @@ def open_rebuilder(record: dict[str, object], seed: Candidate, out: Path) -> Reb
     root = Path(text_field(record, "target_root"))
     if "auto_cli" in record:
         return _reopen_auto(out / "auto-cli", root, seed, record["auto_cli"], text_field(record, "run_id"))
+    owned = mapping(field(record, "own_targets"))
     policy = implicit_token_policy(record)
-    if policy is not None and "setup" in policy:
+    automatic_setup = policy is not None and "setup" in policy
+    missing_builder = NEW_CLI in seed.editable and owned.get("new_cli") is None
+    if automatic_setup or missing_builder:
         raise CodedError("run-record-tampered", "the approved automatic fromargs project identity is missing; create a new run")
-    return reopen(root, mapping(field(record, "own_targets")), seed, out / "site")
+    return reopen(root, owned, seed, out / "site")

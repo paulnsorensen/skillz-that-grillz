@@ -3,7 +3,7 @@
 Every path in ``wedge.toml`` is relative to the skill directory. A
 ``wedge.toml`` in the parent directory (the discovery root) holds defaults
 for every skill beside it, so a repository of many skills over one package
-states ``project``, ``source``, ``include``, ``groups``, and ``repo`` once. ``project``
+states ``project``, ``source``, ``include``, and ``groups`` once. ``project``
 names the directory that holds the ``pyproject.toml`` and ``uv.lock`` whose
 non-dev closure the ``.pyz`` bundles; ``groups`` adds the project's named
 dependency groups to that closure. ``source`` and every ``include`` entry
@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import cast
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 BYTECODE_PYTHONS = (
     ("3.11", "3.11.18"),
     ("3.12", "3.12.16"),
@@ -28,7 +27,7 @@ BYTECODE_PYTHONS = (
     ("3.15", "3.15.2"),
 )
 _DEFAULT_BYTECODE = tuple(minor for minor, _patch in BYTECODE_PYTHONS)
-_ALLOWED_KEYS = {"name", "entry", "source", "source_paths", "project", "repo", "include", "groups", "bytecode"}
+_ALLOWED_KEYS = {"name", "entry", "source", "source_paths", "project", "include", "groups", "bytecode"}
 _TARGET_KEYS = {"name", "entry", "source", "source_paths", "include", "groups", "bytecode"}
 # The keys of one ``[[target]]`` table; a single-target file holds them at the top level beside the shared keys.
 TARGET_KEYS = frozenset(_TARGET_KEYS)
@@ -42,17 +41,16 @@ def validate_name(name: str) -> None:
 
 @dataclass(frozen=True)
 class WedgeConfig:
-    """One build target: what to build and where to publish it.
+    """One build target: what to build.
 
     A single-target ``wedge.toml`` yields one config. Each ``[[target]]`` table
     yields one config with ``multi`` set. The constructor validates ``name`` and
-    ``repo``, so a config made in memory passes the same checks as a parsed one.
+    ``bytecode``, so a config made in memory passes the same checks as a parsed one.
     """
 
     name: str
     entry: str
     source: str
-    repo: str
     source_paths: tuple[str, ...] = ()
     project: str = "."
     include: tuple[str, ...] = ()
@@ -65,8 +63,6 @@ class WedgeConfig:
         invalid = sorted(set(self.bytecode) - set(_DEFAULT_BYTECODE))
         if invalid or len(set(self.bytecode)) != len(self.bytecode):
             raise ConfigError(f"unsupported 'bytecode' Python version: {invalid or self.bytecode!r}")
-        if not _REPO.fullmatch(self.repo):
-            raise ConfigError(f"'repo' must be 'owner/name', got {self.repo!r}")
 
 
 class ConfigError(Exception):
@@ -126,23 +122,17 @@ def _merged_values(skill_dir: Path, text: str | None = None) -> tuple[Path, dict
     return path, values, sources
 
 
-def multi_target_message(skill_dir: Path) -> str:
-    """The one error text for a command that cannot take ``[[target]]`` tables."""
-    return f"{Path(skill_dir) / 'wedge.toml'}: [[target]] tables work only with build and bundle"
-
-
 def load_config(skill_dir: Path) -> WedgeConfig:
     """Read and validate a single-target ``<skill_dir>/wedge.toml`` over the root's defaults.
 
     A ``wedge.toml`` in the skill directory's parent supplies defaults for
     every key except ``name`` and ``entry``; the skill's own file wins. Paths
     in both files are relative to the skill directory. A file with ``[[target]]``
-    tables belongs to ``load_targets``; ``lock``, ``check``, and release-mode
-    ``publish`` reject it here.
+    tables belongs to ``load_targets``; this function rejects it.
     """
     targets = load_targets(skill_dir)
     if targets[0].multi:
-        raise ConfigError(multi_target_message(skill_dir))
+        raise ConfigError(f"{Path(skill_dir) / 'wedge.toml'}: load_config does not read [[target]] tables")
     return targets[0]
 
 
@@ -210,7 +200,6 @@ def _make_config(
     entry = text_key("entry")
     source = text_key("source")
     project = text_key("project", ".")
-    repo = text_key("repo")
 
     def list_key(key: str) -> tuple[str, ...]:
         raw = values.get(key, [])
@@ -239,7 +228,6 @@ def _make_config(
             entry=entry,
             source=source,
             source_paths=source_paths,
-            repo=repo,
             project=project,
             include=list_key("include"),
             groups=groups,

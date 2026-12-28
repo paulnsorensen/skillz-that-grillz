@@ -83,7 +83,7 @@ def _local_case(path: Path, row: dict[str, object], manifest: dict[str, object],
 
 def _check_outcome(record: dict[str, object], case: Case, identity: str) -> None:
     try:
-        rows = list(stored_outcomes(record, case.identifier, case.split, identity))
+        count = sum(1 for _ in stored_outcomes(record, case.identifier, case.split, identity))
     except CodedError as error:
         repeat = "invalid or duplicate stored repeat for the selected case and arm"
         messages = {
@@ -94,7 +94,7 @@ def _check_outcome(record: dict[str, object], case: Case, identity: str) -> None
             "outcome-repeat-duplicate": repeat,
         }
         raise _Refused(messages.get(error.code, str(error))) from None
-    if not rows:
+    if not count:
         raise _Refused("no stored outcome for the selected case and arm")
 
 
@@ -106,10 +106,10 @@ def _local_candidate(target: Path, contract: Contract, record: dict[str, object]
     if candidate.identity == identity:
         return candidate, identity
     value: object = None
-    if available(target) and mapping(record.get("seed", {})).get(NEW_CLI) == "":
-        value = ""
-    elif arm == "winner" and "auto_cli" in record:
+    if arm == "winner" and "auto_cli" in record:
         value = mapping(record.get("winner", {})).get(NEW_CLI)
+    elif available(target) and mapping(record.get("seed", {})).get(NEW_CLI) == "":
+        value = ""
     # Export omits the virtual component. Compare it with all locally captured text and frozen bytes,
     # but send only the local candidate to the harness.
     if isinstance(value, str) and replace(candidate, files=candidate.files | {NEW_CLI: value}).identity == identity:

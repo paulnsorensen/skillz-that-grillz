@@ -196,7 +196,7 @@ Follow `references/offload.md`.
 3. Emit the brief in `references/wedge-brief.md`.
    Recommend candidates and state the delivery plan. Default to fromargs and wedge each supported CLI.
    Respect explicit constraints. Do not ask users to opt out of fromargs or packaging.
-   Treat “do not bundle” as a request for an unpackaged script, not a launcher or archive.
+   Treat “do not bundle” as a request for an unpackaged script, not an archive.
    Ask which candidates to implement, unless the user already selected them.
    Even for preselected candidates, request approval for each required dependency write.
    Combine outstanding requests in one question. Wait for the answers before writing.

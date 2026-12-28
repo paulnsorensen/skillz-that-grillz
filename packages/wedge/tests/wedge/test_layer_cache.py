@@ -292,7 +292,7 @@ def test_bytecode_uses_verified_snapshot_when_layer_changes_during_compile(
     _ = (sources / "app.py").write_text("import third\ndef main():\n    print(third.VALUE)\n")
     layer = SiteLayer(site.resolve(), site_layer_key(project, ()), (), project)
     minor = ".".join(str(part) for part in sys.version_info[:2])
-    target = WedgeConfig(name="snapshot", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
+    target = WedgeConfig(name="snapshot", entry="app:main", source="app.py", bytecode=(minor,))
     expected = manifest(site)
     compile_trees = build_bytecode_trees
 
@@ -353,7 +353,7 @@ def test_a_linked_layer_view_builds_the_same_bytes_as_a_copy_and_never_writes_th
     sources = tmp_path / "sources"
     sources.mkdir()
     _ = (sources / "app.py").write_text("def main() -> None: ...\n")
-    target = WedgeConfig(name="app", entry="app:main", source="app.py", repo="o/n", bytecode=())
+    target = WedgeConfig(name="app", entry="app:main", source="app.py", bytecode=())
     before = manifest(layer_dir)
 
     linked = wedge_build._view_layer(layer_dir, tmp_path / "view")  # pyright: ignore[reportPrivateUsage]

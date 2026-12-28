@@ -56,7 +56,6 @@ class KeyCase:
             name=self.target or "x",
             entry="x:main",
             source="../pkg",
-            repo="o/r",
             project="..",
             include=() if self.include is None else ("../inc",),
             multi=self.target is not None,

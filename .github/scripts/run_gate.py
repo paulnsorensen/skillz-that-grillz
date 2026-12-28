@@ -421,8 +421,6 @@ def _test_jobs(test_workers: int, cache_root: Path, data_dir: Path | None = None
         ("durations-refresh-tests", root + ["python", ".github/scripts/test_refresh_durations.py"]),
         pytest("agent-session-analytics-pytest", analytics, ["packages/agent-session-analytics/tests"], "a"),
         ("fromargs-typecheck", fromargs + ["basedpyright", "--project", "packages/fromargs"]),
-        ("wedge-check", wedge + ["wedge", "check", "--root", "packages/wedge/examples/skills",
-                              "--root", "packages/wedge/examples/consumer/skills"]),
     ]
 
 

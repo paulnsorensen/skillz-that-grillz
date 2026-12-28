@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from wedge import load_targets
 
 from default_token_support import count_field as _count, read_record as _record, usage as _usage
 from fake_provider import search_approval
@@ -200,6 +201,8 @@ def check_automatic_cli_build(
     replay = out / "replay" / "skill"
     for name in ("wedge.toml", "pyproject.toml", "uv.lock", "src/sort_records/__init__.py"):
         assert (replay / name).is_file() and not (target / name).exists()
+    (config,) = load_targets(replay)
+    assert (config.name, config.entry, config.source) == ("sort-records", "sort_records:main", "src/sort_records")
     assert not (target / _ARCHIVE).exists()
 
 
@@ -212,12 +215,16 @@ def _check_missing_project_before_provider(target: Path, out: Path, approval: in
     path = out / "run.json"
     approved = path.read_bytes()
     without_project = _record(out)
-    assert "setup" in mapping(mapping(without_project["estimate"])["default_token_phase"])
+    policy = mapping(mapping(without_project["estimate"])["default_token_phase"])
+    assert "setup" in policy
     _ = without_project.pop("auto_cli")
-    _ = path.write_text(json.dumps(without_project))
     try:
-        with pytest.raises(CodedError, match="automatic fromargs project identity is missing") as missing:
-            _ = run(target, out, MODEL, live=True, factory=stop_at_provider)
-        assert missing.value.code == "run-record-tampered"
+        for omit_setup in (False, True):
+            if omit_setup:
+                _ = policy.pop("setup")
+            _ = path.write_text(json.dumps(without_project))
+            with pytest.raises(CodedError, match="automatic fromargs project identity is missing") as missing:
+                _ = run(target, out, MODEL, live=True, factory=stop_at_provider)
+            assert missing.value.code == "run-record-tampered"
     finally:
         _ = path.write_bytes(approved)

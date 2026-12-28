@@ -166,7 +166,7 @@ def check_rerun_close(
 
 
 def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_winner: bool,
-                        generated: bool = False, cli: CaseCli = call_cli) -> None:
+                        auto_value: str | None = None, cli: CaseCli = call_cli) -> None:
     scenario, log, args = saved(tmp_path, monkeypatch, "codex")
     _ = (scenario.target / "SKILL.md").write_text(scenario.original.replace(
         "Copy fixture.md unchanged.", "Sort the lines in fixture.md."))
@@ -195,19 +195,24 @@ def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_
     outcome = {"arm": "baseline"}
     archive = "scripts/sort-lines.pyz"
     archive_bytes = b"PK\x00original archive"
+    module_path = None
     if new_winner:
+        generated = auto_value is not None and bool(auto_value.strip())
         instruction = "Run python3 scripts/sort-lines.pyz." if generated else "Sort the input."
         prose = seed["SKILL.md"].replace("Sort the lines in fixture.md.", instruction)
         _ = (scenario.target / "SKILL.md").write_text(prose)
         winner_files = seed | {"SKILL.md": prose}
-        if generated:
-            value = 'name = "sort-lines"\nmodule = "def main():\\n    return 0\\n"\n'
-            project = project_files()
-            winner_files |= expansion(parse_value(value), project) | {NEW_CLI: value}
-            built = Candidate(winner_files, (), intake_contract(scenario.target), {archive: archive_bytes})
+        project = project_files() if auto_value is not None else {}
+        if auto_value is not None:
+            winner_files[NEW_CLI] = auto_value
+            record |= {"winner": winner_files, "auto_cli": digest(project)}
+        if auto_value is not None and generated:
+            proposal = parse_value(auto_value)
+            built = Candidate(winner_files | expansion(proposal, project), (), intake_contract(scenario.target),
+                              {archive: archive_bytes})
             built.materialize(scenario.target)
+            module_path = scenario.target / proposal.path
             winner = built.identity
-            record |= {"winner": built.files, "auto_cli": digest(project)}
         else:
             winner = digest(winner_files)
         assert winner != record["seed_hash"]
@@ -226,13 +231,19 @@ def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_
         assert status == 0 and preview["arm"] == arm and preview["live_calls"] == 0, error
         assert (snapshot(ordinary), snapshot(scenario.target)) == before
     assert not log.exists()
-    if generated:
+    if module_path is not None:
+        module = module_path.read_text(encoding="utf-8")
+        _ = module_path.write_text(module + "\n# local edit\n", encoding="utf-8")
+        status, result, error = cli(args, tmp_path)
+        assert status == 3 and not result and "frozen candidate" in error
+        _ = module_path.write_text(module, encoding="utf-8")
+
         archive_path = scenario.target / archive
         _ = archive_path.write_bytes(b"PK\x00changed archive")
         status, result, error = cli(args, tmp_path)
         assert status == 3 and not result and "frozen candidate" in error
         _ = archive_path.write_bytes(archive_bytes)
-    elif new_winner:
+    elif auto_value is None and new_winner:
         complete = read(record_path)
         write(record_path, complete | {"seed": seed | {NEW_CLI: "nonempty"}})
         status, result, error = cli(args, tmp_path)
