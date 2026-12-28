@@ -7,7 +7,7 @@ Read when the Portability or Tool scoping lens fires, or in `add`. Repository ma
 
 - One level deep: `skills/<name>/SKILL.md`. The directory name is the command name on every host; keep `name:` equal to it.
 - Sidecars: `references/` (read on a trigger), `scripts/` (dependency-free), `assets/`, and `agents/openai.yaml` (Codex policy).
-- Deploy trees: the table lists the user, project, and system trees that each host reads, checked 2026-11-29 against the named primary source. A recheck on 2026-11-30 covered the system trees and each fact added that day. `add` step 1 checks a name collision in every tree in it. A dotfiles sync may drive all trees from one selection list, which is then the single source of truth.
+- Deploy trees: the table lists the user, project, and system trees that each host reads, checked 2026-11-29 against the named primary source. A recheck on 2026-11-30 covered the system trees and each fact added that day. `add` step 1 checks a name collision in every tree in it. A sync tool may drive all trees from one selection list, which is then the single source of truth.
 
 | Host | User trees | Project trees | System trees | Base of a relative path | Source |
 |---|---|---|---|---|---|
@@ -29,7 +29,7 @@ Read when the Portability or Tool scoping lens fires, or in `add`. Repository ma
 - OMP scans providers non-recursively. The higher-precedence skill keeps the bare name (native `.omp` > Claude > Codex/`.agents`). A differing lower-precedence skill stays reachable as `<namespace>/<name>`. An identical copy collapses.
 - Zed Skills apply only to the Zed Agent. External agents inside Zed use their native skill trees. Nothing extra is needed for Zed.
 - Pi discovers `SKILL.md` recursively; commands render as `/skill:<name>`.
-- A dotfiles sync that vendors skills from source repos copies them after its local selection, so a vendored skill with a local name overwrites it. Remove the name from one side, or give that source an explicit skill list.
+- When a sync tool copies vendored skills from source repositories after its local selection, a vendored skill with a local name overwrites the local one. Remove the name from one side, or give that source an explicit skill list.
 
 ## Registration
 
@@ -37,7 +37,7 @@ Read when the Portability or Tool scoping lens fires, or in `add`. Repository ma
 The README is an index, not a discovery gate. `npx skills` discovers both `.agents/skills` and `.claude/skills` without a README entry.
 
 - A skills repository (for example `skillz-that-grillz`): the `## Skills` table in `README.md`, plus its Scope table when the skill wraps a CLI.
-- A dotfiles repository: the harness selection list its sync reads (for example `claude.skills` in the chezmoi data file); that list feeds every harness.
+- A repository that a sync tool deploys to the hosts: the selection list, if the sync tool reads one; that list feeds every host. If it reads none, there is nothing to register.
 - A plain harness skills directory: nothing to register; the directory is the index.
 
 ## Repo-local skills

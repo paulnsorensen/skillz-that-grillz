@@ -1,4 +1,4 @@
-"""Codex adapter and end-to-end ingest behavior, ported from the dotfiles suite."""
+"""Codex adapter and end-to-end ingest behavior."""
 
 from __future__ import annotations
 
