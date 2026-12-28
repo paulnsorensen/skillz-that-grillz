@@ -6,17 +6,19 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
 import pytest
-from wedge import load_targets
+from wedge import SiteLayer, load_targets
 
 from default_token_support import count_field as _count, read_record as _record, usage as _usage
 from fake_provider import search_approval
 from offload_wheels import copy_local_offload_wheels
 from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import Case, CodedError, digest, mapping
+from skillz_experiments._new_cli import NewCli
 from claude_run import run
 from skillz_experiments.run import Stop, _auto_cli, _export, _open, _session, export
 from skillz_experiments.run._phase_record import PhaseRecord
@@ -46,12 +48,35 @@ def offload_wheelhouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return wheelhouse
 
 
+def _reuse_equal_builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Build each distinct input once, and return the digest of the inputs of every build request.
+
+    A resumed run builds the winner again, and one build compiles the layer for each supported Python. The wedge
+    tests prove that equal inputs give equal bytes, so here only the inputs of the second request must be equal.
+    """
+    real = cast(Callable[[SiteLayer, NewCli], bytes], getattr(_auto_cli, "_build"))
+    requests: list[str] = []
+    archives: dict[str, bytes] = {}
+
+    def build(layer: SiteLayer, cli: NewCli) -> bytes:
+        installed = {path.relative_to(layer.path).as_posix(): sha256(path.read_bytes()).hexdigest()
+                     for path in layer.path.rglob("*") if path.is_file()}
+        requests.append(digest({"key": layer.key, "installed": installed, "cli": repr(cli)}))
+        if requests[-1] not in archives:
+            archives[requests[-1]] = real(layer, cli)
+        return archives[requests[-1]]
+
+    monkeypatch.setattr(_auto_cli, "_build", build)
+    return requests
+
+
 def check_automatic_cli_build(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
         monkeypatch: pytest.MonkeyPatch, interrupt_setup: bool, offload_wheelhouse: Path) -> None:
     monkeypatch.setenv("UV_OFFLINE", "1")
     monkeypatch.setenv("UV_NO_INDEX", "1")
     monkeypatch.setenv("UV_FIND_LINKS", str(offload_wheelhouse))
+    builds = _reuse_equal_builds(monkeypatch)
     target, out = make_target(tmp_path), tmp_path / "run"
     skill = target / "SKILL.md"
     _ = skill.write_text(skill.read_text() + "\nSort the records by identifier.\n")
@@ -181,6 +206,7 @@ def check_automatic_cli_build(
     replay_record = mapping(result["replay"])
     assert replay_record["reasons"] == [], replay_record
     assert seen["validation"] == seen["holdout"]
+    assert len(builds) == 2 and len(set(builds)) == 1, "the resumed run must rebuild from the same inputs"
     archive = tmp_path / "sort.pyz"
     _ = archive.write_bytes(seen["holdout"])
     completed = subprocess.run([sys.executable, str(archive), "--json", "b", "a"], check=True, cwd=tmp_path,

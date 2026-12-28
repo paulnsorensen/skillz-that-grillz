@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from case_rerun_support import CaseCli
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
 from support import Scenario, call_cli, cli_error, command_adapter, make_scenario
@@ -26,8 +27,8 @@ def setup(base: Path) -> tuple[Scenario, list[str]]:
                       *command_adapter(scenario)]
 
 
-def stopped(base: Path, args: list[str], expected: str) -> dict[str, object]:
-    status, data, error = call_cli(args, base)
+def stopped(base: Path, args: list[str], expected: str, cli: CaseCli = call_cli) -> dict[str, object]:
+    status, data, error = cli(args, base)
     assert status == 1, (data, error)
     assert cli_error(error)["code"] == expected, error
     return data
