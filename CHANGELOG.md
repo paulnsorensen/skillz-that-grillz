@@ -30,6 +30,9 @@ Each package keeps its own history:
 - **Breaking:** the run record and the compatibility fingerprint use the key
   `harness_options` in place of `claude_options`. An earlier run directory
   stops with `run-schema-old`, and new runs start a new comparison cohort.
+- When a run flags a criterion, `autoimprove` case drafting offers the session
+  analytics that `skillz` bundles. It no longer names a separate
+  `/session-analytics` skill.
 
 ### Removed
 

@@ -37,7 +37,7 @@ Every mode requires a target. Ask for a missing mode or target.
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 
-The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
+The Usage ceremony of `audit`, `improve`, and `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
 See `references/analytics-ceremony.md`. Skip Usage and the raw-log fallback write no cache.
 
 Only a live run tests instructions. Move fixed work into `scripts/` (see `references/fromargs.md`) and test that code offline.
@@ -248,7 +248,7 @@ N findings were `<don't know>` or trivial (not shown).
 Read on demand:
 
 - `references/harness-layout.md` — Portability or Tool scoping lens fires, or `add`.
-- `references/analytics-ceremony.md` — `audit`, or `improve` without a reusable audit.
+- `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
 - `references/offload.md` — `wedge` runs, or `improve` implements an approved offload.
