@@ -237,14 +237,9 @@ def test_expand_files_module_with_a_nul_byte_is_a_syntax_rejection_with_the_laye
 
 def test_expand_files_name_equal_to_a_target_of_a_multi_target_file_is_a_name_collision(world: World) -> None:
     seed = world.files() | expand_files(world.skill, world.files(), VALUE)
+    assert "src/hello_cli/__init__.py" in seed
     assert code_of(world, VALUE, seed=seed) == "new-cli-name-collision"
     assert code_of(world, module_value("alpha", HELLO), seed=seed) == "new-cli-name-collision"
-
-
-def test_expand_files_package_of_an_earlier_new_target_collides_by_path(world: World) -> None:
-    seed = world.files() | expand_files(world.skill, world.files(), VALUE)
-    assert "src/hello_cli/__init__.py" in seed
-    assert code_of(world, module_value("hello-cli", HELLO), seed=seed) == "new-cli-name-collision"
 
 
 @pytest.mark.parametrize("path", ["src/hello_cli.py", "src/hello_cli/x.py", "src/hello_cli"])

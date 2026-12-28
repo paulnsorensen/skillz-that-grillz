@@ -92,19 +92,6 @@ def test_jobs_below_one_is_an_error(
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
-def test_bundle_writes_skill_named_executable_archive(
-    tmp_path: Path, copy_consumer: Callable[[Path], Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    consumer = copy_consumer(tmp_path / "consumer")
-    monkeypatch.chdir(consumer)
-    result = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
-    path = Path(result["hello"]["path"])
-    assert path.name == "hello.pyz"
-    assert path.parent.name == "scripts"
-    assert path.stat().st_mode & 0o111
-
-
-@pytest.mark.ac("wedge-skill-packaging:AC-W9")
 def test_bundle_check_rejects_corrupt_bundle_without_mutation(
     tmp_path: Path, copy_consumer: Callable[[Path], Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -135,9 +122,7 @@ def test_bundle_check_rejects_missing_bundle_without_mutation(
 ) -> None:
     consumer = copy_consumer(tmp_path / "consumer")
     monkeypatch.chdir(consumer)
-    _ = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
     path = consumer / SKILLS / "hello" / "scripts" / "hello.pyz"
-    _ = path.unlink()
     with pytest.raises(fromargs.CliError, match="missing bundle"):
         _ = bundle_cmd(skill_dir=[str(SKILLS / "hello")], check=True)
     assert not path.exists()

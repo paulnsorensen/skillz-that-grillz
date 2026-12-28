@@ -100,8 +100,13 @@ def _seed(sandbox: Sandbox) -> None:
 
 
 @needs_duckdb
-def test_user_turns_keep_real_prompts_with_full_text_and_prior_assistant_text(sandbox: Sandbox) -> None:
+def test_user_turn_and_interrupt_rows_from_shared_sessions(sandbox: Sandbox) -> None:
     _seed(sandbox)
+    _assert_user_turns(sandbox)
+    _assert_interrupt_events(sandbox)
+
+
+def _assert_user_turns(sandbox: Sandbox) -> None:
     rows = sandbox.query(
         "SELECT harness, sessionId, timestamp, turn_index, text, prev_assistant_text FROM user_turns "
         + "ORDER BY harness, turn_index"
@@ -146,9 +151,7 @@ def test_turn_index_orders_by_timestamp_then_file_order(sandbox: Sandbox) -> Non
     ]
 
 
-@needs_duckdb
-def test_interrupt_events_come_from_claude_markers_and_codex_interrupted_aborts(sandbox: Sandbox) -> None:
-    _seed(sandbox)
+def _assert_interrupt_events(sandbox: Sandbox) -> None:
     rows = sandbox.query("SELECT harness, sessionId, timestamp FROM interrupt_events ORDER BY timestamp")
     assert rows == [
         {"harness": "claude", "sessionId": "s1", "timestamp": "2026-01-01T00:00:10.000Z"},

@@ -250,8 +250,9 @@ def test_skill_target_still_starts_from_skill_invocations(database: Path) -> Non
     _, total, _, _, peers = _pack(database, "skill-usage.md", "skill", "skillz")
     assert total[0]["total_invocations"] == 1
     assert peers[0]["target_rank"] == 1
-    assert _pack(database, "skill-usage.md", "agent", "skillz")[1][0]["total_invocations"] == 0
-    assert _pack(database, "skill-usage.md", "skill", "reviewer")[1][0]["total_invocations"] == 0
+    for kind, target in (("agent", "skillz"), ("skill", "reviewer")):
+        sql = _pack_sql("skill-usage.md", kind, target)[1]
+        assert _run(database, sql)[0]["total_invocations"] == 0, (kind, target)
 
 
 @needs_duckdb

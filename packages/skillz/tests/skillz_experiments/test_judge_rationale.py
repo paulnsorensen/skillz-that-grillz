@@ -31,9 +31,9 @@ def _mode(judged: JudgedRun, mode: str) -> None:
     _ = judged.settings.write_text(json.dumps({"mode": mode, "log": str(judged.log)}))
 
 
-def _judged_outcomes(out: Path) -> list[dict[str, object]]:
-    outcomes = cast(list[dict[str, object]], read(out / "run.json")["outcomes"])
-    return [item for item in outcomes if isinstance(item.get("criteria"), dict)]
+def _scored_outcomes(record: dict[str, object]) -> list[dict[str, object]]:
+    outcomes = cast(list[dict[str, object]], record["outcomes"])
+    return [item for item in outcomes if type(item.get("score")) in {int, float}]
 
 
 def _proposer_prompts(log: Path) -> list[str]:
@@ -55,15 +55,19 @@ def _contract(kinds: dict[str, object]) -> dict[str, object]:
 
 
 @pytest.mark.ac("gh-301:AC-1")
-@pytest.mark.parametrize(("mode", "level", "met"), [("normal", 4, True), ("low-score", 1, False)])
+@pytest.mark.ac("gh-301:AC-2")
+@pytest.mark.parametrize(("mode", "level", "met", "score"), [("normal", 4, True, 1.0), ("low-score", 1, False, 0.0)])
 def test_each_judged_outcome_stores_a_reason_and_a_met_verdict_per_criterion(
-        judged: JudgedRun, mode: str, level: int, met: bool) -> None:
+        judged: JudgedRun, mode: str, level: int, met: bool, score: float) -> None:
     _mode(judged, mode)
     assert judged.start()["search"] == "not-run"
-    rows = _judged_outcomes(judged.out)
+    record = read(judged.out / "run.json")
+    frozen = cast(dict[str, str], record["judge"])
+    assert frozen["scoring_policy"] == CRITERIA_SCORING_POLICY
+    rows = _scored_outcomes(record)
     assert rows
     for item in rows:
-        assert isinstance(item["score"], (int, float))
+        assert item["score"] == score
         assert item["criteria"] == {"answer": {"level": level, "reason": "fake judge", "met": met}}
 
 
@@ -85,21 +89,13 @@ def test_the_scoring_policy_label_differs_between_an_audit_and_a_rubric_contract
     assert audit_label != rubric_label
 
 
-@pytest.mark.ac("gh-301:AC-2")
-def test_a_rubric_run_freezes_the_criteria_label_in_run_json(judged: JudgedRun) -> None:
-    assert judged.start()["search"] == "not-run"
-    frozen = cast(dict[str, str], read(judged.out / "run.json")["judge"])
-    assert frozen["scoring_policy"] == CRITERIA_SCORING_POLICY
-
-
 @pytest.mark.ac("gh-301:AC-3")
 def test_export_lists_each_case_that_scores_zero_on_every_repeat_with_redacted_reasons(
         judged: JudgedRun, tmp_path: Path) -> None:
     _mode(judged, "case-reason")
     assert judged.start(search=True)["phase"] == "complete"
     record = read(judged.out / "run.json")
-    outcomes = cast(list[dict[str, object]], record["outcomes"])
-    rows = [item for item in outcomes if isinstance(item.get("criteria"), dict)]
+    rows = _scored_outcomes(record)
     assert rows and all(item["score"] == 0 for item in rows)
     secret, passing = rows[0], next(item for item in rows if item["case_id"] != rows[0]["case_id"])
     secret_case, passing_case = str(secret["case_id"]), str(passing["case_id"])
@@ -132,7 +128,7 @@ def test_export_lists_no_zero_case_when_every_case_scores(judged: JudgedRun, tmp
     _ = export(judged.out, tmp_path / "export")
     report = read(tmp_path / "export" / "report.json")
     assert report["zero_cases"] == []
-    exported = [item for item in cast(list[dict[str, object]], report["outcomes"]) if "criteria" in item]
+    exported = _scored_outcomes(report)
     assert exported
     assert all(item["criteria"] == {"answer": {"level": 4, "reason": "fake judge", "met": True}} for item in exported)
 
@@ -163,7 +159,7 @@ def test_a_holdout_rationale_never_reaches_a_proposer_prompt(judged: JudgedRun) 
     """Only search case IDs and reasons can reach the proposer after measurement of all splits."""
     _mode(judged, "case-reason")
     assert judged.start(search=True)["phase"] == "complete"
-    rows = _judged_outcomes(judged.out)
+    rows = _scored_outcomes(read(judged.out / "run.json"))
     holdout = {str(item["case_id"]) for item in rows if item["split"] == "holdout"}
     measured = set(cast(list[str], read(judged.out / "run.json")["exposed"]))
     selection = {str(item["case_id"]) for item in rows if item["arm"] == "search"}
@@ -213,7 +209,8 @@ def test_a_resumed_run_keeps_recorded_holdout_rationales_out_of_every_proposer_p
     write(path, record)
     _mode(judged, "case-reason")
     assert judged.start(search=True)["phase"] == "complete"
-    train = {str(item["case_id"]) for item in _judged_outcomes(judged.out) if item.get("split") in {"train", "validation"}}
+    rows = _scored_outcomes(read(judged.out / "run.json"))
+    train = {str(item["case_id"]) for item in rows if item.get("split") in {"train", "validation"}}
     assert train and not train & set(holdout)
     prompts = _proposer_prompts(judged.log)
     assert prompts

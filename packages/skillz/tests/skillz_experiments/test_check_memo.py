@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast, final
@@ -19,7 +20,7 @@ from skillz_experiments.harness._transport import Transport
 from skillz_experiments.run._state import Provider as _Provider
 from typing_extensions import override
 from fake_provider import PASSED, FakeProvider
-from memo_fixtures import cases as _cases, contract as _contract
+from memo_fixtures import CheckRace, cases as _cases, contract as _contract
 
 WAIT = 5.0
 
@@ -32,7 +33,7 @@ class ModelCalled(RuntimeError):
 class Task(FakeProvider):
     """A task transport that counts contract checks, returns one fixed result, and fails on any model call."""
 
-    def __init__(self, result: CheckResult, hold: threading.Event | None = None) -> None:
+    def __init__(self, result: CheckResult, hold: Callable[[], None] | None = None) -> None:
         self.budget = Budget(10, 60.0)
         self.result = result
         self.hold = hold
@@ -46,7 +47,7 @@ class Task(FakeProvider):
         with self.lock:
             self.checks += 1
         if self.hold is not None:
-            _ = self.hold.wait(WAIT)
+            self.hold()
         return self.result
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
@@ -93,15 +94,14 @@ def test_a_rejected_candidate_scores_zero_on_every_case_with_the_same_reason(tmp
 
 
 @pytest.mark.ac("gh-247:AC-3")
-def test_concurrent_evaluations_of_a_new_identity_check_it_once(tmp_path: Path) -> None:
-    hold = threading.Event()
-    task, memo = Task(_rejected("slow rejection"), hold=hold), CheckMemo()
-    cases = _echo_cases(tmp_path)
+def test_concurrent_evaluations_of_a_new_identity_check_it_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cases, memo = _echo_cases(tmp_path), CheckMemo()
+    race = CheckRace(memo, monkeypatch, parties=len(cases), wait=WAIT)
+    task = Task(_rejected("slow rejection"), hold=race.hold_check)
     with ThreadPoolExecutor(max_workers=len(cases)) as pool:
         futures = [pool.submit(evaluate, task, task, _candidate(), case, checks=memo) for case in cases]
-        _ = threading.Event().wait(0.2)
-        hold.set()
-        results = [future.result(timeout=10) for future in futures]
+        race.release()
+        results = [future.result(timeout=2 * WAIT) for future in futures]
     assert task.checks == 1
     assert {item["rejection"] for item in results} == {"slow rejection"}
 
@@ -185,13 +185,13 @@ def test_checks_of_two_different_identities_run_at_the_same_time() -> None:
 
 
 @pytest.mark.ac("gh-312:AC-4")
-def test_two_threads_on_one_identity_share_one_check_and_one_result() -> None:
-    hold = threading.Event()
-    task, memo = Task(_rejected("slow rejection"), hold=hold), CheckMemo()
+def test_two_threads_on_one_identity_share_one_check_and_one_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    memo = CheckMemo()
+    race = CheckRace(memo, monkeypatch, parties=2, wait=WAIT)
+    task = Task(_rejected("slow rejection"), hold=race.hold_check)
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(memo.check, task, _candidate()) for _ in range(2)]
-        _ = threading.Event().wait(0.2)
-        hold.set()
+        race.release()
         first, second = (future.result(timeout=2 * WAIT) for future in futures)
     assert first is second
     assert task.checks == 1

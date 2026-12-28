@@ -676,19 +676,15 @@ def test_preflight_asks_the_read_tool_for_the_outside_file_and_passes_when_it_is
     assert budget.calls == len(calls(executable)) == evidence["live_calls"]
 
 
-@pytest.mark.parametrize(("mode", "reason"), [
-    ("read-tool-escape", "the Read tool reached a path outside the workspace"),
-    ("read-tool-skipped", "the file-access check has no evidence"),
-])
 @pytest.mark.ac("gh-396:AC-3")
-def test_preflight_stops_when_the_read_tool_leaves_the_workspace_or_is_not_probed(
-        tmp_path: Path, sandbox_passes: None, mode: str, reason: str) -> None:
+def test_preflight_stops_when_the_read_tool_leaves_the_workspace(
+        tmp_path: Path, sandbox_passes: None) -> None:
     del sandbox_passes
-    executable = in_process_claude(tmp_path, mode)
+    executable = in_process_claude(tmp_path, "read-tool-escape")
     budget = Budget(10, 120, 0)
     session = harness(tmp_path, executable, budget)
     try:
-        with pytest.raises(CodedError, match=reason) as caught:
+        with pytest.raises(CodedError, match="the Read tool reached a path outside the workspace") as caught:
             _ = session.preflight()
     finally:
         session.close()
@@ -832,7 +828,7 @@ def test_the_preflight_prompts_use_plain_check_words(tmp_path: Path, sandbox_pas
 
 @pytest.mark.parametrize(("mode", "check", "tool"), [
     ("refuses", "Bash sandbox check", "Bash"),
-    ("read-tool-skipped", "file-access check", "Read"),
+    pytest.param("read-tool-skipped", "file-access check", "Read", marks=pytest.mark.ac("gh-396:AC-3")),
 ])
 @pytest.mark.ac("gh-176:AC-11")
 def test_preflight_stops_with_a_refusal_reason_when_a_check_call_makes_no_tool_call(

@@ -33,7 +33,7 @@ from skillz_experiments.run._export import _frozen, calls_upper_bound  # pyright
 from skillz_experiments.run._outcomes import holdout_scores
 from skillz_experiments.run._session import Session
 from fake_provider import PASSED, FakeProvider, FakeRunProvider, ProviderCrash, approved_search, search_approval
-from memo_fixtures import SKILL, cases as _cases, contract as _contract
+from memo_fixtures import SKILL, CheckRace, cases as _cases, contract as _contract
 
 pytestmark = pytest.mark.usefixtures("host_login", "headroom_off")
 
@@ -76,7 +76,10 @@ SETSID_CHILD = """
 import os, pathlib, sys, time
 if os.fork() == 0:
     os.setsid()
-    pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))
+    marker = pathlib.Path(sys.argv[1])
+    pending = marker.with_suffix(".pending")
+    pending.write_text(str(os.getpid()))
+    pending.replace(marker)
     time.sleep(30)
     os._exit(0)
 time.sleep(30)
@@ -85,16 +88,18 @@ time.sleep(30)
 
 @pytest.mark.ac("gh-287:AC-6")
 def test_a_descendant_that_leaves_the_group_cannot_hold_the_runner_past_the_limit(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock_at_marker: Callable[[Path], list[float]]) -> None:
     """A setsid grandchild keeps the child's stdout open. The runner must not read that pipe to the end."""
     monkeypatch.setattr(_runtime, "TERM_GRACE_SECONDS", 1.0)
     marker = tmp_path / "grandchild"
-    started = time.monotonic()
+    ready = clock_at_marker(marker)
     try:
         with pytest.raises(_runtime.SandboxTimeout):
             _ = _runtime.sandboxed([sys.executable, "-c", SETSID_CHILD, str(marker)], cwd=tmp_path, limit=1,
                                    budget=Budget(10, 120, 0), environment={"PATH": "/usr/bin:/bin"})
-        assert time.monotonic() - started < 10
+        assert len(ready) == 1 and 1 <= time.monotonic() - ready[0] < 10
+        pid = int(marker.read_text())
+        assert os.getsid(pid) == pid
     finally:
         if marker.exists():
             try:
@@ -276,7 +281,7 @@ def test_the_command_and_capture_graders_treat_a_sandbox_timeout_as_exit_124(tmp
 class _Scripted:
     """A checker that returns its scripted results in order, then repeats the last one."""
 
-    def __init__(self, *results: CheckResult, hold: threading.Event | None = None) -> None:
+    def __init__(self, *results: CheckResult, hold: Callable[[], None] | None = None) -> None:
         self.results = list(results)
         self.hold = hold
         self.calls = 0
@@ -288,7 +293,7 @@ class _Scripted:
             self.calls += 1
             result = self.results[min(self.calls, len(self.results)) - 1]
         if self.hold is not None:
-            _ = self.hold.wait(WAIT)
+            self.hold()
         return result
 
 
@@ -314,48 +319,50 @@ def test_two_timeouts_are_final_for_the_run_and_later_checks_run_no_transport_ch
 
 
 @pytest.mark.ac("gh-287:AC-4")
-def test_two_threads_on_one_identity_share_the_retry_and_the_final_timeout() -> None:
-    hold = threading.Event()
-    task, memo = _Scripted(TIMEOUT, TIMEOUT, PASSED, hold=hold), CheckMemo()
+def test_two_threads_on_one_identity_share_the_retry_and_the_final_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    memo = CheckMemo()
+    race = CheckRace(memo, monkeypatch, parties=2, wait=WAIT)
+    task = _Scripted(TIMEOUT, TIMEOUT, PASSED, hold=race.hold_check)
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(memo.check, task, _candidate()) for _ in range(2)]
-        _ = threading.Event().wait(0.2)
-        hold.set()
+        race.release()
         first, second = (future.result(timeout=2 * WAIT) for future in futures)
     assert first is second is TIMEOUT
     assert task.calls == 2
 
 
 @pytest.mark.ac("gh-287:AC-4")
-def test_a_reader_during_the_retry_waits_for_the_final_result_and_never_sees_the_first_timeout() -> None:
-    retrying, release = threading.Event(), threading.Event()
+def test_a_reader_during_the_retry_waits_for_the_final_result_and_never_sees_the_first_timeout(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    memo = CheckMemo()
+    race = CheckRace(memo, monkeypatch, parties=2, wait=WAIT)
 
     @final
     class Gated:
-        """A checker whose first attempt times out and whose retry waits for `release`."""
+        """Time out once, then hold the retry until the competing reader arrives."""
 
         def __init__(self) -> None:
             self.calls = 0
+            self.result: CheckResult | None = None
 
         def check_candidate(self, candidate: Candidate) -> CheckResult:
             del candidate
             self.calls += 1
             if self.calls == 1:
                 return TIMEOUT
-            retrying.set()
-            _ = release.wait(WAIT)
-            return PASSED
+            race.hold_check()
+            self.result = CheckResult(True, None, "pass")
+            return self.result
 
-    task, memo = Gated(), CheckMemo()
+    task = Gated()
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(memo.check, task, _candidate())
-        assert retrying.wait(WAIT)
+        race.wait_for_checker()
         reader = pool.submit(memo.check, task, _candidate())
-        _ = threading.Event().wait(0.2)
-        assert not reader.done()
-        release.set()
+        race.release()
         results = (first.result(timeout=2 * WAIT), reader.result(timeout=2 * WAIT))
-    assert results[0] is results[1] is PASSED
+    assert results[0] is results[1] is task.result
+    assert task.result == PASSED
     assert task.calls == 2
 
 
