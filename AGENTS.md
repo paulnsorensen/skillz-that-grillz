@@ -5,11 +5,14 @@ This document is for LLMs, agents, and automation tools working in this reposito
 ## Principles
 
 - This repo is a toolbelt for skills, not an agent framework or an orchestrator. No published skill requires an MCP server or calls another skill.
-- Keep `/skillz` neutral across agent hosts. Do not make one host the unstated default.
-- Do not add backward-compatibility shims, deprecation paths, or migrations. Each release is the new baseline.
-- Start a concept in one file. Split it under real pressure from a consumer, not for size alone; the 300-line limit still applies.
-- Do not add a protocol or registry with one implementation. Keep logic out of a crust `__init__.py`.
-- Fail loudly. Never let a candidate skill score without doing the work.
+- Move fixed work into tested code. Use a model only for what code cannot decide.
+- Only a live run tests a skill's instructions. Do not let the name of a check promise more than it proves.
+- Keep claims apart. An inconclusive result is not an improvement, and a cost saving is not a quality gain. Say what is unverified.
+- Fail closed. Stop with a named code and a fix; do not fall back to a weaker check.
+- A human approves cases, spending, and raised limits. Tools measure and propose.
+- Name no agent host as the default. Each host adapter declares its capabilities as data.
+- Add a slice, registry, or option only under real pressure, not for size alone; the 300-line limit still applies. Remove a feature that does not earn its place.
+- Each release is the new baseline. Do not add compatibility shims, deprecation paths, or migrations.
 - Write prose in Simplified Technical English. Cheese flavor belongs in user-facing docs, not in commits or YAML frontmatter.
 
 ## Local verification and CI
@@ -78,7 +81,7 @@ of truth for repo-local skills (tooling for work on this repository only).
 - Architecture (Sliced Bread):
   - A slice is a subpackage of `packages/skillz/src/skillz_experiments/`. Import it only through its
     `__init__.py` facade (`docs/agents/decisions/skillz-autoimprove.md` ADR-011).
-    A test may import slice internals.
+    A test may import slice internals. Keep logic out of a crust `__init__.py`; it only re-exports.
   - Move a flat root module into a slice when a change puts pressure on it
     (`docs/agents/decisions/skillz-autoimprove.md` ADR-011).
   - `packages/skillz/tests/skillz_experiments/test_layout.py` holds the frozen sets: `ROOT_MODULES`
