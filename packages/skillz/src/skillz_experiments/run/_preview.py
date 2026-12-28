@@ -11,8 +11,9 @@ from skillz_experiments._contract import LOCATION, Contract
 from skillz_experiments._intake import IntakeCase
 from skillz_experiments._new_cli import offload_sites
 from skillz_experiments.harness import ClaudeOptions
+from skillz_experiments.run._continuation import default_token_eligible
 from skillz_experiments.run._edit_plan import ReflectionNotes, plan_edit
-from skillz_experiments.run._nomination import nomination_preview
+from skillz_experiments.run._nomination import check_nomination, nomination_preview
 from skillz_experiments.run._plan import MINIMUM_CANDIDATES, plan_estimate, preflight_calls
 from skillz_experiments.run._run import DEFAULT_REPEATS
 from skillz_experiments.run._sizing import Sizer, baseline_plan, raised_cap
@@ -43,7 +44,7 @@ def _journey(contract: Contract, kinds: Sequence[str]) -> bool | None:
 def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *, edit: Edit | None = None,
          repeats: int | None = None, planning_call_cap: int | None = None,
          options: ClaudeOptions | None = None, kinds: Sequence[str] = (),
-         harness: object = None, multi_pass: bool = False) -> dict[str, object]:
+         harness: object = None, multi_pass: bool = False, nominate_on: str | None = None) -> dict[str, object]:
     """Return free planning facts. The app owns diagnostics and draft validation.
 
     Without `cases`, the scored `kinds` decide the ceiling. A mixed or unknown selection leaves it unresolved.
@@ -52,6 +53,11 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
     warnings: list[str] = []
     options = ClaudeOptions() if options is None else options
     scored = _eligible(cases) if cases is not None else []
+    if nominate_on is not None and cases is not None:
+        try:
+            check_nomination([case for case in cases if case.scored], nominate_on, "quality", "full")
+        except ValueError as error:
+            raise CodedError("nomination-coverage", str(error)) from error
     visible = [case for case in scored if case.split != "holdout"] if multi_pass else []
     journey = any(case.journey is not None for case in scored) if cases is not None else _journey(contract, kinds)
     cap = development_cap = 0
@@ -75,9 +81,12 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         "unavailable": {}, "warnings": warnings,
         "not_checked": ["model selection", "executable availability", "resolved command boundaries", "host readiness",
                         "provider behavior", "approval", "helper builds", "site layers"]}
+    has_journey = journey is True or (cases is None and bool(set(kinds).intersection(contract.journey_kinds())))
+    auto_cli = not has_journey and default_token_eligible(
+        contract.statistics, None, None, nominate_on, reviewed=multi_pass)
     stage: list[str] = []
     try:
-        free = plan_edit(target, contract, edit, warnings, stage)
+        free = plan_edit(target, contract, edit, warnings, stage, auto_cli=auto_cli)
     except (CodedError, ValueError, OSError) as error:
         code = error.code if isinstance(error, CodedError) else "invalid"
         preview["unavailable"] = {"edit": code, "editable_files": code, "estimate": code}
@@ -93,6 +102,9 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         "helper_sources": sorted(name for name in free.seed.editable
                                  if name.startswith((WEDGE_PREFIX, "scripts/")) and not name.endswith("/__init__.py")),
     }
+    if free.auto_cli:
+        preview["automatic_cli_setup"] = True
+        preview["automatic_cli_setup_condition"] = "complete positive seed token counts and separate search approval"
     preview["warnings"] = warnings + list(notes.warnings.values())
     if repeats is not None and repeats < 1:
         preview["unavailable"] = {"estimate": "invalid-repeats"}
