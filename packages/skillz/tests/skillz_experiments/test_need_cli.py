@@ -40,9 +40,9 @@ def test_the_command_passes_each_flag_to_need(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr("skillz_experiments.run.run.need", fake)
 
     code = main(["need", "--target", str(tmp_path), "--out", str(tmp_path / "run"), "--model", "m", "--harness", "codex",
-                 "--judge-model", "j", "--effort", "high", "--live", "--approve-cases", "h", "--approve-budget", "9", "--kind", "task", "--kind", "journey"])
+                 "--judge-model", "j", "--effort", "high", "--live", "--approve-cases", "h", "--approve-budget", "9", "--kind", "task", "--kind", "journey", "--routing"])
 
     assert code == 0 and json.loads(capsys.readouterr().out) == {"phase": "complete"}
     assert seen == {"target": tmp_path, "out": tmp_path / "run", "model": "m", "adapter": "codex", "judge_model": "j",
                     "effort": "high", "live": True, "approve_cases": "h", "approve_budget": 9,
-                    "kinds": ["task", "journey"]}
+                    "kinds": ["task", "journey"], "routing": True}

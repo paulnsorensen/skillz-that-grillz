@@ -18,15 +18,14 @@ from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
 from skillz_experiments.harness._capabilities import run_with
 from skillz_experiments.harness._control import control_trial
 from skillz_experiments.harness._executable import installed_cli
-from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES, Role, capabilities, command_paths,
-                                               file_digest, parse_role, parse_role_offline, role_values, runs_claude_preflight,
-                                               role_options, supporting, surface_hint, unsupported_surface)
+from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, CAPTURE_UNSUPPORTED, JOURNEY_UNSUPPORTED, ROLES,
+                                               Role, capabilities, check_case, command_paths, file_digest, parse_role,
+                                               parse_role_offline, role_values, runs_claude_preflight, role_options,
+                                               supporting, surface_hint, unsupported_surface)
+from skillz_experiments.harness._routing import route_trial
 from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._stops import EnvironmentDiffers, severity
 from skillz_experiments.harness._transport import Transport
-
-JOURNEY_UNSUPPORTED = "a journey case needs a task transport that can hold a conversation; "
-CAPTURE_UNSUPPORTED = "the selected kind declares capture, and the judge role cannot show capture files to the judge; "
 
 
 @dataclass(frozen=True)
@@ -273,16 +272,15 @@ class Harness:
                  checks: CheckMemo, blind: bool = False) -> dict[str, object]:
         self._unchanged()
         task = self.configuration.roles["task"].adapter
-        declared = capabilities(task) if task in ADAPTERS else None  # A role outside ADAPTERS declares nothing.
-        if case.journey is not None and declared is not None and not declared.conversation:
-            raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
-        judge = self.configuration.roles["judge"].adapter
-        if (judge in ADAPTERS and not capabilities(judge).capture
-                and case.kind in candidate.contract.kinds and candidate.contract.kinds[case.kind].capture):
-            raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))
+        check_case(task, self.configuration.roles["judge"].adapter, case, candidate.contract)
         return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,
                         simulator=self.transports.get("simulator"), checks=checks, blind=blind,
-                        steps=journey_steps(declared.steps if declared is not None else None))
+                        steps=journey_steps(capabilities(task).steps if task in ADAPTERS else None))
+
+    def route(self, prompt: str, catalog: tuple[Candidate, Mapping[str, str]]) -> dict[str, object]:
+        """Run one routing trial. See `route_trial`."""
+        self._unchanged()
+        return route_trial(self.configuration.roles["task"].adapter, self.transports["task"], prompt, catalog)
 
     def control(self, case: Case, *, contract: Contract, prompt: str | None = None, holdout: bool = False,
                 checks: CheckMemo) -> dict[str, object]:

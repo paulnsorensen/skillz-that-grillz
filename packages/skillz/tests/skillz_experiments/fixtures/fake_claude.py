@@ -386,6 +386,9 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
               "plugins": list(BUILTIN_PLUGINS),
               "mcp_servers": [{"name": "docs", "status": "connected"}] if mold else [],
               "agents": ["general-purpose", "Explore", *(["reviewer"] if mold else [])]})
+        routed_to = re.search(r"\[fake:(skill|bash|text)(?:=([\w-]+))?\]", text)
+        if routed_to:
+            return routed(routed_to[1], routed_to[2], text)
         if mold and turn == 1:
             emit({"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "id": "m1", "name": "mcp__docs__search", "input": {"query": "molds"}}]}})
@@ -414,6 +417,30 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
         answer = f"agent-{turn}"
         emit({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}})
         emit({"type": "result", "subtype": "success", "is_error": mode == "journey-error-result", "result": answer, "usage": USAGE})
+    return 0
+
+
+def routed(kind: str, name: str | None, message: str) -> int:
+    """Answer one routing probe. `[fake:skill=N]` starts skill N, `[fake:bash]` runs Bash first, `[fake:text]` uses no tool.
+
+    `<script>.route.log` gets the message and each staged skill file. After a tool use the child runs on for two seconds
+    and then writes `<script>.ran-on`, so a runner that does not stop it at the first tool use leaves that file.
+    """
+    call = _call()
+    script = call.script
+    root = call.cwd / ".claude/skills"
+    staged = {path.relative_to(root).as_posix(): path.read_text() for path in sorted(root.rglob("*")) if path.is_file()}
+    with script.with_name(script.name + ".route.log").open("a") as log:
+        _ = log.write(json.dumps({"message": message, "skills": staged}) + "\n")
+    if kind == "text":
+        answer = "You can use the skillz skill for this."
+        emit({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}})
+        emit({"type": "result", "subtype": "success", "is_error": False, "result": answer, "usage": USAGE})
+        return 0
+    tool, given = ("Bash", {"command": "ls"}) if kind == "bash" else ("Skill", {"skill": name})
+    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": tool, "input": given}]}})
+    time.sleep(2)
+    _ = script.with_name(script.name + ".ran-on").write_text("the runner did not stop at the first tool use\n")
     return 0
 
 

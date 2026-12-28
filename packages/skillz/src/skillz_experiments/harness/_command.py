@@ -130,7 +130,7 @@ def _failure(stderr: str) -> str:
 @final
 class Command:
     capabilities: ClassVar[Capabilities] = Capabilities(
-        surface_tools=frozenset(), capture=False, conversation=False, steps=None, efforts=(), sandbox_options=False, control=False)
+        surface_tools=frozenset(), capture=False, conversation=False, steps=None, efforts=(), sandbox_options=False, control=False, routing=False)
     role: str = "task"
 
     def __init__(self, command: tuple[str, ...], model: str, budget: Budget, checkpoint: Callable[[], None]) -> None:

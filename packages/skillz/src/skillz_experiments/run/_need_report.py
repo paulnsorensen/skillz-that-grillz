@@ -9,6 +9,10 @@ from typing import cast
 CEILING = 0.9
 MIN_CASES = 3
 TRIALS = 2
+ROUTE_TRIALS = 3
+_Z = 1.96
+# The suite hash of a run with a routing probe covers these settings.
+ROUTE_SETTINGS: dict[str, object] = {"trials": ROUTE_TRIALS, "z": _Z}
 _STANDARD_ERRORS = 2
 # The suite hash covers these settings.
 SETTINGS: dict[str, object] = {"ceiling": CEILING, "min_cases": MIN_CASES, "standard_errors": _STANDARD_ERRORS, "trials": TRIALS}
@@ -156,8 +160,12 @@ def compare(record: Mapping[str, object], earlier: Sequence[Mapping[str, object]
     before, after = _findings(newest), _findings(record)
     families = [{"family": name, "earlier": before.get(name), "current": after.get(name)}
                 for name in sorted(before.keys() | after.keys())] if comparable else []
-    return {"against": {"model": model_key(newest), "date": newest["date"]}, "comparable": comparable,
-            "differs": differs, "families": families}
+    result: dict[str, object] = {"against": {"model": model_key(newest), "date": newest["date"]},
+                                 "comparable": comparable, "differs": differs, "families": families}
+    hashes = [cast(Mapping[str, object], old.get("routing", {})).get("catalog_hash") for old in (newest, record)]
+    if None not in hashes and hashes[0] != hashes[1]:
+        result["routing_differs"] = ["catalog"]  # The family rows do not depend on the catalog.
+    return result
 
 
 def _number(value: object, spec: str = ".2f") -> str:
@@ -196,14 +204,50 @@ def _family_line(row: Mapping[str, object]) -> str:
     return f"{row['family']}: {cases}, {means}, effect {_number(row['effect'], '+.2f')}, {row['finding']}"
 
 
+def wilson(starts: int, trials: int) -> tuple[float, float]:
+    """Return the 95% Wilson score interval of `starts` in `trials`, with at least one trial."""
+    share, spread = starts / trials, _Z * _Z / trials
+    centre = (share + spread / 2) / (1 + spread)
+    half = _Z * sqrt(share * (1 - share) / trials + spread / (4 * trials)) / (1 + spread)
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def rate(starts: int, trials: int) -> dict[str, object]:
+    """Return the counts of one class of routing prompts, their rate, and its interval. No trial gives no rate."""
+    low, high = wilson(starts, trials) if trials else (None, None)
+    return {"starts": starts, "trials": trials, "rate": starts / trials if trials else None, "low": low, "high": high}
+
+
+def _rate_text(counts: Mapping[str, object]) -> str:
+    if not counts["trials"]:
+        return "no prompts"
+    bounds = f"{_number(counts['low'])} to {_number(counts['high'])}"
+    return f"{_number(counts['rate'])} ({counts['starts']} of {counts['trials']}, {bounds})"
+
+
+def _routing_line(routing: Mapping[str, object]) -> str:
+    if routing["status"] != "measured":
+        return f"routing: {routing['status']}, {routing['reason']}"
+    line = (f"routing: recall {_rate_text(cast(Mapping[str, object], routing['recall']))}, "
+            + f"false starts {_rate_text(cast(Mapping[str, object], routing['false_start']))}, "
+            + f"catalog {_plural(cast(int, routing['catalog_size']), 'skill', 'skills')}")
+    skipped = cast(list[str], routing["skipped_siblings"])
+    return line + f", skipped siblings {', '.join(skipped)}" if skipped else line
+
+
 def render(record: Mapping[str, object], comparison: Mapping[str, object] | None) -> str:
     """Return the report text of a record and of its comparison with an earlier record."""
     lines = [_family_line(row) for row in cast(list[Mapping[str, object]], record["families"])]
     lines += [f"{record['answer']} on these cases: {record['reason']}", _cost_line(record)]
+    if "routing" in record:
+        lines.append(_routing_line(cast(Mapping[str, object], record["routing"])))
     skill_only = cast(list[str], record["skill_only"])
     if skill_only:
         lines.append(f"the skill arm also had: {', '.join(skill_only)}; the control arm had none")
     lines += [f"skipped {case['case_id']}: {case['reason']}" for case in cast(list[Mapping[str, str]], record["skipped"])]
     if comparison is not None:
         lines += _comparison_lines(record, comparison)
+        if differs := cast("list[str] | None", comparison.get("routing_differs")):
+            model = cast(Mapping[str, str], comparison["against"])["model"]
+            lines.append(f"routing line not comparable with {model}: {', '.join(differs)} differs")
     return "\n".join(lines)

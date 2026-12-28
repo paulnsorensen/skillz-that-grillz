@@ -19,7 +19,7 @@ from skillz_experiments._intake import intake_contract
 from skillz_experiments._records import grader_fingerprint, read_text
 from skillz_experiments._seed import seed_cases
 from skillz_experiments.run._need_journey import journey_case, without_skill_checks
-from skillz_experiments.run._need_report import SETTINGS
+from skillz_experiments.run._need_report import ROUTE_SETTINGS, SETTINGS
 from skillz_experiments.run._plan import scored_kinds
 
 GRADING = "evals/grading.json"
@@ -27,6 +27,7 @@ RECORDS = "evals/need.json"
 FILE_LIMIT = 1_000_000
 DEFAULT_FAMILY = "default"
 KIND = "task"
+ROUTED_KINDS = ("trigger", "near-miss")
 _UNSUPPORTED_GRADERS = frozenset({"journey", "audit"})  # Neither arm can grade a task case with one of these.
 _ROW_KEYS = frozenset({"input_hash", "criteria", "control_prompt"})
 _RECORD_TEXTS = ("harness", "date", "requested_model", "suite_hash", "skill_hash", "engine_hash")
@@ -41,6 +42,8 @@ class Suite:
     skipped: tuple[dict[str, str], ...]
     identity: str
     kinds: tuple[str, ...]
+    routing: tuple[tuple[str, str], ...] = ()
+    """The `(kind, request)` of each routing prompt, or none without a routing probe."""
 
 
 def input_hash(request: str, files: Mapping[str, Fixture]) -> str:
@@ -72,14 +75,18 @@ def suite_hash(contract: Contract, cases: Sequence[Case], control_prompts: Mappi
                   | ({} if graders is None else {"grader_files": graders}))
 
 
-def load(target: Path, kinds: Sequence[str] = ()) -> Suite:
-    """Read the suite of the skill at `target` for `kinds`, or for `task` alone. Stop with a `CodedError`."""
+def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> Suite:
+    """Read the suite of the skill at `target` for `kinds`, or for `task` alone. Stop with a `CodedError`.
+
+    `routing` adds the `trigger` and `near-miss` prompts of evals/evals.json, and the suite hash then covers them.
+    """
     contract = intake_contract(target)
     selected_kinds = tuple(dict.fromkeys(kinds)) or (KIND,)
     if KIND in selected_kinds:
         _check_task_kind(contract)
     _ = scored_kinds(contract, selected_kinds)
-    entries = [entry for entry in seed_cases(target) or [] if entry["kind"] in selected_kinds]
+    seeded = seed_cases(target) or []
+    entries = [entry for entry in seeded if entry["kind"] in selected_kinds]
     rows = _grading(target)
     _check_control_prompts(contract.skill, entries, rows)
     named = re.compile(rf"(?<![\w-])[/$]?{re.escape(contract.skill)}(?![\w-])")
@@ -102,8 +109,12 @@ def load(target: Path, kinds: Sequence[str] = ()) -> Suite:
     prompts = {case.identifier: cast(str, rows[case.identifier]["control_prompt"])
                for case in cases if "control_prompt" in rows.get(case.identifier, {})}
     identity = suite_hash(contract, cases, prompts, selected_kinds)  # Over the declared checks, before the drop.
+    probes = tuple((cast(str, entry["kind"]), cast(str, entry["request"]))
+                   for entry in seeded if entry["kind"] in ROUTED_KINDS) if routing else ()
+    if probes:
+        identity = digest({"suite": identity, "routing": sorted(probes), "settings": ROUTE_SETTINGS})
     contract, cases = without_skill_checks(contract, cases, named)
-    return Suite(contract, cases, prompts, tuple(skipped), identity, selected_kinds)
+    return Suite(contract, cases, prompts, tuple(skipped), identity, selected_kinds, probes)
 
 
 def _check_task_kind(contract: Contract) -> None:
@@ -142,6 +153,9 @@ def _record(value: object) -> Mapping[str, object]:
     for row in cast(list[object], families):
         for name in ("family", "finding"):
             _ = string(mapping(row).get(name), name)
+    routing = mapping(record.get("routing", {}))
+    if "catalog_hash" in routing:
+        _ = string(routing["catalog_hash"], "routing.catalog_hash")
     return record
 
 

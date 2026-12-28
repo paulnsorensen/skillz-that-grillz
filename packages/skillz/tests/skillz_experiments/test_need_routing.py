@@ -1,0 +1,231 @@
+"""`need --routing` on a fake harness: the size of the probe, the catalog, the two rates, and the report line."""
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from _need_skill import FakeNeed, entry, write_json, write_skill
+from skillz_experiments._cases import CodedError
+from skillz_experiments._cli import main
+from skillz_experiments.run import Stop, _need, _need_report, _need_suite
+
+MODEL = "claude-test-model"
+
+
+def routed(name: str, prompt: str, kind: str) -> dict[str, object]:
+    fields: dict[str, object] = {"name": name, "prompt": prompt, "kind": kind}
+    return fields | {"expected_skill": None} if kind == "near-miss" else fields
+
+
+ENTRIES = [entry("c1"), routed("t1", "START the report", "trigger"), routed("t2", "a report please", "trigger"),
+           routed("n1", "START nothing", "near-miss")]
+
+
+def write(root: Path, entries: Sequence[dict[str, object]] = ENTRIES, siblings: dict[str, str] | None = None) -> Path:
+    """Write the skill. With `siblings`, place it in a `skills` directory beside one `SKILL.md` text per name."""
+    if siblings is None:
+        return write_skill(root, entries)
+    parent = root / "skills"
+    parent.mkdir()
+    target = write_skill(parent, entries)
+    for name, text in siblings.items():
+        (parent / name).mkdir()
+        _ = (parent / name / "SKILL.md").write_text(text)
+    return target
+
+
+def sibling(name: str, description: str = "Sorts files.") -> str:
+    return f"---\nname: {name}\ndescription: {description}\n---\nSECRET BODY of {name}\n"
+
+
+def stopped(target: Path, out: Path, **arguments: object) -> Stop:
+    fake = FakeNeed()
+    with pytest.raises(Stop) as stop:
+        _ = _need.need(target, out, MODEL, factory=fake.open, **arguments)  # pyright: ignore[reportArgumentType]
+    assert fake.opened == 0
+    return stop.value
+
+
+def run(target: Path, out: Path, fake: FakeNeed, *, routing: bool = True) -> dict[str, object]:
+    question = stopped(target, out, routing=routing).data
+    return _need.need(target, out, MODEL, live=True, factory=fake.open, routing=routing,
+                      approve_cases=cast(str, question["suite_hash"]),
+                      approve_budget=cast(dict[str, int], question["estimate"])["calls"])
+
+
+def routing_of(result: dict[str, object]) -> dict[str, object]:
+    return cast(dict[str, object], cast(dict[str, object], result["record"])["routing"])
+
+
+@pytest.mark.ac("gh-933:AC-34")
+def test_the_estimate_holds_three_calls_for_each_routing_prompt_and_the_budget_covers_the_sum(tmp_path: Path) -> None:
+    target, out = write(tmp_path), tmp_path / "run"
+    plain = cast(dict[str, object], stopped(target, out).data["estimate"])
+    data = stopped(target, out, routing=True).data
+    estimate = cast(dict[str, object], data["estimate"])
+
+    assert "routing" not in plain
+    assert estimate["routing"] == {"calls": 9}
+    assert estimate["calls"] == cast(int, plain["calls"]) + 9
+    assert "3 routing prompts" in cast(str, data["question"])
+    short = stopped(target, out, routing=True, approve_cases=data["suite_hash"],
+                    approve_budget=cast(int, estimate["calls"]) - 1)
+    assert short.code == "budget-unapproved"
+
+
+@pytest.mark.ac("gh-933:AC-35")
+def test_each_routing_prompt_runs_three_times_unchanged_with_the_siblings_as_stubs(tmp_path: Path) -> None:
+    target = write(tmp_path, siblings={"sorter": sibling("sorter")})
+    fake = FakeNeed()
+
+    _ = run(target, tmp_path / "run", fake)
+
+    sent = sorted(prompt for prompt, _, _ in fake.routed)
+    assert sent == sorted(["START the report", "a report please", "START nothing"] * 3)
+    assert all(skill == "skillz" and stubs == {"sorter": "Sorts files."} for _, skill, stubs in fake.routed)
+
+
+@pytest.mark.ac("gh-933:AC-37")
+def test_the_record_and_one_report_line_hold_the_two_rates_and_the_catalog(tmp_path: Path) -> None:
+    result = run(write(tmp_path, siblings={"sorter": sibling("sorter")}), tmp_path / "run", FakeNeed())
+
+    routing = routing_of(result)
+    recall = cast(dict[str, object], routing["recall"])
+    false_start = cast(dict[str, object], routing["false_start"])
+    assert (routing["status"], routing["trials_per_prompt"], routing["catalog_size"]) == ("measured", 3, 2)
+    assert (recall["starts"], recall["trials"], recall["rate"]) == (3, 6, 0.5)
+    assert (false_start["starts"], false_start["trials"], false_start["rate"]) == (3, 3, 1.0)
+    assert cast(float, recall["low"]) == pytest.approx(0.1876, abs=1e-4)
+    assert cast(float, recall["high"]) == pytest.approx(0.8124, abs=1e-4)
+    assert routing["catalog_hash"] and routing["skipped_siblings"] == []
+    [line] = [line for line in cast(str, result["report"]).splitlines() if line.startswith("routing:")]
+    assert line == ("routing: recall 0.50 (3 of 6, 0.19 to 0.81), false starts 1.00 (3 of 3, 0.44 to 1.00), "
+                    + "catalog 2 skills")
+
+
+@pytest.mark.ac("gh-933:AC-37")
+def test_the_routing_line_does_not_change_the_families_or_the_answer(tmp_path: Path) -> None:
+    target = write(tmp_path)
+
+    with_probe = run(target, tmp_path / "one", FakeNeed())
+    without = run(target, tmp_path / "two", FakeNeed(), routing=False)
+
+    for key in ("families", "answer", "reason"):
+        assert cast(dict[str, object], with_probe["record"])[key] == cast(dict[str, object], without["record"])[key]
+    lines = cast(str, with_probe["report"]).splitlines()
+    assert [line for line in lines if not line.startswith("routing:")] == cast(str, without["report"]).splitlines()
+    assert "routing" not in cast(dict[str, object], without["record"])
+
+
+@pytest.mark.ac("gh-933:AC-37")
+def test_a_class_with_no_prompt_has_no_rate(tmp_path: Path) -> None:
+    result = run(write(tmp_path, ENTRIES[:2]), tmp_path / "run", FakeNeed())
+
+    assert routing_of(result)["false_start"] == {"starts": 0, "trials": 0, "rate": None, "low": None, "high": None}
+    assert "false starts no prompts" in cast(str, result["report"])
+
+
+@pytest.mark.ac("gh-933:AC-37")
+def test_an_earlier_record_with_another_catalog_names_the_catalog_for_the_routing_line(tmp_path: Path) -> None:
+    target = write(tmp_path)
+    first = run(target, tmp_path / "one", FakeNeed())
+    earlier = cast(dict[str, object], first["record"]) | {"requested_model": "older-model"}
+    earlier["routing"] = routing_of(first) | {"catalog_hash": "another"}
+    write_json(target / "evals/need.json", {"version": 1, "records": [earlier]})
+
+    result = run(target, tmp_path / "two", FakeNeed())
+
+    comparison = cast(dict[str, object], result["comparison"])
+    assert comparison["comparable"] is True and comparison["differs"] == []
+    assert comparison["routing_differs"] == ["catalog"]
+    assert "routing line not comparable with older-model: catalog differs" in cast(str, result["report"])
+
+
+@pytest.mark.parametrize("starts,low,high", [(0, 0.0, 0.3903), (3, 0.1876, 0.8124), (6, 0.6097, 1.0)])
+def test_the_wilson_interval(starts: int, low: float, high: float) -> None:
+    assert _need_report.wilson(starts, 6) == pytest.approx((low, high), abs=1e-4)
+
+
+@pytest.mark.ac("gh-933:AC-35")
+def test_a_skill_outside_a_skills_directory_is_the_whole_catalog(tmp_path: Path) -> None:
+    target = write(tmp_path)
+    (tmp_path / "neighbour").mkdir()
+    _ = (tmp_path / "neighbour/SKILL.md").write_text(sibling("neighbour"))
+
+    routing = routing_of(run(target, tmp_path / "run", FakeNeed()))
+
+    assert routing["catalog_size"] == 1
+
+
+@pytest.mark.ac("gh-933:AC-35")
+def test_a_bad_or_linked_sibling_is_skipped_and_listed(tmp_path: Path) -> None:
+    target = write(tmp_path, siblings={"sorter": sibling("sorter"), "broken": "no frontmatter\n",
+                                       "escape": sibling("../escape"), "copy": sibling("skillz")})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _ = (outside / "SKILL.md").write_text(sibling("outside"))
+    (target.parent / "linked").symlink_to(outside)
+    (target.parent / "leaf").mkdir()
+    (target.parent / "leaf/SKILL.md").symlink_to(outside / "SKILL.md")
+    (target.parent / "notes").mkdir()
+    fake = FakeNeed()
+
+    routing = routing_of(run(target, tmp_path / "run", fake))
+
+    assert fake.routed[0][2] == {"sorter": "Sorts files."}
+    assert routing["catalog_size"] == 2
+    assert routing["skipped_siblings"] == ["broken", "copy", "escape", "leaf", "linked"]
+
+
+def test_the_catalog_hash_follows_a_sibling_description_and_the_suite_hash_does_not(tmp_path: Path) -> None:
+    target = write(tmp_path, siblings={"sorter": sibling("sorter")})
+    before = run(target, tmp_path / "one", FakeNeed())
+    _ = (target.parent / "sorter/SKILL.md").write_text(sibling("sorter", "Sorts photos."))
+
+    after = run(target, tmp_path / "two", FakeNeed())
+
+    assert routing_of(before)["catalog_hash"] != routing_of(after)["catalog_hash"]
+    assert (cast(dict[str, object], before["record"])["suite_hash"]
+            == cast(dict[str, object], after["record"])["suite_hash"])
+    with pytest.raises(CodedError, match="catalog"):
+        _ = run(target, tmp_path / "one", FakeNeed())
+
+
+def test_the_suite_hash_covers_the_routing_prompts_only_with_routing(tmp_path: Path) -> None:
+    target = write(tmp_path)
+    plain, probed = _need_suite.load(target).identity, _need_suite.load(target, routing=True).identity
+    changed = [*ENTRIES[:2], routed("t2", "another request", "trigger"), ENTRIES[3]]
+    write_json(target / "evals/evals.json", {"skill_name": "skillz", "evals": changed})
+
+    assert _need_suite.load(target).identity == plain
+    assert _need_suite.load(target, routing=True).identity != probed
+
+
+@pytest.mark.ac("gh-933:AC-38")
+def test_a_skill_that_disables_model_invocation_is_not_applicable_and_gets_no_call(tmp_path: Path) -> None:
+    target = write(tmp_path)
+    _ = (target / "SKILL.md").write_text(
+        "---\nname: skillz\ndescription: probe\ndisable-model-invocation: true\n---\nWrite reports.\n")
+    estimate = cast(dict[str, object], stopped(target, tmp_path / "run", routing=True).data["estimate"])
+    fake = FakeNeed()
+
+    result = run(target, tmp_path / "run", fake)
+
+    assert estimate["routing"] == {"calls": 0} and fake.routed == []
+    assert routing_of(result) == {"status": "not-applicable",
+                                  "reason": "the skill declares disable-model-invocation: true"}
+    assert "routing: not-applicable" in cast(str, result["report"])
+
+
+@pytest.mark.ac("gh-933:AC-39")
+def test_the_command_stops_on_an_adapter_with_no_routing_capability(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(["need", "--target", str(write(tmp_path)), "--out", str(tmp_path / "run"), "--model", MODEL,
+                 "--harness", "codex", "--routing"])
+
+    report = cast(dict[str, object], json.loads(capsys.readouterr().err.splitlines()[-1]))
+    assert code == 1 and report["code"] == "routing-unsupported"

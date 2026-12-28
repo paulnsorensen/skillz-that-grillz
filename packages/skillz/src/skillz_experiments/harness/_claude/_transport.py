@@ -98,7 +98,7 @@ MCP_FILE = "mcp.json"
 @final
 class ClaudeCode:
     capabilities: ClassVar[Capabilities] = Capabilities(
-        surface_tools=None, capture=True, conversation=True, steps="claude", efforts=EFFORTS, sandbox_options=True, control=True)
+        surface_tools=None, capture=True, conversation=True, steps="claude", efforts=EFFORTS, sandbox_options=True, control=True, routing=True)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], executable: Path | None = None,

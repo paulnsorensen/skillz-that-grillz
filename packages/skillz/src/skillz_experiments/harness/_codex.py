@@ -132,9 +132,9 @@ _REJECTION_PATTERNS = tuple(pattern for pattern, reason in _FAILURE_REASONS if r
 
 @final
 class Codex:
-    capabilities: ClassVar[Capabilities] = Capabilities(  # Its native file edit grants Write, Edit, and MultiEdit.
+    capabilities: ClassVar[Capabilities] = Capabilities(# Its native file edit grants Write, Edit, and MultiEdit.
         surface_tools=frozenset({"Agent", "Write", "Edit", "MultiEdit"}), capture=False, conversation=True, steps="codex",
-        efforts=CODEX_EFFORTS, sandbox_options=False, control=True)
+        efforts=CODEX_EFFORTS, sandbox_options=False, control=True, routing=False)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], binary: str | None = None,

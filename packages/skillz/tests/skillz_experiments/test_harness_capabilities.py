@@ -41,8 +41,8 @@ def _mark(cell: bool) -> str:
 def capability_table() -> str:
     """Render the adapter capability table of `experiment-harness.md` from the declared capabilities."""
     rows = ["| adapter | contract surface | capture judge | journey conversation | journey steps | effort | sandbox options "
-            + "| control trial |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+            + "| control trial | routing probe |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name in ADAPTERS:
         declared = capabilities(name)
         tools = declared.surface_tools
@@ -51,7 +51,7 @@ def capability_table() -> str:
         efforts = ", ".join(f"`{effort}`" for effort in declared.efforts) or "none"
         rows.append(f"| `{name}` | {surface} | {_mark(declared.capture)} | {_mark(declared.conversation)} | "
                     + f"{_mark(declared.steps is not None)} | {efforts} | {_mark(declared.sandbox_options)} | "
-                    + f"{_mark(declared.control)} |")
+                    + f"{_mark(declared.control)} | {_mark(declared.routing)} |")
     return "\n".join(rows) + "\n"
 
 
@@ -70,11 +70,12 @@ def test_each_adapter_declares_one_capability_value_that_matches_its_class() -> 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-1")
 def test_supporting_lists_the_adapters_whose_declared_capability_is_true() -> None:
-    for feature in ("capture", "conversation", "efforts", "sandbox_options", "control"):
+    for feature in ("capture", "conversation", "efforts", "sandbox_options", "control", "routing"):
         assert supporting(feature) == [name for name in ADAPTERS if getattr(capabilities(name), feature)]
     assert supporting("conversation") == supporting("efforts") == ["claude", "codex"]
     assert supporting("sandbox_options") == ["claude"]
     assert supporting("control") == ["claude", "codex"]
+    assert supporting("routing") == ["claude"]
     assert run_with(["claude", "codex"]) == "run with --harness claude or codex"
     assert run_with([]) == "no harness adapter supports it"
 

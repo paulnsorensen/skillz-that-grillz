@@ -17,6 +17,7 @@ from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import Configuration, check_selection, run_with, stop_kind, supporting
 from skillz_experiments.run._export import is_inside
 from skillz_experiments.run._need_report import TRIALS, answer, compare, cost, family_rows, render
+from skillz_experiments.run._need_routing import Probe, build, run_probe
 from skillz_experiments.run._need_suite import Suite, earlier_records, load
 from skillz_experiments.run._need_trials import ARMS, NeedFactory, NeedHarness, run_trials
 from skillz_experiments.run._open import engine_hash
@@ -35,9 +36,12 @@ _REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("judge", "j
 
 def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
          approve_cases: str | None = None, approve_budget: int | None = None, judge_model: str | None = None,
-         effort: str | None = None, kinds: Sequence[str] = (), configuration: Configuration | None = None,
-         factory: NeedFactory | None = None) -> dict[str, object]:
-    """Score each case of `kinds` (`task` with none) in both arms and return the record. A Stop carries the question."""
+         effort: str | None = None, kinds: Sequence[str] = (), routing: bool = False,
+         configuration: Configuration | None = None, factory: NeedFactory | None = None) -> dict[str, object]:
+    """Score each case of `kinds` (`task` with none) in both arms and return the record. A Stop carries the question.
+
+    `routing` also probes which skill each `trigger` and `near-miss` prompt starts.
+    """
     check_selection(adapter, configuration is not None)
     supplied = configuration is not None or factory is not None
     if judge_model is not None and (not judge_model.strip() or supplied):
@@ -58,7 +62,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
         if stored is not None and stored.get("phase") != "complete":
             raise CodedError("need-run-incomplete",
                              "this `need` run did not complete and cannot resume; use a new directory from `mktemp -d`")
-        suite = load(target, kinds)
+        suite = load(target, kinds, routing=routing)
         # A supplied configuration names its own task model, effort, and judge model.
         role = configuration.roles["task"] if configuration else None
         task, asked = (role.adapter, role.model) if role else (adapter, model)
@@ -67,17 +71,21 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
         judge = judge_model or model  # The built-in judge follows `--model`.
         if supplied:
             judge = configuration.roles["judge"].model if configuration else None
+        probe = build(target, candidate, suite) if routing else None
         if stored is not None:
             return _stored(stored, {"requested_model": asked, "harness": task, "judge_model": judge, "effort": level,
-                                    "suite_hash": suite.identity, "skill_hash": candidate.identity})
+                                    "suite_hash": suite.identity, "skill_hash": candidate.identity}, probe)
         records = earlier_records(target)
         _check_control(task)
         _check_conversation(task, suite)
+        if routing:
+            _check_routing(task)
         chosen = configuration
         if factory is None:
             chosen = select_install(configuration or Configuration.split(adapter, model, judge_model, options), target)
             chosen.check_read_roots(out)
-        shown, budget = _approve(suite, candidate, chosen if configuration else None, approve_cases, approve_budget)
+        shown, budget = _approve(suite, candidate, probe, chosen if configuration else None, approve_cases,
+                                 approve_budget)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call need again with --live"})
         head: dict[str, object] = {"schema_version": 1, "estimate": shown, "suite_hash": suite.identity}
@@ -93,6 +101,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
                 _ = harness.preflight()
                 fact = harness.run_facts.get(f"{task}_version")  # The task role only: a judge has its own CLI.
                 run_trials(harness, candidate, suite, trials, checks)
+                routed = None if probe is None else run_probe(harness, probe)
             except BaseException as error:
                 try:
                     harness.close()
@@ -108,6 +117,8 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
             cli_version = _joined(trials, "cli_version") or cast("str | None", fact)
             record = _record(suite, candidate, trials, harness=task, model=asked, judge_model=judge, effort=level,
                              cli_version=cli_version)
+            if routed is not None:
+                record["routing"] = routed
             comparison = compare(record, records)
             result: dict[str, object] = {
                 "schema_version": 1, "phase": "complete", "estimate": shown, "record": record, "trials": trials,
@@ -122,10 +133,14 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
         return result
 
 
-def _stored(document: dict[str, object], requested: Mapping[str, object]) -> dict[str, object]:
+def _stored(document: dict[str, object], requested: Mapping[str, object], probe: Probe | None) -> dict[str, object]:
     """Return a completed result, only when the current call asks for what it measured."""
     record = mapping(document.get("record"))
     differs = [name for name, key in _REQUESTED if record.get(key) != requested[key]]
+    if ("routing" in record) != (probe is not None):
+        differs.append("routing")
+    elif probe is not None and mapping(record["routing"]).get("catalog_hash") != probe.identity:
+        differs.append("catalog")
     if differs:
         raise CodedError("run-directory-in-use", "the directory holds another `need` run; these differ: "
                          + f"{', '.join(differs)}; give this call its own directory")
@@ -150,25 +165,35 @@ def _check_control(adapter: str) -> None:
                          "a control trial needs a task adapter that can run with no skill; " + run_with(capable))
 
 
+def _check_routing(adapter: str) -> None:
+    capable = supporting("routing")
+    if adapter not in capable:
+        raise CodedError("routing-unsupported",
+                         "a routing probe needs a task adapter that reports each skill start; " + run_with(capable))
+
+
 def _check_conversation(adapter: str, suite: Suite) -> None:
     if any(case.journey is not None for case in suite.cases) and not Configuration.supports_conversation(adapter):
         raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
                          + run_with(supporting("conversation")))
 
 
-def _approve(suite: Suite, candidate: Candidate, supplied: Configuration | None, approve_cases: str | None,
-             approve_budget: int | None) -> tuple[dict[str, object], Budget]:
+def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: Configuration | None,
+             approve_cases: str | None, approve_budget: int | None) -> tuple[dict[str, object], Budget]:
     """Size the run and check both approvals. Return the shown estimate and the budget that caps the run."""
     arm = TRIALS * sum(case_calls(suite.contract, case) for case in suite.cases)
     preflight = preflight_calls(supplied.identity() if supplied else None)
+    routed = 0 if probe is None else probe.calls
     approved = approve_cases == suite.identity
-    sized: Estimate = estimate(preflight_calls=preflight, search_calls=len(ARMS) * arm,
+    sized: Estimate = estimate(preflight_calls=preflight, search_calls=len(ARMS) * arm + routed,
                                journey=any(case.journey is not None for case in suite.cases),
                                cap=raised_cap(approve_budget if approved else None, suite.cases))
     shown: dict[str, object] = {name: {"calls": arm} for name in ARMS}
+    if probe is not None:
+        shown["routing"] = {"calls": routed}
     shown |= {"preflight": {"calls": preflight}, "calls": sized.calls, "seconds": sized.seconds}
-    data: dict[str, object] = {"question": _question(suite, candidate, sized.calls), "suite_hash": suite.identity,
-                               "estimate": shown}
+    data: dict[str, object] = {"question": _question(suite, candidate, probe, sized.calls),
+                               "suite_hash": suite.identity, "estimate": shown}
     if not approved:
         raise Stop("cases-unapproved", "approve the suite before any model call",
                    data | {"approve": "call need with --approve-cases HASH --approve-budget CALLS"})
@@ -178,12 +203,14 @@ def _approve(suite: Suite, candidate: Candidate, supplied: Configuration | None,
         raise Stop(error.code, str(error), data | {"approve": "call need with --approve-budget CALLS"}) from None
 
 
-def _question(suite: Suite, candidate: Candidate, calls: int) -> str:
+def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: int) -> str:
     cases = [f"{case.identifier} (family {case.family}"
              + (", control prompt)" if case.identifier in suite.control_prompts else ")") for case in suite.cases]
     skipped = [f"{case['case_id']} ({case['reason']})" for case in suite.skipped]
+    routed = "" if probe is None else (f"the routing probe of {len(probe.prompts)} routing prompts "
+                                       + f"({probe.calls} of those calls), ")
     return (f"Run {', '.join(cases)} with and without skill snapshot {candidate.identity}, "
-            + f"{TRIALS} trials per arm, at most {calls} model calls? "
+            + f"{TRIALS} trials per arm, {routed}at most {calls} model calls? "
             + f"Skipped: {', '.join(skipped) or 'none'}.")
 
 

@@ -1,10 +1,11 @@
 """The trials of a `need` run: each selected case in both arms, with the arms interleaved."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
+from functools import partial
 from threading import Event
-from typing import Protocol, cast
+from typing import Protocol, TypeVar, cast
 
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS, Budget
 from skillz_experiments._candidate import Candidate
@@ -18,6 +19,7 @@ from skillz_experiments.run._signals import setup_fault
 ARMS = ("skill", "control")
 CONTAMINATED = "control-contaminated"
 GRADER_FAILED = "grader-failed"
+_Row = TypeVar("_Row")
 
 
 class NeedHarness(Protocol):
@@ -37,6 +39,8 @@ class NeedHarness(Protocol):
     def control(self, case: Case, *, contract: Contract, prompt: str | None = None,
                 checks: CheckMemo) -> dict[str, object]: ...
 
+    def route(self, prompt: str, catalog: tuple[Candidate, Mapping[str, str]]) -> dict[str, object]: ...
+
     def close(self) -> None: ...
 
 
@@ -45,24 +49,35 @@ NeedFactory = Callable[[str, Budget, Callable[[], None]], NeedHarness]
 
 def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: list[dict[str, object]],
                checks: CheckMemo) -> None:
-    """Add one row to `rows` for each trial. After an error or an interrupt, start no new trial and raise it.
+    """Add one row to `rows` for each trial, with the arms interleaved. See `run_pool`."""
 
-    `rows` gets each finished trial before the error leaves this function.
+    def trial(case: Case, arm: str, repeat: int) -> dict[str, object]:
+        if arm == "skill":
+            result = harness.evaluate(candidate, case, checks=checks, blind=True)
+        else:
+            result = harness.control(case, contract=suite.contract,
+                                     prompt=suite.control_prompts.get(case.identifier), checks=checks)
+        return _row(case, arm, repeat, result)
+
+    run_pool([partial(trial, case, arm, repeat) for case in suite.cases for repeat in range(TRIALS) for arm in ARMS],
+             rows)
+
+
+def run_pool(jobs: Sequence[Callable[[], _Row]], rows: list[_Row]) -> None:
+    """Run `jobs` side by side and add their results to `rows` in job order.
+
+    After an error or an interrupt, start no new job and raise it. `rows` gets each finished result before the error
+    leaves this function.
     """
     failed = Event()
     errors: list[BaseException] = []  # In the order of time: `append` adds the first error first.
-    futures: list[Future[dict[str, object] | None]] = []
+    futures: list[Future[_Row | None]] = []
 
-    def trial(case: Case, arm: str, repeat: int) -> dict[str, object] | None:
+    def guarded(job: Callable[[], _Row]) -> _Row | None:
         if failed.is_set():
             return None
         try:
-            if arm == "skill":
-                result = harness.evaluate(candidate, case, checks=checks, blind=True)
-            else:
-                result = harness.control(case, contract=suite.contract,
-                                         prompt=suite.control_prompts.get(case.identifier), checks=checks)
-            return _row(case, arm, repeat, result)
+            return job()
         except BaseException as error:
             errors.append(error)
             failed.set()
@@ -71,11 +86,10 @@ def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: l
     try:
         with ThreadPoolExecutor(MAX_CONCURRENT_CALLS) as pool:
             try:
-                futures.extend(pool.submit(trial, case, arm, repeat)
-                               for case in suite.cases for repeat in range(TRIALS) for arm in ARMS)
+                futures.extend(pool.submit(guarded, job) for job in jobs)
                 _ = wait(futures)
             finally:
-                failed.set()  # An interrupted wait must not let the pool exit start the queued trials.
+                failed.set()  # An interrupted wait must not let the pool exit start the queued jobs.
     finally:
         rows.extend(row for future in futures
                     if future.done() and future.exception() is None and (row := future.result()) is not None)

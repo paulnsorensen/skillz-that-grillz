@@ -14,11 +14,11 @@ Each adapter declares its capabilities in code. Each stop message names the adap
 A test fails when this table differs from the code.
 
 <!-- capabilities:start -->
-| adapter | contract surface | capture judge | journey conversation | journey steps | effort | sandbox options | control trial |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `claude` | every part | yes | yes | yes | `low`, `medium`, `high`, `xhigh`, `max` | yes | yes |
-| `codex` | tools `Agent`, `Edit`, `MultiEdit`, `Write` | no | yes | yes | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` | no | yes |
-| `command` | none | no | no | no | none | no | no |
+| adapter | contract surface | capture judge | journey conversation | journey steps | effort | sandbox options | control trial | routing probe |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `claude` | every part | yes | yes | yes | `low`, `medium`, `high`, `xhigh`, `max` | yes | yes | yes |
+| `codex` | tools `Agent`, `Edit`, `MultiEdit`, `Write` | no | yes | yes | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` | no | yes | no |
+| `command` | none | no | no | no | none | no | no | no |
 <!-- capabilities:end -->
 
 - Contract surface: the `surface` parts that a task role runs. A tool list runs no MCP config, agent, or companion.
@@ -28,6 +28,7 @@ A test fails when this table differs from the code.
 - Effort: the `--effort` values that the role takes. A Codex model supports a part of the list. The preflight reads the model catalog of the installed Codex (`codex debug models`) and stops with `effort-unsupported` before any model call.
 - Sandbox options: the role takes `--sandbox-read` and `--sandbox-seconds`.
 - Control trial: as task, the role runs a case with no skill, companion, or agent staged.
+- Routing probe: as task, the role reports which skill a prompt starts, and stops the model at the first tool use.
 
 Every adapter gets the candidate at `<workspace>/.agents/skills/<skill>`. The `claude` adapter also copies it to `.claude/skills/<skill>`.
 Claude Code invokes a skill as `/NAME`, and Codex as `$NAME`. A plain-language contract `invocation`, such as `Use the {skill} skill at {path}.`, names no host syntax.

@@ -11,6 +11,7 @@ from typing import cast
 from typing_extensions import override
 
 from fake_provider import FakeRunProvider
+from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments.run import _need_suite
 
@@ -76,6 +77,7 @@ class FakeNeed(FakeRunProvider):
         self.blind: list[bool] = []
         self.replaced: dict[str, dict[str, object]] = {"skill": dict(skill or {}), "control": dict(control or {})}
         self.fail_after: int | None = fail_after
+        self.routed: list[tuple[str, str, dict[str, str]]] = []
         self._turn: Lock = Lock()  # The trials run in two threads; the count and the record must change together.
 
     def open(self, model: str, budget: object, checkpoint: object) -> FakeNeed:
@@ -95,6 +97,12 @@ class FakeNeed(FakeRunProvider):
         passed: dict[str, object] = {"score": 1.0 if arm == "skill" else 0.0, "loaded": True if arm == "skill" else None,
                                      "usage": USAGE}
         return passed | self.replaced[arm]
+
+    def route(self, prompt: str, catalog: tuple[Candidate, Mapping[str, str]]) -> dict[str, object]:
+        """Start the measured skill when the prompt holds `START`."""
+        with self._turn:
+            self.routed.append((prompt, catalog[0].skill, dict(catalog[1])))
+        return {"started": "START" in prompt}
 
     def evaluate(self, candidate: object, case: Case, *, checks: object, blind: bool = False) -> dict[str, object]:
         del candidate, checks
