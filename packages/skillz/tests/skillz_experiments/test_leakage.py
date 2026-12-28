@@ -9,6 +9,7 @@ import pytest
 from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import Audit, Case, Citation, Journey, Label, Split
 from skillz_experiments.search import Denylist, HarnessText, Leak, check
+from skillz_contract import SKILLZ_CONTRACT
 
 SEED = {"SKILL.md": "Review the diff and report each finding with a citation."}
 REQUEST = "please rename the quarterly revenue column in the ledger export script today"
@@ -96,11 +97,11 @@ def test_a_fixture_file_base_name_is_a_fixture_name_leak() -> None:
 @pytest.mark.ac("skillz-search-token-tie:AC-5")
 def test_a_fixture_name_that_a_seed_file_holds_is_target_vocabulary_in_every_component() -> None:
     case = _case(files={"VERSION": "1.0.0", "commits.txt": "fix: x"})
-    seed = Candidate({"SKILL.md": "Read `VERSION` and `commits.txt`.", NEW_CLI: ""}, ("SKILL.md", NEW_CLI))
+    seed = Candidate({"SKILL.md": "Read `VERSION` and `commits.txt`.", NEW_CLI: ""}, ("SKILL.md", NEW_CLI), SKILLZ_CONTRACT)
     module = 'name = "next-version"\nmodule = """Read the version and commits.txt."""'
     assert check(Denylist.build((case,), seed=seed), seed.files, {NEW_CLI: module}) is None
     assert check(Denylist.build((case,)), seed.files, {NEW_CLI: module}) == Leak("fixture-name", NEW_CLI)
-    other = Candidate({"SKILL.md": "Read the files."}, ("SKILL.md",))
+    other = Candidate({"SKILL.md": "Read the files."}, ("SKILL.md",), SKILLZ_CONTRACT)
     assert check(Denylist.build((case,), seed=other), other.files, {"SKILL.md": "Read commits.txt."}) == Leak("fixture-name", "SKILL.md")
 
 
@@ -169,7 +170,7 @@ def test_an_empty_denylist_never_leaks() -> None:
 
 def _seed(files: dict[str, str], *extra: str) -> Candidate:
     """A seed candidate whose editable names are `SKILL.md` and `extra`."""
-    return Candidate(dict(files), ("SKILL.md", *extra))
+    return Candidate(dict(files), ("SKILL.md", *extra), SKILLZ_CONTRACT)
 
 
 @pytest.mark.ac("gh-302:AC-10")

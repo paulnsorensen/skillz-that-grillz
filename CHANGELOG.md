@@ -31,6 +31,13 @@ Each package keeps its own history:
   `harness_options` in place of `claude_options`. An earlier run directory
   stops with `run-schema-old`, and new runs start a new comparison cohort.
 
+### Removed
+
+- **Breaking:** the analytics engine no longer falls back to the old
+  `<cache>/dotfiles/session-analytics/sessions.duckdb` database. It always
+  defaults to `<cache>/agent-session-analytics/sessions.duckdb` and builds that
+  file from the session logs. `SESSIONS_DB` still overrides the path.
+
 ## [0.4.0] - 2026-10-25
 
 This release turns the repository into a library repository. It publishes one

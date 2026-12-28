@@ -56,7 +56,7 @@ Also run `python3 -I <this-skill-directory>/scripts/inspect-skill.pyz <target>` 
 Both JSON outputs are objective package facts, not a fitness score. An agent file has no package, so skip `audit-facts`.
 Read `references/experiments.md § Audit facts contract` for the check ids and statuses.
 A helper error is not a successful audit; report it.
-Classify it as **agent** (`tools:` / `disallowedTools:` or an `agents/registry.yaml` entry) or **skill** (`name:` + `description:`).
+Classify it as **agent** (`tools:` / `disallowedTools:`, or a definition other than `SKILL.md` under an `agents/` directory). If neither holds, classify it as **skill** (`name:` + `description:`).
 For a skill, run `o=$(git ls-files -z -co --exclude-standard <skill-dir> | LC_ALL=C sort -z | xargs -0 sh -c 'for f; do b=$(git hash-object -- "$f") || exit 1; printf "%s %s\n" "$b" "$f"; done' sh) && [ -n "$o" ] && printf '%s\n' "$o" | git hash-object --stdin`.
 Its output is the content id. It covers every package file, so a sidecar or reference edit changes it.
 For an agent file, run `git hash-object <target>`. Its output is the content id.

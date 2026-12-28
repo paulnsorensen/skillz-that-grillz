@@ -41,6 +41,7 @@ from claude_run import run
 from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider, search_approval
 from wedge_setup import copy_setup_archives, empty_closure
+from skillz_contract import SKILLZ_CONTRACT
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -210,9 +211,9 @@ def test_foreign_pyz_non_utf8_and_large_text_are_frozen_and_never_editable(world
 
 
 def test_frozen_bytes_do_not_count_against_the_package_limit() -> None:
-    assert Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": bytes(PACKAGE_LIMIT + 500_000)}).frozen
+    assert Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": bytes(PACKAGE_LIMIT + 500_000)}).frozen
     with pytest.raises(ValueError, match="size limit"):
-        _ = Candidate({"SKILL.md": "x" * (PACKAGE_LIMIT + 1)}, ("SKILL.md",))
+        _ = Candidate({"SKILL.md": "x" * (PACKAGE_LIMIT + 1)}, ("SKILL.md",), SKILLZ_CONTRACT)
 
 
 def test_edit_prose_runs_with_a_non_utf8_file_and_records_the_frozen_bytes(
@@ -242,17 +243,17 @@ def test_frozen_files_over_the_total_limit_stop_and_name_the_largest() -> None:
     blob = bytes(FROZEN_FILE_LIMIT)
     frozen = {f"f{index}.bin": blob for index in range(2)}
     frozen["remainder.bin"] = bytes(FROZEN_TOTAL_LIMIT - 2 * FROZEN_FILE_LIMIT)
-    assert Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen=frozen)
+    assert Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen=frozen)
     with pytest.raises(CodedError) as caught:
-        _ = Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen=frozen | {"extra.bin": b"1"})
+        _ = Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen=frozen | {"extra.bin": b"1"})
     assert caught.value.code == "frozen-file-too-large" and "f0.bin" in str(caught.value)
 
 
 def test_a_frozen_byte_change_changes_the_identity_but_not_the_text_total() -> None:
-    first = Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": b"1"})
+    first = Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": b"1"})
     second = first.with_frozen({"a.pyz": b"2"})
     assert first.files == second.files and first.identity != second.identity
-    assert first.identity == Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": b"1"}).identity
+    assert first.identity == Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": b"1"}).identity
 
 
 # --- AC-5: editable order and limits -----------------------------------------------------------------------------
@@ -939,8 +940,8 @@ def test_the_rebuild_cache_keeps_four_results_and_builds_equal_content_once(
 
 
 def test_a_changed_candidate_carries_the_parent_frozen_digests() -> None:
-    parent = Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": b"1", "b.pyz": b"2"})
+    parent = Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": b"1", "b.pyz": b"2"})
     assert parent.changed({"SKILL.md": "y"}).frozen_digests is parent.frozen_digests
     built = parent.with_frozen({"b.pyz": b"3", "c.pyz": b"4"})
-    fresh = Candidate({"SKILL.md": "x"}, ("SKILL.md",), frozen={"a.pyz": b"1", "b.pyz": b"3", "c.pyz": b"4"})
+    fresh = Candidate({"SKILL.md": "x"}, ("SKILL.md",), SKILLZ_CONTRACT, frozen={"a.pyz": b"1", "b.pyz": b"3", "c.pyz": b"4"})
     assert built.frozen_digests == fresh.frozen_digests and built.identity == fresh.identity

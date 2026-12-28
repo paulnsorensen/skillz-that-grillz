@@ -287,7 +287,7 @@ class Harness:
         if case.journey is not None and declared is not None and not declared.conversation:
             raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
         judge = self.configuration.roles["judge"].adapter
-        if (judge in ADAPTERS and not capabilities(judge).capture and candidate.contract is not None
+        if (judge in ADAPTERS and not capabilities(judge).capture
                 and case.kind in candidate.contract.kinds and candidate.contract.kinds[case.kind].capture):
             raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))
         return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,

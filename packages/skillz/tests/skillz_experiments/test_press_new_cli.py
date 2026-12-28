@@ -36,6 +36,7 @@ from claude_run import run
 from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider
 from wedge_setup import copy_setup_archives
+from skillz_contract import SKILLZ_CONTRACT
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -60,7 +61,7 @@ class World:
         return (self.skill / "wedge.toml").read_text()
 
     def files(self) -> dict[str, str]:
-        return Candidate.capture(self.skill, []).files
+        return Candidate.capture(self.skill, [], SKILLZ_CONTRACT).files
 
 
 def make_world(tmp_path: Path, make_target: Callable[..., Path], setup_archives: Path) -> World:
