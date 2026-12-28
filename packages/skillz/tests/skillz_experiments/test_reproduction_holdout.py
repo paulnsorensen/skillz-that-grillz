@@ -9,7 +9,8 @@ from typing import Any, cast
 
 import pytest
 
-from skillz_experiments.run import Stop, _session, run
+from claude_run import run
+from skillz_experiments.run import Stop, _session
 
 from _reproduction_runs import Approver, Drafter, Maker, go, measure, record, reproduction, seed_zero, splits, start
 from test_run_search import MODEL

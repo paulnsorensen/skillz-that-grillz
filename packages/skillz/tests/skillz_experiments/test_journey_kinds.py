@@ -58,7 +58,7 @@ def walk(tmp_path: Path, target: Path, items: list[dict[str, object]], capsys: p
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(items))
-    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose",
+    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose",
                "--repeats", "1", *flags]
     _ = main(command)
     first = capsys.readouterr()
@@ -178,7 +178,7 @@ def test_task_families_do_not_fill_the_holdout_of_a_journey_run(tmp_path: Path, 
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(items))
-    _ = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose",
+    _ = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose",
               "--kind", "journey"])
     error = cast(dict[str, object], json.loads(capsys.readouterr().err))
     assert "scored families" in str(error["error"]) and error["code"] == "cases-too-few" and "has 2" in str(error["error"])

@@ -7,7 +7,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import cast, get_args
 
@@ -129,7 +129,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     plan = baseline_plan(contract, scored, sizing, cap, preflight_calls(configuration.identity() if configuration else None))
     shown = plan_estimate(plan, 2, sum(case.split == "holdout" for case in scored))
     details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **reviewed,
-                                  **({} if configuration is not None else {"claude_options": options.data()})}
+                                  **({} if configuration is not None else {"harness_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
         question = approval_question(cases, split_seed, contract, resolved.data())
@@ -156,7 +156,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "phase": "prepared", "plan_mode": "baseline", **reviewed, "calls": 0, "retries": 0, "calls_by_role": {},
         "seconds_by_role": {}, "model": model, "adapter": adapter,
         "judge_model_flag": judge_model,
-        **({"claude_options": options.data()} if resolve_harness else {}),
+        **({"harness_options": options.data()} if resolve_harness else {}),
         **({"harness": configuration.identity()} if configuration is not None else {}),
         "edit": mode, "repeats": repeats, "split_seed": split_seed, "cases_hash": expected,
         "target_root": str(target.resolve()), "dataset_hash": digest(read(out / "cases.json")),
@@ -171,11 +171,12 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     return resolved, picked, chosen
 
 
-def _check_arguments(adapter: HarnessName, configuration: Configuration | Callable[[], Configuration] | None, factory: Factory | None,
-                     edit: Edit | None, repeats: int | None,
+def _check_arguments(adapter: HarnessName | None, configuration: Configuration | Callable[[], Configuration] | None,
+                     factory: Factory | None, edit: Edit | None, repeats: int | None,
                      values: Mapping[str, object]) -> tuple[ClaudeOptions, dict[str, object]]:
     """Check the run arguments before any work. Return the requested role options and the fields that the caller gave."""
-    check_selection(adapter, configuration is not None)
+    if adapter is not None:  # A finished run shows its report without a harness.
+        _ = check_selection(adapter, configuration is not None)
     if edit is not None and edit not in get_args(Edit):
         raise ValueError("edit must be prose or prose+cli")
     if repeats is not None and repeats < 1:
@@ -184,8 +185,8 @@ def _check_arguments(adapter: HarnessName, configuration: Configuration | Callab
     if given and (configuration is not None or factory is not None):
         raise ValueError("--effort, --sandbox-read, and --sandbox-seconds apply only to the built-in harness; "
                          + "set them in the supplied configuration")
-    requested = Configuration.options(adapter, given, flags=True)
-    return requested, {field: getattr(requested, field) for field in given}
+    requested = Configuration.options(adapter, given, flags=True) if given and adapter is not None else ClaudeOptions()
+    return requested, {field: getattr(requested, field) for field in given} if adapter is not None else {}
 
 
 def _record_history(session: Session, history: HistoryStore, loaded: Loaded) -> None:
@@ -266,7 +267,7 @@ def _drive(session: Session, ports: Ports) -> dict[str, object]:
     return summary(session.record, session.out)
 
 
-def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
+def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = None, live: bool = False,
         edit: Edit | None = None, repeats: int | None = None, seed: int | None = None,
         approve_cases: str | None = None, approve_budget: int | None = None,
         effort: str | None = None, sandbox_read: Sequence[str] | None = None, sandbox_seconds: int | None = None,
@@ -276,10 +277,9 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
         review: str | None = None) -> dict[str, object]:
     """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters."""
-    requested, given = _check_arguments(
-        adapter, configuration, factory, edit, repeats,
-        {"effort": effort, "sandbox_read": None if sandbox_read is None else tuple(sandbox_read),
-         "sandbox_seconds": sandbox_seconds})
+    requested, given = _check_arguments(adapter, configuration, factory, edit, repeats, {
+        "effort": effort, "sandbox_read": None if sandbox_read is None else tuple(sandbox_read), "sandbox_seconds": sandbox_seconds})
+    named_harness = partial(check_selection, adapter, configuration is not None)
     if judge_model is not None and not judge_model.strip():
         raise ValueError("--judge-model must name a model")
     if judge_model is not None and (configuration is not None or factory is not None):
@@ -298,7 +298,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
 
     # Reject unsafe commands before creating a new directory. Existing records take precedence.
     if not out.exists():
-        _ = configured()
+        _ = named_harness(), configured()
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     require_private(out)
     with open_lock(out) as lock:
@@ -330,7 +330,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
             if finished:
                 approve_search(record, out, approve_budget, chosen, repeats, objective, nominate_on)
         else:
-            frozen, objective, chosen = _prepare(target, out, model, adapter, edit, repeats or DEFAULT_REPEATS, seed,
+            frozen, objective, chosen = _prepare(target, out, model, named_harness(), edit, repeats or DEFAULT_REPEATS, seed,
                               approve_cases, approve_budget, resolve_harness=factory is None and configuration is None,
                               options=requested, configuration=configured(), history=True if history is None else history,
                               statistics_given=statistics_given, judge_model=judge_model, repeats_given=repeats is not None,
@@ -338,7 +338,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                               objective=objective, search=search, nominate_on=nominate_on, review=review)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call run again with --live"})
-        session = Session(out, model, adapter, factory, chosen, statistics=frozen, record_evidence=record_evidence)
+        session = Session(out, model, named_harness(), factory, chosen, statistics=frozen, record_evidence=record_evidence)
         measuring = session.record.get("plan_mode") == "baseline"
         result = _drive(session, ports or Ports())
         if measuring and search:

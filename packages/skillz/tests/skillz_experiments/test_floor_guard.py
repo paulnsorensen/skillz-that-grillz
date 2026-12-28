@@ -12,7 +12,8 @@ import pytest
 from fake_provider import search_approval
 from skillz_experiments._records import read, write
 from skillz_experiments.gate import Statistics, holdout_deltas, verdict
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._holdout import arm_scores, holdout_tokens
 from test_run_search import MODEL, Search, run_search
 

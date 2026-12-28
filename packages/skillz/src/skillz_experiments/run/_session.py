@@ -47,7 +47,7 @@ class Session:
         if phase(self.record) not in PHASES:
             raise Stop("run-record-tampered", "the recorded phase is unknown; create a new run", {})
         self.outcomes = record_outcomes(self.record)
-        options = Configuration.options(adapter, mapping(self.record.get("claude_options", {})))
+        options = Configuration.options(adapter, mapping(self.record.get("harness_options", {})))
         configuration = supplied if supplied is not None or factory is not None else Configuration.split(
             adapter, model, judge_flag(self.record), options, target=Path(text_field(self.record, "target_root")))
         self.sizing = options if configuration is None else configuration.sizing_options()

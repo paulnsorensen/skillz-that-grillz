@@ -23,7 +23,8 @@ from skillz_experiments.harness._claude._transport import ClaudeCode
 from skillz_experiments._cli import main
 from skillz_experiments._budget import Budget
 from skillz_experiments._cases import CodedError
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 FAKE = Path(__file__).parent / "fixtures/fake_claude.py"
 REAL_SANDBOX = ClaudeCode.sandbox
@@ -308,7 +309,7 @@ def test_standalone_preflight_tracks_the_install_not_the_shim(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     cli = in_process_claude(tmp_path)
     monkeypatch.setenv("PATH", f"{cli.parent}{os.pathsep}{os.environ['PATH']}")
-    args = ["self-test", "--preflight-only", "--model", "local-test"]
+    args = ["self-test", "--preflight-only", "--harness", "claude", "--model", "local-test"]
     assert main(args) == 0
     expected = cast(dict[str, object], json.loads(capsys.readouterr().out))["reuse_keys"]
     lookup = tmp_path / "lookup"

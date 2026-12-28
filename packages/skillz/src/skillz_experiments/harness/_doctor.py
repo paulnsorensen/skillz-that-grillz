@@ -7,18 +7,19 @@ from typing import cast
 
 from skillz_experiments.harness._executable import MissingInstall
 from skillz_experiments.harness._harness import Configuration
-from skillz_experiments.harness._roles import adapter_class
+from skillz_experiments.harness._roles import BUILTIN_ADAPTERS, adapter_class, require_harness
 
 
-def doctor(harness: str, executable: str | None = None) -> dict[str, object]:
+def doctor(harness: str | None, executable: str | None = None) -> dict[str, object]:
     """Run every free host check for `harness` and report all of them. It makes no model call.
 
     `ok` is False when any check fails. Checks that need a model call report `needs-live`.
     The `credential` row names the credential kind of the harness: a subscription login, an API key,
     an unverified macOS Keychain login, or missing. `executable` names the CLI selected for a configured role.
     """
-    checks = adapter_class(harness).host_checks(executable)
-    return {"ok": not any(check.status == "fail" for check in checks), "harness": harness,
+    selected = require_harness(harness, BUILTIN_ADAPTERS)
+    checks = adapter_class(selected).host_checks(executable)
+    return {"ok": not any(check.status == "fail" for check in checks), "harness": selected,
             "checks": [check.data() for check in checks], "live_calls": 0}
 
 

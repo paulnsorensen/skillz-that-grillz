@@ -16,7 +16,8 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import CodedError
 from skillz_experiments._contract import load_contract, parse
 from skillz_experiments._records import read
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 pytestmark = pytest.mark.usefixtures("host_login")
 

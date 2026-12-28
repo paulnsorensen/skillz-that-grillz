@@ -12,7 +12,8 @@ import pytest
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from test_command_cases import SCRIPT, command_target
 from test_reviewed_graders import Capture, plan_review as _plan
 from test_run_search import MODEL, Search

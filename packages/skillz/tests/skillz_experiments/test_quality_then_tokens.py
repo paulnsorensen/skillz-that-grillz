@@ -10,7 +10,7 @@ import pytest
 
 from skillz_experiments._cases import CodedError
 from skillz_experiments.gate import Statistics
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._phase_record import PhaseRecord
 from skillz_experiments.run._state import RunState
 from skillz_experiments.run._token_objective import OBJECTIVE, SCORES_KEY, neg_tokens_if_held, prompt_feedback

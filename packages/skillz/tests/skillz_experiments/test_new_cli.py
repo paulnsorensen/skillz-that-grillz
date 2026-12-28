@@ -39,7 +39,8 @@ from skillz_experiments.search import Edit
 from skillz_experiments.search import Progress
 from skillz_experiments.search import request as reflection_request
 from skillz_experiments.run._wedge_targets import BuildFailed, plan_targets, settle
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from typing_extensions import override
 from fake_provider import FakeRunProvider, search_approval
 from wedge_setup import copy_setup_archives, empty_closure

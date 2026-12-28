@@ -10,7 +10,8 @@ from typing import Any, cast
 import pytest
 
 from skillz_experiments.evaluation import task_tokens
-from skillz_experiments.run import _session, run
+from claude_run import run
+from skillz_experiments.run import _session
 from fake_provider import search_approval
 from test_run_search import MODEL, Search
 from test_search_objective import TOKENS, _record

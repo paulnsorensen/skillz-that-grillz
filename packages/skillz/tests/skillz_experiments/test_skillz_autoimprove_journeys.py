@@ -498,7 +498,7 @@ def test_the_gate_accepts_budget_approval_after_an_earlier_runner_stop(
         make_target: Callable[..., Path], write_draft: Callable[..., list[str]]) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
-    args = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    args = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]
     assert main(args) == 1
     first = capsys.readouterr()
     assert json.loads(first.err)["code"] == "cases-unapproved"

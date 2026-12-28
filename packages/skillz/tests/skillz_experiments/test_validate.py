@@ -12,7 +12,8 @@ import pytest
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments._intake import case_hash, load_draft, split_cases, too_few
-from skillz_experiments.run import Stop, frozen_targets, run
+from claude_run import run
+from skillz_experiments.run import Stop, frozen_targets
 
 Maker = Callable[..., Path]
 REPO = Path(__file__).resolve().parents[4]
@@ -178,7 +179,7 @@ def test_run_with_a_two_family_draft_prints_the_cases_too_few_code(
               "files": {"fixture.md": "hello\n"}, "expected": {}, "source": "skill"}
              for family in "ab" for index in range(3)]
     _ = (out / "cases.draft.json").write_text(json.dumps(cases))
-    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]) == 1
+    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]) == 1
     error = cast(dict[str, object], json.loads(capsys.readouterr().err))
     assert error["code"] == "cases-too-few"
     assert cast(dict[str, object], error["data"])["families"] == {"a": 3, "b": 3}
@@ -295,7 +296,7 @@ def test_run_on_a_seed_copy_with_a_fileless_task_case_stops_as_cases_invalid_wit
     """Keep the case ID and fixture repair guidance in the coded stop, without a traceback."""
     target, out = make_target(tmp_path), tmp_path / "run"
     _fileless(target)
-    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]
     assert main(command) == 1
     assert json.loads(capsys.readouterr().err)["code"] == "cases-missing"
     _ = (out / "cases.draft.json").write_bytes((out / "cases.seed.json").read_bytes())

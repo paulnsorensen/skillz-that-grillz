@@ -57,6 +57,7 @@ Autoimprove was the least neutral area, because adapter capabilities sat in clas
 - Stop messages hard-coded `--harness claude`. One message was stale: it named only `claude` for a journey, which `codex` also runs.
 - PR #775 gives each adapter one capability declaration. Each stop message computes the adapters that support the feature, and a test pins the reference table to the code. ADR-005 in [Harness module interface decisions](../decisions/harness-module-interface.md) records the design in that pull request.
 - The defaults stay: an omitted `--harness` means `claude`, and a role without `adapter` means `codex`. A new role default changes the frozen identity of existing role files.
+  Superseded on 2026-12-28: the runner has no default harness and stops with `harness-required`. See the ADR-005 amendment in [Harness module interface decisions](../decisions/harness-module-interface.md).
 - The scaffold wrote the invocation `/{skill}`. PR #775 writes `Use the {skill} skill at {path}.`
 - The Codex review found that `intake_contract` in `packages/skillz/src/skillz_experiments/_intake.py` built the invocation `$<name>` for a run with no contract. PR #775 now builds the shared default invocation from one template, `_contract.INVOCATION`.
 - Open gaps: the `command` adapter cannot hold a conversation, show captures, or run surface parts without a protocol change. The `codex` adapter runs no MCP server, agent, or companion.

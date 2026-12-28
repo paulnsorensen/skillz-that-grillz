@@ -21,6 +21,16 @@ Each package keeps its own history:
 - README install steps for the Claude desktop app, claude.ai, and coding apps,
   without a terminal.
 
+### Changed
+
+- **Breaking:** `run`, `doctor`, and `self-test --preflight-only` have no
+  default harness. Pass `--harness` to `doctor`. For the other two commands,
+  pass `--harness` or `--harness-config`. A role file must name an `adapter`
+  for each role or at the top level.
+- **Breaking:** the run record and the compatibility fingerprint use the key
+  `harness_options` in place of `claude_options`. An earlier run directory
+  stops with `run-schema-old`, and new runs start a new comparison cohort.
+
 ### Removed
 
 - **Breaking:** the analytics engine no longer falls back to the old

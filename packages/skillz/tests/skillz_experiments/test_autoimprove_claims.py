@@ -18,7 +18,8 @@ from skillz_experiments._cli import main
 from skillz_experiments._contract import Grader
 from skillz_experiments._graders import judge
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, _export, _patch, _replay_phase, _session, export, run, summary
+from claude_run import run
+from skillz_experiments.run import Stop, _export, _patch, _replay_phase, _session, export, summary
 from skillz_experiments.run._open import engine_hash
 from skillz_experiments.run._patch import Patch
 from skillz_experiments.run._plan import VALIDATION_REPEATS, _plan  # pyright: ignore[reportPrivateUsage]
