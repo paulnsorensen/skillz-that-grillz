@@ -28,7 +28,7 @@ This is a repository-local skill for skillz-that-grillz. It lives under `.agents
 4. Validate untrusted input once at the boundary, then work with typed trusted data.
 5. Choose the clearest succinct Python construct; do not compress code until it becomes harder to read.
 6. Remove only slop introduced by the change and code that the change orphaned.
-7. Run targeted tests, regenerate generated artifacts, then run `just build`. It includes root basedpyright and Vulture checks.
+7. Run targeted tests, regenerate generated artifacts, then type-check the changed files. CI runs the full gate.
 
 Done when every item in the completion check holds.
 
@@ -80,7 +80,8 @@ Done when every item in the completion check holds.
 
 ## Type-check with basedpyright
 
-- Run `just build` after a Python change. Its root basedpyright check covers authored Python in `.github/scripts`, `packages`, and `skills`.
+- After a Python change, run `uv run --locked --all-groups basedpyright <changed files>`. Add `--project .github/scripts` for files in `.github/scripts`.
+- CI runs the root check over all authored Python in `.github/scripts`, `packages`, and `skills`.
 - Root configuration in `pyproject.toml` uses Python 3.11, the root `.venv`, and execution environments for local packages.
 - Keep `typeCheckingMode = "recommended"` and `failOnWarnings = true`. Fix all errors and warnings without a baseline.
 - Preserve the independent fromargs type check and its package configuration.
@@ -92,7 +93,7 @@ Done when every item in the completion check holds.
 
 ## Check unused code with Vulture
 
-- `just build` runs Vulture at 60% minimum confidence across authored Python, including tests and examples.
+- CI runs Vulture at 60% minimum confidence across authored Python, including tests and examples.
 - Treat findings as potential dead code. Trace dynamic callers before deletion.
 - Exempt only proven framework callbacks with narrow decorator or name rules. Do not add a broad whitelist or a baseline.
 - The repo gate (`.github/scripts/check_dead_code.py`) exempts the fields of all module-level `TypedDict` classes, including subclasses. This is a structural rule, not a name list. `Unpack` and `TypedDict` keys are read by string, so Vulture cannot see the reads. Function-local `TypedDict` classes are not exempt. Do not add global name ignores for field names.
@@ -102,7 +103,7 @@ Done when every item in the completion check holds.
 
 - Test observable behavior and the reason it matters; do not add assertions that can pass when the implementation is broken.
 - Keep filesystem tests inside `tmp_path` or an equivalent temporary directory. Do not depend on user paths, repository-external state, network access, or auto-loaded pytest plugins.
-- Run the most focused affected tests first, then run `just build` as the canonical full gate.
+- Run the focused tests that exercise the change. Leave the full gate to CI, as `AGENTS.md` says.
 
 ## Completion check
 
@@ -114,5 +115,5 @@ Confirm:
 - Generated artifacts match their sources when applicable.
 - CLI and validator failures remain loud, read-only validators remain read-only, and tests are hermetic.
 - No silent failures, speculative abstractions, narration comments, unnecessary local annotations, or unrelated cleanup remain.
-- Root basedpyright reports zero errors and warnings. Vulture reports no unused code at 60% confidence.
-- A fresh `just build` run passed.
+- basedpyright reports zero errors and warnings on the changed files.
+- The focused tests passed. Report the full gate as not run locally.
