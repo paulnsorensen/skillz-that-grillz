@@ -13,6 +13,10 @@ Push a `agent-session-analytics-v<version>` tag after the release commit merges.
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** the fallback to the old `<cache>/dotfiles/session-analytics/sessions.duckdb` database. The default path is always `<cache>/agent-session-analytics/sessions.duckdb`. The package never reads, moves, or deletes the old file. If you have only the old file, the next `ingest` or `sql` builds a new database from the session logs. Set `SESSIONS_DB` to query another file.
+
 ### Fixed
 
 - Codex code-mode `exec` calls now expose static direct `tools.name(...)` sites in `tool_uses`. Literal `mcp__` sites also appear in `mcp_calls`. The wrapper keeps its single result; child rows link to it without invented inputs or results.
