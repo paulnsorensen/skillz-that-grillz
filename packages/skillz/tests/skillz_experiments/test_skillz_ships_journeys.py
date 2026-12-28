@@ -72,7 +72,8 @@ def _first_stop(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
-    _ = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose", "--repeats", "1", *flags])
+    _ = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude",
+              "--edit", "prose", "--repeats", "1", *flags])
     stopped = capsys.readouterr()
     assert cast(dict[str, object], json.loads(stopped.err))["code"] == "cases-unapproved", stopped.err
     return cast(dict[str, object], json.loads(stopped.out))
@@ -119,7 +120,7 @@ def _stop_errors(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
     command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", edit, "--repeats", "1",
-               "--kind", "journey"]
+               "--kind", "journey", "--harness", "claude"]
     _ = main(command)
     first = capsys.readouterr()
     error = _coded(first.err)
@@ -151,7 +152,7 @@ def test_the_shipped_journey_run_shows_the_plan_rate_and_no_reflection_time_warn
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
     command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose", "--repeats", "1",
-               "--kind", "journey"]
+               "--kind", "journey", "--harness", "claude"]
     _ = main(command)
     shown = cast(dict[str, object], json.loads(capsys.readouterr().out))["case_hash"]
     _ = main([*command, "--approve-cases", str(shown)])

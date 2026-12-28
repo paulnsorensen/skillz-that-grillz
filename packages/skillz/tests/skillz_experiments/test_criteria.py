@@ -20,7 +20,8 @@ from skillz_experiments._graders import judge
 from skillz_experiments._cli import main
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -204,7 +205,7 @@ def test_ac7_intake_stops_a_journey_case_without_criteria_after_its_expected_cod
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / DRAFT_NAME).write_text(json.dumps(items), encoding="utf-8")
-    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]) == 1
+    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]) == 1
     error = cast(dict[str, object], json.loads(capsys.readouterr().err))
     assert error["code"] == code and "a0-0" in str(error["error"]), error
 
@@ -259,7 +260,7 @@ def walk_to_question(tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: s
         out.mkdir(mode=0o700)
         items = journeys("journey-a", "a") + journeys("journey-b", "b")
         _ = (out / DRAFT_NAME).write_text(json.dumps(items), encoding="utf-8")
-    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]) == 1
+    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]) == 1
     return cast(str, json.loads(capsys.readouterr().out)["question"]).splitlines()
 
 

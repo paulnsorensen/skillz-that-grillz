@@ -13,7 +13,8 @@ import pytest
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._records import read, write
 from skillz_experiments.evaluation import CheckMemo, CheckResult
-from skillz_experiments.run import run, summary
+from claude_run import run
+from skillz_experiments.run import summary
 from fake_provider import PASSED, search_approval
 from test_check_timeouts import MODEL, TIMEOUT, Plan, _candidate, _Scripted  # pyright: ignore[reportPrivateUsage]
 

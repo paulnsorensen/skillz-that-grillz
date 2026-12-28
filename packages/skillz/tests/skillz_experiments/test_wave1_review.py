@@ -13,7 +13,8 @@ import pytest
 from skillz_experiments import _runtime
 from skillz_experiments._budget import SECONDS_PER_CALL, Budget, CallTimeout
 from skillz_experiments.gate import DEFAULT_STATISTICS
-from skillz_experiments.run import Stop, _open, _outcomes, run
+from claude_run import run
+from skillz_experiments.run import Stop, _open, _outcomes
 from skillz_experiments.run._session import Session
 from skillz_experiments.run._sizing import baseline_plan
 from test_run_search import MODEL, Search

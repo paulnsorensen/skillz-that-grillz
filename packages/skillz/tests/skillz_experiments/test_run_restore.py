@@ -38,7 +38,8 @@ from skillz_experiments._budget import (
     BudgetExhausted,
 )
 from skillz_experiments.search import Edit, overshoot
-from skillz_experiments.run import Stop, export, run, summary
+from claude_run import run
+from skillz_experiments.run import Stop, export, summary
 from skillz_experiments.run._plan import HOLDOUT_RETRIES_PER_ARM, VALIDATION_REPEATS
 from skillz_experiments.run._state import Factory
 from skillz_experiments.run._plan import (
@@ -201,7 +202,7 @@ def test_resume_keeps_the_frozen_edit_and_repeats_when_no_flag_is_passed(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: pytest.CaptureFixture[str]) -> None:
     target, out = make_target(tmp_path, helper=True), tmp_path / "run"
     _ = write_draft(out)
-    base = ["run", "--target", str(target), "--out", str(out), "--model", MODEL]
+    base = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--harness", "claude"]
     flags = ["--edit", "prose+cli", "--repeats", "2"]
     assert main([*base, *flags]) == 1
     case_hash = cast(str, json.loads(capsys.readouterr().out)["case_hash"])
@@ -875,7 +876,7 @@ def test_a_first_run_records_the_claude_options_and_a_resume_must_match_them(
     with pytest.raises(Stop) as caught:
         _ = run(target, out, MODEL, approve_cases=case_hash, approve_budget=calls, effort="xhigh", sandbox_seconds=120)
     assert caught.value.code == "live-required"
-    assert read(out / "run.json")["claude_options"] == {"effort": "xhigh", "sandbox_seconds": 120}
+    assert read(out / "run.json")["harness_options"] == {"effort": "xhigh", "sandbox_seconds": 120}
     with pytest.raises(Stop) as resumed:
         _ = run(target, out, MODEL, effort="xhigh")
     assert resumed.value.code == "live-required"
@@ -942,8 +943,8 @@ def test_a_resume_compares_sandbox_read_as_a_canonical_set_and_the_summary_repor
         _ = run(target, out, MODEL, approve_cases=case_hash, approve_budget=calls,
                 sandbox_read=[f"{roots[0]}/", str(roots[1]), str(roots[0])])
     record = read(out / "run.json")
-    assert record["claude_options"] == {"sandbox_read": [str(roots[0]), str(roots[1])]}
-    assert summary(record)["claude_options"] == record["claude_options"]
+    assert record["harness_options"] == {"sandbox_read": [str(roots[0]), str(roots[1])]}
+    assert summary(record)["harness_options"] == record["harness_options"]
     with pytest.raises(Stop) as reordered:
         _ = run(target, out, MODEL, sandbox_read=[str(roots[1]), str(roots[0])])
     assert reordered.value.code == "live-required"
@@ -958,10 +959,10 @@ def test_both_approval_stops_echo_the_claude_options(
     _ = write_draft(out)
     with pytest.raises(Stop) as cases:
         _ = run(target, out, MODEL, effort="high")
-    assert cases.value.code == "cases-unapproved" and cases.value.data["claude_options"] == {"effort": "high"}
+    assert cases.value.code == "cases-unapproved" and cases.value.data["harness_options"] == {"effort": "high"}
     with pytest.raises(Stop) as budget:
         _ = run(target, out, MODEL, effort="high", approve_cases=cast(str, cases.value.data["case_hash"]))
-    assert budget.value.code == "budget-unapproved" and budget.value.data["claude_options"] == {"effort": "high"}
+    assert budget.value.code == "budget-unapproved" and budget.value.data["harness_options"] == {"effort": "high"}
 
 
 def test_a_supplied_configuration_refuses_option_values_and_its_roots_stop_before_the_approvals(
@@ -982,7 +983,7 @@ def test_a_supplied_configuration_refuses_option_values_and_its_roots_stop_befor
     case_hash, calls = approvals(target, out)
     with pytest.raises(Stop) as prepared:
         _ = run(target, out, MODEL, approve_cases=case_hash, approve_budget=calls, configuration=configuration)
-    assert prepared.value.code == "live-required" and "claude_options" not in read(out / "run.json")
+    assert prepared.value.code == "live-required" and "harness_options" not in read(out / "run.json")
 
 
 def test_sandbox_time_of_command_graders_adds_to_the_estimate_and_the_gate_reserve() -> None:
@@ -1108,11 +1109,11 @@ def test_a_supplied_configuration_sizes_the_run_from_its_task_role_and_leaves_cl
     configuration = Configuration.load(roles, MODEL)
     with pytest.raises(Stop) as cases:
         _ = run(target, out, MODEL, configuration=configuration)
-    assert cases.value.code == "cases-unapproved" and "claude_options" not in cases.value.data
+    assert cases.value.code == "cases-unapproved" and "harness_options" not in cases.value.data
     case_hash = cast(str, cases.value.data["case_hash"])
     with pytest.raises(Stop) as budget:
         _ = run(target, out, MODEL, configuration=configuration, approve_cases=case_hash)
-    assert budget.value.code == "budget-unapproved" and "claude_options" not in budget.value.data
+    assert budget.value.code == "budget-unapproved" and "harness_options" not in budget.value.data
     estimate = cast(dict[str, int], budget.value.data["estimate"])
     assert estimate["sandbox_seconds"] == math.ceil(2 * len(identifiers) * 100 / MAX_CONCURRENT_CALLS)
 

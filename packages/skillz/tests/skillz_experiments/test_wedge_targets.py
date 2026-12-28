@@ -37,7 +37,8 @@ from skillz_experiments.search import Edit
 from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._wedge_fit import WEDGE_EDIT_LIMIT
 from skillz_experiments.run._wedge_targets import plan_targets
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider, search_approval
 from wedge_setup import copy_setup_archives, empty_closure
 from skillz_contract import SKILLZ_CONTRACT

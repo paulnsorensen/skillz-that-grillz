@@ -17,7 +17,8 @@ from skillz_experiments.evaluation import Reply
 from skillz_experiments.gate import DEFAULT_STATISTICS
 from skillz_experiments.harness import Configuration, Harness
 from skillz_experiments.harness._codex import Codex
-from skillz_experiments.run import Stop, compare, run
+from claude_run import run
+from skillz_experiments.run import Stop, compare
 from skillz_experiments.run._export import summary
 from skillz_experiments.run._open import freeze_compatibility
 from skillz_experiments.run._session import Session
@@ -203,7 +204,7 @@ def test_the_cli_records_the_effort_of_each_role_and_a_resume_must_match_it(
     case_hash = str(call("--effort", "high")["case_hash"])
     calls = str(cast(dict[str, int], call("--effort", "high", "--approve-cases", case_hash)["estimate"])["calls"])
     assert call("--effort", "high", "--approve-cases", case_hash, "--approve-budget", calls)["code"] == "live-required"
-    assert read(out / "run.json")["claude_options"] == {"effort": "high"}
+    assert read(out / "run.json")["harness_options"] == {"effort": "high"}
     changed = call("--effort", "low")
     assert changed["code"] == "run-config-differs" and "--effort" in str(changed)
     session = Session(out, MODEL, "codex", None, None, statistics=DEFAULT_STATISTICS)
@@ -231,8 +232,8 @@ def test_roles_that_differ_only_in_effort_are_another_environment(tmp_path: Path
     judge, _ = frozen(judge={"effort": "high"})
     every, _ = frozen(task={"effort": "high"}, reflection={"effort": "high"}, judge={"effort": "high"})
     assert compare(plain, judge) == ("role_efforts",)
-    assert compare(plain, every) == ("claude_options",)
-    assert compare(plain, task) == ("claude_options", "role_efforts")
+    assert compare(plain, every) == ("harness_options",)
+    assert compare(plain, task) == ("harness_options", "role_efforts")
     assert compare(task, every) == ("role_efforts",)
     assert base.identity()["task"] != tuned.identity()["task"]
     assert "effort" not in cast(dict[str, object], base.identity()["task"])

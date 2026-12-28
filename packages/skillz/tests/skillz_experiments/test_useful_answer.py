@@ -15,7 +15,8 @@ from skillz_experiments._intake import DRAFT_NAME, DraftCase
 from skillz_experiments._records import read
 from skillz_experiments._validate import validate
 from skillz_experiments._seed import fixture_misses
-from skillz_experiments.run import Stop, _session, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, _session, export
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
 from skillz_experiments.run._baseline_report import write_baseline_report
 from skillz_experiments.run._outcomes import FIELD_LIMIT
@@ -120,7 +121,7 @@ def test_the_cli_resume_prints_the_same_baseline_and_export_still_refuses_with_n
         raise AssertionError(f"a session started: {args!r} {kwargs!r}")
 
     monkeypatch.setattr("skillz_experiments.run._run.Session", no_session)
-    code = _cli.main(["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--live", "--search"])
+    code = _cli.main(["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--harness", "claude", "--live", "--search"])
     printed = capsys.readouterr()
     diagnostics = [line for line in printed.err.splitlines() if not line.startswith("skillz-experiment: warning:")]
     assert code == 1 and started == []

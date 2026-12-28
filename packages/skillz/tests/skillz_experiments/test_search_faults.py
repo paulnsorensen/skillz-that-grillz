@@ -11,7 +11,7 @@ from skillz_experiments._budget import MAX_CONCURRENT_CALLS, CallTimeout
 from skillz_experiments._cases import CodedError
 from skillz_experiments._records import read
 from skillz_experiments.run import _outcomes
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._export import export, summary
 from skillz_experiments.search import _engine, add_validation_scores, complete_means
 from test_run_search import MODEL, Search, _start, run_search  # pyright: ignore[reportPrivateUsage]

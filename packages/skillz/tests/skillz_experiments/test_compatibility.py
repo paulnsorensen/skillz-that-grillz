@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .conftest import JudgedRun
 
 PACKAGE = Path(skillz_experiments.__file__).parent
-FIELDS = {"contract_hash", "skill", "adapter", "task_model", "judge_model", "claude_options", "edit",
+FIELDS = {"contract_hash", "skill", "adapter", "task_model", "judge_model", "harness_options", "edit",
           "repeats", "statistics", "validation_policy", "val_policy", "split_digest", "scoring_digest", "leakage_digest"}
 CRITERIA = [{"id": "answer", "text": "THE answer SHALL meet the request."}]
 

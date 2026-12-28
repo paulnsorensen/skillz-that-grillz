@@ -9,7 +9,7 @@ import pytest
 
 from skillz_experiments._cases import CodedError
 from skillz_experiments.harness import EnvironmentDiffers
-from skillz_experiments.run import run
+from claude_run import run
 
 from _reproduction_runs import Approver, Drafter, Maker, measure, record, reproduction, seed_zero, splits, start
 from test_run_search import MODEL

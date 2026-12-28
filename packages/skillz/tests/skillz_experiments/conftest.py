@@ -27,7 +27,8 @@ from skillz_experiments.harness import Configuration, _codex
 from skillz_experiments.harness._claude import _options, _sandbox, _transport
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments.search import Edit
-from skillz_experiments.run import Stop, _headroom, run
+from claude_run import run
+from skillz_experiments.run import Stop, _headroom
 from skillz_experiments.run._state import Factory
 
 FIXTURES = Path(__file__).parent / "fixtures"

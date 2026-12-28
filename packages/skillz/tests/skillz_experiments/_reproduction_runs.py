@@ -9,7 +9,7 @@ from typing import Any, cast
 
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read
-from skillz_experiments.run import run
+from claude_run import run
 
 from fake_provider import search_approval
 from test_run_search import MODEL, Search

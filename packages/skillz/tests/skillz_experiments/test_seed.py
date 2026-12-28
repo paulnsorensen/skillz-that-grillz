@@ -13,7 +13,8 @@ from skillz_experiments._cases import CodedError
 from skillz_experiments._contract import load_contract
 from skillz_experiments._intake import DRAFT_NAME, load_draft
 from skillz_experiments._seed import seed_cases, seed_inferred, seed_summary
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from seed_reader import read_seed
 
 pytestmark = pytest.mark.usefixtures("host_login")

@@ -18,7 +18,8 @@ from skillz_experiments.gate._simulate import Simulation
 from skillz_experiments.gate import Statistics, simulate, verdict
 from skillz_experiments._records import read
 from skillz_experiments._budget import Budget
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from skillz_experiments.run._resume import resolve_statistics
 from fake_provider import FakeRunProvider, approved_search
 from skillz_contract import SKILLZ_CONTRACT

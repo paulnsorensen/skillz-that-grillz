@@ -57,7 +57,7 @@ def test_installed_bundle_runs_the_host_checks_outside_checkout(tmp_path: Path) 
     """Without `claude` on PATH, a fresh run stops at the free host checks, before the case draft and any model call."""
     out = tmp_path / "run"
     result = run_installed(tmp_path, "run", "--target", str(tmp_path / "installed"), "--out", str(out),
-                           "--model", "offline")
+                           "--model", "offline", "--harness", "claude")
     assert result.returncode == 1, result.stderr
     stop = mapping(cast(object, json.loads(result.stdout)))
     assert stop["stop"] == "host-not-ready" and stop["ok"] is False and stop["live_calls"] == 0

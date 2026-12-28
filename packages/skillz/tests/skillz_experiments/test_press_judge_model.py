@@ -52,7 +52,7 @@ def test_an_empty_judge_model_never_reaches_a_run_record(judged: JudgedRun, give
 
 def test_an_empty_judge_model_on_the_command_line_exits_nonzero(
         judged: JudgedRun, capsys: pytest.CaptureFixture[str]) -> None:
-    argv = ["run", "--target", str(judged.target), "--out", str(judged.out), "--model", TASK,
+    argv = ["run", "--target", str(judged.target), "--out", str(judged.out), "--model", TASK, "--harness", "claude",
             "--approve-cases", judged.case_hash, "--approve-budget", str(judged.calls), "--live", "--judge-model", ""]
     assert main(argv) != 0
     assert "must name a model" in capsys.readouterr().err

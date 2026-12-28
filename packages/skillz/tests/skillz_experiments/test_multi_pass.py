@@ -12,7 +12,8 @@ from skillz_experiments._cases import Case, CodedError, loads_untrusted, mapping
 from skillz_experiments._cli import main
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._baseline_report import development_reliability
 from skillz_experiments.run._headroom import score_seed_slots
 from skillz_experiments.run._multi_pass import development_pass
@@ -46,7 +47,7 @@ def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms
     seed = mapping(preview["development"])
     assert seed["trials"] == 12 and seed["holdout_cases"] == 0
     assert not (out / "run.json").exists()
-    args = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--reviewed-plan", review]
+    args = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--harness", "claude", "--reviewed-plan", review]
     assert main(args) == 1
     result = capsys.readouterr()
     assert "cases-unapproved" in result.err

@@ -21,7 +21,7 @@ from skillz_experiments._cases import Case, digest, mapping
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import DEVELOPMENT, read, write
 from skillz_experiments.evaluation import CheckMemo, evaluate
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._observations import recording
 
 
