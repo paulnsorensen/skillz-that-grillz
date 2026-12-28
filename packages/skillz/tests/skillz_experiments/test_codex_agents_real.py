@@ -16,6 +16,7 @@ import pytest
 from skillz_experiments._budget import Budget
 from skillz_experiments.evaluation import Reply, Transcript
 from skillz_experiments.harness import _codex
+from skillz_experiments.harness._codex_config import configuration
 from skillz_experiments.harness._steps import codex_steps
 from test_journey import contract, journey_case
 
@@ -62,7 +63,8 @@ def model() -> Iterator[Model]:
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802, V105 - the name that BaseHTTPRequestHandler dispatches
-            item = script.answer(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+            body = self.rfile.read(int(self.headers["content-length"]))
+            item = script.answer(cast(dict[str, object], json.loads(body)))
             usage = {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 10}, "output_tokens": 5,
                      "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 105}
             self.send_response(200)
@@ -73,7 +75,7 @@ def model() -> Iterator[Model]:
                           {"type": "response.completed", "response": {"id": "r", "usage": usage}}):
                 _ = self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
 
-        def log_message(self, format: str, *args: object) -> None:
+        def log_message(self, format: str, *args: object) -> None:  # pyright: ignore[reportImplicitOverride]
             """Keep the test output clean."""
 
     listener = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -99,7 +101,7 @@ def real_codex(harness_bin: Path, host_login: Path, model: Model, monkeypatch: p
     monkeypatch.setenv("PATH", path)
     provider = (f'model_providers.script={{name="script",base_url="http://127.0.0.1:{model.port}/v1",wire_api="responses",'
                 + "request_max_retries=0,stream_max_retries=0}")
-    original = cast(Callable[..., list[str]], _codex.configuration)
+    original = cast(Callable[..., list[str]], configuration)
 
     def configured(*args: object, **options: object) -> list[str]:
         return [*original(*args, **options), "-c", 'model_provider="script"', "-c", provider]

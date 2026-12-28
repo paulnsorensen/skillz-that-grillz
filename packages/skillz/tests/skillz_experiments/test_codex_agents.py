@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
@@ -67,7 +67,7 @@ ROOT_END = [*said("root", "r1", "answer"), count("root", "r1", 200), *end("root"
 
 
 @contextmanager
-def server(tmp_path: Path, *turns: list[Event]) -> Iterator[journey.AppServer]:
+def server(tmp_path: Path, *turns: list[Event]) -> Generator[journey.AppServer]:
     """Replay the turns as one stdout stream that stays open, as the app-server does between turns."""
     lines = [line for index, events in enumerate(turns, 1)
              for line in ({"id": index, "result": {"turn": {"id": f"r{index}"}}}, *events)]
@@ -149,10 +149,10 @@ def test_a_nested_sub_agent_holds_the_turn_open(tmp_path: Path) -> None:
 @pytest.mark.ac("codex-agents:AC-2")
 @pytest.mark.parametrize("fast", [False, True])
 def test_a_v1_spawn_call_names_a_thread_whose_first_events_came_earlier(tmp_path: Path, fast: bool) -> None:
-    call = {"id": "c", "type": "collabAgentToolCall", "tool": "spawnAgent"}
+    call: Event = {"id": "c", "type": "collabAgentToolCall", "tool": "spawnAgent", "receiverThreadIds": []}
     child = [*worker("w1", "one", 100), *end("w", "w1")]
     named = note("item/completed", "root", turnId="r1", item=call | {"receiverThreadIds": ["w"]})
-    stream = [note("item/started", "root", turnId="r1", item=call | {"receiverThreadIds": []}),
+    stream = [note("item/started", "root", turnId="r1", item=call),
               note("thread/status/changed", "w", status={"type": "idle"}),
               *([*child, named, *ROOT_END] if fast else [named, *ROOT_END, *child])]
     tree = AgentTree("root", enabled=True)
