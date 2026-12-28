@@ -9,7 +9,8 @@ from typing import cast
 import pytest
 
 from skillz_experiments._intake import load_draft, split_cases
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from test_run_search import MODEL, Search
 
 Maker = Callable[..., Path]

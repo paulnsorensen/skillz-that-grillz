@@ -15,7 +15,7 @@ from skillz_experiments._intake import intake_contract
 from skillz_experiments.harness._claude._settings import declared_names
 from skillz_experiments.run._edit_plan import plan_edit
 from skillz_experiments.run._plan import editable_files
-from skillz_experiments.run._run import run
+from claude_run import run
 from skillz_experiments.search import Denylist, Leak, check
 
 Maker = Callable[..., Path]

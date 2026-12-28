@@ -17,7 +17,7 @@ from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Fixture, imag
 
 DEVELOPMENT = "development.json"
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def required_progress(levels: Collection[int]) -> float:

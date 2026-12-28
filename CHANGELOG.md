@@ -21,6 +21,15 @@ Each package keeps its own history:
 - README install steps for the Claude desktop app, claude.ai, and coding apps,
   without a terminal.
 
+### Changed
+
+- **Breaking:** `run`, `doctor`, and `self-test --preflight-only` have no
+  default harness. Pass `--harness` or `--harness-config`, or the command stops
+  with `harness-required`. A role file must name each `adapter`.
+- **Breaking:** the run record and the compatibility fingerprint use the key
+  `harness_options` in place of `claude_options`. An earlier run directory
+  stops with `run-schema-old`, and new runs start a new comparison cohort.
+
 ## [0.4.0] - 2026-10-25
 
 This release turns the repository into a library repository. It publishes one

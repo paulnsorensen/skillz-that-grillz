@@ -19,7 +19,8 @@ from skillz_experiments._contract import parse
 from skillz_experiments.gate import Statistics, verdict
 from skillz_experiments._records import read
 from skillz_experiments._budget import Budget
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._resume import resolve_statistics
 from fake_provider import FakeRunProvider, approved_search, search_approval
 

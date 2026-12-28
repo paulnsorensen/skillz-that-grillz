@@ -466,7 +466,7 @@ def test_drafted_contract_is_rejected_with_contract_unapproved_before_any_model_
     monkeypatch.setattr(Codex, "invoke", invoke)
     target, _ = _target_with_contract(tmp_path, "draft")
     _draft(tmp_path / "live")
-    code = main(["run", "--target", str(target), "--out", str(tmp_path / "live"), "--model", "controlled", "--live"])
+    code = main(["run", "--target", str(target), "--out", str(tmp_path / "live"), "--model", "controlled", "--harness", "claude", "--live"])
     error = cast(dict[str, object], json.loads(capsys.readouterr().err))
     assert code == 1 and error["code"] == "contract-unapproved" and calls == []
     assert not (tmp_path / "live/run.json").exists()
@@ -479,7 +479,7 @@ def test_the_same_contract_reaches_the_case_approval_once_the_user_approves_it(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target, _ = _target_with_contract(tmp_path, "approved")
     _draft(tmp_path / "run")
-    code = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", "controlled", "--live"])
+    code = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", "controlled", "--harness", "claude", "--live"])
     assert code == 1 and json.loads(capsys.readouterr().err)["code"] == "cases-unapproved"
 
 

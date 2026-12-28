@@ -26,7 +26,8 @@ from skillz_experiments._redact import redact
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS, Budget, BudgetExhausted
 from skillz_experiments.search import overshoot
 from skillz_experiments.run import _outcomes, _session
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from skillz_experiments.run._plan import PREFLIGHT_CALLS, VALIDATION_REPEATS
 from typing_extensions import override
 from skillz_experiments.search._history import DIFFERENT, EARLIER_INTRO, NOTES_INTRO, REJECTED_INTRO

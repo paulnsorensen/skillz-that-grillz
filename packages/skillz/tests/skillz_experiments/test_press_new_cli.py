@@ -32,7 +32,8 @@ from skillz_experiments.search import Edit
 from skillz_experiments.search import Progress
 from skillz_experiments.search import request as reflection_request
 from skillz_experiments.run._wedge_targets import Rebuilder
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider
 from wedge_setup import copy_setup_archives
 

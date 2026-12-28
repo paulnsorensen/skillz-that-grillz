@@ -16,7 +16,7 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._records import read
 from skillz_experiments.gate import Statistics
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._fault import FaultLatch
 from skillz_experiments.run._finalists import Finalists
 from skillz_experiments.run._leaderboard import Leaderboard

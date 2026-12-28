@@ -105,7 +105,7 @@ def approve_search(record: dict[str, object], out: Path, approval: int | None, c
     if nominate_on is not None:
         check_baseline(record, cases, nominate_on)
     options = (configuration.sizing_options() if configuration is not None
-               else Configuration.options(text_field(record, "adapter"), mapping(record.get("claude_options", {}))))
+               else Configuration.options(text_field(record, "adapter"), mapping(record.get("harness_options", {}))))
     _ = verify_budget(record, cases, contract, options, mapping(field(record, "budget")))
     given = record.get("repeats_given") is True or repeats is not None
     chosen = int_field(record, "repeats") if repeats is None else repeats

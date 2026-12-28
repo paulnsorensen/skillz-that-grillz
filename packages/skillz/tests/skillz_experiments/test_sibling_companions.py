@@ -97,7 +97,7 @@ def test_case_question_distinguishes_skill_snapshots_without_changing_approval(
     _ = write_draft(out)
 
     def preview() -> dict[str, object]:
-        code = _cli.main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--no-live"])
+        code = _cli.main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--no-live"])
         result = capsys.readouterr()
         data = cast(dict[str, object], json.loads(result.out))
         assert code == 1 and data["stop"] == "cases-unapproved", result.err

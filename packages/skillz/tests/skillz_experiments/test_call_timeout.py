@@ -25,7 +25,8 @@ from skillz_experiments._records import read, write
 from skillz_experiments.harness import _codex
 from skillz_experiments.harness._codex import Codex
 from skillz_experiments.harness._command import Command
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._export import summary
 from fake_provider import search_approval
 from test_codex_retry import _fake  # pyright: ignore[reportPrivateUsage]

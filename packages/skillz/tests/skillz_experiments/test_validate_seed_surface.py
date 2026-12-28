@@ -10,7 +10,8 @@ import pytest
 
 from skillz_experiments._cli import main
 from skillz_experiments._seed import READ_LIMIT, SEED_LIMIT
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 Maker = Callable[..., Path]
 
