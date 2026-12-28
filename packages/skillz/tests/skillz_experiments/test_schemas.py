@@ -160,11 +160,10 @@ def test_the_committed_schema_equals_the_schema_command_output(name: SchemaName,
     assert committed == printed == render(name), f"{FILES[name]} is stale; run: {regenerate_command(name)}"
 
 
-@pytest.mark.parametrize(("marker", "valid"), [("Synthetic sign-off", True), (" \t", False), (True, False)])
-def test_draft_signoff_must_be_nonblank_text(tmp_path: Path, marker: object, valid: bool) -> None:
-    document = [_with(DRAFT, human_review=marker)]
-    assert schema_accepts("draft", document) is valid
-    assert python_accepts("draft", document, tmp_path) is valid
+@pytest.mark.ac("skillz-eval-set-review:AC-15")
+def test_a_draft_case_takes_no_sign_off(tmp_path: Path) -> None:
+    document = [_with(DRAFT, human_review="Synthetic sign-off")]
+    assert schema_accepts("draft", document) is python_accepts("draft", document, tmp_path) is False
 
 
 @pytest.mark.ac("gh-370:AC-13")
