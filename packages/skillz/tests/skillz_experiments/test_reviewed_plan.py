@@ -33,7 +33,8 @@ def _suite(tmp_path: Path) -> tuple[Path, Path]:
                                 "journey": {"grader": "journey", "argv": command, "rubric": RUBRIC_B}})
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
-    write(out / DRAFT_NAME, tasks(6) + journeys("journey", "j", families=6))
+    chain = [case | {"human_review": "Synthetic review."} for case in journeys("journey", "j", families=6)]
+    write(out / DRAFT_NAME, tasks(6) + chain)
     return target, out
 
 

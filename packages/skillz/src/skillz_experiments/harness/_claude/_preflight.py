@@ -19,6 +19,7 @@ from skillz_experiments.harness._claude._constants import AUTH_FAILED, HOST_FILE
 from skillz_experiments.harness._claude._events import (
     assistant_text,
     failure,
+    final_event,
     find_leak,
     probe_name,
     probe_skill,
@@ -208,6 +209,10 @@ class Preflight:
     def _call(self, workspace: Path, check: str, tool: str, prompt: str, name: str) -> _Call:
         """Run one preflight call. Each call is a separate live model call with its own budget claim."""
         returncode, stderr, events = self.run_probe(workspace, prompt, [name])
+        if self.claude.budget.single_attempt and (
+                returncode or final_event(events) is None or any(
+                    event.get("type") == "result" and event.get("is_error") is not False for event in events)):
+            raise RuntimeError("Claude preflight call failed")
         return _Call(check, tool, returncode, stderr, events)
 
     def _verify(self, attempt: _Attempt) -> None:

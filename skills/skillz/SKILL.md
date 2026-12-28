@@ -61,9 +61,8 @@ For a skill, run `o=$(git ls-files -z -co --exclude-standard <skill-dir> | LC_AL
 Its output is the content id. It covers every package file, so a sidecar or reference edit changes it.
 For an agent file, run `git hash-object <target>`. Its output is the content id.
 When a command fails, the content id is `unavailable`.
-Report the body size as `~N tok` against the 5k budget.
-For a skill, copy it from the `body.token-estimate` check. For an agent file, count bytes/4 after the frontmatter block.
-List the deploy targets the definition reaches (`references/harness-layout.md § Layout`).
+Report body size as `~N tok` against 5k. Use `body.token-estimate` for skills and bytes/4 after frontmatter for agents.
+List deploy targets (`references/harness-layout.md § Layout`).
 
 ### 2. Rubric
 
@@ -171,10 +170,9 @@ The inspector reports an empty `long_sentences` list.
    A PR body or a report is not approval.
    For an approved edit to an existing helper without an offload, follow [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest).
 4. Keep the target's voice and protocol semantics. Change them only for an approved item.
-5. Run the prose check on the target file and on each changed reference before you report the mode as done.
+5. Run the prose check on the target file and each changed reference before you report completion.
 6. Re-measure the body. Report before/after tokens and the residual findings.
-7. Run the repo's deploy step when the target lives under a `skills/` or `agents/` tree that a sync distributes.
-   Confirm the deployed copy matches the source; a vendored skill with the same name overwrites a local one (`harness-layout.md § Layout`).
+7. Run the repo's deploy step for distributed `skills/` or `agents/` targets. Confirm the copy matches source. A same-name vendored skill overwrites a local one (`harness-layout.md § Layout`).
 
 Done means: the report names the reused audit or states that the audit is fresh.
 The user sees every surfaced finding before the first edit. The user approves or declines each finding that the approval question covers.
@@ -183,13 +181,13 @@ The body is ≤5k tok. The inspector reports an empty `long_sentences` list. The
 
 ## Mode: audit
 
-1. Run shared protocol §1 Read and classify to resolve `target_kind`.
-2. Run `references/analytics-ceremony.md` with that kind. If DuckDB is absent, read `references/raw-log-fallback.md` and `references/harness-coverage.md` instead. Step 1 of the fallback asks one question: install DuckDB, approve a sampled scan, or skip Usage. Never run the scan without consent.
-3. Run shared protocol §2-3 with the Usage digests.
+1. Use shared step 1 to resolve `target_kind`.
+2. Run `references/analytics-ceremony.md` with that kind. Without DuckDB, read `references/raw-log-fallback.md` and `references/harness-coverage.md`. Ask once: install DuckDB, approve a sampled scan, or skip Usage. Never scan without consent.
+3. Run shared steps 2–3 with Usage digests.
 4. Emit the report below. Write nothing except the analytics cache.
 5. Close with `Run /skillz improve <path> to apply.` In this conversation, `improve` reuses this report while the content id matches.
 
-Done means: the report lists every surfaced finding with a cited line, and the below-bar count is stated.
+Done means: cite a line for every surfaced finding and state the below-bar count.
 
 ## Mode: wedge
 
@@ -273,6 +271,8 @@ Read on demand:
 - `references/calibration.md` — you tag a finding's severity and confidence.
 - `references/experiments.md` — `autoimprove`, or an `audit` that needs a check id.
 - `references/autoimprove-run.md` — run steps.
+- `references/stop-codes.md` — a run reports a coded stop.
+  Read it before proposing a retry.
 - `references/criteria-drafting.md` — `autoimprove` case drafting.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks custom commands or role files.
