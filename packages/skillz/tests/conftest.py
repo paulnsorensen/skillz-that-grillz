@@ -29,15 +29,15 @@ def pytest_sessionstart() -> None:
     st.characters(codec="utf-8").validate()
 
 
-def pytest_collection_finish(session: pytest.Session) -> None:
-    """Start `node` once before the first test when this process selected a hooks-catalog test.
+def _start_node_once(items: list[pytest.Item]) -> None:
+    """Start `node` once before the first test when this process collected a hooks-catalog test.
 
     The first `node` start on a CI runner reads a binary of about 150 MB and takes 2 s to 7 s; a later start takes
-    0.1 s. Without this hook, each xdist worker that waits for that read charges it to a test, and the test-time
+    0.1 s. Without this call, each xdist worker that waits for that read charges it to a test, and the test-time
     ratchet adds the waits of every shard. A missing `node` still fails in the test that needs it.
     """
     node = shutil.which("node")
-    if node is not None and any(item.path.name == "test_hooks_catalog.py" for item in session.items):
+    if node is not None and any(item.path.name == "test_hooks_catalog.py" for item in items):
         _ = subprocess.run([node, "--version"], capture_output=True, check=False)
 
 
@@ -56,6 +56,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 raise pytest.UsageError(
                     f"{item.nodeid}: ac marker {marker.args!r} must be {form} (see docs/agents/criteria/index.md)"
                 )
+    _start_node_once(items)
     if os.environ.get("SKILLZ_LIVE") == "1":
         return
     skip = pytest.mark.skip(reason="live test: set SKILLZ_LIVE=1 and use `just live-smoke` to make real model calls")
