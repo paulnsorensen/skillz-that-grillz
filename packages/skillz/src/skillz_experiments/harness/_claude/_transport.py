@@ -37,7 +37,7 @@ from skillz_experiments.harness._claude._constants import (
     SANDBOX_STDERR,
 )
 from skillz_experiments.harness._claude._keys import restore, safe_keys
-from skillz_experiments.harness._claude._facts import call_facts, tool_uses
+from skillz_experiments.harness._claude._facts import call_facts, call_identity, tool_uses
 from skillz_experiments.harness._claude._events import (
     answer,
     declared_commands,
@@ -450,15 +450,15 @@ class ClaudeCode:
                 returncode = child.close()
                 stderr = child.stderr
             events, transcript = runner.events, runner.transcript
-            _, unloaded = self._verdict(events, outcome is Exit.PROCESS_DIED, returncode, stderr, expected, runner.builtin)
+            final, unloaded = self._verdict(events, outcome is Exit.PROCESS_DIED, returncode, stderr, expected, runner.builtin)
             results = [event for event in events if event.get("type") == "result"]
             trace = event_trace(events) + [token for result in results for token in token_events(result)] + ([] if candidate else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, started, trace) | {"transcript": transcript, "raw_events": events}
+                return not_loaded(workspace, started, trace) | {"transcript": transcript, "raw_events": events} | call_identity(final, events)
             marker = candidate.identity if candidate and marker_seen(events, candidate.identity) else ""
             return {"answer": {"result_json": transcript[-1]["text"], "load_marker": marker}, "events": trace,
                     "usage": usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
-                    **final_files(workspace, case), "transcript": transcript, "raw_events": events}
+                    **final_files(workspace, case), **call_identity(final, events), "transcript": transcript, "raw_events": events}
 
     def _verdict(self, events: list[dict[str, object]], crashed: bool, returncode: int, stderr: str, expected: list[str],
                  builtin: Collection[str]) -> tuple[dict[str, object], bool]:

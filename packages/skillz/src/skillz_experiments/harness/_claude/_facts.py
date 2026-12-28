@@ -40,6 +40,10 @@ def call_facts(final: dict[str, object], events: list[dict[str, object]]) -> dic
     return facts
 
 
+def call_identity(final: dict[str, object], events: list[dict[str, object]]) -> dict[str, object]:
+    """Return the `model` and `cli_version` of `call_facts`: what a journey reports about its conversation."""
+    return {key: value for key, value in call_facts(final, events).items() if key != "cost_usd"}
+
 def tool_uses(events: list[dict[str, object]]) -> list[dict[str, object]]:
     """Return one trace item for each tool use, with its input. `event_trace` keeps Bash calls only."""
     return [{"type": "item.completed", "item": {"type": "tool_use", "tool": use.get("name"), "input": use.get("input")}}

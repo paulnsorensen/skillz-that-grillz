@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
 import pytest
+from typing_extensions import override
 
 from _need_skill import FakeNeed, entry, write_json, write_skill
+from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments.run import Stop, _need, _need_report, _need_suite
@@ -229,3 +231,67 @@ def test_the_command_stops_on_an_adapter_with_no_routing_capability(
 
     report = cast(dict[str, object], json.loads(capsys.readouterr().err.splitlines()[-1]))
     assert code == 1 and report["code"] == "routing-unsupported"
+
+
+class BrokenProbe(FakeNeed):
+    """Run each arm trial, and raise in each routing probe."""
+
+    def __init__(self, error: BaseException) -> None:
+        super().__init__()
+        self.error: BaseException = error
+
+    @override
+    def route(self, prompt: str, catalog: tuple[Candidate, Mapping[str, str]]) -> dict[str, object]:
+        raise self.error
+
+
+@pytest.mark.ac("gh-933:AC-37")
+@pytest.mark.parametrize("error,reason", [
+    (CodedError("isolation-failed", "the probe broke"), "isolation-failed"),
+    (RuntimeError("the probe broke"), "RuntimeError"),
+])
+def test_a_failed_probe_keeps_the_answer_of_the_arms(tmp_path: Path, error: Exception, reason: str) -> None:
+    target, fake = write(tmp_path), BrokenProbe(error)
+
+    result = run(target, tmp_path / "one", fake)
+    without = run(target, tmp_path / "two", FakeNeed(), routing=False)
+    again = _need.need(target, tmp_path / "one", MODEL, factory=FakeNeed().open, routing=True)
+
+    assert result["phase"] == "complete" and again == result and fake.closed == 1
+    for key in ("families", "answer", "reason"):
+        assert cast(dict[str, object], result["record"])[key] == cast(dict[str, object], without["record"])[key]
+    assert routing_of(result) == {"status": "failed", "reason": reason, "message": "the probe broke"}
+    [line] = [line for line in cast(str, result["report"]).splitlines() if line.startswith("routing:")]
+    assert line == f"routing: failed, {reason}: the probe broke"
+
+
+@pytest.mark.ac("gh-933:AC-37")
+def test_an_interrupt_in_the_probe_still_stops_the_run(tmp_path: Path) -> None:
+    target, fake = write(tmp_path), BrokenProbe(KeyboardInterrupt())
+
+    with pytest.raises(KeyboardInterrupt):
+        _ = run(target, tmp_path / "run", fake)
+
+    assert fake.closed == 1
+    assert json.loads((tmp_path / "run/need.json").read_text())["phase"] == "failed"
+
+
+@pytest.mark.ac("gh-933:AC-37")
+@pytest.mark.parametrize("earlier", [
+    {"status": "measured", "catalog_hash": "old"},
+    {"status": "not-applicable", "reason": "disabled"},
+    {"status": "failed", "reason": "RuntimeError", "message": "old"},
+    None,
+])
+def test_a_kept_failed_probe_replaces_no_measured_routing(tmp_path: Path, earlier: dict[str, object] | None) -> None:
+    target = write(tmp_path)
+    first = run(target, tmp_path / "one", FakeNeed(), routing=False)
+    record = cast(dict[str, object], first["record"]) | ({} if earlier is None else {"routing": earlier})
+    write_json(target / "evals/need.json", {"version": 1, "records": [record]})
+
+    result = run(target, tmp_path / "two", BrokenProbe(RuntimeError("new")))
+    _ = _need.need(target, tmp_path / "two", MODEL, factory=FakeNeed().open, routing=True, keep=True)
+
+    [kept] = cast(list[dict[str, object]], json.loads((target / "evals/need.json").read_text())["records"])
+    measured_before = earlier is not None and earlier["status"] != "failed"
+    assert kept["routing"] == (earlier if measured_before else routing_of(result))

@@ -382,10 +382,11 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
         if mode == "journey-init-changes" and turn == 2:
             skills.append("intruder-skill")
         mold = mode == "journey-mold"
-        emit({"type": "system", "subtype": "init", "skills": skills, "tools": ["Bash", "Read", "Skill"],
+        init: dict[str, object] = {"type": "system", "subtype": "init", "skills": skills, "tools": ["Bash", "Read", "Skill"],
               "plugins": list(BUILTIN_PLUGINS),
               "mcp_servers": [{"name": "docs", "status": "connected"}] if mold else [],
-              "agents": ["general-purpose", "Explore", *(["reviewer"] if mold else [])]})
+              "agents": ["general-purpose", "Explore", *(["reviewer"] if mold else [])]}
+        emit(init | ({"claude_code_version": "9.8.7"} if mode == "control" else {}))
         routed_to = re.search(r"\[fake:(skill|bash|text)(?:=([\w-]+))?\]", text)
         if routed_to:
             return routed(routed_to[1], routed_to[2], text)
@@ -416,7 +417,10 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
             _ = (call.cwd / "notes.txt").write_text(f"turn {turn}\n")
         answer = f"agent-{turn}"
         emit({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}})
-        emit({"type": "result", "subtype": "success", "is_error": mode == "journey-error-result", "result": answer, "usage": USAGE})
+        usage_of: dict[str, object] = {"modelUsage": {"claude-side": {"costUSD": 0.01, "outputTokens": 9},
+                                                      "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}}
+        emit({"type": "result", "subtype": "success", "is_error": mode == "journey-error-result", "result": answer,
+              "usage": USAGE} | (usage_of if mode == "control" else {}))
     return 0
 
 

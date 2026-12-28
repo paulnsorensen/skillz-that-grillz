@@ -225,7 +225,14 @@ def _rate_text(counts: Mapping[str, object]) -> str:
     return f"{_number(counts['rate'])} ({counts['starts']} of {counts['trials']}, {bounds})"
 
 
+def named_checks(checks: Sequence[Mapping[str, str]]) -> str:
+    """Name each check as `kind/name`."""
+    return ", ".join(f"{check['kind']}/{check['check']}" for check in checks)
+
+
 def _routing_line(routing: Mapping[str, object]) -> str:
+    if routing["status"] == "failed":
+        return f"routing: failed, {routing['reason']}: {' '.join(str(routing['message']).split())}"
     if routing["status"] != "measured":
         return f"routing: {routing['status']}, {routing['reason']}"
     line = (f"routing: recall {_rate_text(cast(Mapping[str, object], routing['recall']))}, "
@@ -244,6 +251,8 @@ def render(record: Mapping[str, object], comparison: Mapping[str, object] | None
     skill_only = cast(list[str], record["skill_only"])
     if skill_only:
         lines.append(f"the skill arm also had: {', '.join(skill_only)}; the control arm had none")
+    if dropped := cast("list[Mapping[str, str]] | None", record.get("dropped_checks")):
+        lines.append(f"checks left out of the score: {named_checks(dropped)}")
     lines += [f"skipped {case['case_id']}: {case['reason']}" for case in cast(list[Mapping[str, str]], record["skipped"])]
     if comparison is not None:
         lines += _comparison_lines(record, comparison)

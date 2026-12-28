@@ -74,3 +74,23 @@ def test_add_continues_to_deploy_when_the_user_declines_the_approval() -> None:
         "SKILL.md", "## Mode: add")
     after = _section("references/need.md", "## After add")
     assert "continue to the deploy step. Report that no measurement ran." in after
+
+
+@pytest.mark.ac("gh-933:AC-23")
+def test_the_need_mode_states_what_routing_a_journey_brief_and_a_gate_change() -> None:
+    kinds = _section("references/need.md", "## Kinds and routing")
+    assert "`--routing` changes the suite hash." in kinds
+    assert "Choose one form for a skill and keep it." in kinds
+    assert "Only the opening request of a journey reaches the control arm as the reviewed text." in kinds
+    assert "The report cannot detect it." in kinds
+    assert "check that the gate of the kind does not require the skill" in kinds
+
+
+@pytest.mark.ac("gh-933:AC-24")
+def test_the_need_mode_says_what_a_keep_replaces() -> None:
+    run = _section("references/need.md", "### 4. Run")
+    assert "whatever its `kinds` and whatever the `--routing` selection" in run
+    assert "Tell the user this before a keep that replaces a record with other `kinds`." in run
+    assert "`replaced_kinds`" in _section("references/need.md", "### 5. Report")
+    stops = _section("references/need.md", "## Stop codes")
+    assert "`need-record-newer`" in stops and "`need-records-locked`" in stops

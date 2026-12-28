@@ -9,9 +9,10 @@ from functools import partial
 from pathlib import Path
 
 from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import digest
+from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._frontmatter import Field, read_fields
 from skillz_experiments._records import read_text
+from skillz_experiments._redact import redact
 from skillz_experiments.run._need_report import ROUTE_TRIALS, rate
 from skillz_experiments.run._need_suite import FILE_LIMIT, Suite
 from skillz_experiments.run._need_trials import NeedHarness, run_pool
@@ -82,7 +83,10 @@ def _siblings(target: Path, skill: str) -> tuple[dict[str, str], tuple[str, ...]
 
 
 def run_probe(harness: NeedHarness, probe: Probe) -> dict[str, object]:
-    """Send each prompt `ROUTE_TRIALS` times and return the `routing` object of the record."""
+    """Send each prompt `ROUTE_TRIALS` times and return the `routing` object of the record.
+
+    A probe fault returns a `failed` object with no rate: the routing line never changes the answer of the arms.
+    """
     if probe.disabled:
         return {"status": "not-applicable", "reason": DISABLED}
     catalog = (probe.candidate, probe.stubs)
@@ -93,7 +97,11 @@ def run_probe(harness: NeedHarness, probe: Probe) -> dict[str, object]:
     jobs: list[Callable[[], tuple[str, bool]]] = [partial(trial, kind, prompt) for kind, prompt in probe.prompts
                                                   for _ in range(ROUTE_TRIALS)]
     done: list[tuple[str, bool]] = []
-    run_pool(jobs, done)
+    try:
+        run_pool(jobs, done)
+    except Exception as error:
+        reason = error.code if isinstance(error, CodedError) else type(error).__name__
+        return {"status": "failed", "reason": reason, "message": redact(str(error))}
     counts = {kind: [started for found, started in done if found == kind] for kind in ("trigger", "near-miss")}
     return {"status": "measured", "trials_per_prompt": ROUTE_TRIALS,
             "recall": rate(sum(counts["trigger"]), len(counts["trigger"])),

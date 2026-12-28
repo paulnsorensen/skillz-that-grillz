@@ -1,15 +1,19 @@
 """`need --keep`: the runner writes the record into `evals/need.json` of the skill and keeps what a person owns."""
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 from pathlib import Path
+from threading import Event, Thread
 from typing import cast
 
 import pytest
 
 from _need_skill import FakeNeed, entry, tree_digest, write_json, write_skill
 from skillz_experiments._cases import CodedError
-from skillz_experiments.run import Stop, _need
+from skillz_experiments._records import write_bytes
+from skillz_experiments.run import Stop, _need, _need_keep
 
 MODEL = "claude-test-model"
 DECISION = {"choice": "keep", "reason": "The report format matters.", "revisit": "On the next model."}
@@ -185,3 +189,94 @@ def test_a_later_keep_on_a_complete_run_writes_its_record_with_no_model_call(tmp
     assert first == second == result | {"kept": str(records_file(target))}
     assert records(target) == [record_of(result)] and records_file(target).read_bytes() == written
     assert fake.opened == 0
+
+
+@pytest.mark.ac("gh-933:AC-24")
+def test_a_keep_never_replaces_a_newer_record(tmp_path: Path) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    result = measured(target, out)
+    newer = record_of(result) | {"date": "2999-01-01T00:00:00Z"}
+    write_json(records_file(target), {"version": 1, "records": [newer]})
+    before = records_file(target).read_bytes()
+
+    with pytest.raises(CodedError) as stopped:
+        _ = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+
+    assert stopped.value.code == "need-record-newer"
+    assert records_file(target).read_bytes() == before
+
+
+@pytest.mark.ac("gh-933:AC-24")
+@pytest.mark.parametrize("older", [False, True])
+def test_a_keep_replaces_a_record_of_the_same_date_or_an_older_one(tmp_path: Path, older: bool) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    record = record_of(measured(target, out))
+    old = record | {"suite_hash": "old"} | ({"date": "2000-01-01T00:00:00Z"} if older else {})
+    write_json(records_file(target), {"version": 1, "records": [old]})
+
+    result = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+
+    assert records(target) == [record] and "replaced_kinds" not in result
+
+
+@pytest.mark.ac("gh-933:AC-24")
+def test_a_keep_names_the_other_kinds_of_the_replaced_record(tmp_path: Path) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    record = record_of(measured(target, out))
+    write_json(records_file(target), {"version": 1, "records": [record | {"kinds": ["journey"]}]})
+
+    result = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+
+    assert result["replaced_kinds"] == ["journey"] and records(target) == [record]
+
+
+def _hold(target: Path) -> int:
+    held = os.open(target / "evals", os.O_RDONLY)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    return held
+
+
+@pytest.mark.ac("gh-933:AC-24")
+def test_a_keep_stops_when_another_keep_holds_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    _ = measured(target, out)
+    before = tree_digest(target)
+    monkeypatch.setattr(_need_keep, "LOCK_SECONDS", 0, raising=False)
+    held = _hold(target)
+    try:
+        with pytest.raises(CodedError) as stopped:
+            _ = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+    finally:
+        os.close(held)
+
+    assert stopped.value.code == "need-records-locked" and tree_digest(target) == before
+
+
+@pytest.mark.ac("gh-933:AC-24")
+def test_two_keeps_at_once_keep_both_records(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = write_skill(tmp_path)
+    first = measured(target, tmp_path / "first")
+    other = first | {"record": record_of(first) | {"requested_model": "claude-other-model"}}
+    inside, release = Event(), Event()
+
+    def slow(path: Path, data: bytes, *, mode: int) -> object:
+        if not inside.is_set():
+            inside.set()
+            assert release.wait(30)
+        return write_bytes(path, data, mode=mode)
+
+    holder = Thread(target=_need_keep.keep_record, args=(target, first))
+
+    def finish_the_holder(_: float) -> None:
+        release.set()
+        holder.join(30)
+
+    monkeypatch.setattr(_need_keep, "write_bytes", slow)
+    monkeypatch.setattr(_need_keep, "sleep", finish_the_holder, raising=False)
+    holder.start()
+    assert inside.wait(30)
+    _ = _need_keep.keep_record(target, other)
+    release.set()
+    holder.join(30)
+
+    assert sorted(cast(str, record["requested_model"]) for record in records(target)) == ["claude-other-model", MODEL]

@@ -7,8 +7,10 @@ from dataclasses import replace
 from typing import cast
 
 from skillz_experiments._cases import Case, Fixture, case_criteria, journey_of
-from skillz_experiments._checks import Check
+from skillz_experiments._checks import KINDS, Check
 from skillz_experiments._contract import Contract
+
+_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
 
 
 def journey_case(contract: Contract, entry: Mapping[str, object], family: str) -> Case:
@@ -21,25 +23,42 @@ def journey_case(contract: Contract, entry: Mapping[str, object], family: str) -
                 cast(dict[str, Fixture], entry.get("files", {})), entry["expected"], "skill", True, kind=kind, journey=journey)
 
 
-def _names(value: object, skill: re.Pattern[str]) -> bool:
-    if isinstance(value, str):
-        return skill.search(value) is not None
-    if isinstance(value, Mapping):
-        return any(_names(item, skill) for item in cast(Mapping[object, object], value).values())
-    return isinstance(value, list) and any(_names(item, skill) for item in cast(list[object], value))
+def _source_text(source: str) -> str:
+    """Return a regex source with its escapes read, so that `\\b` or `\\s` before a name does not extend the name."""
+    return _ESCAPE.sub(lambda found: " " if found[1].isalnum() else found[1], source)
+
+
+def _texts(check: Check) -> list[str]:
+    """Return each text of the options of a check, with each regex source read."""
+    texts: list[str] = []
+    for name, value in check.options.items():
+        shape = KINDS[check.kind].options[name]
+        for item in cast(list[object], value if isinstance(value, list) else [value]):
+            if isinstance(item, str):
+                regex = shape == "regex" or (check.kind == "before" and item.startswith("said:"))
+                texts.append(_source_text(item) if regex else item)
+    return texts
+
+
+def _names(check: Check, skill: re.Pattern[str]) -> bool:
+    return any(skill.search(text) is not None for text in _texts(check))
 
 
 def _kept(checks: Sequence[Check], skill: re.Pattern[str]) -> tuple[Check, ...]:
-    return tuple(check for check in checks if not _names(check.options, skill))
+    return tuple(check for check in checks if not _names(check, skill))
 
 
-def without_skill_checks(contract: Contract, cases: Sequence[Case],
-                         skill: re.Pattern[str]) -> tuple[Contract, tuple[Case, ...]]:
+def without_skill_checks(contract: Contract, cases: Sequence[Case], kinds: Sequence[str], skill: re.Pattern[str]
+                         ) -> tuple[Contract, tuple[Case, ...], tuple[dict[str, str], ...]]:
     """Drop each check that names the measured skill, so that the compared score of neither arm counts it.
 
-    Such a check asks for the skill itself, and the control arm has no skill.
+    Such a check asks for the skill itself, and the control arm has no skill. The last value names each dropped check
+    of the selected `kinds` and of their cases.
     """
-    kinds = {name: replace(grader, checks=_kept(grader.checks, skill)) for name, grader in contract.kinds.items()}
+    declared = [(kind, check) for kind in kinds for check in contract.grader(kind).checks]
+    declared += [(case.kind, check) for case in cases if case.journey is not None for check in case.journey.checks]
+    dropped = dict.fromkeys((kind, check.name) for kind, check in declared if _names(check, skill))
+    graders = {name: replace(grader, checks=_kept(grader.checks, skill)) for name, grader in contract.kinds.items()}
     kept = tuple(case if case.journey is None else
                  replace(case, journey=replace(case.journey, checks=_kept(case.journey.checks, skill))) for case in cases)
-    return replace(contract, kinds=kinds), kept
+    return replace(contract, kinds=graders), kept, tuple({"kind": kind, "check": name} for kind, name in dropped)

@@ -24,7 +24,7 @@ from _need_skill import write_json, write_skill
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments.harness import Configuration
-from skillz_experiments.run import _need
+from skillz_experiments.run import _need, _need_suite
 
 BOTH = ("task", "journey")
 
@@ -161,3 +161,82 @@ def test_the_selected_kinds_are_part_of_the_suite_hash(tmp_path: Path) -> None:
               for kinds in ((), ("journey",), BOTH)]
 
     assert len(set(cast(list[str], hashes))) == 3
+
+
+def _kept_checks(root: Path, check: dict[str, object]) -> list[str]:
+    target = write_journey_skill(root, checks=[{"name": "measured"} | check])
+    return [kept.name for kept in _need_suite.load(target, ("journey",)).contract.grader("journey").checks]
+
+
+@pytest.mark.ac("gh-933:AC-31")
+@pytest.mark.parametrize("check", [
+    {"reply": {"has": r"\bskillz\b"}},
+    {"reply": {"lacks": r"uses\sskillz"}},
+    {"file": {"path": ["*.md"], "has": r"\Askillz\Z"}},
+    {"ran": {"lacks": r"run\tskillz"}},
+    {"before": {"first": [r"said:\bskillz\b"], "then": ["edit:*.py"]}},
+    {"reply": {"has": "^skillz$"}},
+    {"reply": {"has": "(skillz|other)"}},
+    {"reply": {"has": r"\/skillz"}},
+    {"reply": {"has": r"\$skillz"}},
+    {"skill": {"needs": ["skillz"]}},
+])
+def test_a_check_that_names_the_skill_is_dropped(tmp_path: Path, check: dict[str, object]) -> None:
+    assert _kept_checks(tmp_path, check) == []
+
+
+@pytest.mark.ac("gh-933:AC-31")
+@pytest.mark.parametrize("check", [
+    {"reply": {"has": r"\bskillzy\b"}},
+    {"reply": {"has": r"\bmy-skillz"}},
+    {"reply": {"has": r"my\-skillz"}},
+    {"reply": {"has": r"\\bskillz"}},
+    {"skill": {"needs": ["my-skillz"]}},
+])
+def test_a_check_that_names_a_longer_word_is_kept(tmp_path: Path, check: dict[str, object]) -> None:
+    assert _kept_checks(tmp_path, check) == ["measured"]
+
+
+@pytest.mark.ac("gh-933:AC-31")
+def test_the_approval_and_the_record_name_each_dropped_check(tmp_path: Path) -> None:
+    checks: list[dict[str, object]] = [{"name": "loads", "skill": {"needs": ["skillz"]}},
+                                       {"name": "answers", "reply": {"has": "plan"}}]
+    target = write_journey_skill(tmp_path, checks=checks)
+    dropped = [{"kind": "journey", "check": "loads"}]
+
+    stop, _ = stopped(target, tmp_path / "run", kinds=("journey",))
+    result, _ = measured(target, tmp_path / "run", kinds=("journey",))
+
+    assert stop.data["dropped_checks"] == dropped
+    assert "Checks left out of the score: journey/loads." in cast(str, stop.data["question"])
+    assert record_of(result)["dropped_checks"] == dropped
+    assert "checks left out of the score: journey/loads" in cast(str, result["report"]).splitlines()
+
+
+@pytest.mark.ac("gh-933:AC-31")
+def test_a_run_with_no_dropped_check_says_none_and_reports_no_line(tmp_path: Path) -> None:
+    target = write_journey_skill(tmp_path)
+
+    stop, _ = stopped(target, tmp_path / "run", kinds=("journey",))
+    result, _ = measured(target, tmp_path / "run", kinds=("journey",))
+
+    assert stop.data["dropped_checks"] == []
+    assert "Checks left out of the score: none." in cast(str, stop.data["question"])
+    assert record_of(result)["dropped_checks"] == []
+    assert "left out" not in cast(str, result["report"])
+
+
+@pytest.mark.ac("gh-933:AC-31")
+def test_the_question_names_each_selected_kind_that_runs_a_gate_command(tmp_path: Path) -> None:
+    target = write_journey_skill(tmp_path)
+    write_json(target / "evals/autoimprove.json", {
+        "schema_version": 1, "status": "approved", "skill": "skillz", "invocation": "/skillz",
+        "kinds": {"task": {"grader": "judge", "rubric": "Grade the report."},
+                  "journey": {"grader": "journey", "rubric": "Grade the plan.", "argv": ["python3", "-c", "pass"]}}})
+    clause = "Kind journey runs its gate command in both arms."
+
+    selected, _ = stopped(target, tmp_path / "run", kinds=("journey",))
+    other, _ = stopped(target, tmp_path / "other")
+
+    assert clause in cast(str, selected.data["question"])
+    assert "gate command" not in cast(str, other.data["question"])

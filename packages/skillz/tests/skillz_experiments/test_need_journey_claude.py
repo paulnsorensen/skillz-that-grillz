@@ -73,3 +73,14 @@ def test_the_judge_of_the_skill_arm_does_not_see_the_staged_skill_directory(tmp_
     judged = [cast(str, call["prompt"]) for call in lines(executable.with_name("claude.log"))
               if '"criteria"' in " ".join(cast(list[str], call["argv"]))]
     assert len(judged) == 4 and not any(".agents/skills/" in prompt or ".claude/skills/" in prompt for prompt in judged)
+
+
+@pytest.mark.ac("gh-933:AC-30")
+def test_a_journey_row_and_record_hold_the_model_and_cli_version_that_claude_reports(tmp_path: Path) -> None:
+    result, _ = run_journeys(tmp_path, [])
+
+    rows = cast(list[dict[str, object]], result["trials"])
+    assert {(row["arm"], row.get("model"), row.get("cli_version")) for row in rows} == {
+        ("skill", "claude-observed", "9.8.7"), ("control", "claude-observed", "9.8.7")}
+    record = cast(dict[str, object], result["record"])
+    assert (record["observed_model"], record["cli_version"]) == ("claude-observed", "9.8.7")

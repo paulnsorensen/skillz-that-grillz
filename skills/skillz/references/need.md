@@ -57,7 +57,13 @@ If the user declines, stop the mode. Report that no measurement ran.
 `HASH` is the `suite_hash`. `CALLS` is `estimate.calls`.
 `--keep` writes the `record` object into `evals/need.json`.
 It replaces only the record of the same harness and model. The model is the observed model, or else the requested model.
+Claude reports the observed model. Codex reports none, so a Codex record uses the requested model.
+It replaces that record whatever its `kinds` and whatever the `--routing` selection.
+For example, a `--keep` of a journey kind replaces a kept `task` record.
+Tell the user this before a keep that replaces a record with other `kinds`.
+A record never replaces a newer record.
 It keeps the other records and the `decision` object. A record with no `routing` keeps the earlier `routing`.
+A failed probe does not replace an earlier `measured` or `not-applicable` `routing`.
 Do not write `evals/need.json` by hand.
 If the run completed without `--keep`, run the same command again with `--keep`. It makes no model call.
 
@@ -70,6 +76,7 @@ Show these items from the output:
 - The cost line of the report.
 - The `comparison` with the earlier record, or that no earlier record exists.
 - The path in `kept`.
+- The `replaced_kinds`, when the output has it. The replaced record held these `kinds`.
 
 Tell the user that they can record `keep`, `shorten`, or `retire` in the `decision` object.
 Its keys are `choice`, `reason`, and `revisit`.
@@ -82,6 +89,13 @@ Add `--kind <journey kind>` only when the user asks for a journey kind.
 Add `--routing` only when the user asks for routing. It probes each `trigger` and `near-miss` prompt.
 Keep the same flags on every call of one run.
 
+- `--routing` changes the suite hash. A run with it and a run without it are not comparable as a model change.
+  Choose one form for a skill and keep it.
+- Only the opening request of a journey reaches the control arm as the reviewed text.
+  A journey brief or a simulated user turn that names the skill reaches the control arm unchanged.
+  The report cannot detect it.
+- Before you select a journey kind, check that the gate of the kind does not require the skill.
+
 ## Stop codes
 
 | Stop | Fix |
@@ -93,6 +107,8 @@ Keep the same flags on every call of one run.
 | `case-criteria-invalid` | Fix the named criterion. See `references/criteria-drafting.md`. |
 | `control-prompt-names-skill` | Remove `/name` and `$name` from the control prompt. |
 | `grading-unreadable`, `need-records-unreadable` | Show the message. Fix the file with the user. |
+| `need-record-newer` | Show the message. Keep the newer record, or run `need` again in a new `RUN`. |
+| `need-records-locked` | Wait for the other keep to end. Then run the same command again. |
 | `cases-missing` | Do step 2 for the `skipped` cases, or add task cases to `evals/evals.json`. |
 | `expected-missing` | Give the case an expected value, or change the grader of its kind. |
 | `contract-kinds` | Name a declared kind, or change the contract with the user. |

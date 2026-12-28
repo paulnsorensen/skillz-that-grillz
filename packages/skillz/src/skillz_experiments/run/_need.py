@@ -17,7 +17,7 @@ from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import Configuration, check_selection, run_with, stop_kind, supporting
 from skillz_experiments.run._export import is_inside
 from skillz_experiments.run._need_keep import keep_record
-from skillz_experiments.run._need_report import TRIALS, answer, compare, cost, family_rows, render
+from skillz_experiments.run._need_report import TRIALS, answer, compare, cost, family_rows, named_checks, render
 from skillz_experiments.run._need_routing import Probe, build, run_probe
 from skillz_experiments.run._need_suite import Suite, earlier_records, load
 from skillz_experiments.run._need_trials import ARMS, NeedFactory, NeedHarness, run_trials
@@ -142,8 +142,9 @@ def _stored(document: dict[str, object], requested: Mapping[str, object], probe:
     differs = [name for name, key in _REQUESTED if record.get(key) != requested[key]]
     if ("routing" in record) != (probe is not None):
         differs.append("routing")
-    elif probe is not None and mapping(record["routing"]).get("catalog_hash") != probe.identity:
-        differs.append("catalog")
+    elif probe is not None and (routed := mapping(record["routing"])).get("status") != "failed":
+        if routed.get("catalog_hash") != probe.identity:  # A failed probe stored no catalog.
+            differs.append("catalog")
     if differs:
         raise CodedError("run-directory-in-use", "the directory holds another `need` run; these differ: "
                          + f"{', '.join(differs)}; give this call its own directory")
@@ -196,7 +197,8 @@ def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: 
         shown["routing"] = {"calls": routed}
     shown |= {"preflight": {"calls": preflight}, "calls": sized.calls, "seconds": sized.seconds}
     data: dict[str, object] = {"question": _question(suite, candidate, probe, sized.calls),
-                               "suite_hash": suite.identity, "estimate": shown, "skipped": list(suite.skipped)}
+                               "suite_hash": suite.identity, "estimate": shown, "skipped": list(suite.skipped),
+                               "dropped_checks": list(suite.dropped)}
     if not approved:
         raise Stop("cases-unapproved", "approve the suite before any model call",
                    data | {"approve": "call need with --approve-cases HASH --approve-budget CALLS"})
@@ -212,9 +214,12 @@ def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: in
     skipped = [f"{case['case_id']} ({case['reason']})" for case in suite.skipped]
     routed = "" if probe is None else (f"the routing probe of {len(probe.prompts)} routing prompts "
                                        + f"({probe.calls} of those calls), ")
+    gates = [f" Kind {kind} runs its gate command in both arms." for kind in suite.kinds
+             if kind in suite.contract.journey_kinds() and suite.contract.grader(kind).argv]
     return (f"Run {', '.join(cases)} with and without skill snapshot {candidate.identity}, "
             + f"{TRIALS} trials per arm, {routed}at most {calls} model calls? "
-            + f"Skipped: {', '.join(skipped) or 'none'}.")
+            + f"Skipped: {', '.join(skipped) or 'none'}. "
+            + f"Checks left out of the score: {named_checks(suite.dropped) or 'none'}." + "".join(gates))
 
 
 def _open(factory: NeedFactory | None, chosen: Configuration | None, model: str, budget: Budget, out: Path,
@@ -256,4 +261,5 @@ def _record(suite: Suite, candidate: Candidate, trials: list[dict[str, object]],
         "suite_hash": suite.identity, "skill_hash": candidate.identity, "kinds": list(suite.kinds),
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "trials_per_arm": TRIALS,
         "families": families, "answer": verdict, "reason": reason, "skipped": skipped, "cost": spent,
-        "controls": spent["controls"], "skill_only": _skill_only(suite, candidate)}
+        "controls": spent["controls"], "skill_only": _skill_only(suite, candidate),
+        "dropped_checks": list(suite.dropped)}

@@ -47,6 +47,8 @@ class Suite:
     kinds: tuple[str, ...]
     routing: tuple[tuple[str, str], ...] = ()
     """The `(kind, request)` of each routing prompt, or none without a routing probe."""
+    dropped: tuple[dict[str, str], ...] = ()
+    """The `kind` and `check` name of each check that neither arm is scored on."""
 
 
 def input_hash(request: str, files: Mapping[str, Fixture]) -> str:
@@ -116,8 +118,8 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
                    for entry in seeded if entry["kind"] in ROUTED_KINDS) if routing else ()
     if probes:
         identity = digest({"suite": identity, "routing": sorted(probes), "settings": ROUTE_SETTINGS})
-    contract, cases = without_skill_checks(contract, cases, named)
-    return Suite(contract, cases, prompts, tuple(skipped), identity, selected_kinds, probes)
+    contract, cases, dropped = without_skill_checks(contract, cases, selected_kinds, named)
+    return Suite(contract, cases, prompts, tuple(skipped), identity, selected_kinds, probes, dropped)
 
 
 def _check_task_kind(contract: Contract) -> None:
