@@ -36,7 +36,7 @@ Do not treat this as a published `/skillz` mode.
    Follow `skills/skillz/references/autoimprove-run.md` for approvals, execution, and reports.
    In the example, set `SKILLZ="$PWD/skills/skillz"` at the repository root.
    Run that checkout's `skills/skillz/scripts/skillz-experiment.pyz`, not an installed copy.
-   `main` tracks no archive, so run `just build` first to build it.
+   `main` tracks no archive, so run `uv run --locked --project packages/wedge wedge bundle skills/skillz` first to build it.
    Pass `--edit prose+cli` on every run call. This lets search change the `inspect-skill` sources in `packages/skillz/src/skillz_inspect`.
    Draft `task` cases that each audit one skill fixture named `fixture.md`.
    Put the expected findings in `expected`. The shipped contract judges them with its `task` rubric.
@@ -55,7 +55,7 @@ Do not treat this as a published `/skillz` mode.
    When the first pass writes no patch, for example it stops with `cases-too-easy`, start the token pass from the unchanged target in a new run directory.
    The token objective skips `cases-too-easy`. Keep the `claims.apply` and user-approval checks for any patch that exists.
 7. This repository has no deploy step. Do not install or sync the result to any installed copy.
-8. Run `just build` and fix any failure.
+8. Run the tests that `AGENTS.md` names for `skills/skillz/`, and any test that names a changed file. Fix any failure. CI runs the full gate.
 
 Done means: `Checked:` is today, every source was queried, and the published skill passes its own rubric.
 Autoimprove also reports a gate verdict or a recorded skip.

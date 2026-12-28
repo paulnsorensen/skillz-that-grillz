@@ -45,12 +45,12 @@ The essentials:
   otherwise.
 - Add a published skill to the [`## Skills` table in `README.md`](README.md#skills);
   it is the single source of truth for the skill list.
-- Run `just build` until it reports 0 failures (this runs
-  `validate_skills.py`).
+- Run `uv run --locked --all-groups python .github/scripts/validate_skills.py` until it reports no failure.
 
 ## Running tests
 
-This project has one canonical quality gate:
+Before you open a PR, run the tests that exercise your change. CI runs the full gate.
+To run the full gate locally, use one of these commands:
 
 ```sh
 just build   # autofix, then verify formats, Python types/dead code, and tests
@@ -69,8 +69,6 @@ When `TEST_WORKERS` is unset, the `skillz-pytest` lane uses half of the host CPU
 Set `GATE_SKIP` to a comma list of lane names to skip those lanes; an unknown name fails before any work.
 On a shared host, the pytest lanes run under `eatmydata` when it is on PATH; set `GATE_EATMYDATA=0` to keep fsync.
 Set `GATE_HOST_SLOTS` to limit how many gates of one user on a host run their lanes at the same time (default 2, `0` for no limit).
-
-Run `just build` and verify 0 failures before opening a PR.
 
 ## Submitting a pull request
 
