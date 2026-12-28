@@ -151,19 +151,21 @@ def _change_row(**changes: object) -> Callable[[Path], None]:
 @pytest.mark.ac("gh-933:AC-3")
 @pytest.mark.parametrize("change", [
     _change_request, _change_row(criteria=[CRITERION | {"text": "THE answer SHALL name the month"}]),
-    _change_row(control_prompt="Write it."), "grader", "invocation", "statistics", "gate-file",
-], ids=["input", "criterion", "control-prompt", "grader", "invocation", "statistics", "gate-file"])
+    _change_row(control_prompt="Write it."), "grader", "invocation", "statistics", "gate-file", "capture-file",
+], ids=["input", "criterion", "control-prompt", "grader", "invocation", "statistics", "gate-file", "capture-file"])
 def test_the_suite_hash_covers_what_the_result_depends_on(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: object) -> None:
     target, gate = write_skill(tmp_path), tmp_path / "gate.py"
-    if change == "gate-file":
+    if change in ("gate-file", "capture-file"):
         _ = gate.write_text("print(1)\n")
-        command = Grader("command", argv=(sys.executable, str(gate)))
-        _regrade(monkeypatch, replace(intake_contract(target), kinds={"task": command}))
+        contract, argv = intake_contract(target), (sys.executable, str(gate))
+        grader = (Grader("command", argv=argv) if change == "gate-file"
+                  else replace(contract.grader("task"), capture=argv))
+        _regrade(monkeypatch, replace(contract, kinds={"task": grader}))
     before = _need_suite.load(target).identity
     assert _need_suite.load(target).identity == before
 
-    if change == "gate-file":
+    if change in ("gate-file", "capture-file"):
         _ = gate.write_text("print(0)\n")
     elif change == "grader":
         contract = intake_contract(target)
@@ -180,9 +182,32 @@ def test_the_suite_hash_covers_what_the_result_depends_on(
     assert _need_suite.load(target).identity != before
 
 
+def test_the_suite_hash_ignores_a_kind_that_need_does_not_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = write_skill(tmp_path)
+    contract = intake_contract(target)
+    _regrade(monkeypatch, replace(contract, kinds=contract.kinds | {"trigger": Grader("judge", rubric="One.")}))
+    before = _need_suite.load(target).identity
+
+    _regrade(monkeypatch, replace(contract, kinds=contract.kinds | {"trigger": Grader("judge", rubric="Two.")}))
+
+    assert _need_suite.load(target).identity == before
+
+
+def test_a_grader_file_that_cannot_run_stops_with_the_next_step_of_need(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = write_skill(tmp_path)
+    missing = Grader("command", argv=(str(tmp_path / "no-gate"),))
+    _regrade(monkeypatch, replace(intake_contract(target), kinds={"task": missing}))
+
+    error = stopped(target)
+
+    assert error.code == "review-changed" and "call need again" in str(error) and "multi-pass" not in str(error)
+
+
 @pytest.mark.parametrize("path, skipped", [
     ("evals/files/skills/note.md", True), ("evals/files/docs/skills/a/note.md", True), ("evals/files/my-skills/note.md", False),
-])
+    ("evals/files/docs/skills", True),
+], ids=["top", "nested", "other-name", "file-named-skills"])
 def test_a_case_with_a_file_under_a_skills_directory_is_skipped(tmp_path: Path, path: str, skipped: bool) -> None:
     target = write_skill(tmp_path, [entry("c1", files=[path]), entry("c2")])
     (target / path).parent.mkdir(parents=True)

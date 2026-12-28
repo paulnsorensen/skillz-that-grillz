@@ -266,7 +266,7 @@ def test_a_skill_trial_that_skipped_the_helper_is_a_failed_presence_control(
     assert [(row["status"], row["score"]) for row in rows if row["arm"] == "skill"] == [("helper-skipped", None)] * 2
     record = cast(dict[str, object], result["record"])
     assert record["controls"] == {"presence": {"passed": 0, "total": 2}, "absence": {"passed": 2, "total": 2},
-                                  "grading": {"passed": 4, "total": 4}}
+                                  "grading": {"passed": 2, "total": 2}}
     assert (record["answer"], record["reason"]) == ("unclear", "a presence control failed in 1 of 1 family")
     assert fake.blind == [True, True]  # The judge of each skill trial does not see the load step.
 

@@ -15,8 +15,8 @@ from typing import cast
 from skillz_experiments._cases import Case, CodedError, Fixture, case_criteria, digest, loads_untrusted, mapping, string
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import intake_contract
-from skillz_experiments._records import read_text
-from skillz_experiments._seed import reviewed_graders, seed_cases
+from skillz_experiments._records import grader_fingerprint, read_text
+from skillz_experiments._seed import seed_cases
 from skillz_experiments.run._need_report import SETTINGS
 
 GRADING = "evals/grading.json"
@@ -49,10 +49,17 @@ def suite_hash(contract: Contract, cases: Sequence[Case], control_prompts: Mappi
     rows = [{"id": case.identifier, "family": case.family, "input_hash": input_hash(case.request, case.files),
              "expected": case.expected, "control_prompt": control_prompts.get(case.identifier)}
             for case in sorted(cases, key=lambda case: case.identifier)]
-    graders = reviewed_graders(contract, [KIND])  # The content of the files that a command grader runs.
-    # The contract fields that change a trial. The skill hash does not cover the contract file.
+    grader = contract.grader(KIND)
+    commands = {name: argv for name, argv in ((KIND, grader.argv), (f"{KIND}-capture", grader.capture)) if argv}
+    try:
+        graders = grader_fingerprint(commands)  # The content of the external files that the gate and the capture run.
+    except CodedError:
+        raise CodedError("review-changed", f"cannot read the command grader or the capture of the `{KIND}` kind; "
+                         + "fix its command in the contract, then call need again") from None
+    # The contract fields that change a trial of this kind. The skill hash does not cover the contract file.
     document = contract.data()
-    fields = {key: document[key] for key in ("invocation", "kinds", "helper", "surface") if key in document}
+    fields = {key: document[key] for key in ("invocation", "helper", "surface") if key in document}
+    fields["grader"] = mapping(document["kinds"])[KIND]
     return digest({"cases": rows, "contract": fields, "settings": SETTINGS}
                   | ({} if graders is None else {"grader_files": graders}))
 
@@ -75,7 +82,7 @@ def load(target: Path) -> Suite:
         identifier = cast(str, entry["id"])
         if named.search(cast(str, entry["request"])) and "control_prompt" not in rows.get(identifier, {}):
             skipped.append({"case_id": identifier, "reason": "not-applicable"})
-        elif any("skills" in PurePosixPath(path).parts[:-1] for path in cast(Mapping[str, Fixture], entry["files"])):
+        elif any("skills" in PurePosixPath(path).parts for path in cast(Mapping[str, Fixture], entry["files"])):
             # The contamination scan voids a control trial that names a `skills/` path.
             skipped.append({"case_id": identifier, "reason": "files-under-skills"})
         else:

@@ -112,7 +112,7 @@ def cost(trials: Sequence[Mapping[str, object]]) -> dict[str, object]:
     """Return the task tokens and dollars of each arm, their token ratio, and the controls that passed.
 
     The controls are presence (the skill arm ran the skill), absence (the control arm touched no skill), and
-    grading (the grader of a trial reached a verdict).
+    grading (the grader reached a verdict). Grading counts only the trials that passed their arm control.
     A total is None unless each trial of the arm reports the value: a part of the spend is not the spend.
     """
     arms = {arm: [trial for trial in trials if trial["arm"] == arm] for arm in ("skill", "control")}
@@ -123,10 +123,11 @@ def cost(trials: Sequence[Mapping[str, object]]) -> dict[str, object]:
         spent[arm] = {"task_tokens": tokens[arm], "usd": _total(rows, "cost_usd")}
     skill, control = tokens["skill"], tokens["control"]
     ratio = skill / control if skill is not None and control else None
+    graded = [trial for trial in trials if trial["status"] in ("scored", "grader-failed")]
     return spent | {"spend_ratio": ratio, "controls": {
         "presence": _passed(arms["skill"], "not-loaded", "helper-skipped"),
         "absence": _passed(arms["control"], "control-contaminated"),
-        "grading": _passed(trials, "grader-failed")}}
+        "grading": _passed(graded, "grader-failed")}}
 
 
 def model_key(record: Mapping[str, object]) -> str:

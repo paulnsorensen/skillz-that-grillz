@@ -8,6 +8,7 @@ last steps up to the rest, and one `{"omitted_steps": n}` entry marks the gap.
 from __future__ import annotations
 
 import json
+import re
 from typing import cast
 
 from skillz_experiments._cases import Case
@@ -16,7 +17,19 @@ from skillz_experiments._redact import is_credential_key, redact
 FIELD_CHARS = 4_000
 TRACE_CHARS = 48_000
 _HEAD = FIELD_CHARS // 4
-_STAGED_SKILLS = (".agents/skills/", ".claude/skills/")
+_STAGED_PATH = re.compile(r"\S*\.(?:agents|claude)/skills/\S*")
+_SHELL_OPERATOR = re.compile(r"[;&|\n]")
+
+
+def _blinded(command: str) -> str | None:
+    """Hide the staged skill directory from `command`.
+
+    A simple command that names it is a skill-load step, and the result is None. A compound command keeps its
+    other parts, because they can be work that the judge must see, and only the path is masked.
+    """
+    if not _STAGED_PATH.search(command):
+        return command
+    return _STAGED_PATH.sub("[staged skill file]", command) if _SHELL_OPERATOR.search(command) else None
 
 
 def _cut(text: str) -> str:
@@ -77,7 +90,7 @@ def command_steps(events: object, *, blind: bool = False) -> list[dict[str, obje
     """Return a `{"command", "exit_code"}` step for each completed command of an ordinary task, in order.
 
     The steps hold no output, so every harness gives the judge the same shape. The skill-load commands stay in,
-    unless `blind` omits each command that names the staged skill directory.
+    unless `blind` hides the staged skill directory: see `_blinded`.
     """
     steps: list[dict[str, object]] = []
     for event in cast(list[object], events) if isinstance(events, list) else []:
@@ -90,8 +103,9 @@ def command_steps(events: object, *, blind: bool = False) -> list[dict[str, obje
         command, code = fields.get("command"), fields.get("exit_code")
         if fields.get("type") != "command_execution" or not isinstance(command, str):
             continue
-        if not (blind and any(root in command for root in _STAGED_SKILLS)):
-            steps.append({"command": command, "exit_code": code if type(code) is int else None})
+        shown = _blinded(command) if blind else command
+        if shown is not None:
+            steps.append({"command": shown, "exit_code": code if type(code) is int else None})
     return steps
 
 
