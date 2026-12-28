@@ -109,11 +109,33 @@ def command_steps(events: object, *, blind: bool = False) -> list[dict[str, obje
     return steps
 
 
+def _blinded_step(step: dict[str, object], skill: str) -> dict[str, object] | None:
+    """Return `step` with no sign of the staged skill, or None for a step that only loads it."""
+    given = step.get("input")
+    fields = cast(dict[str, object], given) if isinstance(given, dict) else {}
+    command = fields.get("command")
+    if isinstance(command, str):
+        shown = _blinded(command)
+        if shown is None:
+            return None
+        if shown != command:
+            return step | {"input": fields | {"command": shown}, "output": None}
+    elif (step.get("tool") == "Skill" and skill in fields.values()) or _STAGED_PATH.search(json.dumps(given)):
+        return None
+    return {key: _STAGED_PATH.sub("[staged skill file]", value) if isinstance(value, str) else value
+            for key, value in step.items()}
+
+
+def blind_steps(steps: list[dict[str, object]], skill: str) -> list[dict[str, object]]:
+    """Hide the load of `skill` and its staged directory from the steps of a journey."""
+    return [shown for step in steps if (shown := _blinded_step(step, skill)) is not None]
+
+
 def judge_data(case: Case, journey: dict[str, object] | None,
                commands: list[dict[str, object]] | None) -> dict[str, object] | None:
     """Return the extra judge data: the brief, transcript and trace of a journey, or the command trace of a task."""
     if journey is None or case.journey is None:
         return None if commands is None else {"trace": judge_trace(commands)}
     data = {"brief": case.journey.brief, "transcript": journey["transcript"]}
-    rendered = journey.get("steps")
+    rendered = journey.get("judge_steps", journey.get("steps"))
     return data if rendered is None else data | {"trace": judge_trace(cast(list[dict[str, object]], rendered))}

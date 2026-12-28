@@ -267,7 +267,8 @@ def test_the_record_holds_each_field_with_no_model_or_dollars_when_none_is_repor
     record = record_of(result)
     assert set(record) == {
         "harness", "cli_version", "engine_hash", "requested_model", "observed_model", "judge_model", "effort", "suite_hash",
-        "skill_hash", "date", "trials_per_arm", "families", "answer", "reason", "skipped", "cost", "controls", "skill_only"}
+        "skill_hash", "date", "trials_per_arm", "families", "answer", "reason", "skipped", "cost", "controls", "skill_only",
+        "kinds"}
     assert (record["harness"], record["requested_model"], record["observed_model"], record["effort"]) == ("claude", MODEL, None, None)
     assert record["judge_model"] is None  # A supplied factory chooses its own judge.
     assert (record["trials_per_arm"], record["skill_only"]) == (2, [])

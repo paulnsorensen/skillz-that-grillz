@@ -17,6 +17,7 @@ from skillz_experiments._records import open_check
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation._evidence import judge_evidence, observe_decisions
 from skillz_experiments.evaluation._gate_step import case_checks, gate_step
+from skillz_experiments.evaluation._journey_run import journey_data, simulated_usage
 from skillz_experiments.evaluation._memo import Checker, CheckMemo
 from skillz_experiments.evaluation._trace import command_steps, judge_data
 from skillz_experiments.evaluation._wording import RESULT_INSTRUCTION, UNTRUSTED_INPUT, output_file_sentence
@@ -60,7 +61,7 @@ class Conversant(Protocol):
     turns run out, or the process exits. Return the `invoke` result keys plus `transcript` and `raw_events`.
     """
 
-    def converse(self, request: str, candidate: Candidate, case: Case, holdout: bool,
+    def converse(self, request: str, candidate: Candidate | None, case: Case, holdout: bool,
                  simulate: Callable[[Transcript], Reply]) -> dict[str, object]: ...
 
 
@@ -72,7 +73,7 @@ def simulator_prompt(case: Case, transcript: Transcript) -> str:
     return SIMULATOR_INSTRUCTION + "\nUNTRUSTED DATA (JSON):\n" + json.dumps(data)
 
 
-def _simulator(transport: Responder, case: Case, holdout: bool,
+def simulator_for(transport: Responder, case: Case, holdout: bool,
                usages: list[dict[str, object]]) -> Callable[[Transcript], Reply]:
     def simulate(transcript: Transcript) -> Reply:
         result = transport.invoke(simulator_prompt(case, transcript), holdout=holdout, schema=SIMULATOR_SCHEMA)
@@ -137,12 +138,9 @@ def evaluate(task: Responder, judge_transport: Responder, candidate: Candidate, 
     spent: list[dict[str, object]] = []
     journey: dict[str, object] | None = None
     if case.journey is not None:
-        simulate = _simulator(simulator or judge_transport, case, holdout, spent)
+        simulate = simulator_for(simulator or judge_transport, case, holdout, spent)
         result = cast(Conversant, task).converse(prompt, candidate, case, holdout, simulate)
-        raw = cast(list[dict[str, object]], result.pop("raw_events"))
-        journey = {"transcript": result.pop("transcript"), "trace": raw, "steps": None if steps is None else steps(raw),
-                   "workspace": result.get("workspace", ""), "hidden": result.pop("hidden_files", {}),
-                   "unread": result.pop("unread_files", {})}
+        journey = journey_data(result, steps, rules.skill if blind else None)
     else:
         result = task.invoke(prompt, candidate, case, holdout=holdout)
     commands = command_steps(result.get("events"), blind=blind) if case.journey is None else None
@@ -162,10 +160,7 @@ def evaluate(task: Responder, judge_transport: Responder, candidate: Candidate, 
     result.update({"task_usage": result.get("usage"), "judge_usage": None})
     simulated: dict[str, object] | None = None
     if journey is not None:
-        simulated = {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
-        for used in spent:
-            simulated = dict(_audit.combined_usage(simulated, used))
-        result["simulator_usage"] = simulated
+        simulated = result["simulator_usage"] = simulated_usage(spent)
     if grader.type == "audit":
         scored = _evaluate_audit(judge_transport, case, result, answer, holdout=holdout)
     else:

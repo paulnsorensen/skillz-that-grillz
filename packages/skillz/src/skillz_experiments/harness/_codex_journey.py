@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import final
 from skillz_experiments._budget import Budget, CallTimeout
 from skillz_experiments._candidate import Candidate, make_workspace, stage_task
-from skillz_experiments._cases import Case, loads_untrusted, mapping, string
+from skillz_experiments._cases import Case, CodedError, loads_untrusted, mapping, string
 from skillz_experiments._redact import redact
 from skillz_experiments._runtime import kill_group
 from skillz_experiments.evaluation import Reply, Transcript, usage
@@ -188,16 +188,22 @@ def _first_turn_loaded(events: list[dict[str, object]], workspace: Path, candida
     return seen == {"read", "marker"}
 
 
-def converse(request: str, candidate: Candidate, case: Case, holdout: bool,
+def converse(request: str, candidate: Candidate | None, case: Case, holdout: bool,
              simulate: Callable[[Transcript], Reply], *, budget: Budget, checkpoint: Callable[[], None],
              role: str, model: str, command: Callable[[Path], list[str]],
-             environment: Callable[[Path], dict[str, str]], agents: bool = False) -> dict[str, object]:
-    """Run one journey. With `agents`, the model may start sub-agents, and each turn waits for them and counts their tokens."""
+             environment: Callable[[Path], dict[str, str]], agents: bool = False,
+             discover: Callable[[Path, None], bool]) -> dict[str, object]:
+    """Run one journey. With `agents`, the model may start sub-agents, and each turn waits for them and counts their tokens.
+
+    With no candidate, `discover` must show that the workspace lists no skill.
+    """
     if case.journey is None:
         raise ValueError("converse needs a journey case")
     with tempfile.TemporaryDirectory(prefix="skillz-journey-") as directory:
         workspace = make_workspace(Path(directory) / "workspace")
         stage_task(workspace, candidate, case)
+        if candidate is None and not discover(workspace, None):
+            raise CodedError("isolation-failed", "Codex isolation fails: the control workspace lists a skill")
         started = time.monotonic()
         with tempfile.TemporaryFile() as errors:
             child = subprocess.Popen(command(workspace), cwd=workspace, env=environment(workspace), stdin=subprocess.PIPE,
@@ -228,7 +234,7 @@ def converse(request: str, candidate: Candidate, case: Case, holdout: bool,
                                               time.monotonic() + budget.call_timeout(len(message)))
                     events.extend(fresh)
                     transcript.extend(({"role": "user", "text": shown}, {"role": "assistant", "text": answer}))
-                    if turn == 0:
+                    if turn == 0 and candidate is not None:
                         if not _first_turn_loaded(fresh, workspace, candidate):
                             break
                         marker = candidate.identity

@@ -35,9 +35,9 @@ _REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("judge", "j
 
 def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
          approve_cases: str | None = None, approve_budget: int | None = None, judge_model: str | None = None,
-         effort: str | None = None, configuration: Configuration | None = None,
+         effort: str | None = None, kinds: Sequence[str] = (), configuration: Configuration | None = None,
          factory: NeedFactory | None = None) -> dict[str, object]:
-    """Score each task case in both arms and return the record. Each Stop carries the question data."""
+    """Score each case of `kinds` (`task` with none) in both arms and return the record. A Stop carries the question."""
     check_selection(adapter, configuration is not None)
     supplied = configuration is not None or factory is not None
     if judge_model is not None and (not judge_model.strip() or supplied):
@@ -58,7 +58,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
         if stored is not None and stored.get("phase") != "complete":
             raise CodedError("need-run-incomplete",
                              "this `need` run did not complete and cannot resume; use a new directory from `mktemp -d`")
-        suite = load(target)
+        suite = load(target, kinds)
         # A supplied configuration names its own task model, effort, and judge model.
         role = configuration.roles["task"] if configuration else None
         task, asked = (role.adapter, role.model) if role else (adapter, model)
@@ -72,6 +72,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
                                     "suite_hash": suite.identity, "skill_hash": candidate.identity})
         records = earlier_records(target)
         _check_control(task)
+        _check_conversation(task, suite)
         chosen = configuration
         if factory is None:
             chosen = select_install(configuration or Configuration.split(adapter, model, judge_model, options), target)
@@ -149,6 +150,12 @@ def _check_control(adapter: str) -> None:
                          "a control trial needs a task adapter that can run with no skill; " + run_with(capable))
 
 
+def _check_conversation(adapter: str, suite: Suite) -> None:
+    if any(case.journey is not None for case in suite.cases) and not Configuration.supports_conversation(adapter):
+        raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
+                         + run_with(supporting("conversation")))
+
+
 def _approve(suite: Suite, candidate: Candidate, supplied: Configuration | None, approve_cases: str | None,
              approve_budget: int | None) -> tuple[dict[str, object], Budget]:
     """Size the run and check both approvals. Return the shown estimate and the budget that caps the run."""
@@ -156,6 +163,7 @@ def _approve(suite: Suite, candidate: Candidate, supplied: Configuration | None,
     preflight = preflight_calls(supplied.identity() if supplied else None)
     approved = approve_cases == suite.identity
     sized: Estimate = estimate(preflight_calls=preflight, search_calls=len(ARMS) * arm,
+                               journey=any(case.journey is not None for case in suite.cases),
                                cap=raised_cap(approve_budget if approved else None, suite.cases))
     shown: dict[str, object] = {name: {"calls": arm} for name in ARMS}
     shown |= {"preflight": {"calls": preflight}, "calls": sized.calls, "seconds": sized.seconds}
@@ -214,7 +222,7 @@ def _record(suite: Suite, candidate: Candidate, trials: list[dict[str, object]],
     return {
         "harness": harness, "cli_version": cli_version, "engine_hash": engine_hash(), "requested_model": model,
         "observed_model": _joined(trials, "model"), "judge_model": judge_model, "effort": effort,
-        "suite_hash": suite.identity, "skill_hash": candidate.identity,
+        "suite_hash": suite.identity, "skill_hash": candidate.identity, "kinds": list(suite.kinds),
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "trials_per_arm": TRIALS,
         "families": families, "answer": verdict, "reason": reason, "skipped": skipped, "cost": spent,
         "controls": spent["controls"], "skill_only": _skill_only(suite, candidate)}

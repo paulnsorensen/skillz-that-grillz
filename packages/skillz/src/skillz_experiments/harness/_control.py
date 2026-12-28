@@ -1,4 +1,4 @@
-"""The control trial: the capability stop, the call, and the scan that voids a trial that touched a skill."""
+"""The control arm: one task run with no skill, and the scan that proves the task never saw one."""
 from __future__ import annotations
 
 import re
@@ -10,6 +10,7 @@ from skillz_experiments._contract import Contract
 from skillz_experiments.evaluation import CheckMemo, evaluate
 from skillz_experiments.harness._capabilities import run_with
 from skillz_experiments.harness._roles import ADAPTERS, capabilities, supporting
+from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._transport import Transport
 
 CONTROL_UNSUPPORTED = "a control trial needs a task adapter that can run with no skill; "
@@ -57,11 +58,12 @@ def _skill_touches(events: object) -> int:
 
 
 def control_trial(adapter: str, task: Transport, judge: Transport, contract: Contract, case: Case, *, prompt: str | None,
-                  holdout: bool, checks: CheckMemo) -> dict[str, object]:
+                  holdout: bool, checks: CheckMemo, simulator: Transport | None = None) -> dict[str, object]:
     """Run one control trial on the task role `adapter`. A trace that touched a skill has no score."""
     if adapter not in ADAPTERS or not capabilities(adapter).control:
         raise CodedError("control-unsupported", CONTROL_UNSUPPORTED + run_with(supporting("control")))
-    result = evaluate.control(task, judge, contract, case, prompt=prompt, holdout=holdout, checks=checks)
+    result = evaluate.control(task, judge, contract, case, prompt=prompt, holdout=holdout, checks=checks,
+                              simulator=simulator, steps=journey_steps(capabilities(adapter).steps))
     if _skill_touches(result.get("events")):
         result.update({"score": None, "status": "control-contaminated"})
     return result

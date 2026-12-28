@@ -219,12 +219,12 @@ def schema_command(name: SchemaName) -> None:
 @app.command(name="need")
 def need_command(*, target: Path, out: Path, model: str, harness: Harness = "claude", judge_model: str | None = None,
                  effort: Effort | None = None, live: bool = False, approve_cases: str | None = None,
-                 approve_budget: int | None = None) -> dict[str, object]:
-    """Score the task cases of a skill with the skill and with no skill. Approve the cases and the calls first."""
+                 approve_budget: int | None = None, kind: list[str] | None = None) -> dict[str, object]:
+    """Score a skill with the skill and with no skill. Approve the cases and the calls first. With no --kind, run task."""
     from skillz_experiments.run import run
     with _coded():
         return run.need(target, out, model, adapter=harness, judge_model=judge_model, effort=effort, live=live,
-                        approve_cases=approve_cases, approve_budget=approve_budget)
+                        approve_cases=approve_cases, approve_budget=approve_budget, kinds=kind or ())
 
 
 @app.command(name="self-test")

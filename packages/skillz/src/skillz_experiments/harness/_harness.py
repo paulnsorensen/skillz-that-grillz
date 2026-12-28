@@ -289,7 +289,7 @@ class Harness:
         """Run `case` with no skill staged, under the grader of `contract`. See `control_trial`."""
         self._unchanged()
         return control_trial(self.configuration.roles["task"].adapter, self.transports["task"], self.transports["judge"],
-                             contract, case, prompt=prompt, holdout=holdout, checks=checks)
+                             contract, case, prompt=prompt, holdout=holdout, checks=checks, simulator=self.transports.get("simulator"))
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
                *, holdout: bool = False, schema: dict[str, object] | None = None) -> dict[str, object]:

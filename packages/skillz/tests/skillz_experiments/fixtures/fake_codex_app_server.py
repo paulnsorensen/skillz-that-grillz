@@ -35,11 +35,13 @@ for line in sys.stdin:
         cwds = cast(list[str], params["cwds"])
         assert len(cwds) == 1 and params["forceReload"] is True
         skill_paths = list((Path(cwds[0]) / ".agents/skills").glob("*/SKILL.md"))
-        assert len(skill_paths) == 1
-        skill_path = skill_paths[0]
+        control = mode in {"control", "control_listed"}
+        assert len(skill_paths) == (0 if control else 1)
+        if mode == "control_listed":
+            skill_paths = [Path(cwds[0]) / "intruder/SKILL.md"]
         send({"id": request["id"], "result": {"data": [{"cwd": cwds[0], "errors": [],
-              "skills": [{"name": skill_path.parent.name, "enabled": True, "scope": "repo",
-                          "pluginId": None, "path": str(skill_path.resolve())}]}]}})
+              "skills": [{"name": path.parent.name, "enabled": True, "scope": "repo",
+                          "pluginId": None, "path": str(path.resolve())} for path in skill_paths]}]}})
     elif method == "thread/start":
         params = cast(dict[str, object], request["params"])
         workspace = Path(cast(str, params["cwd"]))
@@ -114,7 +116,7 @@ for line in sys.stdin:
         if mode == "bad_quote":
             send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn,
                     "item": {"type": "commandExecution", "command": "cat '", "exitCode": 0}}})
-        if mode != "unloaded":
+        if mode not in {"unloaded", "control"}:
             for index, name in enumerate(("SKILL.md", "EXPERIMENT_MARKER")):
                 item = {"id": f"command-{turns}-{index}", "type": "commandExecution",
                         "command": f"{'./cat' if mode == 'workspace_cat' else '/usr/bin/cat'} .agents/skills/echo-skill/{name}",

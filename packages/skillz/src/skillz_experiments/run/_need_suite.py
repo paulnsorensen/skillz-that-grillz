@@ -1,6 +1,7 @@
-"""The suite of a `need` run: the task cases of a skill, their committed criteria, and the control prompts.
+"""The suite of a `need` run: the cases of the selected kinds, their committed criteria, and the control prompts.
 
-The cases come from `evals/evals.json`. `evals/grading.json` holds the criteria and the control prompt of each case.
+The task cases come from `evals/evals.json`, and the journey cases from `evals/journeys.json`. `evals/grading.json`
+holds the control prompt of each case, and the criteria of each case that is not a journey.
 Each stop here comes before any model call.
 """
 from __future__ import annotations
@@ -17,7 +18,9 @@ from skillz_experiments._contract import Contract
 from skillz_experiments._intake import intake_contract
 from skillz_experiments._records import grader_fingerprint, read_text
 from skillz_experiments._seed import seed_cases
+from skillz_experiments.run._need_journey import journey_case, without_skill_checks
 from skillz_experiments.run._need_report import SETTINGS
+from skillz_experiments.run._plan import scored_kinds
 
 GRADING = "evals/grading.json"
 RECORDS = "evals/need.json"
@@ -37,6 +40,7 @@ class Suite:
     control_prompts: Mapping[str, str]
     skipped: tuple[dict[str, str], ...]
     identity: str
+    kinds: tuple[str, ...]
 
 
 def input_hash(request: str, files: Mapping[str, Fixture]) -> str:
@@ -44,35 +48,38 @@ def input_hash(request: str, files: Mapping[str, Fixture]) -> str:
     return digest({"request": request, "files": dict(files)})
 
 
-def suite_hash(contract: Contract, cases: Sequence[Case], control_prompts: Mapping[str, str]) -> str:
+def suite_hash(contract: Contract, cases: Sequence[Case], control_prompts: Mapping[str, str],
+               kinds: Sequence[str]) -> str:
     """Return the digest of everything that the scores and the findings depend on, apart from the skill and the model."""
-    rows = [{"id": case.identifier, "family": case.family, "input_hash": input_hash(case.request, case.files),
-             "expected": case.expected, "control_prompt": control_prompts.get(case.identifier)}
+    rows = [{"id": case.identifier, "kind": case.kind, "family": case.family,
+             "input_hash": input_hash(case.request, case.files), "expected": case.expected,
+             "journey": None if case.journey is None else case.journey.data(),
+             "control_prompt": control_prompts.get(case.identifier)}
             for case in sorted(cases, key=lambda case: case.identifier)]
-    grader = contract.grader(KIND)
-    commands = {name: argv for name, argv in ((KIND, grader.argv), (f"{KIND}-capture", grader.capture)) if argv}
+    commands = {name: argv for kind in kinds
+                for name, argv in ((kind, contract.grader(kind).argv), (f"{kind}-capture", contract.grader(kind).capture))
+                if argv}
     try:
-        graders = grader_fingerprint(commands)  # The content of the external files that the gate and the capture run.
+        graders = grader_fingerprint(commands)  # The content of the external files that the gates and the captures run.
     except CodedError:
-        raise CodedError("review-changed", f"cannot read the command grader or the capture of the `{KIND}` kind; "
+        raise CodedError("review-changed", "cannot read the command grader or the capture of a selected kind; "
                          + "fix its command in the contract, then call need again") from None
-    # The contract fields that change a trial of this kind. The skill hash does not cover the contract file.
+    # The contract fields that change a trial of these kinds. The skill hash does not cover the contract file.
     document = contract.data()
     fields = {key: document[key] for key in ("invocation", "helper", "surface") if key in document}
-    fields["grader"] = mapping(document["kinds"])[KIND]
+    fields["graders"] = {kind: mapping(document["kinds"])[kind] for kind in kinds}
     return digest({"cases": rows, "contract": fields, "settings": SETTINGS}
                   | ({} if graders is None else {"grader_files": graders}))
 
 
-def load(target: Path) -> Suite:
-    """Read the suite of the skill at `target`, or stop with a `CodedError`."""
+def load(target: Path, kinds: Sequence[str] = ()) -> Suite:
+    """Read the suite of the skill at `target` for `kinds`, or for `task` alone. Stop with a `CodedError`."""
     contract = intake_contract(target)
-    if KIND not in contract.kinds:
-        raise CodedError("contract-kinds", f"`need` runs task cases, and the contract declares no kind `{KIND}`")
-    if (grader := contract.grader(KIND).type) in _UNSUPPORTED_GRADERS:
-        raise CodedError("contract-kinds", "`need` grades a task case with the exact-json, command, judge, or hybrid "
-                         + f"grader, and the contract grades `{KIND}` with `{grader}`")
-    entries = [entry for entry in seed_cases(target) or [] if entry["kind"] == KIND]
+    selected_kinds = tuple(dict.fromkeys(kinds)) or (KIND,)
+    if KIND in selected_kinds:
+        _check_task_kind(contract)
+    _ = scored_kinds(contract, selected_kinds)
+    entries = [entry for entry in seed_cases(target) or [] if entry["kind"] in selected_kinds]
     rows = _grading(target)
     _check_control_prompts(contract.skill, entries, rows)
     named = re.compile(rf"(?<![\w-])[/$]?{re.escape(contract.skill)}(?![\w-])")
@@ -82,19 +89,29 @@ def load(target: Path) -> Suite:
         identifier = cast(str, entry["id"])
         if named.search(cast(str, entry["request"])) and "control_prompt" not in rows.get(identifier, {}):
             skipped.append({"case_id": identifier, "reason": "not-applicable"})
-        elif any("skills" in PurePosixPath(path).parts for path in cast(Mapping[str, Fixture], entry["files"])):
+        elif any("skills" in PurePosixPath(path).parts for path in _files(entry)):
             # The contamination scan voids a control trial that names a `skills/` path.
             skipped.append({"case_id": identifier, "reason": "files-under-skills"})
         else:
             selected.append(entry)
     _check_rows(contract, selected, rows)
     if not selected:
-        raise CodedError("cases-missing", "`need` reads the task cases of evals/evals.json, and none of them can run",
-                         {"skipped": skipped})
+        raise CodedError("cases-missing", "`need` reads the cases of evals/evals.json and evals/journeys.json of the "
+                         + f"kinds {', '.join(selected_kinds)}, and none of them can run", {"skipped": skipped})
     cases = tuple(_case(contract, entry, rows.get(cast(str, entry["id"]), {})) for entry in selected)
     prompts = {case.identifier: cast(str, rows[case.identifier]["control_prompt"])
                for case in cases if "control_prompt" in rows.get(case.identifier, {})}
-    return Suite(contract, cases, prompts, tuple(skipped), suite_hash(contract, cases, prompts))
+    identity = suite_hash(contract, cases, prompts, selected_kinds)  # Over the declared checks, before the drop.
+    contract, cases = without_skill_checks(contract, cases, named)
+    return Suite(contract, cases, prompts, tuple(skipped), identity, selected_kinds)
+
+
+def _check_task_kind(contract: Contract) -> None:
+    if KIND not in contract.kinds:
+        raise CodedError("contract-kinds", f"`need` runs task cases, and the contract declares no kind `{KIND}`")
+    if (grader := contract.grader(KIND).type) in _UNSUPPORTED_GRADERS:
+        raise CodedError("contract-kinds", "`need` grades a task case with the exact-json, command, judge, or hybrid "
+                         + f"grader, and the contract grades `{KIND}` with `{grader}`")
 
 
 def earlier_records(target: Path) -> list[Mapping[str, object]]:
@@ -155,8 +172,12 @@ def _stop(code: str, message: str, entries: Sequence[Mapping[str, object]]) -> C
     return CodedError(code, f"{message}: {', '.join(str(case['case_id']) for case in cases)}", {"cases": cases})
 
 
+def _files(entry: Mapping[str, object]) -> Mapping[str, Fixture]:
+    return cast(Mapping[str, Fixture], entry.get("files", {}))
+
+
 def _entry_hash(entry: Mapping[str, object]) -> str:
-    return input_hash(cast(str, entry["request"]), cast(Mapping[str, Fixture], entry["files"]))
+    return input_hash(cast(str, entry["request"]), _files(entry))
 
 
 def _check_control_prompts(skill: str, entries: Sequence[Mapping[str, object]],
@@ -174,18 +195,32 @@ def _check_rows(contract: Contract, selected: Sequence[Mapping[str, object]],
              if (row := rows.get(cast(str, entry["id"]))) is not None and row["input_hash"] != _entry_hash(entry)]
     if stale:
         raise _stop("grading-stale", f"the row in {GRADING} is for another input", stale)
-    if contract.judged(KIND):
-        bare = [entry for entry in selected if not rows.get(cast(str, entry["id"]), {}).get("criteria")]
-        if bare:
-            raise _stop("case-criteria-missing", f"{GRADING} holds no criteria", bare)
+    journeys = contract.journey_kinds()
+    extra = [entry for entry in selected
+             if entry["kind"] in journeys and "criteria" in rows.get(cast(str, entry["id"]), {})]
+    if extra:
+        raise _stop("grading-unreadable", f"{GRADING} holds criteria for a journey case, and its criteria come from "
+                    + "evals/journeys.json", extra)
+    bare = [entry for entry in selected if entry["kind"] not in journeys and contract.judged(cast(str, entry["kind"]))
+            and not rows.get(cast(str, entry["id"]), {}).get("criteria")]
+    if bare:
+        raise _stop("case-criteria-missing", f"{GRADING} holds no criteria", bare)
 
 
 def _case(contract: Contract, entry: Mapping[str, object], row: Mapping[str, object]) -> Case:
-    """Build a case. A judged case holds the criteria of its row and no other one, so the assertions are dropped."""
-    identifier = cast(str, entry["id"])
-    expected = entry["expected"]
-    if contract.judged(KIND):
+    """Build a case. A judged task case holds the criteria of its row and no other one, so the assertions are dropped."""
+    identifier, kind = cast(str, entry["id"]), cast(str, entry["kind"])
+    family = str(entry.get("family", DEFAULT_FAMILY))
+    if kind != KIND and family == identifier:
+        family = DEFAULT_FAMILY  # The seed gives a case with no family its own id.
+    if kind in contract.journey_kinds():
+        return journey_case(contract, entry, family)
+    expected = entry.get("expected")
+    if contract.judged(kind):
         _ = case_criteria(row, identifier)
-        expected = {"expected_output": mapping(expected)["expected_output"], "criteria": row["criteria"]}
-    return Case(identifier, str(entry.get("family", DEFAULT_FAMILY)), "train", cast(str, entry["request"]),
-                cast(dict[str, Fixture], entry["files"]), expected, "skill", True, kind=KIND)
+        described = {} if expected is None else {"expected_output": mapping(expected)["expected_output"]}
+        expected = described | {"criteria": row["criteria"]}
+    elif expected is None and contract.grader(kind).type == "exact-json":
+        raise CodedError("expected-missing", f"case {identifier!r}: the exact-json grader needs an expected value")
+    return Case(identifier, family, "train", cast(str, entry["request"]), dict(_files(entry)), expected, "skill", True,
+                kind=kind)

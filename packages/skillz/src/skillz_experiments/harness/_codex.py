@@ -374,12 +374,12 @@ class Codex:
                 return CheckResult(False, None, "fail")
             return helper_failure(self, workspace, rules)
 
-    def converse(self, request: str, candidate: Candidate, case: Case, holdout: bool,
+    def converse(self, request: str, candidate: Candidate | None, case: Case, holdout: bool,
                  simulate: Callable[[Transcript], Reply]) -> dict[str, object]:
         from skillz_experiments.harness._codex_journey import converse
 
         return converse(request, candidate, case, holdout, simulate, budget=self.budget, checkpoint=self.checkpoint, role=self.role,
-                        model=self.model, command=self._server, environment=self._environment, agents=self.agents)
+                        model=self.model, command=self._server, environment=self._environment, agents=self.agents, discover=self._discover)
 
     def evaluate(self, candidate: Candidate, case: Case, *, checks: CheckMemo, holdout: bool = False) -> dict[str, object]:
         return evaluate(self, self, candidate, case, holdout=holdout, checks=checks)

@@ -423,21 +423,21 @@ class ClaudeCode:
             return {"answer": restore(answer(final), names), "events": trace, "usage": usage(trace), "workspace": str(workspace),
                     "latency_seconds": latency, "output_files": snapshot_outputs(workspace), **call_facts(final, events)}
 
-    def converse(self, request: str, candidate: Candidate, case: Case, holdout: bool,
+    def converse(self, request: str, candidate: Candidate | None, case: Case, holdout: bool,
                  simulate: Callable[[Transcript], Reply]) -> dict[str, object]:
         """Run a journey on one live process. Send `request`, then each simulator reply after a `result` event.
 
         Stop when the simulator is done, at `max_turns`, or when the process exits. Each agent turn claims one call.
-        Stop after turn 1 when its init event lacks the candidate, and return the not-loaded result.
-        A later init event that lists other skills or tools than the first one stops the case with `isolation-failed`.
-        The workspace and config directory live for the whole journey.
+        With a candidate, stop after turn 1 when its init event lacks it, and return the not-loaded result. A later init
+        event that lists other skills or tools than the first one stops the case with `isolation-failed`.
         """
         if case.journey is None:
             raise ValueError("converse needs a journey case")
         self._check_memory()
         builtin = self.inventory().builtin
-        self.check_name(candidate)
-        expected = [candidate.skill]
+        if candidate is not None:
+            self.check_name(candidate)
+        expected = [] if candidate is None else [candidate.skill]
         with workspace_directory("skillz-journey-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             stage_task(workspace, candidate, case)
@@ -452,10 +452,10 @@ class ClaudeCode:
             events, transcript = runner.events, runner.transcript
             _, unloaded = self._verdict(events, outcome is Exit.PROCESS_DIED, returncode, stderr, expected, runner.builtin)
             results = [event for event in events if event.get("type") == "result"]
-            trace = event_trace(events) + [token for result in results for token in token_events(result)]
+            trace = event_trace(events) + [token for result in results for token in token_events(result)] + ([] if candidate else tool_uses(events))
             if unloaded:
                 return not_loaded(workspace, started, trace) | {"transcript": transcript, "raw_events": events}
-            marker = candidate.identity if marker_seen(events, candidate.identity) else ""
+            marker = candidate.identity if candidate and marker_seen(events, candidate.identity) else ""
             return {"answer": {"result_json": transcript[-1]["text"], "load_marker": marker}, "events": trace,
                     "usage": usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
                     **final_files(workspace, case), "transcript": transcript, "raw_events": events}
