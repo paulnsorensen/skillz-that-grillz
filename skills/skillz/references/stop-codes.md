@@ -57,6 +57,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `contract-surface-unsupported` | The adapter cannot enforce the declared surface. | Choose a compatible adapter. Do not drop controls to get a run. |
 | `contract-unapproved` | The contract is not approved. | Ask the user to approve it. Do not mark it approved on their behalf. |
 | `contract-unreadable` | The contract could not be read or parsed. | Fix the file at the reported location and validate it. |
+| `nomination-coverage` | The scored cases do not cover `--nominate-on`. | Require the named criterion on a training journey and in at least two validation families. Each scored validation case must be a journey with a required criterion. Review the revised draft, or omit `--nominate-on`. |
 | `review-changed` | The cases, sign-offs, or grader no longer match the reviewed plan. | Restore the reviewed inputs or repeat the plan and obtain fresh review. |
 
 ## Baseline, search, and confirmation
@@ -124,6 +125,12 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `hidden-file` | A candidate path includes a hidden component. | Keep hidden files out of the candidate. |
 | `out-inside-target` | The run directory is inside the skill. | Choose a private directory outside the skill. |
 | `out-unsafe` | The run directory is unsafe, shared, or not owned by you. | Use a new private directory that you own. |
+| `outcome-identity` | The stored case or candidate hash does not match the selection. | Check the run, case, and arm. Use an intact matching record. Do not edit the hashes. |
+| `outcome-list` | The run record lacks a list of outcomes. | Use a complete, intact record. Do not add missing outcomes by hand. |
+| `outcome-repeat` | A stored repeat is not a nonnegative integer. | Use an intact record. Do not renumber repeats. |
+| `outcome-repeat-duplicate` | Two outcomes for the same case and arm have the same repeat number. | Do not pick one or delete a row. Use an unambiguous record. |
+| `outcome-repeat-missing` | A validation outcome lacks a repeat number. | Use a complete record. Do not infer the number from row order. |
+| `outcome-split` | The stored split differs from the frozen case split. | Check that the outcomes and cases come from the same run. Do not change the split. |
 | `partial-run` | A named-case check cannot act as a suite baseline. | Keep its result as a seed check. Use a separate reviewed suite run for search or confirmation with explicit approval. Do not export or promote the partial run. |
 | `package-too-large` | Candidate text exceeds the package limit. | Reduce candidate content before trying again. |
 | `prompt-components-missing` | There is no editable Markdown for search. | Select eligible Markdown for the plan. |

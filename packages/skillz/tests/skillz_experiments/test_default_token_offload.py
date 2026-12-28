@@ -45,11 +45,8 @@ def test_fixed_step_opportunity_respects_edit_mode(
     assert _record(out)["edit"] == ("prose+cli" if allow_helper else "prose")
 
 
-@pytest.mark.ac("gh-875:AC-1")
-@pytest.mark.parametrize("edit", [None, "prose+cli"])
-def test_fixed_step_without_project_offers_automatic_setup(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver, edit: Edit | None) -> None:
-    target, out = make_target(tmp_path), tmp_path / "run"
+def _automatic_estimate(target: Path, out: Path, write_draft: Drafter, approvals: Approver,
+                        edit: Edit | None) -> tuple[Search, Stop]:
     skill = target / "SKILL.md"
     _ = skill.write_text(skill.read_text() + "\nSort the records by identifier.\n")
     _ = write_draft(out, families=6, per_family=2)
@@ -61,8 +58,17 @@ def test_fixed_step_without_project_offers_automatic_setup(
     with pytest.raises(Stop) as asked:
         _ = run(target, out, MODEL, search=True, edit=edit)
     assert asked.value.code == "budget-unapproved"
-    assert asked.value.data["objective"] == "quality-then-tokens"
-    warnings = cast(list[str], asked.value.data["search_warnings"])
+    return state, asked.value
+
+
+@pytest.mark.ac("gh-875:AC-1")
+@pytest.mark.parametrize("edit", [None, "prose+cli"])
+def test_fixed_step_without_project_offers_automatic_setup(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver, edit: Edit | None) -> None:
+    target = make_target(tmp_path)
+    _, asked = _automatic_estimate(target, tmp_path / "run", write_draft, approvals, edit)
+    assert asked.data["objective"] == "quality-then-tokens"
+    warnings = cast(list[str], asked.data["search_warnings"])
     assert any("below min_token_saving 0.03" in warning for warning in warnings)
     assert all(not (target / name).exists() for name in ("wedge.toml", "pyproject.toml", "uv.lock"))
 
@@ -71,17 +77,8 @@ def test_fixed_step_without_project_offers_automatic_setup(
 def test_automatic_setup_refuses_a_parent_manifest_added_after_the_estimate(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
-    skill = target / "SKILL.md"
-    _ = skill.write_text(skill.read_text() + "\nSort the records by identifier.\n")
-    _ = write_draft(out, families=6, per_family=2)
-    case_hash, calls = approvals(target, out)
-    state = Search(target)
-    state.extra = {"usage": _usage(50_000)}
-    _ = run(target, out, MODEL, live=True, approve_cases=case_hash, approve_budget=calls, factory=state.factory)
-    with pytest.raises(Stop) as asked:
-        _ = run(target, out, MODEL, search=True)
-    assert asked.value.code == "budget-unapproved"
-    estimate = mapping(asked.value.data["estimate"])
+    state, asked = _automatic_estimate(target, out, write_draft, approvals, None)
+    estimate = mapping(asked.data["estimate"])
     assert "setup" in mapping(estimate["default_token_phase"])
     approval = estimate["calls"]
     assert isinstance(approval, int)

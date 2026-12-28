@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 from wedge import load_targets
@@ -219,6 +220,12 @@ def _check_missing_project_before_provider(target: Path, out: Path, approval: in
     assert "setup" in policy
     _ = without_project.pop("auto_cli")
     try:
+        without_slot = _record(out)
+        cast(list[str], without_slot["editable"]).remove(NEW_CLI)
+        _ = path.write_text(json.dumps(without_slot))
+        with pytest.raises(CodedError) as changed:
+            _ = run(target, out, MODEL, live=True, factory=stop_at_provider)
+        assert changed.value.code == "run-record-tampered", changed.value.code
         for omit_setup in (False, True):
             if omit_setup:
                 _ = policy.pop("setup")

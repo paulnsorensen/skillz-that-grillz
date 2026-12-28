@@ -221,6 +221,8 @@ def check_reserved_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_
         "case_id": identifier, "case_hash": digest(identifier), "split": "validation",
         "repeat": 0, "candidate_hash": winner, "scores": {"judge": 0.5},
     }]})
+    if auto_value is None:
+        _ = (scenario.target.parent / "wedge.toml").write_text("# added after the run\n")
     arms = ("winner",) if new_winner else ("seed", "winner")
     args[1] = str(ordinary)
     change(args, "--case", identifier)

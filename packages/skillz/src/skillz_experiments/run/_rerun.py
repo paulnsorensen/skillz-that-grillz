@@ -11,11 +11,11 @@ from skillz_experiments._candidate import NEW_CLI, Candidate
 from skillz_experiments._cases import Case, CodedError, Fixture, Split, digest, mapping, string, text_map
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase, check_criteria, check_helper_input, intake_contract, load_draft
+from skillz_experiments._new_cli import parse_value
 from skillz_experiments._records import SCHEMA_VERSION, read_text, stored_outcomes
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import ClaudeOptions, Configuration, Effort, stop_kind
-from skillz_experiments.run._auto_cli import available
 from skillz_experiments.run._record_fields import unique_json_keys
 from skillz_experiments.run._run import run as _run
 from skillz_experiments.run._rerun_grant import consume, issue
@@ -98,6 +98,18 @@ def _check_outcome(record: dict[str, object], case: Case, identity: str) -> None
         raise _Refused("no stored outcome for the selected case and arm")
 
 
+def _exported_identity(candidate: Candidate, value: str) -> str:
+    """Restore the virtual slot for comparison only. The harness gets the local candidate."""
+    files = candidate.files | {NEW_CLI: value}
+    frozen = candidate.frozen.copy()
+    if value.strip():
+        cli = parse_value(value)
+        # Capture uses a byte limit, but the generated module's limit is in characters.
+        if frozen.get(cli.path) == cli.module.encode("utf-8"):
+            files[cli.path] = frozen.pop(cli.path).decode("utf-8")
+    return replace(candidate, files=files, frozen=frozen).identity
+
+
 def _local_candidate(target: Path, contract: Contract, record: dict[str, object], arm: str) -> tuple[Candidate, str]:
     candidate = Candidate.capture(target, [], contract)
     identity = record.get("seed_hash" if arm == "seed" else "winner_hash")
@@ -108,11 +120,9 @@ def _local_candidate(target: Path, contract: Contract, record: dict[str, object]
     value: object = None
     if arm == "winner" and "auto_cli" in record:
         value = mapping(record.get("winner", {})).get(NEW_CLI)
-    elif available(target) and mapping(record.get("seed", {})).get(NEW_CLI) == "":
+    elif mapping(record.get("seed", {})).get(NEW_CLI) == "":
         value = ""
-    # Export omits the virtual component. Compare it with all locally captured text and frozen bytes,
-    # but send only the local candidate to the harness.
-    if isinstance(value, str) and replace(candidate, files=candidate.files | {NEW_CLI: value}).identity == identity:
+    if isinstance(value, str) and _exported_identity(candidate, value) == identity:
         return candidate, identity
     raise _Refused("local target differs from the selected frozen candidate")
 

@@ -195,11 +195,14 @@ def _reopen_auto(directory: Path, root: Path, seed: Candidate, recorded: object,
 
 def open_rebuilder(record: dict[str, object], seed: Candidate, out: Path) -> Rebuilder | AutoCli | None:
     root = Path(text_field(record, "target_root"))
-    if "auto_cli" in record:
-        return _reopen_auto(out / "auto-cli", root, seed, record["auto_cli"], text_field(record, "run_id"))
-    owned = mapping(field(record, "own_targets"))
     policy = implicit_token_policy(record)
     automatic_setup = policy is not None and "setup" in policy
+    if "auto_cli" in record:
+        if (not automatic_setup or record.get("edit") != "prose+cli"
+                or seed.files.get(NEW_CLI) != "" or NEW_CLI not in seed.editable):
+            raise CodedError("run-record-tampered", "the automatic CLI edit differs from the approved setup; create a new run")
+        return _reopen_auto(out / "auto-cli", root, seed, record["auto_cli"], text_field(record, "run_id"))
+    owned = mapping(field(record, "own_targets"))
     missing_builder = NEW_CLI in seed.editable and owned.get("new_cli") is None
     if automatic_setup or missing_builder:
         raise CodedError("run-record-tampered", "the approved automatic fromargs project identity is missing; create a new run")
