@@ -16,15 +16,10 @@ from skillz_experiments._records import write_bytes
 from skillz_experiments.harness._check import MISSING_CREDENTIAL, SUBSCRIPTION_LOGIN, UNVERIFIED_CREDENTIAL
 from skillz_experiments.harness._claude._constants import AUTH_FAILED, CONFIG_PREFIX, LOGIN_HINT
 
-
 CLAUDE_MEMORY = ("CLAUDE.md", "CLAUDE.local.md")
 SHARED_TMP = Path("/tmp")
 ALTERNATE_TMP = Path("/var/tmp")
-
-
 CREDENTIALS = ".credentials.json"
-
-
 CREDENTIAL_LIMIT = 1_000_000
 
 
@@ -276,10 +271,15 @@ def _prefers_alternate() -> bool:
         return info.st_uid in (0, os.geteuid()) and (not writable or bool(info.st_mode & stat.S_ISVTX))
 
     # Keep a caller's own repository or memory file visible to the normal isolation check.
-    if any(marked(d) for d in (root, *root.parents) if d != SHARED_TMP and d.is_relative_to(SHARED_TMP)):
+    if any(marked(d) for d in (root, *ancestors(root)) if d != SHARED_TMP and d.is_relative_to(SHARED_TMP)):
         return False
     return (ALTERNATE_TMP.resolve(strict=True) == ALTERNATE_TMP
-            and all(protected(d) and not marked(d) for d in (ALTERNATE_TMP, *ALTERNATE_TMP.parents)))
+            and all(protected(d) and not marked(d) for d in (ALTERNATE_TMP, *ancestors(ALTERNATE_TMP))))
+
+
+def ancestors(directory: Path) -> tuple[Path, ...]:
+    """Return every directory above `directory`, nearest first, up to the filesystem root."""
+    return tuple(directory.resolve().parents)
 
 
 def check_ancestors(workspace: Path) -> None:
@@ -289,7 +289,7 @@ def check_ancestors(workspace: Path) -> None:
     the repository of the workspace, and its sandbox then creates git protection entries in that `.git` on the host.
     A shared `/tmp/.git` above the workspaces grew that way, and it kept the next Claude process on the same root.
     """
-    for directory in workspace.resolve().parents:
+    for directory in ancestors(workspace):
         for name in CLAUDE_MEMORY:
             if os.path.lexists(directory / name):
                 raise preflight_leak(f"Claude Code would load {directory / name}, an ancestor of the workspace; "

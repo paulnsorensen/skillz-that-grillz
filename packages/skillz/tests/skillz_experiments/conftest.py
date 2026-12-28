@@ -24,7 +24,7 @@ from skillz_experiments.harness._roles import Role
 from skillz_experiments.harness._transport import Transport
 from skillz_experiments.run import _run
 from skillz_experiments.harness import Configuration, _codex
-from skillz_experiments.harness._claude import _options, _sandbox, _transport
+from skillz_experiments.harness._claude import _login, _options, _sandbox, _transport
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments.search import Edit
 from claude_run import run
@@ -236,7 +236,26 @@ def host_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
     monkeypatch.setattr(_sandbox, "SANDBOX_HELPERS", ())
     monkeypatch.setattr(_options, "SOCKET_DENY", ())  # pytest roots live under /tmp, which production denies
+    _hide_host_directories(tmp_path, monkeypatch)
     return credential
+
+
+def _hide_host_directories(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the Claude workspace checks see only the directories of this test.
+
+    The runner reads each directory up to `/` for a `.git` or memory file, and for its mode. The directories above
+    `tmp_path` belong to the host: a Codex sandbox on the same host makes a short-lived `/tmp/.git`, and `mkdir` under
+    umask 002 makes a group-writable TMPDIR. A test puts its entry in or below `tmp_path` or its temporary directory.
+    No test workspace goes to the shared `/var/tmp`, unless the test sets `SHARED_TMP` itself.
+    """
+    every = _login.ancestors
+
+    def owned(directory: Path) -> tuple[Path, ...]:
+        roots = (tmp_path.resolve(), Path(tempfile.gettempdir()).resolve())
+        return tuple(path for path in every(directory) if any(path.is_relative_to(root) for root in roots))
+
+    monkeypatch.setattr(_login, "ancestors", owned)
+    monkeypatch.setattr(_login, "SHARED_TMP", tmp_path / "no-shared-tmp")
 
 
 @pytest.fixture
