@@ -10,6 +10,7 @@ import pytest
 from typing_extensions import override
 
 from _need_skill import FakeNeed, entry, grading, write_grading, write_json, write_skill
+from claude_need import need
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments.evaluation import CheckMemo, CheckResult
@@ -20,13 +21,13 @@ MODEL = "claude-test-model"
 
 def approvals(target: Path, out: Path, **arguments: object) -> dict[str, object]:
     with pytest.raises(Stop) as stopped:
-        _ = _need.need(target, out, MODEL, factory=FakeNeed().open, **arguments)  # pyright: ignore[reportArgumentType]
+        _ = need(target, out, MODEL, factory=FakeNeed().open, **arguments)  # pyright: ignore[reportArgumentType]
     data = stopped.value.data
     return {"approve_cases": data["suite_hash"], "approve_budget": cast(dict[str, int], data["estimate"])["calls"]}
 
 
 def measured(target: Path, out: Path, fake: FakeNeed, **arguments: object) -> dict[str, object]:
-    return _need.need(target, out, MODEL, live=True, factory=fake.open, **approvals(target, out), **arguments)  # pyright: ignore[reportArgumentType]
+    return need(target, out, MODEL, live=True, factory=fake.open, **approvals(target, out), **arguments)  # pyright: ignore[reportArgumentType]
 
 
 def stored(out: Path) -> dict[str, object]:
@@ -152,7 +153,7 @@ def test_a_complete_directory_returns_its_result_only_to_the_same_request(tmp_pa
             _ = skill.write("One more rule.\n")
 
     with pytest.raises(CodedError) as error:
-        _ = _need.need(target, out, model, **arguments)  # pyright: ignore[reportArgumentType]
+        _ = need(target, out, model, **arguments)  # pyright: ignore[reportArgumentType]
 
     assert error.value.code == "run-directory-in-use"
     assert "holds another `need` run" in str(error.value)
@@ -298,9 +299,9 @@ def built_in(monkeypatch: pytest.MonkeyPatch, fake: FakeNeed) -> None:
 
 def judged_by(target: Path, out: Path, judge: str | None) -> dict[str, object]:
     with pytest.raises(Stop) as stopped:
-        _ = _need.need(target, out, MODEL, judge_model=judge)
+        _ = need(target, out, MODEL, judge_model=judge)
     calls = cast(dict[str, int], stopped.value.data["estimate"])["calls"]
-    return _need.need(target, out, MODEL, judge_model=judge, live=True,
+    return need(target, out, MODEL, judge_model=judge, live=True,
                       approve_cases=cast(str, stopped.value.data["suite_hash"]), approve_budget=calls)
 
 
@@ -315,9 +316,9 @@ def test_the_judge_model_is_part_of_the_identity_of_a_run(
     result = judged_by(target, out, judge)
 
     assert cast(dict[str, object], result["record"])["judge_model"] == recorded
-    assert _need.need(target, out, MODEL, judge_model=judge) == result
+    assert need(target, out, MODEL, judge_model=judge) == result
     with pytest.raises(CodedError, match="these differ: judge;") as error:
-        _ = _need.need(target, out, MODEL, judge_model="claude-other-judge")
+        _ = need(target, out, MODEL, judge_model="claude-other-judge")
     assert error.value.code == "run-directory-in-use"
 
 

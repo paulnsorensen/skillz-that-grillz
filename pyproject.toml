@@ -262,7 +262,7 @@ max_rows = 12
 "packages/skillz/tests/skillz_experiments/test_run_search.py" = { max_cases = 118, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_skillz_autoimprove_journeys.py" = { max_cases = 113, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py" = { max_cases = 104, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/wedge/tests/wedge/test_press_targets.py" = { max_cases = 121, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
+"packages/wedge/tests/wedge/test_press_targets.py" = { max_cases = 120, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 
 [tool.skillz.test-size.functions]
 "packages/agent-session-analytics/tests/test_cli.py::test_invalid_duckdb_setting_fails_before_the_stage_step" = { max_rows = 14, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
@@ -292,5 +292,5 @@ max_rows = 12
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py::test_every_failure_kind_exits_three_with_one_json_line_on_stderr_and_nothing_else" = { max_rows = 17, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py::test_pyz_reports_what_the_old_inspector_reported_for_tricky_content" = { max_rows = 28, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_live/test_fromargs_benefit.py::test_the_oracle_applies_each_rule_of_the_fixture_skill" = { max_rows = 23, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/wedge/tests/wedge/test_config_properties.py::test_an_edge_value_where_it_takes_effect_is_a_config_error" = { max_rows = 42, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
+"packages/wedge/tests/wedge/test_config_properties.py::test_an_edge_value_where_it_takes_effect_is_a_config_error" = { max_rows = 38, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/wedge/tests/wedge/test_press_targets.py::test_load_targets_unsafe_target_name_is_a_config_error" = { max_rows = 13, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }

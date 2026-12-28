@@ -19,7 +19,8 @@ from skillz_experiments._budget import (
 )
 from skillz_experiments._candidate import TEXT_FILE_LIMIT, Candidate
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._edit_plan import ReflectionNotes, editable_chars, reflection_time
 from skillz_experiments.search import Edit
 from test_default_edit import MODEL

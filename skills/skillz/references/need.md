@@ -5,6 +5,8 @@ The answer is a measurement on these cases. The runner gives no verdict.
 Read this file for `need <path>`, and for `add` after its improve pass.
 
 In each command, `<need>` is `python3 <this-skill-directory>/scripts/skillz-experiment.pyz need`.
+The runner has no default harness. Pass `--harness <name>` to each `<need>` command. `need` accepts `claude` or `codex`.
+Name the host that the user measures.
 
 ## Steps
 
@@ -14,7 +16,7 @@ Make one run directory `RUN` with `mktemp -d`. Keep it for the whole mode.
 Use the model that the user names. With no name, use the model of this session and say so in step 3.
 
 ```sh
-<need> --target <path> --out RUN --model <model>
+<need> --target <path> --out RUN --model <model> --harness <name>
 ```
 
 Run it with no approval. This call makes no model call.
@@ -51,7 +53,7 @@ If the user declines, stop the mode. Report that no measurement ran.
 ### 4. Run
 
 ```sh
-<need> --target <path> --out RUN --model <model> --live --approve-cases HASH --approve-budget CALLS --keep
+<need> --target <path> --out RUN --model <model> --harness <name> --live --approve-cases HASH --approve-budget CALLS --keep
 ```
 
 `HASH` is the `suite_hash`. `CALLS` is `estimate.calls`.
@@ -100,6 +102,7 @@ Keep the same flags on every call of one run.
 
 | Stop | Fix |
 | --- | --- |
+| `harness-required` | Add `--harness <name>`. The message lists the supported harnesses. No model call ran. |
 | `cases-unapproved` | Ask the approval of step 3. |
 | `budget-unapproved` | Pass `estimate.calls`, or more, to `--approve-budget`. |
 | `live-required` | Add `--live` after the approval. |

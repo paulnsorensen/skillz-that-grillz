@@ -36,7 +36,7 @@ def _configuration(adapter: _Adapter, chosen: list[str] | None = None) -> type:
             return cls()
 
         @classmethod
-        def single(cls, adapter_name: str, model: str) -> Configuration:
+        def single(cls, adapter_name: str | None, model: str) -> Configuration:
             picks.append(f"single {adapter_name} {model}")
             return cls()
 
@@ -54,7 +54,7 @@ def _configuration(adapter: _Adapter, chosen: list[str] | None = None) -> type:
 def test_a_notice_code_from_close_is_a_warning_on_a_passing_preflight(
         monkeypatch: pytest.MonkeyPatch, code: str) -> None:
     monkeypatch.setattr(_cli, "Configuration", _configuration(_Adapter(code)))
-    result = _cli.self_test(model="m", preflight_only=True)
+    result = _cli.self_test(model="m", harness="claude", preflight_only=True)
     assert result == {"isolation": "passed", "close_warning": f"close says {code}"}
 
 
@@ -62,19 +62,20 @@ def test_a_terminal_code_from_close_still_fails_the_preflight(monkeypatch: pytes
     adapter = _Adapter("credential-changed")
     monkeypatch.setattr(_cli, "Configuration", _configuration(adapter))
     with pytest.raises(_cli._Reported):  # pyright: ignore[reportPrivateUsage]
-        _ = _cli.self_test(model="m", preflight_only=True)
+        _ = _cli.self_test(model="m", harness="claude", preflight_only=True)
     assert adapter.closed == 1
 
 
 @pytest.mark.ac("gh-131:AC-16")
-def test_preflight_only_runs_claude_unless_a_harness_config_names_the_roles(
+def test_preflight_only_runs_the_named_harness_or_the_role_file(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     chosen: list[str] = []
     monkeypatch.setattr(_cli, "Configuration", _configuration(_Adapter("credential-refreshed"), chosen))
     config = tmp_path / "harness.json"
-    _ = _cli.self_test(model="m", preflight_only=True)
+    _ = _cli.self_test(model="m", harness="claude", preflight_only=True)
+    _ = _cli.self_test(model="m", harness="codex", preflight_only=True)
     _ = _cli.self_test(model="m", preflight_only=True, harness_config=config)
-    assert chosen == ["single claude m", f"load {config} m"]
+    assert chosen == ["single claude m", "single codex m", f"load {config} m"]
 
 
 @pytest.mark.parametrize("metric", ["false_promotions_2se", "false_promotions_one_holdout"])

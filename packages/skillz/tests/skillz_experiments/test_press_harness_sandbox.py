@@ -22,7 +22,8 @@ from skillz_experiments.harness._codex import Codex, supported
 from skillz_experiments.wrapper import _gemini
 from skillz_experiments._records import read, write
 from skillz_experiments._budget import Budget
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from typing_extensions import override
 from fake_provider import PASSED, FakeRunProvider
 from skillz_experiments.evaluation import CheckResult
@@ -1055,7 +1056,7 @@ def test_envAssignmentAndAttachedShortOption_file_isHashedIntoTheFingerprint(tmp
 def test_isolationKey_inAnyRole_isRefusedWithItsOwnCode(
         tmp_path: Path, target: Path, capsys: pytest.CaptureFixture[str], value: str, code: str) -> None:
     config = tmp_path / 'cfg.json'
-    _ = config.write_text(json.dumps({'schema_version': 1, 'roles': {'task': {'adapter': 'codex', 'isolation': value}}}))
+    _ = config.write_text(json.dumps({'schema_version': 1, 'adapter': 'codex', 'roles': {'task': {'isolation': value}}}))
     assert main(_plain(target, tmp_path / 'run', '--live', '--harness-config', str(config))) != 0
     assert json.loads(capsys.readouterr().err)['code'] == code
 

@@ -20,7 +20,8 @@ from skillz_experiments.harness._control import control_trial
 from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, CAPTURE_UNSUPPORTED, JOURNEY_UNSUPPORTED, ROLES,
                                                Role, capabilities, check_case, command_paths, file_digest, parse_role,
-                                               parse_role_offline, role_values, runs_claude_preflight, role_options,
+                                               parse_role_offline, require_harness, role_values,
+                                               runs_claude_preflight, role_options,
                                                supporting, surface_hint, unsupported_surface)
 from skillz_experiments.harness._routing import route_trial
 from skillz_experiments.harness._steps import journey_steps
@@ -71,11 +72,11 @@ class Configuration:
         return role_options(adapter, value, flags=flags)
 
     @classmethod
-    def single(cls, adapter: str, model: str, options: ClaudeOptions | None = None, *,
+    def single(cls, adapter: str | None, model: str, options: ClaudeOptions | None = None, *,
                target: Path | None = None) -> Configuration:
         """Return a configuration that runs every role on `claude` or `codex`, with the same `options`.
         The simulator role is absent: a journey case then uses the judge role as its simulator."""
-        if adapter not in BUILTIN_ADAPTERS:
+        if (adapter := require_harness(adapter, BUILTIN_ADAPTERS)) not in BUILTIN_ADAPTERS:
             raise ValueError("harness must be claude or codex")
         role = parse_role({"adapter": adapter, **({} if options is None else options.data())}, model, Path.cwd(),
                           path_only=True)

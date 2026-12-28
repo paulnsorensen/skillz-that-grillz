@@ -18,7 +18,8 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, Journey, mapping
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._continuation import search_objective
 from skillz_experiments.run._nomination import check_baseline, check_nomination, nomination
 

@@ -161,13 +161,13 @@ def freeze_compatibility(record: dict[str, object], cases: list[Case], contract:
         "adapter": task.adapter if task else text_field(record, "adapter"),
         "task_model": task.model if task else text_field(record, "model"),
         "judge_model": record.get("judge_model"),
-        "claude_options": task.options.data() if task else record.get("claude_options", {}),
+        "harness_options": task.options.data() if task else record.get("harness_options", {}),
         "edit": text_field(record, "edit"),
         "repeats": field(record, "repeats"), "statistics": field(record, "statistics"),
         "validation_policy": field(record, "validation_policy"), "val_policy": field(record, "val_policy"),
         "split_digest": digest(splits), "scoring_digest": scoring_digest(files("skillz_experiments")),
         "leakage_digest": leakage_digest(files("skillz_experiments"))}
-    # `claude_options` holds the task effort. A run whose roles have different efforts is another environment.
+    # `harness_options` holds the task effort. A run whose roles have different efforts is another environment.
     efforts = {name: role.options.effort for name, role in configuration.roles.items()} if configuration is not None else {}
     if len(set(efforts.values())) > 1:
         fields["role_efforts"] = efforts

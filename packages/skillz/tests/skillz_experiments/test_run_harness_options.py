@@ -16,7 +16,8 @@ from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments.harness import Configuration
 from skillz_experiments._records import read
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

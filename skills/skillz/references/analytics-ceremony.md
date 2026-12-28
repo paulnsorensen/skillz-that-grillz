@@ -1,4 +1,4 @@
-# Analytics ceremony (`audit` and `improve`)
+# Analytics ceremony (`audit`, `improve`, and `autoimprove`)
 
 Empirical usage data is best-effort. This skill bundles `scripts/agent-session-analytics.pyz`;
 it needs no other analytics skill. The CLI has a one-hour freshness window. It
@@ -7,6 +7,8 @@ database directory.
 If DuckDB is absent (exit 3), stop this ceremony. The `audit` mode in `SKILL.md`
 owns the Skip Usage and raw-log choice. If the user skips, or if ingestion or
 another prerequisite fails, omit Usage, state why, and continue the audit.
+In `autoimprove`, a failed prerequisite never stops the draft: state why, and
+continue without session data.
 
 Ingestion writes the analytics cache. It does not modify the target. The packs
 run read-only.

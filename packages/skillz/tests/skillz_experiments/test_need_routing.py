@@ -10,10 +10,11 @@ import pytest
 from typing_extensions import override
 
 from _need_skill import FakeNeed, entry, write_json, write_skill
+from claude_need import need
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
-from skillz_experiments.run import Stop, _need, _need_report, _need_suite
+from skillz_experiments.run import Stop, _need_report, _need_suite
 
 MODEL = "claude-test-model"
 
@@ -47,16 +48,16 @@ def sibling(name: str, description: str = "Sorts files.") -> str:
 def stopped(target: Path, out: Path, **arguments: object) -> Stop:
     fake = FakeNeed()
     with pytest.raises(Stop) as stop:
-        _ = _need.need(target, out, MODEL, factory=fake.open, **arguments)  # pyright: ignore[reportArgumentType]
+        _ = need(target, out, MODEL, factory=fake.open, **arguments)  # pyright: ignore[reportArgumentType]
     assert fake.opened == 0
     return stop.value
 
 
 def run(target: Path, out: Path, fake: FakeNeed, *, routing: bool = True) -> dict[str, object]:
     question = stopped(target, out, routing=routing).data
-    return _need.need(target, out, MODEL, live=True, factory=fake.open, routing=routing,
-                      approve_cases=cast(str, question["suite_hash"]),
-                      approve_budget=cast(dict[str, int], question["estimate"])["calls"])
+    return need(target, out, MODEL, live=True, factory=fake.open, routing=routing,
+                approve_cases=cast(str, question["suite_hash"]),
+                approve_budget=cast(dict[str, int], question["estimate"])["calls"])
 
 
 def routing_of(result: dict[str, object]) -> dict[str, object]:
@@ -255,7 +256,7 @@ def test_a_failed_probe_keeps_the_answer_of_the_arms(tmp_path: Path, error: Exce
 
     result = run(target, tmp_path / "one", fake)
     without = run(target, tmp_path / "two", FakeNeed(), routing=False)
-    again = _need.need(target, tmp_path / "one", MODEL, factory=FakeNeed().open, routing=True)
+    again = need(target, tmp_path / "one", MODEL, factory=FakeNeed().open, routing=True)
 
     assert result["phase"] == "complete" and again == result and fake.closed == 1
     for key in ("families", "answer", "reason"):
@@ -290,7 +291,7 @@ def test_a_kept_failed_probe_replaces_no_measured_routing(tmp_path: Path, earlie
     write_json(target / "evals/need.json", {"version": 1, "records": [record]})
 
     result = run(target, tmp_path / "two", BrokenProbe(RuntimeError("new")))
-    _ = _need.need(target, tmp_path / "two", MODEL, factory=FakeNeed().open, routing=True, keep=True)
+    _ = need(target, tmp_path / "two", MODEL, factory=FakeNeed().open, routing=True, keep=True)
 
     [kept] = cast(list[dict[str, object]], json.loads((target / "evals/need.json").read_text())["records"])
     measured_before = earlier is not None and earlier["status"] != "failed"

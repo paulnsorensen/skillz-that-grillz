@@ -5,7 +5,7 @@ import hashlib
 import os
 import re
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -44,8 +44,17 @@ CONFIGURED_SELECTIONS = frozenset({COMMAND_SELECTION, CONFIG_SELECTION})
 """The run-level labels of a harness selection that carries a configuration instead of a built-in adapter name."""
 
 
-def configured_selection(harness: str | None, config: Path | None, command: list[str] | None) -> str:
-    """Check mutually exclusive CLI options and return their run label without resolving any program."""
+def require_harness(harness: str | None, choices: Iterable[str] = ADAPTERS) -> str:
+    """Return the harness that the caller named. No adapter is the default, so a missing name stops before any work."""
+    if harness is None:
+        raise CodedError("harness-required", f"no harness is selected, and the runner has no default; {run_with(choices)}")
+    return harness
+
+
+def configured_selection(harness: str | None, config: Path | None, command: list[str] | None) -> str | None:
+    """Check mutually exclusive CLI options and return their run label without resolving any program.
+
+    None means that the caller selected no harness."""
     if config is not None:
         if harness is not None or command is not None:
             raise CodedError("usage", "--harness-config cannot combine with --harness or --command")
@@ -53,15 +62,18 @@ def configured_selection(harness: str | None, config: Path | None, command: list
     if (command is not None) != (harness == COMMAND_SELECTION):
         message = "--command requires --harness command" if command is not None else "--harness command requires --command ARGV..."
         raise CodedError("usage", message)
-    return harness or "claude"
+    return harness
 
 
-def check_selection(adapter: str, configured: bool) -> None:
-    """Raise `ValueError` unless the run-level `adapter` label is legal for a run that has (or lacks) a configuration."""
-    if adapter not in (BUILTIN_ADAPTERS if not configured else (*BUILTIN_ADAPTERS, *CONFIGURED_SELECTIONS)):
+def check_selection(adapter: str | None, configured: bool) -> str:
+    """Return the run-level `adapter` label. Raise `harness-required` for no label, and `ValueError` unless the label is
+    legal for a run that has (or lacks) a configuration."""
+    selected = require_harness(adapter)
+    if selected not in (BUILTIN_ADAPTERS if not configured else (*BUILTIN_ADAPTERS, *CONFIGURED_SELECTIONS)):
         raise ValueError("harness must be claude, codex, or command")
-    if adapter == COMMAND_SELECTION and not configured:
+    if selected == COMMAND_SELECTION and not configured:
         raise ValueError("--harness command requires a command configuration")
+    return selected
 
 
 def capabilities(adapter: str) -> Capabilities:
@@ -213,6 +225,9 @@ def role_values(path: Path | None) -> tuple[dict[str, dict[str, object]], Path]:
     defaults = {key: value for key, value in document.items() if key not in {"schema_version", "roles"}}
     named = [*ROLES, *(["simulator"] if "simulator" in overrides else [])]
     values = {name: defaults | mapping(overrides.get(name, {})) for name in named}
+    if unnamed := [name for name, value in values.items() if "adapter" not in value]:
+        raise CodedError("harness-required", f"the harness configuration names no adapter for role {', '.join(unnamed)}, and the "
+                         + f"runner has no default; set adapter to {' or '.join(ADAPTERS)} for each role or at the top level")
     return values, path.resolve().parent if path is not None else Path.cwd()
 
 
@@ -233,7 +248,7 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
         raise CodedError("isolation-removed", "the role key `isolation` is removed; delete it from the harness configuration")
     if set(value) - {"adapter", "command", "identity", "model", *OPTION_FIELDS}:
         raise ValueError("unknown harness role configuration field")
-    adapter = value.get("adapter", "codex")
+    adapter = value.get("adapter")
     selected_model = string(value["model"], "role model") if "model" in value else None
     if adapter == "codex" and set(value) - {"adapter", "model", *OPTION_FIELDS}:
         raise ValueError("Codex role accepts only adapter, model, and effort")

@@ -62,7 +62,7 @@ def test_an_unjudged_contract_freezes_a_null_judge_model_and_the_claude_defaults
     _, _, record = _run(tmp_path / "a", make_target, approved_run, judged=False)
     fields = cast(dict[str, object], _frozen(record)["fields"])
     assert "judge_model" in fields and fields["judge_model"] is None
-    assert fields["claude_options"] == {}
+    assert fields["harness_options"] == {}
 
 
 def test_a_scoring_file_that_goes_missing_stops_the_digest_instead_of_keeping_history(tmp_path: Path) -> None:

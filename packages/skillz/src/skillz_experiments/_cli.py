@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable, Generator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal, cast
 
@@ -56,25 +56,25 @@ app = fromargs.App("skillz-experiment", help="Local, bounded skill experiments. 
 
 
 def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | None,
-                 command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | Callable[[], Configuration] | None]:
-    """Parse the selection without running a manager. A saved report needs no installation."""
+                 command: list[str] | None, out: Path, search: bool) -> tuple[str | None, Configuration | Callable[[], Configuration] | None]:
     adapter = configured_selection(harness, harness_config, command)
     if harness_config is None and command is None:
         return adapter, None
     def load() -> Configuration:
         return (Configuration.load(harness_config, model) if harness_config is not None
                 else Configuration.command(cast(list[str], command), model))
-
     try:
         return adapter, load()
     except (ValueError, OSError):
         from skillz_experiments.run import summary
-        # If there is work under the run lock, retry the same selection, never a default.
-        with suppress(OSError, ValueError):
+        try:
             record = open_record(out / "run.json")
             report = summary(record)
             if report["phase"] == "complete" or (not search and report["baseline_finished"]) or stop_kind(record.get("failure_code")) == "terminal":
                 return adapter, load
+        except (OSError, ValueError) as error:
+            if isinstance(error, CodedError) and error.code == "run-schema-old":
+                return adapter, load  # Let the run reject the record under its lock.
         raise
 
 
@@ -97,7 +97,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     Parameters
     ----------
     harness
-        claude (default) or codex, or command for your own command (requires --command).
+        claude, codex, or command for your own command (requires --command). No default.
     harness_config
         Per-role configuration. Cannot combine with --harness or --command.
     command
@@ -140,8 +140,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     with _coded():
         from skillz_experiments.run import run
         adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
-        return run(target, out, model, adapter=cast(RunHarness, adapter), configuration=configuration, live=live, edit=edit,
-                   review=reviewed_plan,
+        return run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan,
                    repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], objective=objective,
                    sandbox_seconds=sandbox_seconds, statistics=statistics or None, judge_model=judge_model, history=history,
@@ -149,10 +148,10 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
 
 
 @app.command(name="doctor")
-def doctor_command(*, harness: Harness = "claude") -> dict[str, object]:
+def doctor_command(*, harness: Harness | None = None) -> dict[str, object]:
     """Check the host for a run with no model call: tools, login, sandbox, and skill isolation, in one pass.
 
-    The command exits 0 even when a check fails. Read `ok` in the report: it is false when any check fails.
+    Name the harness: there is no default. The command exits 0 even when a check fails. Read `ok` in the report.
     """
     with _coded():
         return doctor(harness)
@@ -220,7 +219,7 @@ def schema_command(name: SchemaName) -> None:
 
 
 @app.command(name="need")
-def need_command(*, target: Path, out: Path, model: str, harness: Harness = "claude", judge_model: str | None = None,
+def need_command(*, target: Path, out: Path, model: str, harness: Harness | None = None, judge_model: str | None = None,
                  effort: Effort | None = None, live: bool = False, approve_cases: str | None = None,
                  approve_budget: int | None = None, kind: list[str] | None = None,
                  routing: bool = False, keep: bool = False) -> dict[str, object]:
@@ -238,11 +237,11 @@ def need_command(*, target: Path, out: Path, model: str, harness: Harness = "cla
 
 @app.command(name="self-test")
 def self_test(*, model: str | None = None, preflight_only: bool = False, simulate: bool = False,
-              metric: Metric | None = None, harness_config: Path | None = None, max_invocations: int = 20,
-              max_seconds: float = 1200) -> dict[str, object] | int | float:
+              metric: Metric | None = None, harness: Harness | None = None, harness_config: Path | None = None,
+              max_invocations: int = 20, max_seconds: float = 1200) -> dict[str, object] | int | float:
     """Check the harness without a run (--preflight-only) or print the gate's false-promotion rates and power (--simulate).
     With --simulate, --metric NAME prints only that number, so `ratchet.py measure` can read it.
-    With --preflight-only and no --harness-config, every role runs on Claude Code, as `run` does.
+    --preflight-only needs --harness, which runs every role on it, or --harness-config.
     """
     if preflight_only == simulate:
         raise ValueError("choose exactly one of --preflight-only or --simulate")
@@ -251,10 +250,11 @@ def self_test(*, model: str | None = None, preflight_only: bool = False, simulat
     if simulate:
         return simulation.report() if metric is None else simulation.figure(metric)
     with _coded():
+        _ = configured_selection(harness, harness_config, None)
         if model is None and harness_config is None:
             raise CodedError("usage", "--preflight-only needs models for task, reflection, judge; pass --model or a --harness-config with each model")
         configuration = (Configuration.load(harness_config, model) if harness_config is not None
-                         else Configuration.single("claude", cast(str, model)))
+                         else Configuration.single(harness, cast(str, model)))
         adapter = configuration.installed().create(model or "", Budget(max_invocations, max_seconds, reserve=0), lambda: None)
         warning: str | None = None
         try:

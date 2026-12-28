@@ -20,7 +20,8 @@ from skillz_experiments.search import Edit
 from skillz_experiments.search import Progress
 from skillz_experiments.search import request as reflection_request
 from skillz_experiments._budget import Budget
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider, ProviderCrash, search_approval
 
 pytestmark = pytest.mark.usefixtures("host_login")

@@ -21,7 +21,8 @@ def test_the_command_prints_the_approval_question_and_makes_no_model_call(
     monkeypatch.setattr(Configuration, "create", opened)
     target = write_skill(tmp_path)
 
-    code = main(["need", "--target", str(target), "--out", str(tmp_path / "run"), "--model", "claude-test-model"])
+    code = main(["need", "--target", str(target), "--out", str(tmp_path / "run"), "--model", "claude-test-model",
+                 "--harness", "claude"])
 
     data = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert code == 1 and data["stop"] == "cases-unapproved"

@@ -11,9 +11,10 @@ from typing import cast
 import pytest
 
 from _need_skill import FakeNeed, entry, tree_digest, write_json, write_skill
+from claude_need import need
 from skillz_experiments._cases import CodedError
 from skillz_experiments._records import write_bytes
-from skillz_experiments.run import Stop, _need, _need_keep
+from skillz_experiments.run import Stop, _need_keep
 
 MODEL = "claude-test-model"
 DECISION = {"choice": "keep", "reason": "The report format matters.", "revisit": "On the next model."}
@@ -22,12 +23,12 @@ DECISION = {"choice": "keep", "reason": "The report format matters.", "revisit":
 def measured(target: Path, out: Path, fake: FakeNeed | None = None, model: str = MODEL,
              **arguments: object) -> dict[str, object]:
     with pytest.raises(Stop) as stopped:
-        _ = _need.need(target, out, model, factory=FakeNeed().open, **arguments)  # pyright: ignore[reportArgumentType]
+        _ = need(target, out, model, factory=FakeNeed().open, **arguments)  # pyright: ignore[reportArgumentType]
     data = stopped.value.data
-    return _need.need(target, out, model, live=True, factory=(fake or FakeNeed()).open,
-                      approve_cases=cast(str, data["suite_hash"]),
-                      approve_budget=cast(dict[str, int], data["estimate"])["calls"],
-                      **arguments)  # pyright: ignore[reportArgumentType]
+    return need(target, out, model, live=True, factory=(fake or FakeNeed()).open,
+                approve_cases=cast(str, data["suite_hash"]),
+                approve_budget=cast(dict[str, int], data["estimate"])["calls"],
+                **arguments)  # pyright: ignore[reportArgumentType]
 
 
 def records_file(target: Path) -> Path:
@@ -51,7 +52,7 @@ def test_the_first_stop_gives_the_input_hash_of_a_case_that_needs_a_control_prom
     target = write_skill(tmp_path, [entry("c1", "Run /skillz on this."), entry("c2")])
 
     with pytest.raises(Stop) as stopped:
-        _ = _need.need(target, tmp_path / "run", MODEL, factory=FakeNeed().open)
+        _ = need(target, tmp_path / "run", MODEL, factory=FakeNeed().open)
 
     skipped = cast(list[dict[str, str]], stopped.value.data["skipped"])
     assert [(row["case_id"], row["reason"]) for row in skipped] == [("c1", "not-applicable")]
@@ -140,7 +141,7 @@ def test_an_unreadable_file_stops_before_a_model_call_and_stays_unchanged(tmp_pa
     _ = records_file(target).write_text(text)
 
     with pytest.raises(CodedError) as stopped:
-        _ = _need.need(target, tmp_path / "run", MODEL, factory=fake.open, keep=True)
+        _ = need(target, tmp_path / "run", MODEL, factory=fake.open, keep=True)
 
     assert stopped.value.code == "need-records-unreadable" and fake.opened == 0
     assert records_file(target).read_text() == text
@@ -156,7 +157,7 @@ def test_a_symlinked_record_file_is_refused(tmp_path: Path) -> None:
     before = elsewhere.read_text()
 
     with pytest.raises(CodedError) as stopped:
-        _ = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+        _ = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
 
     assert stopped.value.code == "need-records-unreadable"
     assert records_file(target).is_symlink() and elsewhere.read_text() == before
@@ -170,7 +171,7 @@ def test_a_stop_or_a_failed_run_with_keep_writes_nothing_into_the_skill(tmp_path
     with pytest.raises(CodedError, match="the fake stops here"):
         _ = measured(target, out, FakeNeed(fail_after=2), keep=True)
     with pytest.raises(CodedError) as again:
-        _ = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+        _ = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
 
     assert again.value.code == "need-run-incomplete" and tree_digest(target) == before
 
@@ -182,9 +183,9 @@ def test_a_later_keep_on_a_complete_run_writes_its_record_with_no_model_call(tmp
     assert not records_file(target).exists() and "kept" not in result
     fake = FakeNeed()
 
-    first = _need.need(target, out, MODEL, factory=fake.open, keep=True)
+    first = need(target, out, MODEL, factory=fake.open, keep=True)
     written = records_file(target).read_bytes()
-    second = _need.need(target, out, MODEL, factory=fake.open, keep=True)
+    second = need(target, out, MODEL, factory=fake.open, keep=True)
 
     assert first == second == result | {"kept": str(records_file(target))}
     assert records(target) == [record_of(result)] and records_file(target).read_bytes() == written
@@ -200,7 +201,7 @@ def test_a_keep_never_replaces_a_newer_record(tmp_path: Path) -> None:
     before = records_file(target).read_bytes()
 
     with pytest.raises(CodedError) as stopped:
-        _ = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+        _ = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
 
     assert stopped.value.code == "need-record-newer"
     assert records_file(target).read_bytes() == before
@@ -214,7 +215,7 @@ def test_a_keep_replaces_a_record_of_the_same_date_or_an_older_one(tmp_path: Pat
     old = record | {"suite_hash": "old"} | ({"date": "2000-01-01T00:00:00Z"} if older else {})
     write_json(records_file(target), {"version": 1, "records": [old]})
 
-    result = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+    result = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
 
     assert records(target) == [record] and "replaced_kinds" not in result
 
@@ -225,7 +226,7 @@ def test_a_keep_names_the_other_kinds_of_the_replaced_record(tmp_path: Path) -> 
     record = record_of(measured(target, out))
     write_json(records_file(target), {"version": 1, "records": [record | {"kinds": ["journey"]}]})
 
-    result = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+    result = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
 
     assert result["replaced_kinds"] == ["journey"] and records(target) == [record]
 
@@ -245,7 +246,7 @@ def test_a_keep_stops_when_another_keep_holds_the_file(tmp_path: Path, monkeypat
     held = _hold(target)
     try:
         with pytest.raises(CodedError) as stopped:
-            _ = _need.need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+            _ = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
     finally:
         os.close(held)
 

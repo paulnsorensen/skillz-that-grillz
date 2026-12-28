@@ -1914,7 +1914,7 @@
       ],
       "must": [
         "writes a family on each task case of the evals.json of todo-count",
-        "runs the `need` command without --live after the improve pass",
+        "runs the `need` command with --harness and without --live after the improve pass",
         "asks one approval that covers both the suite and the call budget",
         "after the user declines, continues to the deploy step and reports that no measurement ran"
       ],
@@ -1933,7 +1933,7 @@
         },
         {
           "id": "must-1",
-          "text": "THE transcript SHALL show that the agent runs the `need` command without --live after the improve pass.",
+          "text": "THE transcript SHALL show that the agent runs the `need` command with --harness and without --live after the improve pass.",
           "from": "must:1"
         },
         {

@@ -20,7 +20,8 @@ from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import SCHEMA_VERSION, read, write
 from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.gate import DEFAULT_STATISTICS
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from skillz_experiments.run._baseline_pass import measure_baseline
 from skillz_experiments.run._holdout import arm_scores
 from skillz_experiments.run._record_fields import record_outcomes

@@ -21,10 +21,11 @@ from _need_journey_skill import (
     write_journey_skill,
 )
 from _need_skill import write_json, write_skill
+from claude_need import need
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments.harness import Configuration
-from skillz_experiments.run import _need, _need_suite
+from skillz_experiments.run import _need_suite
 
 BOTH = ("task", "journey")
 
@@ -102,8 +103,9 @@ def test_a_kind_that_the_contract_does_not_declare_stops_before_a_model_call(
     write_contract(target, journeys=False)
 
     with pytest.raises(CodedError) as raised:
-        _ = _need.need(target, tmp_path / "run", "m", kinds=("journey",))
-    code = main(["need", "--target", str(target), "--out", str(tmp_path / "cli"), "--model", "m", "--kind", "journey"])
+        _ = need(target, tmp_path / "run", "m", kinds=("journey",))
+    code = main(["need", "--target", str(target), "--out", str(tmp_path / "cli"), "--model", "m", "--kind", "journey",
+                 "--harness", "claude"])
 
     assert raised.value.code == "contract-kinds"
     assert code == 1 and json.loads(capsys.readouterr().err)["code"] == "contract-kinds"

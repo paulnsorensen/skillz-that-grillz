@@ -22,7 +22,8 @@ from skillz_experiments._contract import parse
 from skillz_experiments.evaluation._evaluator import task_tokens
 from skillz_experiments.gate import DEFAULT_STATISTICS, Statistics, simulate, verdict
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._holdout import holdout_tokens
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._outcomes import mean_tokens
@@ -530,7 +531,7 @@ def test_a_bad_max_token_increase_per_gain_is_refused_at_the_cli(
         value: str, tmp_path: Path, make_target: Callable[..., Path], capsys: pytest.CaptureFixture[str]) -> None:
     target = make_target(tmp_path)
     code = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", MODEL,
-                 f"--max-token-increase-per-gain={value}"])
+                 "--harness", "claude", f"--max-token-increase-per-gain={value}"])
     captured = capsys.readouterr()
     assert code != 0
     assert "max-token-increase-per-gain" in captured.out + captured.err
@@ -541,7 +542,7 @@ def test_a_bad_min_token_saving_is_refused_at_the_cli(
         value: str, tmp_path: Path, make_target: Callable[..., Path], capsys: pytest.CaptureFixture[str]) -> None:
     target = make_target(tmp_path)
     code = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", MODEL,
-                 f"--min-token-saving={value}"])
+                 "--harness", "claude", f"--min-token-saving={value}"])
     captured = capsys.readouterr()
     assert code != 0
     assert "min-token-saving" in captured.out + captured.err
@@ -552,7 +553,7 @@ def test_a_good_min_token_saving_is_not_refused_at_the_cli(
         tmp_path: Path, make_target: Callable[..., Path], capsys: pytest.CaptureFixture[str]) -> None:
     target = make_target(tmp_path)
     _ = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", MODEL,
-              "--min-token-saving=0.5"])
+              "--harness", "claude", "--min-token-saving=0.5"])
     captured = capsys.readouterr()
     assert "above 0 and below 1" not in captured.out + captured.err
 

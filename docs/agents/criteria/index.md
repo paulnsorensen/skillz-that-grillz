@@ -119,8 +119,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-409](./gh-409.md) — gh-409: the skillz package content id covers file paths and fails closed
 - [gh-410](./gh-410.md) — gh-410: the protected train cases follow the recorded identity of the best validated candidate
 - [gh-411](./gh-411.md) — gh-411: fromargs bounds its traceback files in a per-user directory
-- [gh-412](./gh-412.md) — gh-412: wedge check reports a key failure as a per-skill issue
-- [gh-413](./gh-413.md) — gh-413: the wedge publish policy runs against a release store, not the gh CLI
+- [gh-412](./gh-412.md) — gh-412: wedge bundle --check reports a key failure as a per-skill issue
 - [gh-414](./gh-414.md) — gh-414: inline links with a title or an angle-bracketed destination are local link targets
 - [gh-415](./gh-415.md) — gh-415: a session that stops in its constructor leaves no provider open
 - [gh-416](./gh-416.md) — gh-416: the attempt history and the session share one fault rule and one validation-mean rule

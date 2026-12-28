@@ -14,7 +14,8 @@ from skillz_experiments._cases import CodedError
 from skillz_experiments._records import read
 from skillz_experiments.harness import stop_kind
 from skillz_experiments.harness._claude._login import ClaudeLogin
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from skillz_experiments.run._resume import refuse_terminated
 from test_run_search import MODEL, Search
 

@@ -10,6 +10,7 @@ These records define `need`: a measurement that answers "does this skill beat no
 - **Decision:** The CLI gets the command `need`, and the `/skillz` skill gets the mode `need <path>`. A `need` run reads the task cases of `evals/evals.json` and the reviewed criteria of `evals/grading.json`. It uses no case draft, no split, and no size minimum. It edits nothing and never searches: `run` stops with `need-run-closed` on a `need` directory, and `need` stops with `run-directory-in-use` on a `run` directory. A run that did not complete does not resume.
 - **Alternatives:** A `--control` flag on `run`: rejected, because a measurement would inherit the split and the minimums. Wait for PR #895: rejected, because the work does not need it. A paid step in `audit`: rejected, because `audit` spends nothing.
 - **Consequences:** This record replaces ADR-006 of `skillz-no-skill-control.md`. PR #895 and `need` both read `evals/grading.json`; the row shape stays compatible, and the second one to merge rebases.
+- **Amendment (2026-12-28):** `need` has no default harness. Without `--harness`, the command stops with `harness-required` before it makes the run directory. A call of `run.need` with a supplied configuration and no `adapter` takes the task adapter of the configuration. See ADR-005 of `harness-module-interface.md`.
 
 ### ADR-002: Two arms, and the control gets no part of the skill  [status: accepted]
 

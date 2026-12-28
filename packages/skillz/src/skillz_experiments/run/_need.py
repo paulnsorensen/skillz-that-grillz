@@ -35,7 +35,7 @@ _REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("judge", "j
               ("suite", "suite_hash"), ("skill", "skill_hash"))
 
 
-def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
+def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = None, live: bool = False,
          approve_cases: str | None = None, approve_budget: int | None = None, judge_model: str | None = None,
          effort: str | None = None, kinds: Sequence[str] = (), routing: bool = False, keep: bool = False,
          configuration: Configuration | None = None, factory: NeedFactory | None = None) -> dict[str, object]:
@@ -44,7 +44,9 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
     `routing` also probes which skill each `trigger` and `near-miss` prompt starts.
     `keep` writes the record of the complete run into `evals/need.json` of the skill.
     """
-    check_selection(adapter, configuration is not None)
+    if adapter is None and configuration is not None:
+        adapter = configuration.roles["task"].adapter
+    adapter = check_selection(adapter, configuration is not None)  # No harness is the default.
     supplied = configuration is not None or factory is not None
     if judge_model is not None and (not judge_model.strip() or supplied):
         raise ValueError("--judge-model must name a model, and it applies only to the built-in harness")

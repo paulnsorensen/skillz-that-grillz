@@ -9,7 +9,7 @@ import pytest
 
 from skillz_experiments._cases import CodedError
 from skillz_experiments.harness import EnvironmentDiffers
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._plan import MINIMUM_CANDIDATES
 
 from fake_provider import search_approval

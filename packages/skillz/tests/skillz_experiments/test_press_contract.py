@@ -38,7 +38,7 @@ def run_intake(tmp_path: Path, target: Path, capsys: pytest.CaptureFixture[str])
               "files": {"input.txt": "hello\n"}, "expected": {"echo": "hello"}, "source": "skill"}
              for family in range(6) for index in range(2)]
     _ = (out / "cases.draft.json").write_text(json.dumps(cases))
-    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]
     code = main(command)
     captured = capsys.readouterr()
     error = cast(dict[str, object], json.loads(captured.err)) if captured.err.strip() else {}
@@ -218,7 +218,7 @@ def test_capture_keeps_an_ignored_built_archive_of_a_declared_target(tmp_path: P
     """Main ignores built archives (ADR-012), but the skill runs them, so capture freezes them."""
     target = echo_skill(tmp_path)
     git_repo(target, "scripts/*.pyz\n")
-    _ = (target / "wedge.toml").write_text('name = "note"\nentry = "note:main"\nsource = "note.py"\nrepo = "o/n"\n')
+    _ = (target / "wedge.toml").write_text('name = "note"\nentry = "note:main"\nsource = "note.py"\n')
     _ = (target / "note.py").write_text("def main() -> None: ...\n")
     _ = (target / "pyproject.toml").write_text('[project]\nname = "p"\nversion = "0"\n')
     _ = (target / "uv.lock").write_text("version = 1\n")

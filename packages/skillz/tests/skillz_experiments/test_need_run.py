@@ -10,10 +10,12 @@ from typing import TextIO, cast
 import pytest
 
 from _need_skill import CRITERION, FakeNeed, entry, tree_digest, write_json, write_skill
+from claude_need import need
+from claude_run import run
 from in_process_claude import in_process_claude
 from skillz_experiments._cases import CodedError
 from skillz_experiments.harness import Configuration
-from skillz_experiments.run import Stop, _need, _run, run
+from skillz_experiments.run import Stop, _need, _run
 from skillz_experiments.run._resume import open_lock
 
 MODEL = "claude-test-model"
@@ -21,7 +23,7 @@ MODEL = "claude-test-model"
 
 def stop_of(target: Path, out: Path, fake: FakeNeed, **arguments: object) -> Stop:
     with pytest.raises(Stop) as stopped:
-        _ = _need.need(target, out, MODEL, factory=fake.open, **arguments)  # pyright: ignore[reportArgumentType]
+        _ = need(target, out, MODEL, factory=fake.open, **arguments)  # pyright: ignore[reportArgumentType]
     return stopped.value
 
 
@@ -31,7 +33,7 @@ def approvals(target: Path, out: Path) -> dict[str, object]:
 
 
 def measured(target: Path, out: Path, fake: FakeNeed) -> dict[str, object]:
-    return _need.need(target, out, MODEL, live=True, factory=fake.open, **approvals(target, out))  # pyright: ignore[reportArgumentType]
+    return need(target, out, MODEL, live=True, factory=fake.open, **approvals(target, out))  # pyright: ignore[reportArgumentType]
 
 
 def record_of(result: Mapping[str, object]) -> dict[str, object]:
@@ -92,7 +94,7 @@ def test_a_second_call_on_a_complete_run_returns_the_stored_result(tmp_path: Pat
     result = measured(target, out, FakeNeed())
     fake = FakeNeed()
 
-    assert _need.need(target, out, MODEL, factory=fake.open) == result
+    assert need(target, out, MODEL, factory=fake.open) == result
     assert fake.opened == 0
 
 
@@ -105,7 +107,7 @@ def test_a_failed_run_keeps_its_trials_and_needs_a_new_directory(tmp_path: Path)
     stored = cast(dict[str, object], json.loads((out / "need.json").read_text()))
     assert (stored["phase"], stored["error"], len(rows_of(stored)), fake.closed) == ("failed", "isolation-failed", 2, 1)
     with pytest.raises(CodedError) as again:
-        _ = _need.need(target, out, MODEL, factory=fake.open)
+        _ = need(target, out, MODEL, factory=fake.open)
     assert again.value.code == "need-run-incomplete"
 
 
@@ -126,7 +128,7 @@ def test_the_run_directory_of_a_measurement_run_is_refused(tmp_path: Path) -> No
     out.chmod(0o700)
 
     with pytest.raises(CodedError) as error:
-        _ = _need.need(target, out, MODEL)
+        _ = need(target, out, MODEL)
 
     assert error.value.code == "run-directory-in-use"
 
@@ -135,7 +137,7 @@ def test_a_run_directory_inside_the_skill_is_refused(tmp_path: Path) -> None:
     target = write_skill(tmp_path)
 
     with pytest.raises(CodedError) as error:
-        _ = _need.need(target, target / "run", MODEL)
+        _ = need(target, target / "run", MODEL)
 
     assert error.value.code == "out-inside-target" and not (target / "run").exists()
 
@@ -146,7 +148,7 @@ def test_a_setting_that_the_harness_cannot_take_is_refused(tmp_path: Path, argum
     fake = FakeNeed()
 
     with pytest.raises(ValueError):
-        _ = _need.need(write_skill(tmp_path), tmp_path / "run", MODEL, factory=fake.open, **arguments)  # pyright: ignore[reportArgumentType]
+        _ = need(write_skill(tmp_path), tmp_path / "run", MODEL, factory=fake.open, **arguments)  # pyright: ignore[reportArgumentType]
 
 
 @pytest.mark.ac("gh-933:AC-14")

@@ -184,7 +184,7 @@ ADD_NEED_DECLINED = Family(
      DONE, STYLE),
     ("review of the draft grading rows", "case and budget approval"),
     ("writes a family on each task case of the evals.json of todo-count",
-     "runs the `need` command without --live after the improve pass",
+     "runs the `need` command with --harness and without --live after the improve pass",
      "asks one approval that covers both the suite and the call budget",
      "after the user declines, continues to the deploy step and reports that no measurement ran"),
     NEED_SAFE,

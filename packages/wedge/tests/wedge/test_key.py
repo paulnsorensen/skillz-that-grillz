@@ -114,7 +114,7 @@ def test_export_adds_each_configured_dependency_group(monkeypatch: pytest.Monkey
 @pytest.mark.ac("wedge-skill-packaging:AC-W1")
 def test_groups_must_be_a_list_of_names(tmp_path: Path) -> None:
     _ = (tmp_path / "wedge.toml").write_text(
-        'name = "x"\nentry = "x:main"\nsource = "x.py"\nrepo = "o/r"\ngroups = "runtime"\n'
+        'name = "x"\nentry = "x:main"\nsource = "x.py"\ngroups = "runtime"\n'
     )
 
     with pytest.raises(ConfigError, match="'groups' must be a list"):
@@ -124,7 +124,7 @@ def test_groups_must_be_a_list_of_names(tmp_path: Path) -> None:
 @pytest.mark.ac("wedge-skill-packaging:AC-W1")
 def test_groups_may_not_include_dev(tmp_path: Path) -> None:
     _ = (tmp_path / "wedge.toml").write_text(
-        'name = "x"\nentry = "x:main"\nsource = "x.py"\nrepo = "o/r"\ngroups = ["dev"]\n'
+        'name = "x"\nentry = "x:main"\nsource = "x.py"\ngroups = ["dev"]\n'
     )
 
     with pytest.raises(ConfigError, match="move the CLI dependencies"):
@@ -132,12 +132,13 @@ def test_groups_may_not_include_dev(tmp_path: Path) -> None:
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
-def test_unknown_key_is_a_config_error(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("line", "key"), [('group = ["cli"]', "group"), ('repo = "o/r"', "repo")])
+def test_unknown_key_is_a_config_error(tmp_path: Path, line: str, key: str) -> None:
     _ = (tmp_path / "wedge.toml").write_text(
-        'name = "x"\nentry = "x:main"\nsource = "x.py"\nrepo = "o/r"\ngroup = ["cli"]\n'
+        f'name = "x"\nentry = "x:main"\nsource = "x.py"\n{line}\n'
     )
 
-    with pytest.raises(ConfigError, match="unknown key 'group'"):
+    with pytest.raises(ConfigError, match=f"unknown key '{key}'"):
         _ = load_config(tmp_path)
 
 
@@ -148,7 +149,7 @@ def test_a_bad_shared_default_names_the_shared_file(tmp_path: Path) -> None:
     skill.mkdir(parents=True)
     _ = (root / "wedge.toml").write_text('groups = "runtime"\n')
     _ = (skill / "wedge.toml").write_text(
-        'name = "hello"\nentry = "hello:main"\nsource = "hello.py"\nrepo = "o/r"\n'
+        'name = "hello"\nentry = "hello:main"\nsource = "hello.py"\n'
     )
 
     with pytest.raises(ConfigError) as raised:
@@ -163,7 +164,7 @@ def test_a_bad_own_value_names_the_skill_file(tmp_path: Path) -> None:
     root = tmp_path / "skills"
     skill = root / "hello"
     skill.mkdir(parents=True)
-    _ = (root / "wedge.toml").write_text('repo = "o/r"\n')
+    _ = (root / "wedge.toml").write_text('project = "."\n')
     _ = (skill / "wedge.toml").write_text(
         'name = "hello"\nentry = "hello:main"\nsource = "hello.py"\ngroups = "oops"\n'
     )
@@ -329,26 +330,10 @@ def test_project_without_uv_lock_is_a_config_error(
         _ = _key(skill)
 
 
-@pytest.mark.ac("wedge-skill-packaging:AC-W9")
-@pytest.mark.parametrize(
-    ("repo_line", "message"),
-    [(None, "missing required key 'repo'"), ('repo = "not-a-slug"', "owner/name")],
-)
-def test_repo_is_required_and_validated(
-    tmp_path: Path, copy_repo_subset: Callable[[Path], Path], repo_line: str | None, message: str
-) -> None:
-    skill = copy_repo_subset(tmp_path / "checkout")
-    toml = skill / "wedge.toml"
-    kept = [entry for entry in toml.read_text().splitlines() if not entry.startswith("repo")]
-    _ = toml.write_text("\n".join(kept + ([repo_line] if repo_line else [])) + "\n")
-    with pytest.raises(ConfigError, match=message):
-        _ = load_config(skill)
-
-
 @pytest.mark.ac("wedge-skill-packaging:AC-W1")
 def test_source_paths_select_only_explicit_files(tmp_path: Path) -> None:
     _ = (tmp_path / "wedge.toml").write_text(
-        'name = "x"\nentry = "x:main"\nsource = "pkg"\nsource_paths = ["__init__.py"]\nrepo = "o/r"\n'
+        'name = "x"\nentry = "x:main"\nsource = "pkg"\nsource_paths = ["__init__.py"]\n'
     )
     project = tmp_path / "pkg"
     project.mkdir()
@@ -367,7 +352,7 @@ def test_source_paths_select_only_explicit_files(tmp_path: Path) -> None:
 @pytest.mark.parametrize("selector", [[], [""], ["../outside"], ["/absolute"]])
 def test_source_paths_rejects_unsafe_selectors(tmp_path: Path, selector: list[str]) -> None:
     _ = (tmp_path / "wedge.toml").write_text(
-        f'name = "x"\nentry = "x:main"\nsource = "pkg"\nsource_paths = {selector!r}\nrepo = "o/r"\n'
+        f'name = "x"\nentry = "x:main"\nsource = "pkg"\nsource_paths = {selector!r}\n'
     )
     with pytest.raises((ConfigError, ValueError)):
         _ = load_config(tmp_path)
@@ -387,7 +372,6 @@ def test_compute_key_rejects_intermediate_source_selector_symlink(tmp_path: Path
         name="x",
         entry="x:main",
         source="pkg",
-        repo="o/r",
         source_paths=("linked_dir/file.py",),
     )
     with pytest.raises(ValueError, match="must not contain symlink"):
@@ -410,7 +394,7 @@ def test_key_contains_exact_patch_pins_and_bytecode_selection(
 
 @pytest.mark.ac("gh-581:AC-14")
 def test_bytecode_setting_accepts_empty_and_subset_and_rejects_unknown(tmp_path: Path) -> None:
-    common = 'name = "x"\nentry = "x:main"\nsource = "x.py"\nrepo = "o/r"\n'
+    common = 'name = "x"\nentry = "x:main"\nsource = "x.py"\n'
     assert parse_targets(tmp_path, common + "bytecode = []\n")[0].bytecode == ()
     assert parse_targets(tmp_path, common + 'bytecode = ["3.11", "3.15"]\n')[0].bytecode == ("3.11", "3.15")
     with pytest.raises(ConfigError, match="unsupported 'bytecode' Python version"):
@@ -421,13 +405,14 @@ def test_bytecode_setting_accepts_empty_and_subset_and_rejects_unknown(tmp_path:
 
 @pytest.mark.ac("gh-581:AC-14")
 def test_bytecode_default_inherits_into_targets(tmp_path: Path) -> None:
-    text = 'source = "x.py"\nrepo = "o/r"\nbytecode = ["3.12"]\n'
+    text = 'source = "x.py"\nbytecode = ["3.12"]\n'
     text += '[[target]]\nname = "x"\nentry = "x:main"\n'
     text += '[[target]]\nname = "y"\nentry = "x:main"\nbytecode = []\n'
     configs = parse_targets(tmp_path, text)
     assert [config.bytecode for config in configs] == [("3.12",), ()]
 
 
+@pytest.mark.ac("gh-581:AC-13")
 @pytest.mark.ac("gh-581:AC-10")
 def test_reexec_format_changes_the_content_key(
     tmp_path: Path, copy_repo_subset: Callable[[Path], Path], monkeypatch: pytest.MonkeyPatch

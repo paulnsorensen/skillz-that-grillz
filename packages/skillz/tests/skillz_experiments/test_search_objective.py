@@ -13,7 +13,8 @@ from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments._records import read
 from skillz_experiments.harness import EnvironmentDiffers
-from skillz_experiments.run import Stop, _session, run
+from claude_run import run
+from skillz_experiments.run import Stop, _session
 from skillz_experiments.run._continuation import PROSE_TOKENS_WARNING
 from skillz_experiments.run._plan import CALLS_PER_REFLECTION, MINIMUM_CANDIDATES, VALIDATION_REPEATS
 from skillz_experiments.search import search_allowance

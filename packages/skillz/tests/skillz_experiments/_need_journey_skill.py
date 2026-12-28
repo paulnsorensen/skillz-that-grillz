@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import cast
 
 from _need_skill import FakeNeed, grading, write_grading, write_json, write_skill
-from skillz_experiments.run import Stop, _need, _need_suite
+from claude_need import need
+from skillz_experiments.run import Stop, _need_suite
 
 MODEL = "claude-test-model"
 OPENING = "Help me plan the week."
@@ -47,7 +48,7 @@ def add_row(target: Path, case_id: str, request: str, **extra: object) -> None:
 def stopped(target: Path, out: Path, *, kinds: Sequence[str] = ()) -> tuple[Stop, FakeNeed]:
     fake = FakeNeed()
     try:
-        _ = _need.need(target, out, MODEL, factory=fake.open, kinds=kinds)
+        _ = need(target, out, MODEL, factory=fake.open, kinds=kinds)
     except Stop as stop:
         return stop, fake
     raise AssertionError("`need` did not stop")
@@ -56,9 +57,9 @@ def stopped(target: Path, out: Path, *, kinds: Sequence[str] = ()) -> tuple[Stop
 def measured(target: Path, out: Path, *, kinds: Sequence[str] = ()) -> tuple[dict[str, object], FakeNeed]:
     data = stopped(target, out, kinds=kinds)[0].data
     fake = FakeNeed()
-    result = _need.need(target, out, MODEL, factory=fake.open, live=True,
-                        approve_cases=cast(str, data["suite_hash"]),
-                        approve_budget=cast(dict[str, int], data["estimate"])["calls"], kinds=kinds)
+    result = need(target, out, MODEL, factory=fake.open, live=True,
+                  approve_cases=cast(str, data["suite_hash"]),
+                  approve_budget=cast(dict[str, int], data["estimate"])["calls"], kinds=kinds)
     return result, fake
 
 

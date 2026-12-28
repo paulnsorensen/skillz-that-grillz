@@ -12,7 +12,7 @@ from skillz_experiments._candidate import candidate_files
 from skillz_experiments._contract import parse
 from skillz_experiments._records import read
 from skillz_experiments.harness import Configuration, EnvironmentDiffers
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run import _session as session_module
 from test_run_restore import MODEL, State
 from test_run_restore import _Fake, _harness, _stopped_at_gate  # pyright: ignore[reportPrivateUsage]

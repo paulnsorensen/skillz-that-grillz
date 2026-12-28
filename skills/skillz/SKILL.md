@@ -39,7 +39,7 @@ Every mode requires a target. Ask for a missing mode or target.
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 | `need <path>` | none | a skill directory | no | `evals/grading.json` after review; `evals/need.json` | a measurement of the skill against no skill on its cases |
 
-The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
+The Usage ceremony of `audit`, `improve`, and `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
 See `references/analytics-ceremony.md`. Skip Usage and the raw-log fallback write no cache.
 
 Only a live run tests instructions. Move fixed work into `scripts/` (see `references/fromargs.md`) and test that code offline.
@@ -215,7 +215,7 @@ Follow `references/offload.md`.
 3. Emit the brief in `references/wedge-brief.md`.
    Recommend candidates and state the delivery plan. Default to fromargs and wedge each supported CLI.
    Respect explicit constraints. Do not ask users to opt out of fromargs or packaging.
-   Treat “do not bundle” as a request for an unpackaged script, not a launcher or archive.
+   Treat “do not bundle” as a request for an unpackaged script, not an archive.
    Ask which candidates to implement, unless the user already selected them.
    Even for preselected candidates, request approval for each required dependency write.
    Combine outstanding requests in one question. Wait for the answers before writing.
@@ -266,7 +266,7 @@ Read on demand:
 
 - `references/harness-layout.md` — Portability or Tool scoping lens fires, or `add`.
 - `references/need.md` — `need`, or `add` after its improve pass.
-- `references/analytics-ceremony.md` — `audit`, or `improve` without a reusable audit.
+- `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
 - `references/offload.md` — `wedge` runs, or `improve` implements an approved offload.

@@ -3,8 +3,8 @@
 Read this reference when the user selects the `claude` adapter, runs their own command, or checks role files.
 `run --harness` accepts `claude`, `codex`, or `command`.
 `run --harness-config PATH` loads a role file. `run --harness command --command ARGV...` builds a one-role command configuration for all three roles.
-`self-test --preflight-only --harness-config` checks the same configuration without a run.
-There, `--model` is optional when each role in the file names its model. It sets the model of each role that names none.
+`self-test --preflight-only` checks the harness that `--harness` names (`claude` or `codex`), or the role file that `--harness-config` names, without a run.
+With a role file, `--model` is optional when each role in the file names its model. It sets the model of each role that names none.
 Under `run`, the judge uses `--judge-model`, else `--model`.
 `--judge-model` applies only to `--harness claude` or `codex`. A role file or a command sets the judge model itself.
 
@@ -34,10 +34,10 @@ Every adapter gets the candidate at `<workspace>/.agents/skills/<skill>`. The `c
 Claude Code invokes a skill as `/NAME`, and Codex as `$NAME`. A plain-language contract `invocation`, such as `Use the {skill} skill at {path}.`, names no host syntax.
 A run without a contract and the `scaffold` draft both use this invocation. It is syntax-neutral, not runnable everywhere: the `scaffold` draft has only a `journey` kind, and the `command` adapter cannot run a journey.
 
-Two defaults differ on purpose. Without `--harness`, `run` and `doctor` use `claude`.
-A role in a role file without `adapter` uses `codex`. Each default is a published contract.
-A changed role-file default changes the frozen identity of an existing role file, so its resume stops with `harness-changed`.
-Name the harness on every call, and name the adapter in every role file.
+The runner has no default harness. Pass `--harness NAME` or `--harness-config PATH` to each command that starts a harness: `run`, `doctor`, and `self-test --preflight-only`. `doctor` takes only `--harness`.
+In a role file, name an `adapter` for each role, or one at the top level for all roles.
+Without a selection, the command stops with `harness-required` before any harness work. The message lists the supported harnesses.
+`run` on a finished run directory shows its report without a selection.
 
 ## Select a command
 
@@ -69,7 +69,7 @@ Create a private configuration file outside the skill:
 
 Task, reflection, and judge roles inherit the top-level adapter, command, and CLI model.
 Each role can override inherited fields.
-The adapter is `codex`, `command`, or `claude`.
+The adapter is `codex`, `command`, or `claude`. It has no default.
 A Codex role accepts only `adapter`, `model`, and `effort`, without inherited command or identity fields.
 The runner ignores the user's `~/.codex/config.toml`. Without `effort`, a Codex role runs at the default effort of the model, not at the user's `model_reasoning_effort`.
 A `claude` role accepts `adapter`, `model`, `command`, `effort`, `sandbox_read`, and `sandbox_seconds`. The command names only the executable.
@@ -113,7 +113,7 @@ Write an argument that starts with `-` as `--command=VALUE`. A bare `--command -
 The model comes from `--model`. The role identity is `command-` plus the executable name.
 These combinations stop with the code `usage` before any work:
 
-- `--harness-config` with `--harness` or `--command`.
+- `--harness-config` with `--harness` (also on `self-test --preflight-only`) or `--command`.
 - `--command` without `--harness command`.
 - `--harness command` without `--command`.
 - `self-test --preflight-only` without `--model`, when no role file is given or a role in the file names no model. The message names each such role.
@@ -303,7 +303,7 @@ The last recorded pass: macOS 26.5.1, Claude Code 2.1.309, `claude-sonnet-4-6`, 
 The full live preflight passed for all three roles, with `network: denied`, and the helper sandbox probe passed.
 Run this check again after a Claude Code or macOS upgrade:
 
-1. Run `python3 "$SKILLZ/scripts/skillz-experiment.pyz" self-test --preflight-only --model MODEL`. It makes one live call per role.
+1. Run `python3 "$SKILLZ/scripts/skillz-experiment.pyz" self-test --preflight-only --harness claude --model MODEL`. It makes one live call per role.
 2. Confirm that each role shows `isolation: passed` and `network: denied`, and that the command exits 0.
 3. Record the macOS version and the Claude Code version in the ADR.
 

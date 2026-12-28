@@ -10,9 +10,10 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from _need_skill import CRITERION, FakeNeed, entry, write_json, write_skill
+from claude_need import need
 from skillz_experiments._cases import CodedError
 from skillz_experiments._schemas import SchemaName, schema
-from skillz_experiments.run import Stop, _need, _need_suite
+from skillz_experiments.run import Stop, _need_suite
 
 ROW = {"input_hash": "abc", "criteria": [CRITERION], "control_prompt": "Write it."}
 RECORD = {"harness": "claude", "date": "2026-01-01T00:00:00Z", "requested_model": "m", "observed_model": None,
@@ -59,12 +60,12 @@ def test_a_kept_file_and_the_grading_file_pass_their_schemas(tmp_path: Path) -> 
     trigger: dict[str, object] = {"name": "t1", "prompt": "START the report", "kind": "trigger"}
     target, out = write_skill(tmp_path, [entry("c1"), trigger]), tmp_path / "run"
     with pytest.raises(Stop) as stopped:
-        _ = _need.need(target, out, "m", factory=FakeNeed().open, routing=True)
+        _ = need(target, out, "m", factory=FakeNeed().open, routing=True)
     data = stopped.value.data
 
-    _ = _need.need(target, out, "m", factory=FakeNeed().open, live=True, routing=True, keep=True,
-                   approve_cases=cast(str, data["suite_hash"]),
-                   approve_budget=cast(dict[str, int], data["estimate"])["calls"])
+    _ = need(target, out, "m", factory=FakeNeed().open, live=True, routing=True, keep=True,
+             approve_cases=cast(str, data["suite_hash"]),
+             approve_budget=cast(dict[str, int], data["estimate"])["calls"])
 
     for name in ("need", "grading"):
         document = cast(object, json.loads((target / f"evals/{name}.json").read_text()))
