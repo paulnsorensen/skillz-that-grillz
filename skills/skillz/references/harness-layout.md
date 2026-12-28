@@ -29,7 +29,7 @@ Read when the Portability or Tool scoping lens fires, or in `add`. Repository ma
 - OMP scans providers non-recursively. The higher-precedence skill keeps the bare name (native `.omp` > Claude > Codex/`.agents`). A differing lower-precedence skill stays reachable as `<namespace>/<name>`. An identical copy collapses.
 - Zed Skills apply only to the Zed Agent. External agents inside Zed use their native skill trees. Nothing extra is needed for Zed.
 - Pi discovers `SKILL.md` recursively; commands render as `/skill:<name>`.
-- When a sync tool copies vendored skills after its local selection, a vendored skill with a local name overwrites the local one. Remove the name from one side, or give that source an explicit skill list.
+- When a sync tool copies vendored skills from source repositories after its local selection, a vendored skill with a local name overwrites the local one. Remove the name from one side, or give that source an explicit skill list.
 
 ## Registration
 

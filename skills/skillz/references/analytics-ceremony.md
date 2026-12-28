@@ -1,9 +1,9 @@
 # Analytics ceremony (`audit` and `improve`)
 
 Empirical usage data is best-effort. This skill bundles `scripts/agent-session-analytics.pyz`;
-it does not need an installed `session-analytics` skill. The CLI shares that
-skill's database path and one-hour freshness window. It requires Python 3, the
-`duckdb` CLI, readable local session logs, and a writable database directory.
+it needs no other analytics skill. The CLI has a one-hour freshness window. It
+requires Python 3, the `duckdb` CLI, readable local session logs, and a writable
+database directory.
 If DuckDB is absent (exit 3), stop this ceremony. The `audit` mode in `SKILL.md`
 owns the Skip Usage and raw-log choice. If the user skips, or if ingestion or
 another prerequisite fails, omit Usage, state why, and continue the audit.
@@ -32,7 +32,7 @@ run read-only.
    Codex `spawn_agent`, and OMP `task` are example hosts.
 
    Choose the context in this order:
-   - Use a read-only analyst agent that the host lists, for example `duckdb-expert`.
+   - Use a read-only analyst agent that the host lists.
      Accept a user override of the agent name.
    - Otherwise start a fresh context at the host's cheap model tier, for example haiku on Claude.
      Request a tool deny list when the host supports one, for example Claude `disallowedTools`.
