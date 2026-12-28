@@ -1,4 +1,7 @@
-"""Prepare an ordinary named-case CLI run with a local command adapter."""
+"""Prepare an ordinary named-case CLI run with a local command adapter.
+
+Each CLI call is one process, so one file per stage of the run keeps each file under the test-time ceiling.
+"""
 from __future__ import annotations
 
 import json
@@ -31,3 +34,10 @@ def stopped(base: Path, args: list[str], expected: str) -> dict[str, object]:
     assert status == 1, (data, error)
     assert cli_error(error)["code"] == expected, error
     return data
+
+
+def approve_selection(base: Path, args: list[str]) -> list[str]:
+    """Preview the named selection. Return the arguments that approve its cases; the caller adds the budget."""
+    picked = [*args, *NAMED, "--repeats", "4"]
+    preview = stopped(base, picked, "cases-unapproved")
+    return [*picked, "--approve-cases", str(preview["case_hash"]), "--approve-budget"]
