@@ -52,9 +52,11 @@ def test_the_first_call_asks_for_approval_and_opens_no_harness(tmp_path: Path) -
 
     assert stopped.code == "cases-unapproved" and fake.opened == 0
     estimate = cast(dict[str, object], stopped.data["estimate"])
-    assert estimate == {"skill": {"calls": 4}, "control": {"calls": 4}, "preflight": {"calls": 6}, "calls": 14,
-                        "seconds": 210}
-    assert "c1 (family default, control prompt)" in cast(str, stopped.data["question"])
+    assert estimate == {"skill": {"calls": 4}, "control": {"calls": 4}, "control_retries": {"calls": 4},
+                        "preflight": {"calls": 6}, "calls": 18, "seconds": 270}
+    question = cast(str, stopped.data["question"])
+    assert "c1 (family default, control prompt)" in question
+    assert "at most 18 model calls? 4 of those calls run only when a control trial touches a skill and runs again." in question
     assert not (out / "need.json").exists()
 
 

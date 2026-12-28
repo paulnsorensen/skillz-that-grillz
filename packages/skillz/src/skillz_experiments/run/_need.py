@@ -17,7 +17,7 @@ from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import Configuration, check_selection, run_with, stop_kind, supporting
 from skillz_experiments.run._export import is_inside
 from skillz_experiments.run._need_keep import keep_record
-from skillz_experiments.run._need_report import TRIALS, answer, compare, cost, family_rows, named_checks, render
+from skillz_experiments.run._need_report import CONTROL_RETRIES, TRIALS, answer, compare, cost, family_rows, named_checks, render
 from skillz_experiments.run._need_routing import Probe, build, run_probe
 from skillz_experiments.run._need_suite import Suite, earlier_records, load
 from skillz_experiments.run._need_trials import ARMS, NeedFactory, NeedHarness, run_trials
@@ -188,17 +188,19 @@ def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: 
              approve_cases: str | None, approve_budget: int | None) -> tuple[dict[str, object], Budget]:
     """Size the run and check both approvals. Return the shown estimate and the budget that caps the run."""
     arm = TRIALS * sum(case_calls(suite.contract, case) for case in suite.cases)
+    retries = CONTROL_RETRIES * arm  # The most: each control trial touched a skill and ran again.
     preflight = preflight_calls(supplied.identity() if supplied else None)
     routed = 0 if probe is None else probe.calls
     approved = approve_cases == suite.identity
-    sized: Estimate = estimate(preflight_calls=preflight, search_calls=len(ARMS) * arm + routed,
+    sized: Estimate = estimate(preflight_calls=preflight, search_calls=len(ARMS) * arm + retries + routed,
                                journey=any(case.journey is not None for case in suite.cases),
                                cap=raised_cap(approve_budget if approved else None, suite.cases))
     shown: dict[str, object] = {name: {"calls": arm} for name in ARMS}
+    shown["control_retries"] = {"calls": retries}
     if probe is not None:
         shown["routing"] = {"calls": routed}
     shown |= {"preflight": {"calls": preflight}, "calls": sized.calls, "seconds": sized.seconds}
-    data: dict[str, object] = {"question": _question(suite, candidate, probe, sized.calls),
+    data: dict[str, object] = {"question": _question(suite, candidate, probe, sized.calls, retries),
                                "suite_hash": suite.identity, "estimate": shown, "skipped": list(suite.skipped),
                                "dropped_checks": list(suite.dropped)}
     if not approved:
@@ -210,7 +212,7 @@ def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: 
         raise Stop("budget-unapproved", str(error), data | {"approve": "call need with --approve-budget CALLS"}) from None
 
 
-def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: int) -> str:
+def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: int, retries: int) -> str:
     cases = [f"{case.identifier} (family {case.family}"
              + (", control prompt)" if case.identifier in suite.control_prompts else ")") for case in suite.cases]
     skipped = [f"{case['case_id']} ({case['reason']})" for case in suite.skipped]
@@ -220,6 +222,7 @@ def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: in
              if kind in suite.contract.journey_kinds() and suite.contract.grader(kind).argv]
     return (f"Run {', '.join(cases)} with and without skill snapshot {candidate.identity}, "
             + f"{TRIALS} trials per arm, {routed}at most {calls} model calls? "
+            + f"{retries} of those calls run only when a control trial touches a skill and runs again. "
             + f"Skipped: {', '.join(skipped) or 'none'}. "
             + f"Checks left out of the score: {named_checks(suite.dropped) or 'none'}." + "".join(gates))
 

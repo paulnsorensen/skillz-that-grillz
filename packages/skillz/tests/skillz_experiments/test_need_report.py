@@ -22,7 +22,7 @@ def trials(control: Sequence[float], skill: Sequence[float], family: str = "defa
 
 
 def test_settings_hold_the_statistics_constants() -> None:
-    assert report.SETTINGS == {"ceiling": 0.9, "min_cases": 3, "standard_errors": 2, "trials": 2}
+    assert report.SETTINGS == {"ceiling": 0.9, "min_cases": 3, "standard_errors": 2, "trials": 2, "control_retries": 1}
 
 
 @pytest.mark.ac("gh-933:AC-16")

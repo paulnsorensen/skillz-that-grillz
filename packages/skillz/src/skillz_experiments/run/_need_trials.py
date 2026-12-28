@@ -12,7 +12,7 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case
 from skillz_experiments._contract import Contract
 from skillz_experiments.evaluation import CheckMemo, CheckResult, task_tokens
-from skillz_experiments.run._need_report import TRIALS
+from skillz_experiments.run._need_report import CONTROL_RETRIES, TRIALS
 from skillz_experiments.run._need_suite import Suite
 from skillz_experiments.run._signals import setup_fault
 
@@ -49,15 +49,22 @@ NeedFactory = Callable[[str, Budget, Callable[[], None]], NeedHarness]
 
 def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: list[dict[str, object]],
                checks: CheckMemo) -> None:
-    """Add one row to `rows` for each trial, with the arms interleaved. See `run_pool`."""
+    """Add one row to `rows` for each trial, with the arms interleaved. See `run_pool`.
+
+    A control trial that touched a skill runs again `CONTROL_RETRIES` times. Its row is the last attempt, and `voided`
+    holds the touches and the spend of each attempt before it.
+    """
 
     def trial(case: Case, arm: str, repeat: int) -> dict[str, object]:
         if arm == "skill":
-            result = harness.evaluate(candidate, case, checks=checks, blind=True)
-        else:
-            result = harness.control(case, contract=suite.contract,
-                                     prompt=suite.control_prompts.get(case.identifier), checks=checks)
-        return _row(case, arm, repeat, result)
+            return _row(case, arm, repeat, harness.evaluate(candidate, case, checks=checks, blind=True))
+        voided: list[dict[str, object]] = []
+        while True:
+            row = _row(case, arm, repeat, harness.control(
+                case, contract=suite.contract, prompt=suite.control_prompts.get(case.identifier), checks=checks))
+            if row["status"] != CONTAMINATED or len(voided) == CONTROL_RETRIES:
+                return row | {"voided": voided} if voided else row
+            voided.append({key: row[key] for key in ("touched", "task_tokens", "cost_usd")})
 
     run_pool([partial(trial, case, arm, repeat) for case in suite.cases for repeat in range(TRIALS) for arm in ARMS],
              rows)
