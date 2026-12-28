@@ -6,7 +6,7 @@ description: >-
   then merges it, tags `fromargs-v<version>`, approves the `pypi` deployment, and
   verifies the published artifacts. Use when a maintainer asks to "release fromargs",
   "cut a fromargs release", "publish fromargs <version>", or invokes /release.
-  Do NOT use for the published skills or the wedge action.
+  Do NOT use for the published skills.
 argument-hint: "[<version>]"
 disable-model-invocation: true
 license: MIT
@@ -26,7 +26,7 @@ A tag push publishes to PyPI after one approval, and PyPI never accepts the same
 - `.github/workflows/publish-fromargs.yml` runs on a `fromargs-v*` tag. Its build job requires the tag commit on `main` and the tag version equal to `packages/fromargs/pyproject.toml`.
 - The `publish` job waits for the `pypi` environment approval, then uploads with trusted publishing.
 - The `github-release` job creates the GitHub release with `--latest=false`. It fails when the tag moved after the build.
-- The wedge bundles and the `cheese-cave` example lock embed the fromargs source, so a version change needs a rebuild.
+- The wedge bundles embed the fromargs source, so a version change needs a rebuild.
 
 ## 1. Preflight
 
@@ -51,7 +51,6 @@ A tag push publishes to PyPI after one approval, and PyPI never accepts the same
 7. Rebuild the artifacts that embed fromargs:
 
    ```bash
-   uv run --locked --project packages/wedge wedge lock --root packages/wedge/examples/skills
    uv run --locked --project packages/wedge wedge bundle skills/skillz
    ```
 

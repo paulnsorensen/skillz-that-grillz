@@ -14,17 +14,15 @@ This repo is a skill-authoring and skill-packaging toolbelt. It contains:
   (`wedge`), `packages/skillz` (`skillz_experiments` and `skillz_inspect`,
   bundled into `/skillz`), and `packages/fromargs` and
   `packages/agent-session-analytics` (published to PyPI).
-- The public composite GitHub Action `actions/wedge`. It packages a skill CLI
-  as a content-addressed `.pyz` for other repositories.
 
 It is not an agent framework, an orchestrator, or an MCP server. No skill
 requires an MCP server.
 
 ## What to find, in priority order
 
-1. **Correctness bugs in `packages/` and `actions/`.** Wrong results, crashes on
-   valid input, and silent success on failure. Include a concrete input that
-   triggers the bug.
+1. **Correctness bugs in `packages/`.** Wrong results, crashes on valid input,
+   and silent success on failure. Include a concrete input that triggers the
+   bug.
 2. **Evaluation and scoring bypasses.** Code in `packages/skillz/src/skillz_experiments/`
    scores candidate skills. Flag any path that lets a candidate get credit
    without doing the work, such as a helper that runs with the wrong input.

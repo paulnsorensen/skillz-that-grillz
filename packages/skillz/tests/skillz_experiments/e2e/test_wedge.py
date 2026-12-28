@@ -34,7 +34,7 @@ def _world(base: Path) -> tuple[Scenario, str]:
                        capture_output=True, text=True)
     _ = (project / "transform.py").write_text(SOURCE)
     _ = (skill / "wedge.toml").write_text(
-        'project = "../proj"\nrepo = "offline/test"\n'
+        'project = "../proj"\n'
         + 'name = "transform"\nentry = "transform:main"\nsource = "../proj/transform.py"\n'
     )
     built = build_wedge(skill, base / "initial-build")
