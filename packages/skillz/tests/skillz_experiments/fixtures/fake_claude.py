@@ -494,7 +494,7 @@ def _answer(call: Call) -> int:
     bundled_off = config.get("disableBundledSkills") is True or call.environ.get("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS") == "1"
     if mode == "bundled-skill" and not bundled_off:
         skills.append("code-review")
-    if mode == "missing-skill":
+    if mode in ("missing-skill", "billed-missing-skill"):
         skills = []
     if mode != "no-init":
         init: dict[str, object] = {"type": "system", "subtype": "init", "skills": skills, "tools": ["Bash", "Read", "Skill"],
@@ -513,7 +513,7 @@ def _answer(call: Call) -> int:
             init["agents"] = ["general-purpose", "Explore", "reviewer"]
         if mode == "surface-skill":
             skills.append("helper-skill")
-        if mode in ("control", "billed"):
+        if mode in ("control", "billed", "billed-missing-skill"):
             init["claude_code_version"] = "9.8.7"
         emit(init)
     if mode == "auth-fail":
@@ -544,7 +544,7 @@ def _answer(call: Call) -> int:
                               else "cat .agents/skills/skillz/SKILL.md"})))
     billed: dict[str, object] = {"total_cost_usd": 0.25, "modelUsage": {
         "claude-side": {"costUSD": 0.01, "outputTokens": 9},
-        "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}} if mode in ("control", "billed") else {}
+        "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}} if mode in ("control", "billed", "billed-missing-skill") else {}
     emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": given}]}})
     emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": False}]}})
     emit({"type": "result", "subtype": "success", "is_error": False, "result": "done",

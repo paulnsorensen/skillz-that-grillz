@@ -53,7 +53,7 @@ class Gated(FakeNeed):
         if turn != self.free:
             if turn == 3:
                 self.blocked.set()
-            _ = self.release.wait(timeout=1)
+            assert self.release.wait(timeout=30)  # A slow host must not let a gated call run on before the release.
         return super()._answer(arm, case, sent)
 
 
@@ -105,6 +105,30 @@ def test_an_interrupted_wait_starts_no_later_trial_and_keeps_the_finished_ones(
         trials_of(tmp_path, harness, rows)
 
     assert (harness.started, len(rows)) == (3, 3)
+
+
+@final
+class LateFirst(FakeNeed):
+    """The first submitted trial fails, but only after the second one failed."""
+
+    def __init__(self, release: Event) -> None:
+        super().__init__()
+        self.release, self.entered = release, Event()
+
+    @override
+    def _answer(self, arm: str, case: Case, sent: str) -> dict[str, object]:
+        if arm == "skill":
+            self.entered.set()
+            assert self.release.wait(timeout=5)
+            raise CodedError("isolation-failed", "the later error")
+        assert self.entered.wait(timeout=5)
+        raise CodedError("isolation-failed", "the first error")
+
+
+@pytest.mark.ac("gh-933:AC-4")
+def test_two_failed_trials_raise_the_error_that_came_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(CodedError, match="the first error"):
+        trials_of(tmp_path, LateFirst(released(monkeypatch)), [])
 
 
 @pytest.mark.parametrize("changed", ["model", "harness", "effort", "suite", "skill"])
@@ -181,6 +205,106 @@ def test_a_close_error_does_not_replace_the_first_error(tmp_path: Path) -> None:
         _ = measured(write_skill(tmp_path), out, BrokenClose(fail_after=0))
 
     assert stored(out)["error"] == "isolation-failed"
+
+
+@final
+class CodedClose(FakeNeed):
+    def __init__(self, code: str) -> None:
+        super().__init__()
+        self.code = code
+
+    @override
+    def close(self) -> None:
+        raise CodedError(self.code, "the login changed")
+
+
+@pytest.mark.ac("gh-933:AC-4")
+@pytest.mark.parametrize("code", ["credential-refreshed", "credential-rotated"])
+def test_a_close_notice_keeps_the_finished_result(tmp_path: Path, code: str) -> None:
+    out = tmp_path / "run"
+
+    result = measured(write_skill(tmp_path), out, CodedClose(code))
+
+    assert result["phase"] == "complete" and stored(out) == result
+    assert result["close_warning"] == {"code": code, "message": "the login changed"}
+
+
+def test_a_terminal_close_error_fails_the_run(tmp_path: Path) -> None:
+    out = tmp_path / "run"
+
+    with pytest.raises(CodedError, match="the login changed"):
+        _ = measured(write_skill(tmp_path), out, CodedClose("credential-changed"))
+
+    assert (stored(out)["phase"], stored(out)["error"]) == ("failed", "credential-changed")
+
+
+@pytest.mark.ac("gh-933:AC-4")
+def test_an_error_in_the_report_keeps_the_paid_trials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out = tmp_path / "run"
+
+    def broken(*_: object) -> str:
+        raise RuntimeError("the report failed")
+
+    monkeypatch.setattr(_need, "render", broken)
+
+    with pytest.raises(RuntimeError, match="the report failed"):
+        _ = measured(write_skill(tmp_path), out, FakeNeed())
+
+    assert (stored(out)["phase"], stored(out)["error"]) == ("failed", "RuntimeError")
+    assert len(cast(list[object], stored(out)["trials"])) == 4
+
+
+@pytest.mark.ac("gh-933:AC-18")
+@pytest.mark.parametrize("rejection", [{"status": "activation-rejected"}, {}], ids=["judged", "exact-json"])
+def test_a_skill_trial_that_skipped_the_helper_is_a_failed_presence_control(
+        tmp_path: Path, rejection: dict[str, object]) -> None:
+    fake = FakeNeed(skill={"score": 0.0, "loaded": True, "helper_executed": False} | rejection)
+
+    result = measured(write_skill(tmp_path), tmp_path / "run", fake)
+
+    rows = cast(list[dict[str, object]], result["trials"])
+    assert [(row["status"], row["score"]) for row in rows if row["arm"] == "skill"] == [("helper-skipped", None)] * 2
+    record = cast(dict[str, object], result["record"])
+    assert record["controls"] == {"presence": {"passed": 0, "total": 2}, "absence": {"passed": 2, "total": 2}}
+    assert (record["answer"], record["reason"]) == ("unclear", "a presence control failed in 1 of 1 family")
+    assert fake.blind == [True, True]  # The judge of each skill trial does not see the load step.
+
+
+def built_in(monkeypatch: pytest.MonkeyPatch, fake: FakeNeed) -> None:
+    """Run the built-in harness path with no supplied factory, and give it `fake` in place of a real harness."""
+    def selected(configuration: object, _target: Path) -> object:
+        return configuration
+
+    def opened(*_: object) -> FakeNeed:
+        return fake
+
+    monkeypatch.setattr(_need, "select_install", selected)
+    monkeypatch.setattr(_need, "_open", opened)
+
+
+def judged_by(target: Path, out: Path, judge: str | None) -> dict[str, object]:
+    with pytest.raises(Stop) as stopped:
+        _ = _need.need(target, out, MODEL, judge_model=judge)
+    calls = cast(dict[str, int], stopped.value.data["estimate"])["calls"]
+    return _need.need(target, out, MODEL, judge_model=judge, live=True,
+                      approve_cases=cast(str, stopped.value.data["suite_hash"]), approve_budget=calls)
+
+
+@pytest.mark.ac("gh-933:AC-19")
+@pytest.mark.parametrize("judge, recorded", [("claude-judge", "claude-judge"), (None, MODEL)],
+                         ids=["named", "follows-model"])
+def test_the_judge_model_is_part_of_the_identity_of_a_run(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, judge: str | None, recorded: str) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    built_in(monkeypatch, FakeNeed())
+
+    result = judged_by(target, out, judge)
+
+    assert cast(dict[str, object], result["record"])["judge_model"] == recorded
+    assert _need.need(target, out, MODEL, judge_model=judge) == result
+    with pytest.raises(CodedError, match="these differ: judge;") as error:
+        _ = _need.need(target, out, MODEL, judge_model="claude-other-judge")
+    assert error.value.code == "run-directory-in-use"
 
 
 @pytest.mark.ac("gh-933:AC-18")

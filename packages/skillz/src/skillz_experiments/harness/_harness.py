@@ -270,7 +270,7 @@ class Harness:
         return self.transports["task"].check_candidate(candidate)
 
     def evaluate(self, candidate: Candidate, case: Case, *, holdout: bool = False,
-                 checks: CheckMemo) -> dict[str, object]:
+                 checks: CheckMemo, blind: bool = False) -> dict[str, object]:
         self._unchanged()
         task = self.configuration.roles["task"].adapter
         declared = capabilities(task) if task in ADAPTERS else None  # A role outside ADAPTERS declares nothing.
@@ -281,7 +281,7 @@ class Harness:
                 and case.kind in candidate.contract.kinds and candidate.contract.kinds[case.kind].capture):
             raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))
         return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,
-                        simulator=self.transports.get("simulator"), checks=checks,
+                        simulator=self.transports.get("simulator"), checks=checks, blind=blind,
                         steps=journey_steps(declared.steps if declared is not None else None))
 
     def control(self, case: Case, *, contract: Contract, prompt: str | None = None, holdout: bool = False,

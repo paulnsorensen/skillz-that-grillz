@@ -5,7 +5,6 @@ There is no resume: a run that did not complete needs a new directory.
 """
 from __future__ import annotations
 
-import fcntl
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -15,14 +14,14 @@ from skillz_experiments._budget import Budget, BudgetUnapproved, Estimate, appro
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import CodedError, loads_untrusted, mapping
 from skillz_experiments.evaluation import CheckMemo
-from skillz_experiments.harness import Configuration, check_selection, run_with, supporting
+from skillz_experiments.harness import Configuration, check_selection, run_with, stop_kind, supporting
 from skillz_experiments.run._export import is_inside
 from skillz_experiments.run._need_report import TRIALS, answer, compare, cost, family_rows, render
 from skillz_experiments.run._need_suite import Suite, earlier_records, load
 from skillz_experiments.run._need_trials import ARMS, NeedFactory, NeedHarness, run_trials
 from skillz_experiments.run._open import engine_hash
 from skillz_experiments.run._plan import case_calls, preflight_calls
-from skillz_experiments.run._resume import open_lock, require_private, select_install
+from skillz_experiments.run._resume import claim, open_lock, require_private, select_install
 from skillz_experiments.run._sizing import raised_cap
 from skillz_experiments.run._state import HarnessName
 from skillz_experiments.run._stop import Stop, baseline_rejected, check_timeout
@@ -30,8 +29,8 @@ from skillz_experiments._records import read, write
 
 RECORD = "need.json"
 # Each value that a stored result must share with the current call, as `(name, record key)`.
-_REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("effort", "effort"), ("suite", "suite_hash"),
-              ("skill", "skill_hash"))
+_REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("judge", "judge_model"), ("effort", "effort"),
+              ("suite", "suite_hash"), ("skill", "skill_hash"))
 
 
 def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
@@ -52,11 +51,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     require_private(out)
     with open_lock(out) as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Stop("run-in-progress", "another run holds this run directory",
-                       {"next": "wait for the other run to finish, then call need again"}) from None
+        claim(lock, "need")
         if (out / "run.json").exists():
             raise CodedError("run-directory-in-use", f"{out} holds a measurement run; give `need` its own directory")
         stored = read(path) if (path := out / RECORD).exists() else None
@@ -64,10 +59,16 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
             raise CodedError("need-run-incomplete",
                              "this `need` run did not complete and cannot resume; use a new directory from `mktemp -d`")
         suite = load(target)
-        task = configuration.roles["task"].adapter if configuration else adapter
+        # A supplied configuration names its own task model, effort, and judge model.
+        role = configuration.roles["task"] if configuration else None
+        task, asked = (role.adapter, role.model) if role else (adapter, model)
+        level = role.options.effort if role else effort
         candidate = Candidate.capture(target, [], suite.contract)
+        judge = judge_model or model  # The built-in judge follows `--model`.
+        if supplied:
+            judge = configuration.roles["judge"].model if configuration else None
         if stored is not None:
-            return _stored(stored, {"requested_model": model, "harness": task, "effort": effort,
+            return _stored(stored, {"requested_model": asked, "harness": task, "judge_model": judge, "effort": level,
                                     "suite_hash": suite.identity, "skill_hash": candidate.identity})
         records = earlier_records(target)
         _check_control(task)
@@ -81,6 +82,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
         head: dict[str, object] = {"schema_version": 1, "estimate": shown, "suite_hash": suite.identity}
         write(path, head | {"phase": "prepared"})
         trials: list[dict[str, object]] = []
+        warning: dict[str, str] | None = None
         try:
             harness = _open(factory, chosen, model, budget, out, suite, candidate)
             try:
@@ -96,18 +98,26 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude"
                 except Exception as second:
                     raise error from second  # The first error stays the recorded and the raised one.
                 raise
-            harness.close()
+            try:
+                harness.close()
+            except CodedError as error:
+                if stop_kind(error.code) != "notice":
+                    raise
+                warning = {"code": error.code, "message": str(error)}  # Every trial finished, as `run` keeps its result.
+            cli_version = _joined(trials, "cli_version") or cast("str | None", fact)
+            record = _record(suite, candidate, trials, harness=task, model=asked, judge_model=judge, effort=level,
+                             cli_version=cli_version)
+            comparison = compare(record, records)
+            result: dict[str, object] = {
+                "schema_version": 1, "phase": "complete", "estimate": shown, "record": record, "trials": trials,
+                "report": render(record, comparison), "comparison": comparison}
+            if warning is not None:
+                result["close_warning"] = warning
+            write(path, result)
         except BaseException as error:
             code = error.code if isinstance(error, CodedError) else type(error).__name__
             write(path, head | {"phase": "failed", "error": code, "trials": trials})
             raise
-        cli_version = _joined(trials, "cli_version") or cast("str | None", fact)
-        record = _record(suite, candidate, trials, harness=task, model=model, effort=effort, cli_version=cli_version)
-        comparison = compare(record, records)
-        result: dict[str, object] = {
-            "schema_version": 1, "phase": "complete", "estimate": shown, "record": record, "trials": trials,
-            "report": render(record, comparison), "comparison": comparison}
-        write(path, result)
         return result
 
 
@@ -196,14 +206,15 @@ def _skill_only(suite: Suite, candidate: Candidate) -> list[str]:
 
 
 def _record(suite: Suite, candidate: Candidate, trials: list[dict[str, object]], *, harness: str, model: str,
-            effort: str | None, cli_version: str | None) -> dict[str, object]:
+            judge_model: str | None, effort: str | None, cli_version: str | None) -> dict[str, object]:
     families = family_rows(trials)
-    verdict, reason = answer(families)
     spent = cost(trials)
+    verdict, reason = answer(families, cast(Mapping[str, Mapping[str, int]], spent["controls"]))
     skipped: list[Mapping[str, str]] = list(suite.skipped)
     return {
         "harness": harness, "cli_version": cli_version, "engine_hash": engine_hash(), "requested_model": model,
-        "observed_model": _joined(trials, "model"), "effort": effort, "suite_hash": suite.identity,
-        "skill_hash": candidate.identity, "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "trials_per_arm": TRIALS, "families": families, "answer": verdict, "reason": reason,
-        "skipped": skipped, "cost": spent, "controls": spent["controls"], "skill_only": _skill_only(suite, candidate)}
+        "observed_model": _joined(trials, "model"), "judge_model": judge_model, "effort": effort,
+        "suite_hash": suite.identity, "skill_hash": candidate.identity,
+        "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "trials_per_arm": TRIALS,
+        "families": families, "answer": verdict, "reason": reason, "skipped": skipped, "cost": spent,
+        "controls": spent["controls"], "skill_only": _skill_only(suite, candidate)}

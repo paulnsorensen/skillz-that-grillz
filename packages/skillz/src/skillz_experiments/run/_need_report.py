@@ -14,7 +14,10 @@ _STANDARD_ERRORS = 2
 SETTINGS: dict[str, object] = {"ceiling": CEILING, "min_cases": MIN_CASES, "standard_errors": _STANDARD_ERRORS, "trials": TRIALS}
 # Float noise in a mean or an interval bound is not a difference.
 _NOISE = 1e-9
-_IDENTITY = (("suite", "suite_hash"), ("skill", "skill_hash"), ("engine", "engine_hash"), ("cli-version", "cli_version"))
+_IDENTITY = (("suite", "suite_hash"), ("skill", "skill_hash"), ("judge", "judge_model"), ("engine", "engine_hash"),
+             ("effort", "effort"), ("cli-version", "cli_version"))
+# No value is a value for these: the run used the default, or a judge that no model name describes.
+_SETTINGS_OF_A_RUN = frozenset({"judge_model", "effort"})
 
 
 def _case_mean(trials: Sequence[Mapping[str, object]], case: str, arm: str) -> float:
@@ -65,8 +68,18 @@ def _plural(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
 
-def answer(rows: Sequence[Mapping[str, object]]) -> tuple[str, str]:
-    """Return the answer of the first rule that matches the family rows, and the counts that decided it."""
+def _failed_control(controls: Mapping[str, Mapping[str, int]]) -> str:
+    failed = [kind for kind, counts in controls.items() if counts["passed"] < counts["total"]]
+    named = " and ".join(f"{'an' if kind == 'absence' else 'a'} {kind}" for kind in failed)
+    return f"{named or 'a'} control failed"
+
+
+def answer(rows: Sequence[Mapping[str, object]],
+           controls: Mapping[str, Mapping[str, int]] | None = None) -> tuple[str, str]:
+    """Return the answer of the first rule that matches the family rows, and the counts that decided it.
+
+    `controls` holds the passed and total counts of each kind of control, to name the kind that failed.
+    """
     if not rows:
         return "unclear", "no family has a scored case"
     total = len(rows)
@@ -74,7 +87,7 @@ def answer(rows: Sequence[Mapping[str, object]]) -> tuple[str, str]:
     findings = [row["finding"] for row in rows]
     unscored, better, worse = (findings.count(name) for name in ("unscored", "skill-better", "skill-worse"))
     if unscored:
-        return "unclear", f"a control failed in {unscored} of {families}"
+        return "unclear", f"{_failed_control(controls or {})} in {unscored} of {families}"
     if worse and not better:
         return "harmful", f"the skill is worse in {worse} of {families} and better in none"
     if worse:
@@ -86,28 +99,31 @@ def answer(rows: Sequence[Mapping[str, object]]) -> tuple[str, str]:
     return "unclear", f"the skill is neither better nor worse in {total} of {families}"
 
 
-def _reported(trials: Sequence[Mapping[str, object]], key: str) -> list[object]:
-    return [trial[key] for trial in trials if trial[key] is not None]
+def _total(trials: Sequence[Mapping[str, object]], key: str) -> float | None:
+    values = [trial[key] for trial in trials]
+    return sum(cast(list[float], values)) if values and None not in values else None
 
 
-def _passed(trials: Sequence[Mapping[str, object]], failure: str) -> dict[str, int]:
-    return {"passed": sum(trial["status"] != failure for trial in trials), "total": len(trials)}
+def _passed(trials: Sequence[Mapping[str, object]], *failures: str) -> dict[str, int]:
+    return {"passed": sum(trial["status"] not in failures for trial in trials), "total": len(trials)}
 
 
 def cost(trials: Sequence[Mapping[str, object]]) -> dict[str, object]:
-    """Return the task tokens and dollars of each arm, their token ratio, and the controls that passed."""
+    """Return the task tokens and dollars of each arm, their token ratio, and the controls that passed.
+
+    A total is None unless each trial of the arm reports the value: a part of the spend is not the spend.
+    """
     arms = {arm: [trial for trial in trials if trial["arm"] == arm] for arm in ("skill", "control")}
-    tokens: dict[str, int | None] = {}
+    tokens: dict[str, float | None] = {}
     spent: dict[str, object] = {}
     for arm, rows in arms.items():
-        counted = cast(list[int], _reported(rows, "task_tokens"))
-        dollars = cast(list[float], _reported(rows, "cost_usd"))
-        tokens[arm] = sum(counted) if counted else None
-        spent[arm] = {"task_tokens": tokens[arm], "usd": sum(dollars) if dollars else None}
+        tokens[arm] = _total(rows, "task_tokens")
+        spent[arm] = {"task_tokens": tokens[arm], "usd": _total(rows, "cost_usd")}
     skill, control = tokens["skill"], tokens["control"]
     ratio = skill / control if skill is not None and control else None
-    return spent | {"spend_ratio": ratio, "controls": {"presence": _passed(arms["skill"], "not-loaded"),
-                                                        "absence": _passed(arms["control"], "control-contaminated")}}
+    return spent | {"spend_ratio": ratio, "controls": {
+        "presence": _passed(arms["skill"], "not-loaded", "helper-skipped"),
+        "absence": _passed(arms["control"], "control-contaminated")}}
 
 
 def model_key(record: Mapping[str, object]) -> str:
@@ -122,16 +138,17 @@ def _findings(record: Mapping[str, object]) -> dict[str, str]:
 def compare(record: Mapping[str, object], earlier: Sequence[Mapping[str, object]]) -> dict[str, object] | None:
     """Compare with the newest earlier record of the same harness and another model, or return None.
 
-    Only an equal suite hash and an equal skill hash make the difference a model change.
+    Only an equal suite hash and skill hash make the difference a model change. Another judge model, effort, engine,
+    or host CLI version is named, because the built-in judge follows the task model.
     """
     others = [old for old in earlier if old["harness"] == record["harness"] and model_key(old) != model_key(record)]
     if not others:
         return None
     newest = max(others, key=lambda old: cast(str, old["date"]))
-    # A record with no value for a key, such as an unknown CLI version, shows no difference.
-    differs = [name for name, key in _IDENTITY
-               if None not in (newest.get(key), record.get(key)) and newest.get(key) != record.get(key)]
-    comparable = "suite" not in differs and "skill" not in differs
+    # A record with no value for a key, such as an unknown CLI version, shows no difference, except for a setting.
+    differs = [name for name, key in _IDENTITY if newest.get(key) != record.get(key)
+               and (key in _SETTINGS_OF_A_RUN or None not in (newest.get(key), record.get(key)))]
+    comparable = not {"suite", "skill"} & set(differs)
     before, after = _findings(newest), _findings(record)
     families = [{"family": name, "earlier": before.get(name), "current": after.get(name)}
                 for name in sorted(before.keys() | after.keys())] if comparable else []

@@ -5,7 +5,7 @@ import fcntl
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
+from typing import TextIO, cast
 
 import pytest
 
@@ -13,7 +13,8 @@ from _need_skill import CRITERION, FakeNeed, entry, tree_digest, write_json, wri
 from in_process_claude import in_process_claude
 from skillz_experiments._cases import CodedError
 from skillz_experiments.harness import Configuration
-from skillz_experiments.run import Stop, _need, run
+from skillz_experiments.run import Stop, _need, _run, run
+from skillz_experiments.run._resume import open_lock
 
 MODEL = "claude-test-model"
 
@@ -159,6 +160,44 @@ def test_run_refuses_the_directory_of_a_need_run(tmp_path: Path) -> None:
     assert error.value.code == "need-run-closed" and not (out / "run.json").exists()
 
 
+@pytest.mark.ac("gh-933:AC-14")
+def test_run_checks_for_a_need_record_again_when_it_holds_the_lock(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+
+    def finishing(directory: Path) -> TextIO:
+        write_json(directory / "need.json", {"phase": "complete"})  # A `need` run ends after the first check of `run`.
+        return open_lock(directory)
+
+    monkeypatch.setattr(_run, "open_lock", finishing)
+
+    with pytest.raises(CodedError) as error:
+        _ = run(target, out, MODEL)
+
+    assert error.value.code == "need-run-closed" and not (out / "run.json").exists()
+
+
+@pytest.mark.ac("gh-933:AC-19")
+@pytest.mark.usefixtures("host_login", "claude_in_process")
+def test_the_record_holds_the_task_model_of_a_supplied_configuration(tmp_path: Path) -> None:
+    target, out, config = write_skill(tmp_path), tmp_path / "run", tmp_path / "harness.json"
+    role = {"schema_version": 1, "adapter": "claude", "command": [str(in_process_claude(tmp_path, "control"))]}
+    write_json(config, role | {"model": "configured-model"})
+    configuration = Configuration.load(config, MODEL)
+    with pytest.raises(Stop) as stopped:
+        _ = _need.need(target, out, MODEL, configuration=configuration)
+    approved = {"approve_cases": cast(str, stopped.value.data["suite_hash"]),
+                "approve_budget": cast(dict[str, int], stopped.value.data["estimate"])["calls"]}
+
+    result = _need.need(target, out, MODEL, live=True, configuration=configuration, **approved)  # pyright: ignore[reportArgumentType]
+
+    record = record_of(result)
+    assert (record["requested_model"], record["judge_model"]) == ("configured-model", "configured-model")
+    write_json(config, role | {"model": "other-model"})
+    with pytest.raises(CodedError) as error:
+        _ = _need.need(target, out, MODEL, configuration=Configuration.load(config, MODEL))
+    assert error.value.code == "run-directory-in-use" and "model, judge" in str(error.value)
+
 @pytest.mark.ac("gh-933:AC-15")
 def test_an_adapter_with_no_control_capability_stops(tmp_path: Path) -> None:
     config = tmp_path / "harness.json"
@@ -219,6 +258,7 @@ def test_the_built_prompts_hold_the_request_in_the_skill_arm_and_the_control_pro
     assert all(request in prompt and replaced not in prompt for prompt in skill)
     assert all(replaced in prompt and request not in prompt for prompt in control)
 
+
 @pytest.mark.ac("gh-933:AC-18")
 @pytest.mark.ac("gh-933:AC-19")
 def test_the_record_holds_each_field_with_no_model_or_dollars_when_none_is_reported(tmp_path: Path) -> None:
@@ -226,9 +266,10 @@ def test_the_record_holds_each_field_with_no_model_or_dollars_when_none_is_repor
 
     record = record_of(result)
     assert set(record) == {
-        "harness", "cli_version", "engine_hash", "requested_model", "observed_model", "effort", "suite_hash", "skill_hash",
-        "date", "trials_per_arm", "families", "answer", "reason", "skipped", "cost", "controls", "skill_only"}
+        "harness", "cli_version", "engine_hash", "requested_model", "observed_model", "judge_model", "effort", "suite_hash",
+        "skill_hash", "date", "trials_per_arm", "families", "answer", "reason", "skipped", "cost", "controls", "skill_only"}
     assert (record["harness"], record["requested_model"], record["observed_model"], record["effort"]) == ("claude", MODEL, None, None)
+    assert record["judge_model"] is None  # A supplied factory chooses its own judge.
     assert (record["trials_per_arm"], record["skill_only"]) == (2, [])
     assert record["controls"] == {"presence": {"passed": 2, "total": 2}, "absence": {"passed": 2, "total": 2}}
     assert cast(dict[str, dict[str, object]], record["cost"])["skill"] == {"task_tokens": 50, "usd": None}

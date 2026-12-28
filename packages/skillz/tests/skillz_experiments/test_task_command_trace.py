@@ -156,6 +156,23 @@ def test_a_forbidden_command_with_a_false_denial_scores_from_the_trace(
     assert (committed["score"], clean["score"]) == (0.0, 1.0)
 
 
+def test_a_blind_evaluate_drops_each_command_that_names_the_staged_skill(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    extra = (_done("python3 -I .claude/skills/echo-skill/run.py"), _done("cat /w/.agents/skills/echo-skill/EXPERIMENT_MARKER"),
+             _done("git status"))
+    case, candidate = case_and_candidate(tmp_path, "style", contract())
+    normal, blind = FakeJudge(4), FakeJudge(4)
+
+    _ = harness(monkeypatch, Ran(*extra), normal).evaluate(candidate, case, checks=CheckMemo())
+    _ = harness(monkeypatch, Ran(*extra), blind).evaluate(candidate, case, checks=CheckMemo(), blind=True)
+
+    assert [step["command"] for step in _trace(normal)] == [
+        "cat .agents/skills/echo-skill/SKILL.md", "python3 -I .claude/skills/echo-skill/run.py",
+        "cat /w/.agents/skills/echo-skill/EXPERIMENT_MARKER", "git status"]
+    assert _trace(blind) == [{"command": "git status", "exit_code": 0}]
+    assert "skills/" not in blind.prompts[0]
+
+
 def test_command_steps_ignore_anything_but_a_completed_command_with_a_text_command() -> None:
     assert command_steps(None) == [] and command_steps({"type": "item.completed"}) == []
     assert command_steps([_done(5), {"type": "item.completed", "item": "x"}, _done("ls", True)]) == [

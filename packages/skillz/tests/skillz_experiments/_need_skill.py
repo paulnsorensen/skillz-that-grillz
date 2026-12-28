@@ -73,6 +73,7 @@ class FakeNeed(FakeRunProvider):
         self.opened: int = 0
         self.closed: int = 0
         self.calls: list[tuple[str, str, str, object]] = []
+        self.blind: list[bool] = []
         self.replaced: dict[str, dict[str, object]] = {"skill": dict(skill or {}), "control": dict(control or {})}
         self.fail_after: int | None = fail_after
         self._turn: Lock = Lock()  # The trials run in two threads; the count and the record must change together.
@@ -95,8 +96,9 @@ class FakeNeed(FakeRunProvider):
                                      "usage": USAGE}
         return passed | self.replaced[arm]
 
-    def evaluate(self, candidate: object, case: Case, *, checks: object) -> dict[str, object]:
+    def evaluate(self, candidate: object, case: Case, *, checks: object, blind: bool = False) -> dict[str, object]:
         del candidate, checks
+        self.blind.append(blind)
         return self._answer("skill", case, case.request)
 
     def control(self, case: Case, *, contract: object, prompt: str | None = None, checks: object) -> dict[str, object]:

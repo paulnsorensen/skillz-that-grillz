@@ -16,6 +16,7 @@ from skillz_experiments._redact import is_credential_key, redact
 FIELD_CHARS = 4_000
 TRACE_CHARS = 48_000
 _HEAD = FIELD_CHARS // 4
+_STAGED_SKILLS = (".agents/skills/", ".claude/skills/")
 
 
 def _cut(text: str) -> str:
@@ -72,10 +73,11 @@ def judge_trace(steps: list[dict[str, object]]) -> list[dict[str, object]]:
     return [*kept[:head], {"omitted_steps": tail - head}, *kept[tail:]]
 
 
-def command_steps(events: object) -> list[dict[str, object]]:
+def command_steps(events: object, *, blind: bool = False) -> list[dict[str, object]]:
     """Return a `{"command", "exit_code"}` step for each completed command of an ordinary task, in order.
 
-    The steps hold no output, so every harness gives the judge the same shape. The skill-load commands stay in.
+    The steps hold no output, so every harness gives the judge the same shape. The skill-load commands stay in,
+    unless `blind` omits each command that names the staged skill directory.
     """
     steps: list[dict[str, object]] = []
     for event in cast(list[object], events) if isinstance(events, list) else []:
@@ -85,9 +87,11 @@ def command_steps(events: object) -> list[dict[str, object]]:
         if not isinstance(item, dict):
             continue
         fields = cast(dict[str, object], item)
-        code = fields.get("exit_code")
-        if fields.get("type") == "command_execution" and isinstance(fields.get("command"), str):
-            steps.append({"command": fields["command"], "exit_code": code if type(code) is int else None})
+        command, code = fields.get("command"), fields.get("exit_code")
+        if fields.get("type") != "command_execution" or not isinstance(command, str):
+            continue
+        if not (blind and any(root in command for root in _STAGED_SKILLS)):
+            steps.append({"command": command, "exit_code": code if type(code) is int else None})
     return steps
 
 

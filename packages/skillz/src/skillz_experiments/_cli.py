@@ -225,6 +225,8 @@ def need_command(*, target: Path, out: Path, model: str, harness: Harness = "cla
     with _coded():
         return run.need(target, out, model, adapter=harness, judge_model=judge_model, effort=effort, live=live,
                         approve_cases=approve_cases, approve_budget=approve_budget)
+
+
 @app.command(name="self-test")
 def self_test(*, model: str | None = None, preflight_only: bool = False, simulate: bool = False,
               metric: Metric | None = None, harness_config: Path | None = None, max_invocations: int = 20,

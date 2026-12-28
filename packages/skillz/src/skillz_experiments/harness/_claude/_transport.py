@@ -419,7 +419,7 @@ class ClaudeCode:
                 final, unloaded = self._verdict(events, bool(result.returncode), result.returncode, result.stderr, expected, builtin)
             trace = event_trace(events) + token_events(final) + ([] if candidate or case is None else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, started, trace) | {"latency_seconds": latency}
+                return not_loaded(workspace, started, trace) | {"latency_seconds": latency} | call_facts(final, events)
             return {"answer": restore(answer(final), names), "events": trace, "usage": usage(trace), "workspace": str(workspace),
                     "latency_seconds": latency, "output_files": snapshot_outputs(workspace), **call_facts(final, events)}
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import os
 import stat
 from collections.abc import Mapping
@@ -105,6 +106,15 @@ def require_run_directory(out: Path) -> None:
     require_private(out)
     if (out / "need.json").exists():
         raise CodedError("need-run-closed", f"{out} holds a `need` run; give `run` its own directory from `mktemp -d`")
+
+
+def claim(lock: TextIO, command: str) -> None:
+    """Take the run lock of a directory, or stop when another run holds it."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise Stop("run-in-progress", "another run holds this run directory",
+                   {"next": f"wait for the other run to finish, then call {command} again"}) from None
 
 
 def _login_stop(record: dict[str, object]) -> Stop:

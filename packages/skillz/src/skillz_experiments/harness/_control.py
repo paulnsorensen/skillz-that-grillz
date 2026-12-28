@@ -19,20 +19,22 @@ _SKILL_PATH = re.compile(r"(?<![\w-])skills/|/skills(?![\w.-])")
 _INPUT_FIELDS = ("command", "input", "arguments", "changes", "path")
 # In a mapping, only these keys name a file or a command. Other keys, such as `content`, hold free text.
 _PATH_KEYS = frozenset({"args", "argv", "cmd", "command", "cwd", "directory", "file_path", "glob", "notebook_path",
-                        "path", "paths", "pattern", "uri", "url"})
+                        "path", "paths", "uri", "url"})
+# `pattern` names files for the `Glob` tool only. For `Grep`, it is a pattern of file content.
+_GLOB_KEYS = _PATH_KEYS | {"pattern"}
 
 
-def _located(value: object, named: bool) -> Iterator[str]:
+def _located(value: object, named: bool, keys: frozenset[str]) -> Iterator[str]:
     """Yield the strings of a tool input that name a file or a command. A mapping decides by its keys."""
     if isinstance(value, str):
         if named:
             yield value
     elif isinstance(value, dict):
         for key, child in cast(dict[str, object], value).items():
-            yield from _located(child, key in _PATH_KEYS)
+            yield from _located(child, key in keys, keys)
     elif isinstance(value, list):
         for child in cast(list[object], value):
-            yield from _located(child, named)
+            yield from _located(child, named, keys)
 
 
 def _skill_touches(events: object) -> int:
@@ -48,8 +50,9 @@ def _skill_touches(events: object) -> int:
         fields = cast(dict[str, object], item)
         if fields.get("tool") == "StructuredOutput":
             continue
+        keys = _GLOB_KEYS if fields.get("tool") == "Glob" else _PATH_KEYS
         count += fields.get("tool") == "Skill" or any(
-            _SKILL_PATH.search(text) for name in _INPUT_FIELDS for text in _located(fields.get(name), True))
+            _SKILL_PATH.search(text) for name in _INPUT_FIELDS for text in _located(fields.get(name), True, keys))
     return count
 
 

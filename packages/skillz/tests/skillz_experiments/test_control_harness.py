@@ -124,6 +124,12 @@ def test_the_skill_arm_reports_the_cost_and_model_and_keeps_its_keys(tmp_path: P
     assert result["usage"] == {"input_tokens": 35, "cached_input_tokens": 20, "output_tokens": 7}
 
 
+def test_a_skill_call_that_did_not_load_the_skill_keeps_its_cost_and_model(tmp_path: Path) -> None:
+    with claude_session(tmp_path, "billed-missing-skill") as (session, _):
+        result = session.evaluate(SEED, CASE, checks=CheckMemo())
+    assert result["loaded"] is False
+    assert (result.get("cost_usd"), result.get("model")) == (0.25, "claude-observed")
+
 def test_a_call_that_reports_no_cost_adds_no_key(tmp_path: Path) -> None:
     with claude_session(tmp_path, "ok") as (session, _):
         result = control(session)
@@ -187,8 +193,10 @@ def test_the_scan_counts_skill_calls_and_skill_paths_in_tool_inputs(events: list
     (item(type="tool_use", tool="Glob", input={"pattern": "*", "path": ".claude/skills"}), 1),
     (item(type="tool_use", tool="Read", input={"file_path": ".agents/skills/x/SKILL.md"}), 1),
     (item(type="command_execution", command="ls reskills/ && echo skills"), 0),
+    (item(type="tool_use", tool="Grep", input={"pattern": "skills/", "path": "."}), 0),
+    (item(type="tool_use", tool="Glob", input={"pattern": ".claude/skills/*"}), 1),
 ], ids=["written-content", "edit-strings", "change-content", "claude-dir", "agents-dir", "glob-dir", "read-file",
-        "other-words"])
+        "other-words", "grep-content-pattern", "glob-file-pattern"])
 def test_the_scan_reads_path_and_command_inputs_only(events: list[dict[str, object]], touches: int) -> None:
     assert _skill_touches(events) == touches
 
@@ -228,6 +236,8 @@ def test_a_control_listing_is_valid_only_with_no_skill(tmp_path: Path) -> None:
 @pytest.mark.parametrize("names, stops", [((), False), (("intruder",), True)])
 def test_the_codex_control_call_proves_an_empty_skill_listing_before_the_call(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...], stops: bool) -> None:
+    if Path("/etc/codex/skills").exists():
+        pytest.skip("admin skill roots stop the Codex transport")
     fake = tmp_path / "codex"
     _ = fake.write_text("#!/bin/sh\nexit 1\n")
     fake.chmod(0o755)

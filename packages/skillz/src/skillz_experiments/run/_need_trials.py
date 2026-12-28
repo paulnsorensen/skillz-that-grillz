@@ -29,7 +29,8 @@ class NeedHarness(Protocol):
 
     def preflight(self) -> dict[str, object]: ...
 
-    def evaluate(self, candidate: Candidate, case: Case, *, checks: CheckMemo) -> dict[str, object]: ...
+    def evaluate(self, candidate: Candidate, case: Case, *, checks: CheckMemo,
+                 blind: bool = False) -> dict[str, object]: ...
 
     def control(self, case: Case, *, contract: Contract, prompt: str | None = None,
                 checks: CheckMemo) -> dict[str, object]: ...
@@ -47,6 +48,7 @@ def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: l
     `rows` gets each finished trial before the error leaves this function.
     """
     failed = Event()
+    errors: list[BaseException] = []  # In the order of time: `append` adds the first error first.
     futures: list[Future[dict[str, object] | None]] = []
 
     def trial(case: Case, arm: str, repeat: int) -> dict[str, object] | None:
@@ -54,12 +56,13 @@ def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: l
             return None
         try:
             if arm == "skill":
-                result = harness.evaluate(candidate, case, checks=checks)
+                result = harness.evaluate(candidate, case, checks=checks, blind=True)
             else:
                 result = harness.control(case, contract=suite.contract,
                                          prompt=suite.control_prompts.get(case.identifier), checks=checks)
             return _row(case, arm, repeat, result)
-        except BaseException:
+        except BaseException as error:
+            errors.append(error)
             failed.set()
             raise
 
@@ -74,13 +77,16 @@ def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: l
     finally:
         rows.extend(row for future in futures
                     if future.done() and future.exception() is None and (row := future.result()) is not None)
-    for future in futures:
-        _ = future.result()
+    if errors:
+        raise errors[0]
+
 
 def _row(case: Case, arm: str, repeat: int, result: Mapping[str, object]) -> dict[str, object]:
     status = "scored"
     if arm == "skill" and result.get("loaded") is False:
         status = "not-loaded"
+    elif arm == "skill" and result.get("helper_executed") is False:
+        status = "helper-skipped"  # The control arm has no such gate, so this trial is not comparable with it.
     elif arm == "control" and result.get("status") == CONTAMINATED:
         status = CONTAMINATED
     score = float(cast(float, result["score"])) if status == "scored" else None

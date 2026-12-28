@@ -100,7 +100,7 @@ def _prompt(rules: Contract, instruction: str, case: Case) -> str:
 
 
 def evaluate(task: Responder, judge_transport: Responder, candidate: Candidate, case: Case, *, holdout: bool = False,
-             simulator: Responder | None = None, checks: CheckMemo, steps: Steps | None = None) -> dict[str, object]:
+             simulator: Responder | None = None, checks: CheckMemo, steps: Steps | None = None, blind: bool = False) -> dict[str, object]:
     """Score `candidate` on `case`. `checks` reuses one contract check per candidate identity across a session.
 
     `steps` renders the raw events of a journey task. Its bounded result reaches the judge as `trace`.
@@ -145,7 +145,7 @@ def evaluate(task: Responder, judge_transport: Responder, candidate: Candidate, 
                    "unread": result.pop("unread_files", {})}
     else:
         result = task.invoke(prompt, candidate, case, holdout=holdout)
-    commands = command_steps(result.get("events")) if case.journey is None else None
+    commands = command_steps(result.get("events"), blind=blind) if case.journey is None else None
     files = _graders.output_files(result)
     answer, loaded, helper = _activation(result, candidate, rules, journey=case.journey is not None)
     result.update({"score": 0.0, "loaded": loaded, "helper_executed": helper,

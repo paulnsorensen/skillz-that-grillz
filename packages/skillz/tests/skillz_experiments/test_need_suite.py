@@ -1,6 +1,7 @@
 """The suite of a `need` run: which cases run, what grades them, what stops the run, and what the suite hash covers."""
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -10,8 +11,9 @@ import pytest
 
 from _need_skill import CRITERION, entry, grading, write_grading, write_json, write_skill
 from skillz_experiments._cases import CodedError
-from skillz_experiments._contract import Contract
+from skillz_experiments._contract import Contract, Grader
 from skillz_experiments._intake import intake_contract
+from skillz_experiments._seed import seed_cases
 from skillz_experiments.run import _need_report, _need_suite
 
 
@@ -139,24 +141,51 @@ def _change_row(**changes: object) -> Callable[[Path], None]:
 @pytest.mark.ac("gh-933:AC-3")
 @pytest.mark.parametrize("change", [
     _change_request, _change_row(criteria=[CRITERION | {"text": "THE answer SHALL name the month"}]),
-    _change_row(control_prompt="Write it."), "grader", "statistics",
-], ids=["input", "criterion", "control-prompt", "grader", "statistics"])
+    _change_row(control_prompt="Write it."), "grader", "invocation", "statistics", "gate-file",
+], ids=["input", "criterion", "control-prompt", "grader", "invocation", "statistics", "gate-file"])
 def test_the_suite_hash_covers_what_the_result_depends_on(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: object) -> None:
-    target = write_skill(tmp_path)
+    target, gate = write_skill(tmp_path), tmp_path / "gate.py"
+    if change == "gate-file":
+        _ = gate.write_text("print(1)\n")
+        command = Grader("command", argv=(sys.executable, str(gate)))
+        _regrade(monkeypatch, replace(intake_contract(target), kinds={"task": command}))
     before = _need_suite.load(target).identity
     assert _need_suite.load(target).identity == before
 
-    if change == "grader":
+    if change == "gate-file":
+        _ = gate.write_text("print(0)\n")
+    elif change == "grader":
         contract = intake_contract(target)
         other = replace(contract.grader("task"), rubric="Grade harder.")
         _regrade(monkeypatch, replace(contract, kinds={"task": other}))
+    elif change == "invocation":
+        contract = intake_contract(target)
+        _regrade(monkeypatch, replace(contract, invocation=contract.invocation + " Answer in French."))
     elif change == "statistics":
         monkeypatch.setitem(_need_report.SETTINGS, "trials", 3)
     else:
         cast(Callable[[Path], None], change)(target)
 
     assert _need_suite.load(target).identity != before
+
+
+@pytest.mark.parametrize("path, skipped", [
+    ("evals/files/skills/note.md", True), ("evals/files/docs/skills/a/note.md", True), ("evals/files/my-skills/note.md", False),
+])
+def test_a_case_with_a_file_under_a_skills_directory_is_skipped(tmp_path: Path, path: str, skipped: bool) -> None:
+    target = write_skill(tmp_path, [entry("c1", files=[path]), entry("c2")])
+    (target / path).parent.mkdir(parents=True)
+    _ = (target / path).write_text("note\n")
+    [seeded, _other] = seed_cases(target) or []
+    row = grading(target)["c1"] | {"input_hash": _need_suite.input_hash(
+        cast(str, seeded["request"]), cast(dict[str, str], seeded["files"]))}
+    write_grading(target, grading(target) | {"c1": row})
+
+    suite = _need_suite.load(target)
+
+    assert [case.identifier for case in suite.cases] == (["c2"] if skipped else ["c1", "c2"])
+    assert list(suite.skipped) == ([{"case_id": "c1", "reason": "files-under-skills"}] if skipped else [])
 
 
 @pytest.mark.ac("gh-933:AC-20")

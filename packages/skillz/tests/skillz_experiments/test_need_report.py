@@ -117,10 +117,21 @@ def test_the_first_matching_answer_rule_wins(rows: list[dict[str, object]], expe
     assert report.answer(rows) == (expected, reason)
 
 
+@pytest.mark.parametrize(("presence", "absence", "reason"), [
+    (1, 2, "a presence control failed in 1 of 1 family"),
+    (2, 1, "an absence control failed in 1 of 1 family"),
+    (1, 1, "a presence and an absence control failed in 1 of 1 family"),
+], ids=["presence", "absence", "both"])
+def test_the_answer_names_the_kind_of_control_that_failed(presence: int, absence: int, reason: str) -> None:
+    controls = {"presence": {"passed": presence, "total": 2}, "absence": {"passed": absence, "total": 2}}
+
+    assert report.answer(rows_of(("unscored", None)), controls) == ("unclear", reason)
+
 SPENT = [
     trial("skill", "a", 1.0, tokens=100, usd=0.25), trial("skill", "a", None, status="not-loaded", tokens=200, usd=0.5),
-    trial("control", "a", 1.0, tokens=200, usd=0.125), trial("control", "a", None, status="control-contaminated"),
-    trial("control", "b", 1.0),
+    trial("control", "a", 1.0, tokens=200, usd=0.125),
+    trial("control", "a", None, status="control-contaminated", tokens=50, usd=0.0625),
+    trial("control", "b", 1.0, tokens=50, usd=0.0625),
 ]
 
 
@@ -140,8 +151,8 @@ def record(**changes: object) -> dict[str, object]:
 def test_cost_sums_each_arm_and_counts_the_controls_that_passed() -> None:
     assert report.cost(SPENT) == {
         "skill": {"task_tokens": 300, "usd": 0.75},
-        "control": {"task_tokens": 200, "usd": 0.125},
-        "spend_ratio": 1.5,
+        "control": {"task_tokens": 300, "usd": 0.25},
+        "spend_ratio": 1.0,
         "controls": {"presence": {"passed": 1, "total": 2}, "absence": {"passed": 2, "total": 3}},
     }
 
@@ -156,10 +167,22 @@ def test_the_spend_ratio_needs_both_sums_and_a_nonzero_control(control_tokens: i
 
 
 @pytest.mark.ac("gh-933:AC-18")
+def test_an_arm_total_is_unknown_when_a_trial_of_the_arm_reports_no_value() -> None:
+    spent = report.cost([
+        trial("skill", "a", 1.0, tokens=100, usd=0.25), trial("skill", "a", 1.0, repeat=1, tokens=100, usd=0.25),
+        trial("control", "a", 1.0, tokens=100, usd=0.25), trial("control", "a", 1.0, repeat=1),
+    ])
+
+    assert spent["skill"] == {"task_tokens": 200, "usd": 0.5}
+    assert spent["control"] == {"task_tokens": None, "usd": None}
+    assert spent["spend_ratio"] is None
+
+
+@pytest.mark.ac("gh-933:AC-18")
 def test_the_cost_line_holds_tokens_dollars_ratio_and_controls() -> None:
     text = report.render(record(), None)
 
-    assert ("cost: skill 300 task tokens ($0.7500), control 200 task tokens ($0.1250), spend ratio 1.50; "
+    assert ("cost: skill 300 task tokens ($0.7500), control 300 task tokens ($0.2500), spend ratio 1.00; "
             "controls passed: presence 1 of 2, absence 2 of 3") in text.splitlines()
 
 
@@ -277,3 +300,30 @@ def test_another_suite_or_skill_is_not_comparable(changes: dict[str, object], di
     assert (comparison["comparable"], comparison["differs"], comparison["families"]) == (False, differs, [])
     assert report.render(record(), comparison).splitlines()[-1] == (
         f"not comparable as a model change with claude-old: {', '.join(differs)} differs")
+
+
+@pytest.mark.ac("gh-933:AC-20")
+@pytest.mark.parametrize(("earlier", "current", "listed"), [
+    ("j1", "j2", True), ("j1", None, True), (None, "j2", True), (None, None, False), ("j1", "j1", False)])
+def test_a_model_change_names_another_judge_model(earlier: str | None, current: str | None, listed: bool) -> None:
+    old = older("claude-old", "2026-05-01T00:00:00Z", judge_model=earlier)
+
+    comparison = report.compare(record(judge_model=current), [old])
+
+    # The built-in judge follows the task model, so another judge is named and does not block the comparison.
+    assert comparison is not None
+    assert (comparison["comparable"], comparison["differs"]) == (True, ["judge"] if listed else [])
+    assert ("also differs: judge" in report.render(record(judge_model=current), comparison).splitlines()) is listed
+
+
+@pytest.mark.ac("gh-933:AC-20")
+@pytest.mark.parametrize(("earlier", "current", "listed"), [
+    ("low", "high", True), ("low", None, True), (None, "high", True), (None, None, False), ("low", "low", False)])
+def test_a_model_change_names_another_effort(earlier: str | None, current: str | None, listed: bool) -> None:
+    old = older("claude-old", "2026-05-01T00:00:00Z", effort=earlier)
+
+    comparison = report.compare(record(effort=current), [old])
+
+    assert comparison is not None
+    assert (comparison["comparable"], comparison["differs"]) == (True, ["effort"] if listed else [])
+    assert ("also differs: effort" in report.render(record(effort=current), comparison).splitlines()) is listed
