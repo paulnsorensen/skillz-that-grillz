@@ -40,13 +40,15 @@ Do not require an output file when the task can only reply with JSON text.
 
 The task sandbox has no network. It also limits sub-agents:
 
-- The Codex task role cannot start a sub-agent. The runner sets `features.multi_agent=false`, and a contract `surface` agent stops the run with `contract-surface-unsupported`.
-- The Claude task role has only the `Bash`, `Read`, and `Skill` tools by default. A sub-agent needs the contract `surface` to declare the `Agent` tool in `tools` and the agent files in `agents`, and the run needs `--harness claude`.
-  The runner has no live test of a sub-agent in the sandbox yet.
+- A task role starts a sub-agent only when the contract `surface` declares the `Agent` tool in `tools`.
+- The Codex task role then runs sub-agents in a `journey` case only. It cannot run a named agent file from `surface.agents`.
+  Without the declaration, the runner sets `agents.enabled=false` and `features.multi_agent=false`.
+- The Claude task role also needs the agent files in `agents` to start a named agent.
+  The runner has no live test of a Claude sub-agent in the sandbox yet.
 
-Do not write a criterion that needs a sub-agent, such as a review round in a fresh agent.
-The exception is a run on the Claude task role whose contract declares that surface.
-Otherwise, grade what the skill can show without one, such as a declared inline fallback and its result.
+Do not write a criterion that needs a sub-agent, such as a review round in a fresh agent, when the contract does not declare `Agent`.
+Grade what the skill can show without one, such as a declared inline fallback and its result.
+A criterion that needs a named agent file holds only on the Claude task role.
 
 ## Steps
 

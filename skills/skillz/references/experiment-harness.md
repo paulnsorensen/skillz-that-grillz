@@ -17,7 +17,7 @@ A test fails when this table differs from the code.
 | adapter | contract surface | capture judge | journey conversation | journey steps | effort | sandbox options |
 | --- | --- | --- | --- | --- | --- | --- |
 | `claude` | every part | yes | yes | yes | `low`, `medium`, `high`, `xhigh`, `max` | yes |
-| `codex` | tools `Edit`, `MultiEdit`, `Write` | no | yes | yes | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` | no |
+| `codex` | tools `Agent`, `Edit`, `MultiEdit`, `Write` | no | yes | yes | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` | no |
 | `command` | none | no | no | no | none | no |
 <!-- capabilities:end -->
 
@@ -325,14 +325,24 @@ The runner passes the declared MCP file with `--mcp-config` and grants the permi
 MCP stdio servers run as children of Claude Code, outside the Bash sandbox.
 They run unconfined on the host; only the seed-fixed MCP config limits them.
 
-Codex runs each journey in one ephemeral App Server thread and one isolated workspace.
+Codex runs each journey in one App Server thread and one isolated workspace. The isolated Codex home is deleted after the run.
+The thread is ephemeral unless the contract declares `Agent`: a sub-agent that forks its parent needs the saved thread.
 It sends each simulator reply as a new turn and applies the strict Codex permission profile throughout.
-The first turn must read `SKILL.md` and `EXPERIMENT_MARKER` successfully and show the marker output.
+The first turn must read `SKILL.md` and `EXPERIMENT_MARKER` successfully and show the marker output. A read by a sub-agent does not count.
 The trace gate receives raw App Server notifications. Scoring receives normalized command and usage events.
 The command transport still raises `journey-unsupported` at prepare time, before the surface check.
-Codex runs a surface that declares only the `Write`, `Edit`, and `MultiEdit` tools, because its native file edit grants them.
+Codex runs a surface that declares only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools. Its native file edit grants the last three.
 The runner refuses a Codex task role whose surface has another tool, an MCP config, an agent, or a companion.
 It raises `contract-surface-unsupported` when the session opens.
+
+The `Agent` tool lets the Codex task role start sub-agents in a journey:
+
+- A sub-agent runs under the same permission profile and in the same workspace as the main agent.
+- A journey turn ends when the main agent and every sub-agent are idle. The case time limit covers all of them.
+- The turn usage counts the tokens of every sub-agent. It is unknown when a finished sub-agent turn reports no count.
+- Each raw notification of a sub-agent gets two more fields: `agent` (its path, such as `/root/worker`) and `journey_turn`.
+- A thread that no known agent started stops the journey. Without the declaration, every other thread stops it.
+- A case of another kind stops before a call: `codex exec` stops running sub-agents when the main turn ends, and it does not report their tokens.
 
 ## Credential kind
 
