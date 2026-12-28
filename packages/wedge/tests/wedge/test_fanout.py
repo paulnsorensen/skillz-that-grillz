@@ -1,4 +1,4 @@
-"""AC-W9: one wedge command builds, locks, or checks every skill under a root.
+"""AC-W9: one wedge command builds or bundles every skill under a root.
 
 A consumer with many skills runs one command, wedge runs the skills in
 parallel, one skill's failure never stops the others, and an empty root is an
@@ -7,8 +7,6 @@ error rather than a silent no-op.
 
 from __future__ import annotations
 
-import json
-import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -20,15 +18,14 @@ import pytest
 import wedge._build as wedge_build
 import wedge._layer_cache as layer_cache
 from wedge._build import build_many
-from wedge._cli import build_cmd, check_cmd, lock_cmd
+from wedge._cli import build_cmd, bundle_cmd
 from wedge._fanout import fan_out
-from wedge._lock import check, load_lock, lock_many
 
 SKILLS = Path("skills")
 
 
 def _second_skill(consumer: Path, name: str = "goodbye") -> Path:
-    """A second, unlocked skill over the same project and source as ``hello``."""
+    """A second skill over the same project and source as ``hello``."""
     skill = consumer / SKILLS / name
     skill.mkdir()
     config = (
@@ -42,18 +39,18 @@ def _second_skill(consumer: Path, name: str = "goodbye") -> Path:
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
-def test_lock_root_locks_every_skill_and_check_passes(
+def test_bundle_root_writes_every_skill_and_check_passes(
     tmp_path: Path, copy_consumer: Callable[[Path], Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     consumer = copy_consumer(tmp_path / "consumer")
     second = _second_skill(consumer)
     monkeypatch.chdir(consumer)
 
-    locked = lock_cmd(root=[str(SKILLS)], jobs=2)
+    bundled = bundle_cmd(root=[str(SKILLS)], jobs=2)
 
-    assert set(locked) == {"hello", "goodbye"}
-    assert load_lock(second, "goodbye").content_sha256 == locked["goodbye"]["content_sha256"]
-    assert check([consumer / SKILLS / "hello", second]) == []
+    assert set(bundled) == {"hello", "goodbye"}
+    assert bundled["goodbye"]["path"] == str(second / "scripts" / "goodbye.pyz")
+    assert bundle_cmd(root=[str(SKILLS)], check=True) == bundled
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
@@ -81,20 +78,19 @@ def test_one_broken_skill_fails_the_command_but_not_the_others(
     consumer = copy_consumer(tmp_path / "consumer")
     broken = _second_skill(consumer, "broken")
     _ = (broken / "wedge.toml").write_text('name = "broken"\n')
-    hello_lock = consumer / SKILLS / "hello" / "scripts" / "hello.wedge.json"
-    hello_lock.unlink()
     monkeypatch.chdir(consumer)
 
     with pytest.raises(fromargs.CliError) as raised:
-        _ = lock_cmd(root=[str(SKILLS)])
+        _ = bundle_cmd(root=[str(SKILLS)])
 
     assert str(SKILLS / "broken") in str(raised.value)
     assert "hello" not in str(raised.value)
-    assert hello_lock.is_file(), "the healthy skill was still locked"
+    bundle = consumer / SKILLS / "hello" / "scripts" / "hello.pyz"
+    assert bundle.is_file(), "the healthy skill was still bundled"
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
-@pytest.mark.parametrize("command", [build_cmd, lock_cmd, check_cmd])
+@pytest.mark.parametrize("command", [build_cmd, bundle_cmd])
 def test_a_root_without_skills_is_an_error(
     tmp_path: Path, command: Callable[..., object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -206,53 +202,3 @@ def test_fan_out_reports_a_subprocess_failure_with_its_stderr(tmp_path: Path) ->
 
     assert outcomes[0].value is None
     assert outcomes[0].error == "uv exited 2: no such wheel"
-
-
-@pytest.mark.ac("wedge-skill-packaging:AC-W5")
-def test_check_refuses_a_committed_archive(
-    tmp_path: Path, copy_consumer: Callable[[Path], Path]
-) -> None:
-    consumer = copy_consumer(tmp_path / "consumer")
-    skill = consumer / SKILLS / "hello"
-    stale = skill / "scripts" / "hello.pyz"
-    _ = stale.write_bytes(b"PK")
-
-    issues = check([skill])
-
-    assert [issue.reason for issue in issues] == [f"archive {stale} beside the launcher"]
-    assert json.loads((skill / "scripts" / "hello.wedge.json").read_text())["name"] == "hello"
-
-
-@pytest.mark.ac("wedge-skill-packaging:AC-W9")
-def test_check_reports_every_duplicate_skill_name(
-    tmp_path: Path, copy_consumer: Callable[[Path], Path]
-) -> None:
-    consumer = copy_consumer(tmp_path / "consumer")
-    hello = consumer / SKILLS / "hello"
-    twin = _second_skill(consumer, "hello-twin")
-    _ = (twin / "wedge.toml").write_text(
-        (twin / "wedge.toml").read_text().replace('name = "hello-twin"', 'name = "hello"')
-    )
-
-    issues = check([hello, twin])
-
-    assert any(i.skill_dir == str(hello) and i.reason == "duplicate skill name 'hello'" for i in issues)
-    assert any(i.skill_dir == str(twin) and i.reason == "duplicate skill name 'hello'" for i in issues)
-
-
-@pytest.mark.ac("wedge-skill-packaging:AC-W9")
-def test_lock_many_isolates_a_lock_write_failure(
-    tmp_path: Path, copy_consumer: Callable[[Path], Path]
-) -> None:
-    consumer = copy_consumer(tmp_path / "consumer")
-    second = _second_skill(consumer)
-    broken = consumer / SKILLS / "hello"
-    scripts_dir = broken / "scripts"
-    shutil.rmtree(scripts_dir)
-    _ = scripts_dir.write_text("not a directory")
-
-    outcomes = {o.item: o for o in lock_many([broken, second])}
-
-    error = outcomes[broken].error
-    assert error is not None and "hello" in error
-    assert outcomes[second].value is not None

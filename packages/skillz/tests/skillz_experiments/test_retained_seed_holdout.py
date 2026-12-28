@@ -11,7 +11,8 @@ import pytest
 from skillz_experiments._budget import BudgetExhausted
 from skillz_experiments._cases import CodedError
 from skillz_experiments._records import read
-from skillz_experiments.run import _holdout, run, summary
+from claude_run import run
+from skillz_experiments.run import _holdout, summary
 from skillz_experiments.run._state import RunState
 
 from fake_provider import search_approval

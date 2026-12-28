@@ -17,6 +17,7 @@ __pycache__/
 
 # Skill archives: build output. `just build` writes them; CI publishes them on dist (ADR-012).
 skills/*/scripts/*.pyz
+packages/wedge/examples/**/scripts/*.pyz
 
 # Skill-creator iteration workspaces (eval runs, benchmarks, viewer HTML)
 skills/*-workspace/

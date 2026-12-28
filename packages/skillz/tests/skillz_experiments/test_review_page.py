@@ -26,6 +26,7 @@ Json = dict[str, object]
 SKILL = Path(__file__).resolve().parents[4] / "skills/skillz"
 WRONG = "The agent sorts first and asks later."
 RULE = "The agent never edits `todo.txt` before the user answers."
+RUN_FLAGS = ("--model", "offline", "--harness", "claude", "--edit", "prose")
 
 
 def _journey(name: str, family: str = "asks", **more: object) -> Json:
@@ -211,7 +212,7 @@ def test_a_run_stops_with_a_page_that_names_the_hash_it_takes(
     target, out = make_target(tmp_path), tmp_path / "run"
     names = write_draft(out)
     _write(out / "cases.design.json", {"schema_version": 1, "wrong_answers": {"f0": WRONG}})
-    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    command = ["run", "--target", str(target), "--out", str(out), *RUN_FLAGS]
 
     def stop(*flags: str) -> tuple[str, Json]:
         assert main([*command, *flags]) == 1
@@ -242,7 +243,7 @@ def test_a_run_refuses_a_wrong_answer_for_no_family(
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
     note = {"schema_version": 1, "wrong_answers": {"f-typo": WRONG}}
-    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    command = ["run", "--target", str(target), "--out", str(out), *RUN_FLAGS]
     for path, code in ((target / "evals/design.json", "cases-unapproved"), (out / "cases.design.json", "design-invalid")):
         _write(path, note)
         assert main(command) == 1
@@ -255,7 +256,7 @@ def test_the_page_of_a_run_marks_the_cases_that_the_run_does_not_score(tmp_path:
     task_and_journey(target)
     out.mkdir(mode=0o700)
     _write(out / "cases.draft.json", [*tasks(2), *draft_journeys("journey", "j", 5, 3)])
-    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose", "--kind", "journey"]) == 1
+    assert main(["run", "--target", str(target), "--out", str(out), *RUN_FLAGS, "--kind", "journey"]) == 1
     stop = cast(Json, json.loads(capsys.readouterr().out))
     html = Path(str(stop["page"])).read_text()
     left_out, scored = _plain(_family(html, "t0")), _plain(_family(html, "j0"))
@@ -409,4 +410,4 @@ def test_the_page_of_the_shipped_skillz_evals_names_a_wrong_answer_for_every_fam
     target = tmp_path / "skillz"
     _ = shutil.copytree(SKILL, target, ignore=shutil.ignore_patterns("scripts", "__pycache__"))
     code, report = _review(capsys, target, tmp_path / "review.html")
-    assert code == 0 and (report["cases"], report["no_wrong_answer"]) == (37, [])
+    assert code == 0 and (report["cases"], report["no_wrong_answer"]) == (40, [])

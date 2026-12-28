@@ -12,7 +12,8 @@ from skillz_experiments._cases import Case, CodedError, loads_untrusted, mapping
 from skillz_experiments._cli import main
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._baseline_report import development_reliability
 from skillz_experiments.run._headroom import score_seed_slots
 from skillz_experiments.run._multi_pass import development_pass
@@ -20,7 +21,7 @@ from skillz_experiments.run._resume import frozen_statistics
 from skillz_experiments.run._session import Session
 from skillz_experiments.run._record_fields import record_outcomes
 from test_command_cases import command_target
-from test_contract import echo_skill
+from test_contract import echo_skill, set_contract
 from test_journey_kinds import journeys, task_and_journey, tasks
 from test_reviewed_plan import Capture, plan_multi_pass as _plan
 from test_run_search import MODEL, Search
@@ -46,7 +47,7 @@ def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms
     seed = mapping(preview["development"])
     assert seed["trials"] == 12 and seed["holdout_cases"] == 0
     assert not (out / "run.json").exists()
-    args = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--reviewed-plan", review]
+    args = ["run", "--target", str(target), "--out", str(out), "--model", MODEL, "--harness", "claude", "--reviewed-plan", review]
     assert main(args) == 1
     result = capsys.readouterr()
     assert "cases-unapproved" in result.err
@@ -259,6 +260,29 @@ def test_tokens_need_quality_and_usage_and_a_separate_budget(
     assert state.invokes > 0 and state.holdout_calls == 0
 
 
+@pytest.mark.ac("gh-818:AC-4")
+def test_two_judged_zeroes_stop_token_search_without_provider_calls(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: Capture) -> None:
+    target, out = make_target(tmp_path), tmp_path / "run"
+    set_contract(target, kinds={"echo": {"grader": "judge", "rubric": "Grade the answer."}})
+    _ = write_draft(out)
+    state = Search(target)
+    state.score_of = lambda _text, _split: 0.0
+    state.extra = {"scores": {"judge": 0}, "criteria": {"answer": {"level": 1}}, "task_usage": USAGE}
+    baseline = _reviewed_baseline(target, out, state, _preview(target, out, capsys), live=True)
+    assert state.search_calls == 12 and state.holdout_calls == state.invokes == 0
+    cases = mapping(baseline["cases"])
+    assert cases and all(mapping(row)["scores"] == [0, 0] for row in cases.values())
+    trials = mapping(mapping(baseline["passes"])["trials"])
+    assert trials.keys() == cases.keys() and all(pair == ["fail", "fail"] for pair in trials.values())
+
+    search = Search(target)
+    with pytest.raises(Stop) as stopped:
+        _ = run(target, out, MODEL, live=True, search=True, objective="tokens", factory=search.factory)
+    assert stopped.value.code == "tokens-not-ready"
+    assert search.search_calls == search.invokes == search.holdout_calls == 0
+
+@pytest.mark.ac("skillz-eval-set-review:AC-15")
 @pytest.mark.ac("gh-821:AC-2")
 def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
         tmp_path: Path, capsys: Capture) -> None:
@@ -313,17 +337,13 @@ def test_reviewed_history_distinguishes_a_failed_load_from_a_grader_fault(
     trials = mapping(mapping(baseline["passes"])["trials"])
     assert trials and all(pair == [verdict, verdict] for pair in trials.values())
 
-    assert main(["test", "--target", str(target), "--draft", str(draft), "--kind", "journey",
-                 "--baseline", str(out)]) == 0
-    result = mapping(loads_untrusted(capsys.readouterr().out))
-    rows = mapping(result["cases"])
-    assert rows and rows.keys() == {name for name in trials if name.startswith("j")}
-    assert result["live_calls"] == state.holdout_calls == 0
-    for row in rows.values():
-        history = mapping(mapping(row)["baseline"])
-        assert history["previous_journey_scores"] == [
-            {"conformance": verdict, "required_levels": {"plan": None}, "required_progress": None, "strict_score": 0.0}
-        ] * 2
+    rows = {name: mapping(row) for name, row in mapping(read(out / "development.json")["cases"]).items()}
+    saved = {name: row["journey_scores"] for name, row in rows.items() if "journey_scores" in row}
+    assert saved and saved.keys() == {name for name in trials if name.startswith("j")}
+    assert state.holdout_calls == 0
+    assert all(pair == [
+        {"conformance": verdict, "required_levels": {"plan": None}, "required_progress": None, "strict_score": 0.0}
+    ] * 2 for pair in saved.values())
 
 
 def test_plan_needs_a_draft_before_it_can_review_cases(tmp_path: Path, capsys: Capture) -> None:

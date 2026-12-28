@@ -95,7 +95,7 @@ Codex has no `Skill` / `Agent` tool primitives, so `skill_invocations` and
 ### omp and pi
 
 Both harnesses use Pi-family session JSONL, one file per session under a flattened-path project dir
-(e.g. `-Dev-dotfiles`). The `session` header entry (`{type:'session', id, cwd,
+(e.g. `-src-app`). The `session` header entry (`{type:'session', id, cwd,
 timestamp, title}`) supplies sessionId + cwd for every row. `message` entries:
 
 - assistant `toolCall` content blocks → `tool_use` (`arguments` becomes `input`,

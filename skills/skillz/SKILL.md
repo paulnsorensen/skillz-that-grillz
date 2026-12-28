@@ -1,9 +1,9 @@
 ---
 name: skillz
 description: >
-  Add, improve, audit, test, wedge, or autoimprove a skill. Improve and audit also accept a
+  Add, improve, audit, wedge, or autoimprove a skill. Improve and audit also accept a
   sub-agent definition. The result runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts.
-  Use for /skillz <add|improve|audit|test|wedge|autoimprove>, "improve this skill",
+  Use for /skillz <add|improve|audit|wedge|autoimprove>, "improve this skill",
   "autoimprove this skill",
   "optimize this skill", "tighten this skill",
   "audit this agent", "new skill for X", "skill not triggering", "fix
@@ -12,7 +12,7 @@ description: >
   CLAUDE.md or system-prompt edits, or for code changes that a cheese
   pipeline skill owns.
 disable-model-invocation: true
-argument-hint: "<add|improve|audit|test|wedge|autoimprove> [<path>|<name>]"
+argument-hint: "<add|improve|audit|wedge|autoimprove> [<path>|<name>]"
 license: MIT
 metadata:
   author: paulnsorensen
@@ -25,7 +25,7 @@ The product is a **predictable** definition: the same process on every run and o
 Every lens asks one question of each line: *does this make the run more predictable, or is it sediment?*
 
 The mode is the first word after the skill name.
-Every mode requires a target. Ask for a missing mode or target.
+Ask for a missing mode or target.
 
 ## Modes
 
@@ -34,14 +34,12 @@ Every mode requires a target. Ask for a missing mode or target.
 | `add <name>` | none | a new skill name | no | creates `skills/<name>/` | a registered skill that passes the rubric |
 | `improve <path>` | `optimize`, `tighten` | a `SKILL.md` or agent file | yes, unless it reuses a current audit | the analytics cache; the target after approval | approved fixes + residual findings |
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
-| `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
-| `test <path>` | none | a skill directory and a case draft | no | none | case checks and earlier development scores, not a new trial |
+| `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, its helper tests, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 
-The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
+Usage in `audit`, `improve`, and `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which refreshes the analytics cache.
 Skip Usage and the raw-log fallback write no cache.
 
-For `test`, use `references/development-test.md`, not the shared protocol. Do not start autoimprove.
 Only a live run tests instructions. Move fixed work into `scripts/` (see `references/fromargs.md`) and test that code offline.
 For `autoimprove`, use `references/experiments.md` for cases. Improvement starts with a reviewed plan.
 Use `references/autoimprove-run.md`, not the shared protocol.
@@ -58,14 +56,13 @@ Also run `python3 -I <this-skill-directory>/scripts/inspect-skill.pyz <target>` 
 Both JSON outputs are objective package facts, not a fitness score. An agent file has no package, so skip `audit-facts`.
 Read `references/experiments.md § Audit facts contract` for the check ids and statuses.
 A helper error is not a successful audit; report it.
-Classify it as **agent** (`tools:` / `disallowedTools:` or an `agents/registry.yaml` entry) or **skill** (`name:` + `description:`).
+Classify it as **agent** (`tools:` / `disallowedTools:`, or a definition other than `SKILL.md` under an `agents/` directory). If neither holds, classify it as **skill** (`name:` + `description:`).
 For a skill, run `o=$(git ls-files -z -co --exclude-standard <skill-dir> | LC_ALL=C sort -z | xargs -0 sh -c 'for f; do b=$(git hash-object -- "$f") || exit 1; printf "%s %s\n" "$b" "$f"; done' sh) && [ -n "$o" ] && printf '%s\n' "$o" | git hash-object --stdin`.
 Its output is the content id. It covers every package file, so a sidecar or reference edit changes it.
 For an agent file, run `git hash-object <target>`. Its output is the content id.
 When a command fails, the content id is `unavailable`.
-Report the body size as `~N tok` against the 5k budget.
-For a skill, copy it from the `body.token-estimate` check. For an agent file, count bytes/4 after the frontmatter block.
-List the deploy targets the definition reaches (`references/harness-layout.md § Layout`).
+Report body size as `~N tok` against 5k. Use `body.token-estimate` for skills and bytes/4 after frontmatter for agents.
+List deploy targets (`references/harness-layout.md § Layout`).
 
 ### 2. Rubric
 
@@ -105,8 +102,6 @@ Kernel: `references/calibration.md`. Defaults:
    Rewrite each `advisory_sentences` entry (21 to 25 words) that is a procedural step.
 3. For a changed reference file, apply both limits by hand: 25 words, or 20 words for a procedural step.
 
-The helper rejects files without frontmatter.
-
 ## Evals first
 
 The **parent** is the thread that talks to the user. The **skill writer** writes or edits the skill.
@@ -125,12 +120,14 @@ When one agent does everything, keep this order. Do not change the evals to fit 
 When an eval is wrong, the parent fixes it, says so, gets a new approval, and makes a new copy.
 Skip this rule for an agent file, or for an edit that keeps semantics and behavior.
 
+After approval, use [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest) for new offloads and edits to existing helpers.
+Check whether the target repository's CI runs those tests. Ask for separate approval before editing CI.
+
 ## Mode: add
 
 1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.
 2. Collect from the argument, or ask for: a one-sentence purpose, ≥5 trigger phrases, anti-triggers, invocation policy, and the harness set.
-   The invocation policy is model-invoked or user-only.
-   Also collect whether a use takes more than one turn.
+   The invocation policy is model-invoked or user-only. Also ask whether a use takes more than one turn.
 3. The parent writes the evals first (§ Evals first). Write `evals/evals.json` from `references/harness-layout.md § Evals`.
    Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger.
    Draft at least three task cases from the purpose.
@@ -168,11 +165,11 @@ The inspector reports an empty `long_sentences` list.
    Record the declined findings as residuals.
    A delegated run returns the findings to its parent, and the parent asks.
    A PR body or a report is not approval.
+   For an approved edit to an existing helper without an offload, follow [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest).
 4. Keep the target's voice and protocol semantics. Change them only for an approved item.
-5. Run the prose check on the target file and on each changed reference before you report the mode as done.
+5. Run the prose check on the target file and each changed reference before you report completion.
 6. Re-measure the body. Report before/after tokens and the residual findings.
-7. Run the repo's deploy step when the target lives under a `skills/` or `agents/` tree that a sync distributes.
-   Confirm the deployed copy matches the source; a vendored skill with the same name overwrites a local one (`harness-layout.md § Layout`).
+7. Run the repo's deploy step for distributed `skills/` or `agents/` targets. Confirm the copy matches source. A same-name vendored skill overwrites a local one (`harness-layout.md § Layout`).
 
 Done means: the report names the reused audit or states that the audit is fresh.
 The user saw every surfaced finding before the first edit and approved or declined each one.
@@ -181,13 +178,13 @@ The body is ≤5k tok. The inspector reports an empty `long_sentences` list. The
 
 ## Mode: audit
 
-1. Run shared protocol §1 Read and classify to resolve `target_kind`.
-2. Run `references/analytics-ceremony.md` with that kind. If DuckDB is absent, read `references/raw-log-fallback.md` and `references/harness-coverage.md` instead. Step 1 of the fallback asks one question: install DuckDB, approve a sampled scan, or skip Usage. Never run the scan without consent.
-3. Run shared protocol §2-3 with the Usage digests.
+1. Use shared step 1 to resolve `target_kind`.
+2. Run `references/analytics-ceremony.md` with that kind. Without DuckDB, read `references/raw-log-fallback.md` and `references/harness-coverage.md`. Ask once: install DuckDB, approve a sampled scan, or skip Usage. Never scan without consent.
+3. Run shared steps 2–3 with Usage digests.
 4. Emit the report below. Write nothing except the analytics cache.
 5. Close with `Run /skillz improve <path> to apply.` In this conversation, `improve` reuses this report while the content id matches.
 
-Done means: the report lists every surfaced finding with a cited line, and the below-bar count is stated.
+Done means: cite a line for every surfaced finding and state the below-bar count.
 
 ## Mode: wedge
 
@@ -201,7 +198,7 @@ Follow `references/offload.md`.
 3. Emit the brief in `references/wedge-brief.md`.
    Recommend candidates and state the delivery plan. Default to fromargs and wedge each supported CLI.
    Respect explicit constraints. Do not ask users to opt out of fromargs or packaging.
-   Treat “do not bundle” as a request for an unpackaged script, not a launcher or archive.
+   Treat “do not bundle” as a request for an unpackaged script, not an archive.
    Ask which candidates to implement, unless the user already selected them.
    Even for preselected candidates, request approval for each required dependency write.
    Combine outstanding requests in one question. Wait for the answers before writing.
@@ -233,7 +230,7 @@ Each CLI that is not wedged states the reason.
 Rules that must hold every time, from `references/hooks-catalog.md`. Omit when none.
 
 ### Below the bar
-N findings were `<don't know>` or trivial (not shown).
+N findings were `<don't know>` or trivial.
 ```
 
 ## What this skill never does
@@ -249,10 +246,10 @@ N findings were `<don't know>` or trivial (not shown).
 ## References
 
 - `references/harness-layout.md` — Portability or Tool scoping lens fires, or `add`.
-- `references/analytics-ceremony.md` — `audit`, or `improve` without a reusable audit.
+- `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
-- `references/offload.md` — `wedge` runs, or `improve` implements an approved offload.
+- `references/offload.md` — `wedge` runs, or `improve` makes an approved offload or helper edit.
 - `references/fromargs.md` — start a Python command or wrap a typed function.
 - `references/wedge-packaging.md` — package an offloaded CLI.
 - `assets/records.py`, `assets/wedge.toml` — subcommand example and packaging manifest template.
@@ -269,7 +266,8 @@ N findings were `<don't know>` or trivial (not shown).
 - `references/calibration.md` — you tag a finding's severity and confidence.
 - `references/experiments.md` — `autoimprove`, or an `audit` that needs a check id.
 - `references/autoimprove-run.md` — run steps.
-- `references/development-test.md` — `test`.
+- `references/stop-codes.md` — a run reports a coded stop.
+  Read it before proposing a retry.
 - `references/criteria-drafting.md` — `autoimprove` case drafting.
 - `references/eval-design.md` — you add or change an eval case.
 - `references/eval-formats.md` — you write or check an eval file.

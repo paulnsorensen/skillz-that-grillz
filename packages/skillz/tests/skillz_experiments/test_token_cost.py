@@ -21,7 +21,8 @@ from skillz_experiments.evaluation._evaluator import task_tokens
 from skillz_experiments.gate import DEFAULT_STATISTICS, Statistics, simulate, verdict
 from skillz_experiments._records import read
 from skillz_experiments._budget import Budget
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from skillz_experiments.run._holdout import holdout_tokens
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._resume import resolve_statistics
@@ -551,7 +552,7 @@ def test_a_winner_inside_the_cap_promotes(
 def test_the_rule_is_off_by_default_and_the_gate_keeps_its_verdict(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
         approvals: Callable[..., tuple[str, int]]) -> None:
-    provider = _priced(IMPROVED=900)
+    provider = _priced(BASE=50_000, IMPROVED=50_900)
     result = _finish(tmp_path, make_target, write_draft, approvals, provider, None)
     gate = _gate(result)
     assert (gate["verdict"], gate["reasons"], gate["token_delta"], gate["token_se"]) == ("promote", [], None, None)

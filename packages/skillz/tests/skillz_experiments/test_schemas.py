@@ -160,6 +160,12 @@ def test_the_committed_schema_equals_the_schema_command_output(name: SchemaName,
     assert committed == printed == render(name), f"{FILES[name]} is stale; run: {regenerate_command(name)}"
 
 
+@pytest.mark.ac("skillz-eval-set-review:AC-15")
+def test_a_draft_case_takes_no_sign_off(tmp_path: Path) -> None:
+    document = [_with(DRAFT, human_review="Synthetic sign-off")]
+    assert schema_accepts("draft", document) is python_accepts("draft", document, tmp_path) is False
+
+
 @pytest.mark.ac("gh-370:AC-13")
 def test_each_generated_object_takes_its_property_names_from_the_field_tuple_of_its_reader() -> None:
     def keys(node: object) -> set[str]:

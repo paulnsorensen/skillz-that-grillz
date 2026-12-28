@@ -1,6 +1,4 @@
-"""Case intake. The outer agent drafts cases; this module validates, splits, freezes, and asks once.
-No function here calls a model. Trigger and near-miss cases stay pending until an activation grader exists.
-"""
+"""Validate, split, and freeze drafted cases without calling a model."""
 from __future__ import annotations
 
 import os
@@ -323,7 +321,6 @@ def split_cases(cases: Sequence[DraftCase], seed: int, kind: str | None = "task"
         raise stop
     order = sorted(size)
     rng.shuffle(order)
-    assigned: dict[str, Split]
     assigned, met = _seeded(order, size)
     if not met and stop is None:
         assigned = _fallback(order, size)

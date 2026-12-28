@@ -23,7 +23,8 @@ from skillz_experiments._budget import (
 )
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._records import read
-from skillz_experiments.run import Stop, export, run, summary
+from claude_run import run
+from skillz_experiments.run import Stop, export, summary
 from skillz_experiments.run._edit_plan import reflection_time
 from skillz_experiments.run._open import _cap as recorded_cap  # pyright: ignore[reportPrivateUsage]
 from skillz_experiments.run._sizing import raised_cap

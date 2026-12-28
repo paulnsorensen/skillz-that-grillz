@@ -15,7 +15,8 @@ from skillz_experiments._records import read
 from skillz_experiments._contract import load_contract
 from skillz_experiments.run._wedge_targets import TargetPlan, plan_targets
 from skillz_experiments.gate import DEFAULT_STATISTICS
-from skillz_experiments.run import Stop, _run, _session, run
+from claude_run import run
+from skillz_experiments.run import Stop, _run, _session
 from test_new_cli import Recorder, layered_world
 
 pytestmark = pytest.mark.usefixtures("host_login")

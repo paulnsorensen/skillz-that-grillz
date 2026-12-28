@@ -17,6 +17,7 @@ from skillz_experiments._cases import CodedError
 from skillz_experiments.harness import Configuration, Harness
 from skillz_experiments.harness._claude._transport import ClaudeCode
 from skillz_experiments._budget import Budget
+from skillz_contract import SKILLZ_CONTRACT
 
 pytestmark = pytest.mark.usefixtures("host_login")
 linux_only = pytest.mark.skipif(sys.platform == "darwin", reason="macOS uses the real config directory")
@@ -90,7 +91,7 @@ def probes(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 
 def candidate() -> Candidate:
-    return Candidate({"SKILL.md": SKILL}, ("SKILL.md",))
+    return Candidate({"SKILL.md": SKILL}, ("SKILL.md",), SKILLZ_CONTRACT)
 
 
 # ---- the sandbox floor on every call (AC-10) ------------------------------------------------------

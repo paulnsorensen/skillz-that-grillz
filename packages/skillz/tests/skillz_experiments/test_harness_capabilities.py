@@ -40,15 +40,16 @@ def _mark(cell: bool) -> str:
 
 def capability_table() -> str:
     """Render the adapter capability table of `experiment-harness.md` from the declared capabilities."""
-    rows = ["| adapter | contract surface | capture judge | journey conversation | journey steps | run options |",
-            "| --- | --- | --- | --- | --- | --- |"]
+    rows = ["| adapter | contract surface | capture judge | journey conversation | journey steps | effort | sandbox options |",
+            "| --- | --- | --- | --- | --- | --- | --- |"]
     for name in ADAPTERS:
         declared = capabilities(name)
         tools = declared.surface_tools
         surface = "every part" if tools is None else (
             "tools " + ", ".join(f"`{tool}`" for tool in sorted(tools)) if tools else "none")
+        efforts = ", ".join(f"`{effort}`" for effort in declared.efforts) or "none"
         rows.append(f"| `{name}` | {surface} | {_mark(declared.capture)} | {_mark(declared.conversation)} | "
-                    + f"{_mark(declared.steps is not None)} | {_mark(declared.run_options)} |")
+                    + f"{_mark(declared.steps is not None)} | {efforts} | {_mark(declared.sandbox_options)} |")
     return "\n".join(rows) + "\n"
 
 
@@ -67,9 +68,10 @@ def test_each_adapter_declares_one_capability_value_that_matches_its_class() -> 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-1")
 def test_supporting_lists_the_adapters_whose_declared_capability_is_true() -> None:
-    for feature in ("capture", "conversation", "run_options"):
+    for feature in ("capture", "conversation", "efforts", "sandbox_options"):
         assert supporting(feature) == [name for name in ADAPTERS if getattr(capabilities(name), feature)]
-    assert supporting("conversation") == ["claude", "codex"]
+    assert supporting("conversation") == supporting("efforts") == ["claude", "codex"]
+    assert supporting("sandbox_options") == ["claude"]
     assert run_with(["claude", "codex"]) == "run with --harness claude or codex"
     assert run_with([]) == "no harness adapter supports it"
 
@@ -160,31 +162,32 @@ def test_a_direct_evaluate_of_a_capture_kind_on_a_command_judge_names_the_captur
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
-def test_the_run_option_stop_names_the_adapters_that_declare_run_options(monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(ValueError, match="apply only to") as caught:
-        _ = _check_arguments("codex", None, None, None, None, {"effort": "high"})
-    assert str(caught.value).endswith("apply only to --harness " + " or ".join(supporting("run_options")))
-    _declare(monkeypatch, Codex, run_options=True)
-    _declare(monkeypatch, ClaudeCode, run_options=False)
-    with pytest.raises(ValueError, match="apply only to") as swapped:
+def test_the_run_option_stop_names_the_adapters_that_declare_the_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError, match="apply only to --harness claude$"):
+        _ = _check_arguments("codex", None, None, None, None, {"sandbox_seconds": 30})
+    _declare(monkeypatch, Codex, sandbox_options=True)
+    _declare(monkeypatch, ClaudeCode, sandbox_options=False, efforts=())
+    with pytest.raises(ValueError, match="^--sandbox-read and --sandbox-seconds apply only to --harness codex$"):
+        _ = _check_arguments("claude", None, None, None, None, {"sandbox_seconds": 30})
+    with pytest.raises(ValueError, match="^--effort applies only to --harness codex$"):
         _ = _check_arguments("claude", None, None, None, None, {"effort": "high"})
-    assert str(swapped.value).endswith("apply only to --harness codex")
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
-@pytest.mark.parametrize("role, additional_adapter, expected", [
-    ({"adapter": "codex"}, Command, "claude or command"), (COMMAND_ROLE, Codex, "claude or codex")])
-def test_the_role_option_stop_names_the_adapters_that_declare_run_options(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: dict[str, object],
-        additional_adapter: type[Codex] | type[Command], expected: str) -> None:
-    config = _role_file(tmp_path, role | {"effort": "high"})
-    with pytest.raises(ValueError, match="apply only to") as caught:
+@pytest.mark.parametrize("role, option, verb, before, additional_adapter, after", [
+    ({"adapter": "codex"}, {"sandbox_seconds": 30}, "apply", "claude", Command, "claude or command"),
+    (COMMAND_ROLE, {"sandbox_seconds": 30}, "apply", "claude", Codex, "claude or codex"),
+    (COMMAND_ROLE, {"effort": "high"}, "applies", "claude or codex", None, "claude or codex")])
+def test_the_role_option_stop_names_the_adapters_that_declare_the_option(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: dict[str, object], option: dict[str, object], verb: str,
+        before: str, additional_adapter: type[Codex] | type[Command] | None, after: str) -> None:
+    config = _role_file(tmp_path, role | option)
+    with pytest.raises(ValueError, match=f"{verb} only to a {before} role$"):
         _ = Configuration.load(config, "m")
-    assert str(caught.value).endswith("apply only to a claude role")
-    _declare(monkeypatch, additional_adapter, run_options=True)
-    with pytest.raises(ValueError, match="apply only to") as widened:
+    if additional_adapter is not None:
+        _declare(monkeypatch, additional_adapter, sandbox_options=True)
+    with pytest.raises(ValueError, match=f"{verb} only to a {after} role$"):
         _ = Configuration.load(config, "m")
-    assert str(widened.value).endswith(f"apply only to a {expected} role")
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")

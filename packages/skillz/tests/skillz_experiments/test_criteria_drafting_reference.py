@@ -23,7 +23,7 @@ STEP_MARKERS = (
     "Mark `must` only for dealbreakers",
 )
 OPTIONAL = re.compile(r"\b(?:if|when)\b|(?<!not )\boptional\b")
-OPTIONAL_SKILLS = ("/mold", "/briesearch", "/session-analytics")
+OPTIONAL_SKILLS = ("/mold", "/briesearch")
 
 
 def _section(text: str, heading: str) -> str:
@@ -88,3 +88,15 @@ def test_ac13_optional_skills_sit_in_optional_sentences() -> None:
         assert OPTIONAL.search(sentence.lower()), sentence
     found = {name for name in OPTIONAL_SKILLS if any(name in s for s in mentions)}
     assert found == set(OPTIONAL_SKILLS)
+
+
+@pytest.mark.ac("judge-criteria-verdicts:AC-13")
+def test_ac13_flag_step_offers_the_bundled_analytics() -> None:
+    text = DRAFTING.read_text()
+    assert "/session-analytics" not in text
+    steps = re.split(r"^\d+\. ", _section(text, "Steps"), flags=re.M)
+    flags = next(step for step in steps if step.startswith("**Read the last run's `criteria_flags`"))
+    assert "offer the user the session analytics that this skill bundles" in flags
+    assert "analytics ceremony reference that `SKILL.md` lists" in flags
+    route = next(line for line in SKILL.read_text().splitlines() if line.startswith("- `references/analytics-ceremony.md`"))
+    assert "`autoimprove`" in route

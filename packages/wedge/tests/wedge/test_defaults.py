@@ -9,18 +9,17 @@ import pytest
 
 from wedge._config import ConfigError, defaults_path, load_config
 from wedge._key import compute_key
-from wedge._lock import check, lock_many
 
 SKILLS = Path("skills")
 
 
 def _split_defaults(consumer: Path) -> Path:
-    """Move ``hello``'s ``project`` and ``repo`` into ``skills/wedge.toml``."""
+    """Move ``hello``'s ``project`` into ``skills/wedge.toml``."""
     skill = consumer / SKILLS / "hello"
     lines = (skill / "wedge.toml").read_text().splitlines()
     own = [line for line in lines if line.startswith(("name =", "entry =", "source ="))]
-    shared = [line for line in lines if line.startswith(("project =", "repo ="))]
-    assert len(own) == 3 and len(shared) == 2, lines
+    shared = [line for line in lines if line.startswith("project =")]
+    assert len(own) == 3 and len(shared) == 1, lines
     _ = (skill / "wedge.toml").write_text("\n".join(own) + "\n")
     _ = (consumer / SKILLS / "wedge.toml").write_text("\n".join(shared) + "\n")
     return skill
@@ -44,10 +43,13 @@ def test_a_skill_overrides_a_shared_default(
 ) -> None:
     consumer = copy_consumer(tmp_path / "consumer")
     skill = _split_defaults(consumer)
+    shared = consumer / SKILLS / "wedge.toml"
+    _ = shared.write_text(shared.read_text() + 'groups = ["shared"]\n')
+    assert load_config(skill).groups == ("shared",)
     own = skill / "wedge.toml"
-    _ = own.write_text(own.read_text() + 'repo = "other-owner/other-repo"\n')
+    _ = own.write_text(own.read_text() + 'groups = ["own"]\n')
 
-    assert load_config(skill).repo == "other-owner/other-repo"
+    assert load_config(skill).groups == ("own",)
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W10")
@@ -76,7 +78,6 @@ def test_a_cli_nested_in_a_skill_ignores_the_skills_own_manifest(
         'entry = "hello:main"',
         'source = "../hello.py"',
         'project = "../../.."',
-        'repo = "example-owner/wedge-consumer"',
     ]
     _ = (nested / "wedge.toml").write_text("\n".join(manifest) + "\n")
 
@@ -91,21 +92,16 @@ def test_shared_defaults_are_part_of_the_key(
 ) -> None:
     consumer = copy_consumer(tmp_path / "consumer")
     skill = _split_defaults(consumer)
-    # The committed lock predates the defaults file, so the key moved.
-    assert any("stale" in issue.reason for issue in check([skill]))
+    before = compute_key(skill, load_config(skill))
 
-    outcomes = lock_many([skill])
-    assert outcomes[0].error is None and outcomes[0].value is not None
-    locked = outcomes[0].value
-
-    assert check([skill]) == []
     shared = consumer / SKILLS / "wedge.toml"
     _ = shared.write_text(shared.read_text() + "# a comment changes the digest\n")
-    assert compute_key(skill, load_config(skill)) != locked.key
+
+    assert compute_key(skill, load_config(skill)) != before
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W10")
-def test_check_dot_reads_the_parent_directorys_defaults(
+def test_a_dot_skill_dir_reads_the_parent_directorys_defaults(
     tmp_path: Path, copy_consumer: Callable[[Path], Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A relative skill_dir like ``.`` must not read its own file as its defaults."""

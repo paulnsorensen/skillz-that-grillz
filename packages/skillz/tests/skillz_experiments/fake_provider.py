@@ -11,7 +11,8 @@ from typing import cast
 
 from skillz_experiments.evaluation import CheckResult
 from skillz_experiments.harness import Configuration
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._state import Factory
 
 PASSED = CheckResult(True, None, "pass")

@@ -16,7 +16,7 @@ from support import (BUNDLE, CLI, CRITERIA, call_cli, carries_answer, command_ad
 @pytest.mark.parametrize("cli", [CLI, BUNDLE], ids=["source", "bundle"])
 def test_search_validates_the_winner_and_reuses_a_completed_run(tmp_path: Path, cli: Path) -> None:
     scenario = make_scenario(tmp_path)
-    result = run_scenario(scenario, tmp_path, cli=cli)
+    result = run_scenario(scenario, tmp_path, cli=cli, extra_flags=("--objective", "quality"))
     record = read_record(scenario.out)
     outcomes = cast(list[dict[str, object]], record["outcomes"])
     validation = [item for item in outcomes if item.get("arm") == "search"
@@ -157,7 +157,7 @@ def test_leaky_proposal_is_rejected_before_task_calls_and_redacted(tmp_path: Pat
 @pytest.mark.ac("skillz-experiments-end-to-end:AC-4")
 def test_invalid_helper_proposal_keeps_the_seed_without_task_inference(tmp_path: Path) -> None:
     scenario = make_scenario(tmp_path, helper=True)
-    result = run_scenario(scenario, tmp_path, helper=True, mode="bad-helper")
+    result = run_scenario(scenario, tmp_path, helper=True, mode="bad-helper", extra_flags=("--objective", "quality"))
     search = cast(dict[str, object], result["search"])
     gate = cast(dict[str, object], result["gate"])
     assert search["retained_seed"] is True
@@ -178,7 +178,7 @@ def test_edit_budget_is_advisory_and_counts_oversized_proposals(tmp_path: Path) 
         f"Keep step {index} visible.\nCopy fixture.md unchanged.\n" for index in range(1, 6)
     ))
     _ = (scenario.target / "SKILL.md").write_text(original)
-    result = run_scenario(scenario, tmp_path)
+    result = run_scenario(scenario, tmp_path, extra_flags=("--objective", "quality"))
     search = cast(dict[str, object], result["search"])
     gate = cast(dict[str, object], result["gate"])
     assert search["proposal_over_budget"] == 1

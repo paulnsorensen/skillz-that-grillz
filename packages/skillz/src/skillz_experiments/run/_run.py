@@ -6,8 +6,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import cast, get_args
 
@@ -15,24 +14,17 @@ from skillz_experiments._budget import BudgetUnapproved, approve
 from skillz_experiments._candidate import Candidate, store_frozen
 from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._intake import (
-    DRAFT_NAME,
-    approval_question,
-    check_criteria,
-    freeze,
-    intake_contract,
-    load_draft,
-    skill_facts,
-    split_cases,
-    too_few,
+    DRAFT_NAME, approval_question, check_criteria, freeze, intake_contract, load_draft, split_cases, too_few,
 )
-from skillz_experiments._records import SCHEMA_VERSION, open_record, read, write
-from skillz_experiments._seed import SEED_NAME, check_draft, seed_cases, seed_document, seed_inferred, seed_projection, seed_summary
+from skillz_experiments._records import DEVELOPMENT, SCHEMA_VERSION, open_record, read, write
+from skillz_experiments._seed import check_draft
 from skillz_experiments.run._wedge_targets import seal, settle
 from skillz_experiments.gate import Statistics
 from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report, run_with, supporting
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
 from skillz_experiments.run._baseline_pass import check_reservations, measure_baseline
-from skillz_experiments.run._continuation import Objective, approve_search, check_objective_cases, close_provider, search_objective
+from skillz_experiments.run._case_selection import check_selection_mode, draft_missing, select_cases
+from skillz_experiments.run._continuation import Objective, approve_search, check_objective_cases, check_pending_nomination, close_provider, default_token_eligible, search_objective
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
 from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
@@ -62,7 +54,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
              statistics_given: Mapping[str, float] | None = None, judge_model: str | None,
              repeats_given: bool = True, history: bool = True, requested_kinds: Sequence[str] = (),
              val_policy: str = "full", objective: str | None = None, search: bool = False,
-             nominate_on: str | None = None, review: str | None = None) -> tuple[Statistics, Objective, Configuration | None]:
+             nominate_on: str | None = None, review: str | None = None, case_ids: Sequence[str] = ()) -> tuple[Statistics, Objective, Configuration | None]:
     """Check the plan and both approvals, then write the prepared record without model calls."""
     draft = out / DRAFT_NAME
     if not draft.is_file():
@@ -70,20 +62,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         report = host_report([(adapter, None)], target=target) if resolve_harness else host_report(hosts) if hosts else None
         if report is not None and not report["ok"]:
             raise host_not_ready(report)
-        data: dict[str, object] = {"draft": str(draft), "facts": skill_facts(target)}
-        seed_file = out / SEED_NAME
-        seed_file.unlink(missing_ok=True)  # A skill that lost or broke its evals.json leaves no stale seed file.
-        seeded = seed_cases(target)
-        if seeded is not None:
-            write(seed_file, seed_document(seeded))
-            split: dict[str, object] | None = None
-            with suppress(CodedError, ValueError):
-                planned = intake_contract(target)
-                split = seed_projection(seeded, scored_kinds(planned), planned.journey_kinds())
-            data |= {"seed_file": str(seed_file), "seed_summary": seed_summary(seeded, seed_inferred(target), split)}
-        start = "" if seeded is None else f", starting from the seed cases in {seed_file}"
-        raise Stop("cases-missing", f"write the case draft to {draft}{start}, then call run again",
-                   data | ({"doctor": report} if report else {}))
+        raise draft_missing(target, draft, report)
     split_seed = DEFAULT_SEED if seed is None else seed
     contract = intake_contract(target)
     resolved = resolve_statistics(contract, statistics_given or {})
@@ -107,13 +86,14 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     check_draft(contract, target, drafted)
     cases = split_cases(drafted, split_seed, plain[0] if plain else None, [kind for kind in kinds if kind in journeys], extra)
     check_criteria(contract, cases)
-    unknown = sorted(set(resolved.family_budgets) - {case.family for case in cases})
-    if unknown:
+    if unknown := sorted(set(resolved.family_budgets) - {case.family for case in cases}):
         raise CodedError("contract-family-unknown", f"the contract family_budgets names no draft family: {', '.join(unknown)}; "
                          + f"the draft families are {', '.join(sorted({case.family for case in cases}))}")
-    shortfall = too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))
-    if shortfall is not None:
+    if (shortfall := too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))) is not None:
         raise shortfall
+    partial = {"partial": True, "selected_cases": sorted(set(case_ids))} if case_ids else {}
+    if partial:
+        cases = select_cases(cases, case_ids)
     design, frozen_hash, expected = run_approval(out, target, cases, split_seed, resolved.data())
     chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
     if chosen is not None:
@@ -125,17 +105,22 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         scored = [case for case in scored if case.split != "holdout"]
     sizing = options if configuration is None else configuration.sizing_options()
     cap = raised_cap(approve_budget if approve_cases == expected else None, scored)
-    plan = baseline_plan(contract, scored, sizing, cap, preflight_calls(configuration.identity() if configuration else None))
-    shown = plan_estimate(plan, 2, sum(case.split == "holdout" for case in scored))
-    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **reviewed,
-                                  **({} if configuration is not None else {"claude_options": options.data()})}
+    trials = repeats if partial and repeats_given else 2
+    harness = chosen if partial else configuration
+    preflight = preflight_calls(harness.identity() if harness else None, partial=bool(partial))
+    plan = baseline_plan(contract, scored, sizing, cap, preflight, repeats=trials)
+    shown = plan_estimate(plan, trials, sum(case.split == "holdout" for case in scored))
+    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **reviewed, **partial,
+                                  **({} if configuration is not None else {"harness_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
     if approve_cases != expected:
         question = approval_question(cases, split_seed, contract, resolved.data(), expected)
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
                    details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected,
                               "seed": split_seed, "page": case_page(out, target, contract, cases, design, expected)})
-    free = plan_edit(target, contract, edit, skeleton=skeleton)
+    auto_tokens = not partial and default_token_eligible(
+        contract.statistics, statistics_given, objective, nominate_on, reviewed=bool(reviewed))
+    free = plan_edit(target, contract, edit, skeleton=skeleton, auto_cli=auto_tokens and val_policy == "full" and not any(case.journey is not None for case in scored))
     try:
         budget = approve(plan.sized, approve_budget, reserve=0)
     except BudgetUnapproved as error:
@@ -153,41 +138,40 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     seed_frozen = store_frozen(seed_candidate, out / "frozen")
     write(out / "run.json", {
         "schema_version": SCHEMA_VERSION, "run_id": str(uuid.uuid4()), "history": history,
-        "phase": "prepared", "plan_mode": "baseline", **reviewed, "calls": 0, "retries": 0, "calls_by_role": {},
+        "phase": "prepared", "plan_mode": "partial" if partial else "baseline", **reviewed, **partial,
+        "calls": 0, "retries": 0, "calls_by_role": {},
         "seconds_by_role": {}, "model": model, "adapter": adapter,
         "judge_model_flag": judge_model,
-        **({"claude_options": options.data()} if resolve_harness else {}),
+        **({"harness_options": options.data()} if resolve_harness else {}),
         **({"harness": configuration.identity()} if configuration is not None else {}),
-        "edit": mode, "repeats": repeats, "split_seed": split_seed, "cases_hash": expected,
+        "edit": mode, "repeats": trials if partial else repeats, "split_seed": split_seed, "cases_hash": expected,
         "target_root": str(target.resolve()), "dataset_hash": digest(read(out / "cases.json")),
         "seed_hash": seed_candidate.identity, "seed": seed_candidate.files, "editable": list(seed_candidate.editable),
         "target_hash": free.target_hash, "target_edit": free.mode,
         "seed_frozen": seed_frozen, "own_targets": owned,
         "contract": contract.data(), "contract_hash": contract.identity, "contract_source": contract.source,
         "estimate": shown, "engine_hash": engine_hash(), "statistics": resolved.data(),
-        "validation_policy": validation_policy(), "val_policy": val_policy,
+        "validation_policy": validation_policy(), "val_policy": val_policy, "auto_tokens_eligible": auto_tokens,
         "budget": budget_data(budget), "repeats_given": repeats_given, "offer_prose": edit is not None, "exposed": [],
         "outcomes": [], "started": time.time(), "started_monotonic": time.monotonic()})
     return resolved, picked, chosen
 
-
-def _check_arguments(adapter: HarnessName, configuration: Configuration | Callable[[], Configuration] | None, factory: Factory | None,
-                     edit: Edit | None, repeats: int | None,
+def _check_arguments(adapter: HarnessName | None, configuration: Configuration | Callable[[], Configuration] | None,
+                     factory: Factory | None, edit: Edit | None, repeats: int | None,
                      values: Mapping[str, object]) -> tuple[ClaudeOptions, dict[str, object]]:
-    """Check the run arguments before any work. Return the requested Claude options and the fields that the caller gave."""
-    check_selection(adapter, configuration is not None)
+    """Check the run arguments before any work. Return the requested role options and the fields that the caller gave."""
+    if adapter is not None:  # A finished run shows its report without a harness.
+        _ = check_selection(adapter, configuration is not None)
     if edit is not None and edit not in get_args(Edit):
         raise ValueError("edit must be prose or prose+cli")
     if repeats is not None and repeats < 1:
         raise ValueError("repeats must be at least 1")
     given = {field: value for field, value in values.items() if value is not None}
-    if given and configuration is None and adapter not in supporting("run_options"):
-        raise ValueError(f"--effort, --sandbox-read, and --sandbox-seconds apply only to --harness {' or '.join(supporting('run_options'))}")
     if given and (configuration is not None or factory is not None):
         raise ValueError("--effort, --sandbox-read, and --sandbox-seconds apply only to the built-in harness; "
                          + "set them in the supplied configuration")
-    requested = ClaudeOptions.parse(given)
-    return requested, {field: getattr(requested, field) for field in given}
+    requested = Configuration.options(adapter, given, flags=True) if given and adapter is not None else ClaudeOptions()
+    return requested, {field: getattr(requested, field) for field in given} if adapter is not None else {}
 
 
 def _record_history(session: Session, history: HistoryStore, loaded: Loaded) -> None:
@@ -240,7 +224,7 @@ def _drive(session: Session, ports: Ports) -> dict[str, object]:
             session.preflight()
             if session.phase == "prepared":
                 session.check_seed()
-                if session.record.get("plan_mode") == "baseline":
+                if session.record.get("plan_mode") in ("baseline", "partial"):
                     session.telemetry.phase("cases")
                     return measure_baseline(session)
                 _search(session, ports.history)
@@ -268,7 +252,7 @@ def _drive(session: Session, ports: Ports) -> dict[str, object]:
     return summary(session.record, session.out)
 
 
-def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude", live: bool = False,
+def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = None, live: bool = False,
         edit: Edit | None = None, repeats: int | None = None, seed: int | None = None,
         approve_cases: str | None = None, approve_budget: int | None = None,
         effort: str | None = None, sandbox_read: Sequence[str] | None = None, sandbox_seconds: int | None = None,
@@ -276,12 +260,15 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
         val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
-        review: str | None = None) -> dict[str, object]:
-    """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters."""
-    requested, given = _check_arguments(
-        adapter, configuration, factory, edit, repeats,
+        review: str | None = None, case_ids: Sequence[str] = ()) -> dict[str, object]:
+    """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters.
+
+    A named check freezes only the selected development cases. An omitted selection on resume keeps those cases.
+    """
+    requested, given = _check_arguments(adapter, configuration, factory, edit, repeats,
         {"effort": effort, "sandbox_read": None if sandbox_read is None else tuple(sandbox_read),
          "sandbox_seconds": sandbox_seconds})
+    named_harness = partial(check_selection, adapter, configuration is not None)
     if judge_model is not None and not judge_model.strip():
         raise ValueError("--judge-model must name a model")
     if judge_model is not None and (configuration is not None or factory is not None):
@@ -298,9 +285,8 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         supplied = configuration() if callable(configuration) else configuration
         return select_install(supplied, target) if supplied is not None else None
 
-    # Reject unsafe commands before creating a new directory. Existing records take precedence.
     if not out.exists():
-        _ = configured()
+        _ = named_harness(), configured()
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     require_private(out)
     with open_lock(out) as lock:
@@ -309,16 +295,19 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
         except BlockingIOError:
             raise Stop("run-in-progress", "another run holds this run directory",
                        {"next": "wait for the other run to finish, then call run again"}) from None
-        if (path := out / "run.json").exists():
-            record = open_record(path)
-            complete, finished = record.get("phase") == "complete", baseline_finished(record)
+        path = out / "run.json"
+        record = open_record(path) if path.exists() else None
+        check_selection_mode(record, case_ids, search or review is not None, repeats, approve_budget)
+        if record is not None:
+            complete = record.get("phase") == "complete"
+            finished = baseline_finished(record) or record.get("partial_finished") is True
             if not complete:
                 refuse_nono(record)
             check_engine(record)
             refuse_terminated(record)
             check_reservations(record)
             selected = objective_for(record, review, objective, search)
-            objective = search_objective(record, selected, search, nominate_on=nominate_on)
+            picked = search_objective(record, selected, search, nominate_on=nominate_on)
             if complete or (finished and not search):
                 check_val_policy(record, val_policy)
                 if statistics_given:
@@ -326,23 +315,26 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName = "claude",
                 return read(out / REPORT_NAME) if finished else summary(record, out)
             frozen = frozen_statistics(record)
             check_statistics(statistics_given, frozen)
-            check_resume(record, target, edit, repeats, seed, model, adapter, given, configuration is not None,
-                         judge_model, history, val_policy)
+            check_resume(record, target, edit, repeats, seed, model, adapter, given, configuration is not None, judge_model, history, val_policy)
             chosen = configured()
             if finished:
-                approve_search(record, out, approve_budget, chosen, repeats, objective, nominate_on)
+                approve_search(record, out, approve_budget, chosen, repeats, picked, nominate_on, implicit=objective is None, requested_edit=edit)
+            elif nominate_on is not None and record.get("plan_mode") == "baseline":
+                check_pending_nomination(record, out, picked, nominate_on)
         else:
-            frozen, objective, chosen = _prepare(target, out, model, adapter, edit, repeats or DEFAULT_REPEATS, seed,
+            if case_ids and (out / DEVELOPMENT).exists():
+                raise CodedError("run-config-differs", "use a new directory for a named check")
+            frozen, picked, chosen = _prepare(target, out, model, named_harness(), edit, repeats or DEFAULT_REPEATS, seed,
                               approve_cases, approve_budget, resolve_harness=factory is None and configuration is None,
                               options=requested, configuration=configured(), history=True if history is None else history,
                               statistics_given=statistics_given, judge_model=judge_model, repeats_given=repeats is not None,
                               requested_kinds=kinds, val_policy="full" if val_policy is None else val_policy,
-                              objective=objective, search=search, nominate_on=nominate_on, review=review)
+                              objective=objective, search=search, nominate_on=nominate_on, review=review, case_ids=case_ids)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call run again with --live"})
-        session = Session(out, model, adapter, factory, chosen, statistics=frozen, record_evidence=record_evidence)
+        session = Session(out, model, named_harness(), factory, chosen, statistics=frozen, record_evidence=record_evidence)
         measuring = session.record.get("plan_mode") == "baseline"
         result = _drive(session, ports or Ports())
         if measuring and search:
-            approve_search(session.record, out, None, configured(), objective=objective, nominate_on=nominate_on)
+            approve_search(session.record, out, None, configured(), objective=picked, nominate_on=nominate_on, implicit=objective is None, requested_edit=edit)
         return result

@@ -206,6 +206,14 @@ def test_watch_serves_only_its_own_paths_to_its_own_host(watcher: Watcher) -> No
     assert sorted(path.name for path in watcher.out.iterdir()) == ["cases.json", "run.json"]
 
 
+@pytest.mark.ac("run-observability:AC-8")
+def test_the_watch_server_handles_no_verb_but_get() -> None:
+    from skillz_experiments.run._watch import _Handler  # pyright: ignore[reportPrivateUsage]
+
+    handlers = {name: cast(object, getattr(_Handler, name)) for name in dir(_Handler) if name.startswith("do_")}
+    assert handlers == {"do_GET": _Handler.do_GET}
+
+
 @pytest.mark.ac("run-observability:AC-9")
 def test_watch_reports_an_unreadable_record_and_recovers(watcher: Watcher) -> None:
     _ = (watcher.out / "run.json").write_text("{not json")

@@ -17,7 +17,8 @@ from skillz_experiments._contract import load_contract, read_contract
 from skillz_experiments._intake import case_hash, freeze, load_draft, split_cases
 from skillz_experiments.harness import Configuration
 from skillz_experiments.harness._roles import parse_role_offline
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 Maker = Callable[..., Path]
 
@@ -83,7 +84,7 @@ def test_invalid_unused_role_retains_edit_and_split_without_estimate(
         capsys: pytest.CaptureFixture[str]) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
-    config = _config(tmp_path / "config.json", roles={"judge": {"adapter": "claude", "sandbox_seconds": 601}})
+    config = _config(tmp_path / "config.json", adapter="codex", roles={"judge": {"adapter": "claude", "sandbox_seconds": 601}})
     code, report = _plan(capsys, "--target", str(target), "--draft", str(out / "cases.draft.json"),
                          "--edit", "prose", "--harness-config", str(config))
     preview = cast(dict[str, object], report["preview"])
@@ -140,7 +141,7 @@ def test_runtime_configuration_still_requires_model_and_executable(tmp_path: Pat
     with pytest.raises(ValueError, match="executable"):
         _ = Configuration.load(config, "local")
     with pytest.raises(ValueError, match="model"):
-        _ = Configuration.load(_config(tmp_path / "codex.json"), None)
+        _ = Configuration.load(_config(tmp_path / "codex.json", adapter="codex"), None)
 
 
 @pytest.mark.ac("gh-297:AC-6")
@@ -231,8 +232,8 @@ def test_offline_adapter_rejects_selected_judge_capture(
     contract["kinds"] = {"task": {"grader": "judge", "rubric": "Grade each criterion.",
                                   "capture": ["/bin/true"]}}
     _ = contract_path.write_text(json.dumps(contract))
-    config = _config(tmp_path / "config.json", roles={"task": {"adapter": "claude",
-                                                                "command": ["absent-executable"]}})
+    config = _config(tmp_path / "config.json", adapter="codex",
+                     roles={"task": {"adapter": "claude", "command": ["absent-executable"]}})
     code, report = _plan(capsys, "--target", str(target), "--edit", "prose", "--harness-config", str(config))
     assert code == 1
     assert any(item["code"] == "contract-capture-unsupported"

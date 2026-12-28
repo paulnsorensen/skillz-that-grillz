@@ -14,7 +14,7 @@ from typing import cast, ClassVar, final
 
 from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
 from skillz_experiments._cases import Case, CodedError, digest, relative, string
-from skillz_experiments._contract import resolve, Surface
+from skillz_experiments._contract import Surface
 from skillz_experiments.evaluation import answer_schema, CheckResult, helper_failure, Reply, Transcript, usage
 from skillz_experiments._graders import CAPTURE_DIRECTORY, with_capture_files
 from skillz_experiments._budget import Budget, BudgetExhausted
@@ -56,7 +56,7 @@ from skillz_experiments.harness._claude._events import (
 from skillz_experiments.harness._claude._git import hide_placeholders
 from skillz_experiments.harness._claude._login import (check_ancestors, login_failed, preflight_leak, keychain_environment, ClaudeLogin,
                                                         login_credential_kind, workspace_directory)
-from skillz_experiments.harness._claude._options import ClaudeOptions, resolve_read_roots
+from skillz_experiments.harness._claude._options import EFFORTS, ClaudeOptions, resolve_read_roots
 from skillz_experiments.harness._claude._sandbox import (
     remove_tree,
     sandbox_fix,
@@ -98,7 +98,7 @@ MCP_FILE = "mcp.json"
 @final
 class ClaudeCode:
     capabilities: ClassVar[Capabilities] = Capabilities(
-        surface_tools=None, capture=True, conversation=True, steps="claude", run_options=True)
+        surface_tools=None, capture=True, conversation=True, steps="claude", efforts=EFFORTS, sandbox_options=True)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], executable: Path | None = None,
@@ -517,7 +517,7 @@ class ClaudeCode:
         self.check_name(candidate)
         with workspace_directory("skillz-contract-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
-            rules = resolve(candidate.contract)
+            rules = candidate.contract
             root = workspace / ".agents/skills" / rules.skill
             candidate.materialize(root)
             skill_file = root / "SKILL.md"

@@ -11,7 +11,7 @@ from support import call_cli, cli_error, command_adapter, make_scenario, read_ev
 
 
 def check_first_approval_search(tmp_path: Path, *, saturated: bool, token_rule: bool, expected: str,
-                                objective: str | None = None) -> None:
+                                objective: str | None = None, seed_usage: bool | None = None) -> None:
     """Drive `run --search` on a new run directory and check where its first approval stops.
 
     `objective` adds `--objective` to each `--search` call, as the procedure says until the search approval.
@@ -27,7 +27,7 @@ def check_first_approval_search(tmp_path: Path, *, saturated: bool, token_rule: 
         _ = path.write_text(json.dumps(contract))
     _ = (scenario.out / DRAFT_NAME).write_text(json.dumps(scenario.draft))
     args = ["run", "--target", str(scenario.target), "--out", str(scenario.out), "--search",
-            "--model", "offline-test", "--harness", "command", "--live", "--edit", "prose", *command_adapter(scenario),
+            "--model", "offline-test", "--harness", "command", "--live", "--edit", "prose", *command_adapter(scenario, mode="missing-task-usage" if seed_usage is False else "normal"),
             *(["--objective", objective] if objective is not None else [])]
     status, cases, error = call_cli(args, tmp_path)
     assert status == 1 and cli_error(error)["code"] == "cases-unapproved"
@@ -48,6 +48,16 @@ def check_first_approval_search(tmp_path: Path, *, saturated: bool, token_rule: 
     status, again, error = call_cli(args, tmp_path)
     assert status == 1 and cli_error(error)["code"] == expected and again == stop
     assert read_events(scenario.out) == log
+    if seed_usage is True:
+        assert stop["objective"] == "quality-then-tokens"
+        policy = cast(dict[str, object], stop["default_token_phase"])
+        assert (policy["status"], policy["min_token_saving"], policy["max_quality_loss"]) == ("planned", 0.03, 0.01)
+        status, _, error = call_cli([*args, "--approve-budget", str(cast(dict[str, int], stop["estimate"])["calls"])], tmp_path)
+        assert status == 0, error
+        record = read_record(scenario.out)
+        assert cast(dict[str, object], record["estimate"])["default_token_phase"] == policy
+        assert cast(list[dict[str, object]], record["search_phases"])[0]["switch_reason"] == "saturated-seed"
+        assert any(event["role"] == "reflection" for event in read_events(scenario.out)[len(log):])
     if saturated and expected == "cases-too-easy" and not token_rule:
         record = read_record(scenario.out)
         _ = (scenario.out / "run.json").write_text(json.dumps(record | {"engine_hash": "0" * 64}))
