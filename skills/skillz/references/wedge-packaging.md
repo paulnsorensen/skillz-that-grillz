@@ -11,7 +11,7 @@ The non-dev dependencies in that lock form the archive's closure.
 A dependency group named in `groups` joins that closure.
 A local package that is not on an index, such as fromargs, enters through `include`.
 
-Run the builder from `scripts/wedge.pyz` under the loaded `/skillz` `SKILL.md` directory.
+Unless CI pins wedge, run the builder from `scripts/wedge.pyz` under the loaded `/skillz` `SKILL.md` directory.
 It carries Wedge without Shiv.
 The builder also invokes `uv`, so `uv` must be on `PATH`.
 Every dependency must be a pure-Python `py3-none-any` wheel without a platform marker.
@@ -132,7 +132,14 @@ python3 "$WEDGE" bundle "$SKILL_DIR" --check
 ```
 
 Local builds and CI must use the same wedge revision.
+A different builder can change the archive contents, and `bundle --check` then reports a stale archive.
 When CI pins wedge, build with that pinned revision instead of `$WEDGE`.
+Run `bundle --check` with the same pinned revision. Replace `tools/wedge` with the tool project that CI uses:
+
+```bash
+uv run --locked --project tools/wedge wedge bundle "$SKILL_DIR"
+uv run --locked --project tools/wedge wedge bundle "$SKILL_DIR" --check
+```
 
 `bundle` builds each CLI and writes the executable `scripts/NAME.pyz`.
 It prints JSON keyed by CLI name: `{name: {key, content_sha256, path}}`.
@@ -148,7 +155,7 @@ Bytes outside the archive members, such as trailing data, do not change the cont
 Copy or install the packaged skill into a separate directory.
 Resolve `INSTALLED_SKILL_DIR` from that installation's loaded `SKILL.md`, never the caller's working directory.
 
-From an unrelated working directory, run:
+For the installed run, use an unrelated working directory:
 
 ```bash
 python3 "$INSTALLED_SKILL_DIR/scripts/records.pyz" counts "$INPUT"
@@ -163,8 +170,6 @@ When the repository commits the archive, run `wedge bundle --root <skills direct
 
 For CI, pin wedge in a locked tool project, for example `tools/wedge`, and run `uv run --locked --project tools/wedge wedge …`.
 The [wedge README](https://github.com/paulnsorensen/skillz-that-grillz/blob/main/packages/wedge/README.md) explains that pin.
-Use the same wedge revision locally and in CI.
-A different builder can change the archive contents, and `bundle --check` then reports a stale archive.
 
 ## Sources
 
