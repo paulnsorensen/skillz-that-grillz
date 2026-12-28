@@ -117,7 +117,9 @@ These steps test helper behavior, not the skill's instructions.
    Prepare them before the test run, not during it.
    For `uv run --script`, use a prepared cache and set `UV_OFFLINE=1` when the test runs the helper.
    For a wedged CLI, run the archive that `wedge bundle` built.
-2. Save tests in `<skill>/tests/test_<helper>.py`. Use a valid Python module name. No package is needed.
+2. Save tests in `<skill>/tests/test_<helper>.py`. Use a valid Python module name. Do not add `tests/__init__.py`.
+   If it already exists, use a unique filename such as `test_<skill>_<helper>.py`.
+   Otherwise two packages can load the same test module and hide a failure.
    Resolve the helper path from the test file. Run the documented command from a temporary directory outside the source checkout.
    Check output and exit status for valid, empty, and invalid input where applicable.
    Use local inputs. Do not use models, credentials, or network access.
@@ -126,7 +128,15 @@ These steps test helper behavior, not the skill's instructions.
    If a prerequisite is missing, name it and say how to provide it, including pytest itself.
    If the helper cannot run offline after preparation, report it as blocked and say what must change.
    If an intended test fails, skips, or does not run, report the cause and the fix. Do not claim verification.
-4. Print the CI command for the project's actual skills root. Include the runtime and preparation steps.
+4. Inspect the target repository's CI, even if local verification was blocked. Follow each relevant job through scripts or task runners to its test command.
+   Check triggers, path filters, working directories, and pytest discovery settings against the saved test paths.
+5. Report CI coverage separately from test results. Cite the workflow, job, and resolved command when available:
+   - **Covered:** The job selects these tests when the skill changes. This does not prove that CI passed.
+   - **Missing:** No job selects them. Name the exclusion or state that no CI exists.
+   - **Unverified:** You cannot tell. Name the missing evidence, such as an external workflow or collection log.
+6. Print the CI command for the project's actual skills root. Include the runtime and preparation steps.
+   For missing coverage, propose the smallest change to an existing job, or a test step if there is no job.
+   Ask for separate approval before changing CI.
 
 For example, save this as `tests/test_cli.py` for a helper that counts input lines:
 
@@ -156,7 +166,7 @@ For a trusted `skills/` root, run this command in Bash from the project root:
 python -m pytest --import-mode=importlib skills/*/tests
 ```
 
-Bash expands the test directories on each run. Pytest can collect the same filename under different skills.
+Bash expands the test directories on each run. With plain test directories, pytest can collect the same filename under different skills.
 Use the actual path, such as `.agents/skills/*/tests`, if the root differs. CI does not need Skillz.
 
 ## 5. Wire

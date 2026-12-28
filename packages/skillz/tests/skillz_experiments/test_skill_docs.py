@@ -134,7 +134,11 @@ def test_skill_prose_has_no_sentence_over_limit(inspector: ModuleType, limits: t
 
 @pytest.mark.ac("skill-helper-tests-ci:AC-3")
 @pytest.mark.ac("skill-helper-tests-ci:AC-4")
-def test_documented_helper_tests_collect_and_name_a_failure(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("packaged", "alpha", "beta"),
+    [(False, "test_cli.py", "test_cli.py"), (True, "test_alpha_cli.py", "test_beta_cli.py")],
+)
+def test_documented_helper_tests_collect_and_name_a_failure(tmp_path: Path, packaged: bool, alpha: str, beta: str) -> None:
     _, heading, steps = OFFLOAD.read_text().partition("### Verify helpers with pytest\n")
     assert heading, "The offload reference needs runnable helper test steps"
     example = re.search(r"^```python\n(.*?)^```$", steps, re.M | re.S)
@@ -154,17 +158,19 @@ def test_documented_helper_tests_collect_and_name_a_failure(tmp_path: Path) -> N
             capture_output=True, text=True, check=False, timeout=15,
         )
 
-    for name in ("alpha", "beta"):
+    for name, filename in (("alpha", alpha), ("beta", beta)):
         skill = tmp_path / "skills" / name
         (skill / "tests").mkdir(parents=True)
-        _ = (skill / "tests/test_cli.py").write_text(example[1])
+        if packaged:
+            (skill / "tests/__init__.py").touch()
+        _ = (skill / "tests" / filename).write_text(example[1])
         (skill / "scripts").mkdir()
         _ = (skill / "scripts/cli.py").write_text("import sys\nprint(sum(1 for _ in sys.stdin))\n")
         passing = run_checks()
         assert passing.returncode == 0, passing.stdout + passing.stderr
-        assert "skills/alpha/tests/test_cli.py::test_counts_lines PASSED" in passing.stdout
+        assert f"skills/alpha/tests/{alpha}::test_counts_lines PASSED" in passing.stdout
         if name == "beta":
-            assert "skills/beta/tests/test_cli.py::test_counts_lines PASSED" in passing.stdout
+            assert f"skills/beta/tests/{beta}::test_counts_lines PASSED" in passing.stdout
             assert "2 passed" in passing.stdout
         else:
             assert "1 passed" in passing.stdout
@@ -172,8 +178,8 @@ def test_documented_helper_tests_collect_and_name_a_failure(tmp_path: Path) -> N
     _ = (tmp_path / "skills/beta/scripts/cli.py").write_text("print(1)\n")
     failing = run_checks()
     assert failing.returncode == 1, failing.stdout + failing.stderr
-    assert "skills/alpha/tests/test_cli.py::test_counts_lines PASSED" in failing.stdout
-    assert "skills/beta/tests/test_cli.py::test_counts_lines FAILED" in failing.stdout
+    assert f"skills/alpha/tests/{alpha}::test_counts_lines PASSED" in failing.stdout
+    assert f"skills/beta/tests/{beta}::test_counts_lines FAILED" in failing.stdout
     assert "1 failed, 1 passed" in failing.stdout
 
 

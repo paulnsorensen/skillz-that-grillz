@@ -123,6 +123,7 @@ Skip this rule for an agent file, or for an edit that keeps semantics and behavi
 
 Offline helper tests do not replace live evals.
 After approval, use [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest) for new offloads and edits to existing helpers.
+Check whether the target repository's CI runs those tests. Ask for separate approval before editing CI.
 
 ## Mode: add
 

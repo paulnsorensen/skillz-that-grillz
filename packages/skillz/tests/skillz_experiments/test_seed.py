@@ -318,9 +318,9 @@ def test_the_repository_skill_seeds_only_task_cases_in_three_families() -> None:
     journeys = load_contract(target).journey_kinds()
     evals_json = [case for case in seed if case["kind"] not in journeys]
     summary = seed_summary(evals_json)
-    assert summary["kinds"] == {"task": 16}
+    assert summary["kinds"] == {"task": 17}
     assert len(cast(dict[str, int], summary["families"])) >= 3
-    assert seed_summary(seed)["kinds"] == {"task": 16, "journey": 21, "improve-journey": 1}
+    assert seed_summary(seed)["kinds"] == {"task": 17, "journey": 21, "improve-journey": 1}
 
 
 @pytest.mark.ac("gh-366:AC-2")
