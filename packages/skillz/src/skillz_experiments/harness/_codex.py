@@ -134,18 +134,19 @@ _REJECTION_PATTERNS = tuple(pattern for pattern, reason in _FAILURE_REASONS if r
 @final
 class Codex:
     capabilities: ClassVar[Capabilities] = Capabilities(  # Its native file edit grants Write, Edit, and MultiEdit.
-        surface_tools=frozenset({"Write", "Edit", "MultiEdit"}), capture=False, conversation=True, steps="codex",
+        surface_tools=frozenset({"Agent", "Write", "Edit", "MultiEdit"}), capture=False, conversation=True, steps="codex",
         efforts=CODEX_EFFORTS, sandbox_options=False)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], binary: str | None = None,
-                 effort: str | None = None) -> None:
+                 effort: str | None = None, *, agents: bool = False) -> None:
         executable = shutil.which("codex") if binary is None else binary
         if executable is None:
             raise RuntimeError("Codex is unavailable")
         self.executable = Path(installed_cli("codex", executable)).resolve()
         self.model = string(model, "explicit model")
         self.effort = effort
+        self.agents = agents
         self.budget = budget
         self.checkpoint = checkpoint
         self.host_home = host_home()
@@ -228,10 +229,13 @@ class Codex:
         return {"codex_version": observed, "model": self.model, "isolation": "passed", "credential": credential,
                 "host_skill_discovery": "isolated-home", "live_calls": 0,
                 **({} if self.effort is None else {"effort": self.effort}),
-                "environment_hash": digest(configuration(Path("/TASK/workspace"), self.executable, []))}
+                "environment_hash": digest(configuration(Path("/TASK/workspace"), self.executable, [], agents=self.agents))}
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
                *, holdout: bool = False, schema: dict[str, object] | None = None) -> dict[str, object]:
+        if self.agents and case is not None:  # `codex exec` stops the running sub-agents and leaves out their tokens.
+            raise CodedError("contract-surface-unsupported", "the codex task role runs the surface tool Agent only in a journey "
+                             + "case; make the case a journey, or remove the tool from the `surface` block")
         with tempfile.TemporaryDirectory(prefix="skillz-task-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             stage_task(workspace, candidate, case)
@@ -321,9 +325,12 @@ class Codex:
                 "--skip-git-repo-check", "-C", str(workspace), "--model", self.model,
                 "--output-schema", str(schema), "--output-last-message", str(output), "-"]
 
+    def _server(self, workspace: Path) -> list[str]:
+        return [str(self.executable), "app-server", "--strict-config",
+                *configuration(workspace, self.executable, [], self.effort, agents=self.agents)]
+
     def _discover(self, workspace: Path, skill: str) -> bool:
-        command = [str(self.executable), "app-server", "--strict-config", *configuration(workspace, self.executable, [])]
-        return discover(command, workspace, self._environment(workspace), min(30, self.budget.remaining()), skill)
+        return discover(self._server(workspace), workspace, self._environment(workspace), min(30, self.budget.remaining()), skill)
 
     def sandbox(self, workspace: Path, argv: list[str]) -> tuple[int, str, str]:
         """Run `argv` in the Codex sandbox. A run that reaches the sandbox time limit raises `SandboxTimeout`."""
@@ -370,15 +377,8 @@ class Codex:
                  simulate: Callable[[Transcript], Reply]) -> dict[str, object]:
         from skillz_experiments.harness._codex_journey import converse
 
-        def command(workspace: Path) -> list[str]:
-            return [str(self.executable), "app-server", "--strict-config",
-                    *configuration(workspace, self.executable, [], self.effort)]
-
-        return converse(request, candidate, case, holdout, simulate,
-                        budget=self.budget,
-                        checkpoint=self.checkpoint,
-                        role=self.role, model=self.model,
-                        command=command, environment=self._environment)
+        return converse(request, candidate, case, holdout, simulate, budget=self.budget, checkpoint=self.checkpoint, role=self.role,
+                        model=self.model, command=self._server, environment=self._environment, agents=self.agents)
 
     def evaluate(self, candidate: Candidate, case: Case, *, checks: CheckMemo, holdout: bool = False) -> dict[str, object]:
         return evaluate(self, self, candidate, case, holdout=holdout, checks=checks)

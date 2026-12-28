@@ -16,7 +16,12 @@ from skillz_experiments._cases import Case, loads_untrusted, mapping, string
 from skillz_experiments._redact import redact
 from skillz_experiments._runtime import kill_group
 from skillz_experiments.evaluation import Reply, Transcript, usage
+from skillz_experiments.harness._codex_agents import AgentTree
 from skillz_experiments.harness._final_files import final_files
+
+# The wait for the turn of an idle sub-agent that got a message. Codex 0.180.0 starts that turn within 0.1 seconds.
+SETTLE_SECONDS = 2.0
+
 @final
 class AppServer:
     def __init__(self, child: subprocess.Popen[bytes]) -> None:
@@ -94,66 +99,59 @@ _GLOBAL_NOTIFICATIONS = frozenset({
 })
 
 
-def _turn(server: AppServer, thread: str, identifier: int, prompt: str, deadline: float,
-          previous_total: dict[str, int] | None) -> tuple[list[dict[str, object]], str, dict[str, int] | None]:
+def _next(server: AppServer, tree: AgentTree, deadline: float) -> dict[str, object] | None:
+    """Return the next event after the root turn ends, or None when no sub-agent runs or is about to run."""
+    if tree.busy:
+        return server.next_event(deadline)
+    if not tree.notified:
+        return None
+    try:
+        return server.next_event(min(deadline, time.monotonic() + SETTLE_SECONDS))
+    except CallTimeout:
+        tree.notified.clear()  # The message did not start a turn. The sub-agent reads it later.
+        return None
+
+
+def _turn(server: AppServer, tree: AgentTree, identifier: int, prompt: str, deadline: float) -> tuple[list[dict[str, object]], str]:
+    """Run one journey turn: the root turn, and every sub-agent turn that it leaves behind."""
     server.send({"id": identifier, "method": "turn/start", "params": {
-        "threadId": thread, "input": [{"type": "text", "text": prompt}]}})
+        "threadId": tree.root, "input": [{"type": "text", "text": prompt}]}})
     started = server.reply(identifier, deadline)
     turn = string(mapping(started.get("turn")).get("id"), "Codex turn id")
+    tree.begin(turn)
     events: list[dict[str, object]] = []
     texts: list[str] = []
-    total = previous_total
-    tokens: dict[str, int] | None = None
-    while True:
-        event = server.next_event(deadline)
+    ended = False
+    while (event := _next(server, tree, deadline) if ended else server.next_event(deadline)) is not None:
         method = event.get("method")
         params = mapping(event.get("params"))
-        if method == "thread/started":
-            if mapping(params.get("thread")).get("id") != thread:
-                raise RuntimeError("Codex app-server started another journey thread")
+        if (method in _GLOBAL_NOTIFICATIONS and "threadId" not in params) or not tree.owns(event):
             continue
-        if method in _GLOBAL_NOTIFICATIONS and "threadId" not in params:
-            continue
-        if params.get("threadId") != thread:
-            detail = f"method={method!r}, threadId={params.get('threadId')!r}, expected={thread!r}"
-            raise RuntimeError(f"Codex app-server changed the journey thread: {detail}")
         if method == "turn/completed":
             completed = mapping(params.get("turn"))
             if completed.get("id") != turn or completed.get("status") != "completed":
                 raise RuntimeError(f"Codex app-server turn failed: {completed.get('status')!r}")
-            answer = "\n".join(texts)
-            if not answer:
+            if not texts:
                 raise RuntimeError("Codex app-server turn has no assistant message")
-            if tokens is not None:
-                events.append({"type": "turn.completed", "usage": tokens})
-            return events, answer, total
-        if params.get("turnId") != turn:
-            if method in {"item/completed", "thread/tokenUsage/updated"}:
+            ended = True
+        elif params.get("turnId") != turn:
+            # The end of a sub-agent belongs to the root turn that started it, which can be an earlier one.
+            late = (params.get("turnId") in tree.root_turns and method == "item/completed"
+                    and mapping(params.get("item")).get("type") == "subAgentActivity")
+            if method in {"item/completed", "thread/tokenUsage/updated"} and not late:
                 detail = f"method={method!r}, turnId={params.get('turnId')!r}, expected={turn!r}"
                 raise RuntimeError(f"Codex app-server sent an event for another turn: {detail}")
-            continue
-        if method == "item/completed":
+        elif method == "item/completed":
             item = mapping(params.get("item"))
             normalized = _item_event(item)
             if normalized is not None:
                 events.append(normalized)
             if item.get("type") == "agentMessage":
                 texts.append(string(item.get("text"), "Codex assistant text"))
-        elif method == "thread/tokenUsage/updated":
-            snapshot = mapping(mapping(params.get("tokenUsage")).get("total"))
-            fields = (("input_tokens", "inputTokens"), ("cached_input_tokens", "cachedInputTokens"),
-                      ("output_tokens", "outputTokens"))
-            current: dict[str, int] = {}
-            for name, source in fields:
-                count = snapshot.get(source)
-                if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-                    raise RuntimeError(f"Codex app-server sent invalid token usage: {source}")
-                prior = (total or {}).get(name, 0)
-                if count < prior:
-                    raise RuntimeError(f"Codex app-server token usage decreased: {source}")
-                current[name] = count
-            tokens = {name: count - (previous_total or {}).get(name, 0) for name, count in current.items()}
-            total = current
+    tokens = tree.finish()
+    if tokens is not None:
+        events.append({"type": "turn.completed", "usage": tokens})
+    return events, "\n".join(texts)
 
 
 def _first_turn_loaded(events: list[dict[str, object]], workspace: Path, candidate: Candidate) -> bool:
@@ -188,7 +186,8 @@ def _first_turn_loaded(events: list[dict[str, object]], workspace: Path, candida
 def converse(request: str, candidate: Candidate, case: Case, holdout: bool,
              simulate: Callable[[Transcript], Reply], *, budget: Budget, checkpoint: Callable[[], None],
              role: str, model: str, command: Callable[[Path], list[str]],
-             environment: Callable[[Path], dict[str, str]]) -> dict[str, object]:
+             environment: Callable[[Path], dict[str, str]], agents: bool = False) -> dict[str, object]:
+    """Run one journey. With `agents`, the model may start sub-agents, and each turn waits for them and counts their tokens."""
     if case.journey is None:
         raise ValueError("converse needs a journey case")
     with tempfile.TemporaryDirectory(prefix="skillz-journey-") as directory:
@@ -205,23 +204,23 @@ def converse(request: str, candidate: Candidate, case: Case, holdout: bool,
                     "capabilities": {"experimentalApi": True}}})
                 _ = server.reply(0, time.monotonic() + min(30, budget.remaining()))
                 server.send({"method": "initialized", "params": {}})
+                # A sub-agent can fork the parent history, and Codex cannot fork an ephemeral thread.
                 server.send({"id": 1, "method": "thread/start", "params": {
-                    "cwd": str(workspace), "model": model, "ephemeral": True, "approvalPolicy": "never"}})
-                thread = string(mapping(server.reply(1, time.monotonic() + min(30, budget.remaining()))
-                                        .get("thread")).get("id"), "Codex thread id")
+                    "cwd": str(workspace), "model": model, "ephemeral": not agents, "approvalPolicy": "never"}})
+                tree = AgentTree(string(mapping(server.reply(1, time.monotonic() + min(30, budget.remaining()))
+                                                .get("thread")).get("id"), "Codex thread id"), enabled=agents)
                 transcript: Transcript = []
                 events: list[dict[str, object]] = []
                 message = request
                 shown = case.request
                 marker = ""
-                total: dict[str, int] | None = None
                 fresh: list[dict[str, object]] = []
                 for turn in range(case.journey.max_turns):
                     budget.claim(holdout=holdout, role=role)
                     checkpoint()
                     with budget.timed(role):
-                        fresh, answer, total = _turn(server, thread, turn + 2, message,
-                                                      time.monotonic() + budget.call_timeout(len(message)), total)
+                        fresh, answer = _turn(server, tree, turn + 2, message,
+                                              time.monotonic() + budget.call_timeout(len(message)))
                     events.extend(fresh)
                     transcript.extend(({"role": "user", "text": shown}, {"role": "assistant", "text": answer}))
                     if turn == 0:
