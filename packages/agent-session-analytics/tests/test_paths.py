@@ -92,43 +92,14 @@ def test_db_path_command_honours_sessions_db(sandbox: Sandbox) -> None:
     assert json.loads(result.stdout) == {"path": str(override)}
 
 
-def _touch(path: Path) -> None:
-    path.parent.mkdir(parents=True)
-    _ = path.write_text("")
-
-
-def _db_path(sandbox: Sandbox, extra_env: dict[str, str] | None = None) -> str:
-    result = sandbox.run("db-path", extra_env=extra_env)
+def test_an_old_dotfiles_database_does_not_change_the_default(sandbox: Sandbox) -> None:
+    old = sandbox.root / "cache" / "dotfiles" / "session-analytics" / "sessions.duckdb"
+    old.parent.mkdir(parents=True)
+    _ = old.write_text("old")
+    result = sandbox.run("db-path")
     assert result.returncode == 0, result.stderr
-    return cast(str, json.loads(result.stdout)["path"])
-
-
-def test_default_is_the_new_path_when_nothing_exists(sandbox: Sandbox) -> None:
-    assert _db_path(sandbox) == str(sandbox.database)
-    assert "dotfiles" not in sandbox.database.parts
-
-
-def test_default_falls_back_to_the_legacy_path_when_only_it_exists(sandbox: Sandbox) -> None:
-    legacy = sandbox.root / "cache" / "dotfiles" / "session-analytics" / "sessions.duckdb"
-    _touch(legacy)
-    assert _db_path(sandbox) == str(legacy)
-    assert legacy.exists()
-    assert not sandbox.database.exists()
-
-
-def test_default_prefers_the_new_path_when_both_exist(sandbox: Sandbox) -> None:
-    legacy = sandbox.root / "cache" / "dotfiles" / "session-analytics" / "sessions.duckdb"
-    _touch(legacy)
-    _touch(sandbox.database)
-    assert _db_path(sandbox) == str(sandbox.database)
-    assert legacy.exists()
-
-
-def test_sessions_db_beats_an_existing_legacy_file(sandbox: Sandbox) -> None:
-    legacy = sandbox.root / "cache" / "dotfiles" / "session-analytics" / "sessions.duckdb"
-    _touch(legacy)
-    override = sandbox.root / "elsewhere.duckdb"
-    assert _db_path(sandbox, {"SESSIONS_DB": str(override)}) == str(override)
+    assert json.loads(result.stdout) == {"path": str(sandbox.database)}
+    assert old.read_text() == "old"
 
 
 NAMES = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "CURSOR_HOME")
