@@ -57,6 +57,7 @@ def _prepare(target: Path, out: Path, write_draft: Drafter, capsys: pytest.Captu
 
 
 @pytest.mark.ac("gh-302:AC-5")
+@pytest.mark.ac("gh-563:AC-3")
 def test_an_omitted_edit_on_a_skill_with_a_helper_script_plans_prose_cli_components(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: pytest.CaptureFixture[str]) -> None:
     record, notes = _prepare(make_target(tmp_path, helper=True), tmp_path / "run", write_draft, capsys)

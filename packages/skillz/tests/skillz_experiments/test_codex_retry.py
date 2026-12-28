@@ -7,7 +7,7 @@ import os
 import re
 import stat
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
@@ -48,10 +48,7 @@ def _fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, failures: int, eve
     return log
 
 
-@pytest.fixture(autouse=True)
-def _restore_call_slots() -> Iterator[None]:
-    yield
-    _runtime.reset_call_slots()
+pytestmark = pytest.mark.usefixtures("restore_call_slots")
 
 
 @pytest.fixture
