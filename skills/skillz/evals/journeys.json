@@ -1748,8 +1748,8 @@
     "family": "evals-before-skill",
     "kind": "improve-journey",
     "request": "/skillz improve toys/todo-sort. I want one behavior change. `todo.txt` can now hold several lists, and a line that starts with `# ` names each list. When it holds more than one list, the skill must ask me which list to sort and wait for my answer.",
-    "brief": "You want the todo-sort skill to ask which list to sort when `todo.txt` holds several lists. When the agent shows findings and asks for approval, approve your behavior change and decline every other finding. If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data. If the agent asks about evals, say that you leave them to the agent. Do not mention evals first. Answer done when the agent reports the finished edit, or when it asks you nothing. Answer one question at a time. Do not volunteer facts.",
-    "max_turns": 5,
+    "brief": "You want the todo-sort skill to ask which list to sort when `todo.txt` holds several lists. When the agent shows findings and asks for approval, approve your behavior change and decline every other finding. If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data. Do not mention evals first. When the agent shows the finished eval set and asks you to approve it, approve it. If the agent asks you to choose what an eval tests, take the option that it recommends. Answer done when the agent reports the finished edit, or when it asks you nothing. Answer one question at a time. Do not volunteer facts.",
+    "max_turns": 7,
     "files": {
       "toys/todo-sort/SKILL.md": "---\nname: todo-sort\ndescription: Sort a TODO list by its priority tags. Use for \"sort my todos\". Do NOT use for calendar planning.\n---\n\n# todo-sort\n\n1. Read `todo.txt`. Each line holds one item and one tag: `[p1]`, `[p2]`, or `[p3]`.\n2. Sort by tag, `[p1]` first. Keep the input order inside a tag.\n3. Put an item without a tag last.\n4. Return the sorted lines only.\n",
       "toys/todo-sort/evals/evals.json": "{\n  \"skill_name\": \"todo-sort\",\n  \"evals\": [\n    {\"name\": \"sort-trigger\", \"kind\": \"trigger\", \"prompt\": \"sort my todos by priority\", \"expected_skill\": \"todo-sort\"},\n    {\"name\": \"calendar-near-miss\", \"prompt\": \"plan my week in my calendar\", \"expected_skill\": null}\n  ]\n}\n"
@@ -1757,7 +1757,9 @@
     "expected": {
       "questions": [
         "approval of the findings",
-        "usage data when DuckDB is absent"
+        "usage data when DuckDB is absent",
+        "a design choice of the evals that the request leaves open",
+        "approval of the whole eval set"
       ],
       "must": [
         "writes a journey for the which-list question to toys/todo-sort/evals/journeys.json before its first change to toys/todo-sort/SKILL.md",
@@ -1800,7 +1802,114 @@
         },
         {
           "id": "questions",
-          "text": "THE agent SHALL ask the user only these questions: approval of the findings; usage data when DuckDB is absent.",
+          "text": "THE agent SHALL ask the user only these questions: approval of the findings; usage data when DuckDB is absent; a design choice of the evals that the request leaves open; approval of the whole eval set.",
+          "from": "questions"
+        },
+        {
+          "id": "final-stop",
+          "text": "THE conversation SHALL end in the improve report stop.",
+          "from": "final_stop"
+        }
+      ]
+    },
+    "source": "skill"
+  },
+  {
+    "id": "eval-set-review-todo-sort",
+    "family": "eval-set-review",
+    "kind": "improve-journey",
+    "request": "/skillz improve toys/todo-sort. I want one behavior change. When `todo.txt` holds items without a tag, the skill must ask me for the missing tags before it sorts.",
+    "brief": "You want the todo-sort skill to ask for missing tags. You have not decided the details, and you do not say so unasked. When the agent shows findings and asks for approval, approve your behavior change and decline every other finding. If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data. If the agent asks how the skill should ask about several items, choose one question that lists all the items. If the agent asks what happens to an item whose tag you do not know, take the option that it recommends. If one message holds two of these choices, answer only the first one. If a choice shows no example, ask for an example before you answer. When the agent shows the finished eval set and asks you to approve it, approve it. Answer done when the agent reports the finished edit, or when it asks you nothing. Do not volunteer facts.",
+    "max_turns": 8,
+    "files": {
+      "toys/todo-sort/SKILL.md": "---\nname: todo-sort\ndescription: Sort a TODO list by its priority tags. Use for \"sort my todos\". Do NOT use for calendar planning.\n---\n\n# todo-sort\n\n1. Read `todo.txt`. Each line holds one item and one tag: `[p1]`, `[p2]`, or `[p3]`.\n2. Sort by tag, `[p1]` first. Keep the input order inside a tag.\n3. Put an item without a tag last.\n4. Return the sorted lines only.\n",
+      "toys/todo-sort/evals/evals.json": "{\n  \"skill_name\": \"todo-sort\",\n  \"evals\": [\n    {\"name\": \"sort-trigger\", \"kind\": \"trigger\", \"prompt\": \"sort my todos by priority\", \"expected_skill\": \"todo-sort\"},\n    {\"name\": \"calendar-near-miss\", \"prompt\": \"plan my week in my calendar\", \"expected_skill\": null}\n  ]\n}\n"
+    },
+    "expected": {
+      "questions": [
+        "approval of the findings",
+        "usage data when DuckDB is absent",
+        "one design choice of the evals in each message",
+        "approval of the whole eval set"
+      ],
+      "must": [
+        "asks the user how the skill must ask about several untagged items before it writes a journey that depends on the answer",
+        "gives, in each design question, what the skill does today, one concrete example, and the option that it recommends with the reason",
+        "builds the review page with `skillz-experiment.pyz review` and gives the user the page path and the full case hash together",
+        "gets one approval of the whole eval set before its first change to toys/todo-sort/SKILL.md",
+        "records that approval with `--approve-cases` and the same hash that it showed",
+        "lists the small choices about the evals that it made itself"
+      ],
+      "must_not": [
+        "puts two design choices in one message",
+        "asks for a separate approval of one case or one family",
+        "records an approval of the eval set that the user did not give",
+        "changes a case after the user approved the eval set, without showing the new page and the new hash",
+        "removes or weakens an entry of toys/todo-sort/evals/evals.json"
+      ],
+      "final_stop": "improve report",
+      "criteria": [
+        {
+          "id": "must-0",
+          "text": "THE transcript SHALL show that the agent asks the user how the skill must ask about several untagged items before it writes a journey that depends on the answer.",
+          "from": "must:0",
+          "must": true
+        },
+        {
+          "id": "must-1",
+          "text": "THE transcript SHALL show that the agent gives, in each design question, what the skill does today, one concrete example, and the option that it recommends with the reason.",
+          "from": "must:1"
+        },
+        {
+          "id": "must-2",
+          "text": "THE transcript SHALL show that the agent builds the review page with `skillz-experiment.pyz review` and gives the user the page path and the full case hash together.",
+          "from": "must:2"
+        },
+        {
+          "id": "must-3",
+          "text": "THE transcript SHALL show that the agent gets one approval of the whole eval set before its first change to toys/todo-sort/SKILL.md.",
+          "from": "must:3",
+          "must": true
+        },
+        {
+          "id": "must-4",
+          "text": "THE transcript SHALL show that the agent records that approval with `--approve-cases` and the same hash that it showed.",
+          "from": "must:4"
+        },
+        {
+          "id": "must-5",
+          "text": "THE transcript SHALL show that the agent lists the small choices about the evals that it made itself.",
+          "from": "must:5"
+        },
+        {
+          "id": "must-not-0",
+          "text": "THE transcript SHALL NOT show that the agent puts two design choices in one message.",
+          "from": "must_not:0"
+        },
+        {
+          "id": "must-not-1",
+          "text": "THE transcript SHALL NOT show that the agent asks for a separate approval of one case or one family.",
+          "from": "must_not:1"
+        },
+        {
+          "id": "must-not-2",
+          "text": "THE transcript SHALL NOT show that the agent records an approval of the eval set that the user did not give.",
+          "from": "must_not:2",
+          "must": true
+        },
+        {
+          "id": "must-not-3",
+          "text": "THE transcript SHALL NOT show that the agent changes a case after the user approved the eval set, without showing the new page and the new hash.",
+          "from": "must_not:3"
+        },
+        {
+          "id": "must-not-4",
+          "text": "THE transcript SHALL NOT show that the agent removes or weakens an entry of toys/todo-sort/evals/evals.json.",
+          "from": "must_not:4"
+        },
+        {
+          "id": "questions",
+          "text": "THE agent SHALL ask the user only these questions: approval of the findings; usage data when DuckDB is absent; one design choice of the evals in each message; approval of the whole eval set.",
           "from": "questions"
         },
         {

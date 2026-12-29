@@ -37,11 +37,15 @@ The judge gives each criterion in `expected.criteria` a level from 1 to 4, and c
 ## Shipped journeys
 
 `skills/skillz/evals/journeys.json` holds the 21 cases, and `skills/skillz/evals/autoimprove.json` has a `journey` kind for them.
-The same file holds one `/skillz improve` case, `evals-before-skill-todo-sort`. No live run has used it yet.
-The agent must write the covering journey before it changes the toy `SKILL.md`, then leave the evals unchanged.
-It may correct a wrong eval later if it tells the user that the eval was wrong. Any other later change under `evals/` fails the case.
-This case has its own `improve-journey` kind and gate, because the autoimprove gate rejects an edited toy.
-The gate checks only that both files changed. The judge decides the order from the trace.
+The same file holds two `/skillz improve` cases. No live run has used them yet.
+
+- `evals-before-skill-todo-sort`: the agent must write the covering journey before it changes the toy `SKILL.md`, then leave the evals unchanged.
+  It may correct a wrong eval later if it tells the user that the eval was wrong. Any other later change under `evals/` fails the case.
+- `eval-set-review-todo-sort`: the request leaves two design choices open. The agent must ask each one alone, before it writes the journey.
+  Then it must give the user one page and its full hash, and wait for one approval of the whole set before it changes the toy `SKILL.md`.
+
+These cases have their own `improve-journey` kind and gate, because the autoimprove gate rejects an edited toy.
+The gate checks only that both files changed. The judge decides the order and the questions from the trace.
 The file also holds two cases of the `/skillz need` steps, with the kind `need-journey`. No live run has used them yet.
 `need-approval-todo-sort` covers the draft rows and the one approval, and `add-need-declined-todo-sort` covers `add` with a declined approval.
 The user declines in both cases, so no case covers a live measurement. The kind has no gate, and the judge grades each criterion.
@@ -54,7 +58,7 @@ python3 journeys.py write-skill
 A test fails when the checked-in file differs from the generator output.
 A default `run` on `skills/skillz` evaluates these journeys beside the tasks, so its estimate grows.
 Pass `--kind task` for a task-only run and `--kind journey` for the autoimprove journeys.
-The improve case is too small for a run of its own: `--kind improve-journey` stops with `cases-too-few`. A default run scores it.
+The improve cases are too few for a run of their own: `--kind improve-journey` stops with `cases-too-few`. A default run scores them.
 The shipped contract edits `SKILL.md` and four references, which exclude `references/experiments.md`. The kit run uses the kit contract below.
 
 ## Run

@@ -119,20 +119,23 @@ def test_build_ignores_source_modes_and_umask(
 @pytest.mark.ac("wedge-skill-packaging:AC-W2")
 def test_build_ignores_an_edited_uv_cache(
     tmp_path: Path,
-    copy_repo_subset: Callable[[Path], Path],
+    copy_consumer: Callable[[Path], Path],
+    group_wheel_installs: Callable[[Path], list[set[str]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """uv checks a wheel's hash only when it downloads it and hardlinks cached
-    files into every install, so an edited cache entry reaches every later
-    build that reads the cache. The builder must not read it."""
-    skill = copy_repo_subset(tmp_path / "checkout")
+    project = copy_consumer(tmp_path / "consumer")
+    installed = group_wheel_installs(project)
+    skill = project / "skills" / "hello"
+    config = skill / "wedge.toml"
+    _ = config.write_text(config.read_text() + '\nbytecode = []\n')
     cache = tmp_path / "uv-cache"
     monkeypatch.setenv("UV_CACHE_DIR", str(cache))
+    monkeypatch.setenv("WEDGE_CACHE", str(tmp_path / "wedge-clean"))
     clean = build(skill, tmp_path / "out-clean")
+    assert len(installed) == 1
 
     # Warm the cache the way any other uv install on the host does, then
     # edit one cached dependency file in place.
-    project = skill.parents[4]
     requirements = tmp_path / "requirements.txt"
     _ = requirements.write_text(export_requirements(project))
     _ = subprocess.run(
@@ -143,21 +146,17 @@ def test_build_ignores_an_edited_uv_cache(
         ],
         check=True, capture_output=True, text=True,
     )
-    with ZipFile(clean.path) as archive:
-        member = next(
-            name for name in archive.namelist()
-            if name.startswith("site-packages/") and name.endswith(".py")
-            and not name.startswith(("site-packages/fromargs/", "site-packages/cheese_cave"))
-        )
-    relative = member.removeprefix("site-packages/")
+    relative = "base_dep/__init__.py"
     cached = list(cache.glob(f"archive-v0/*/{relative}"))
     assert cached, f"{relative} is not in the warmed uv cache"
     for path in cached:
         with path.open("a") as handle:
             _ = handle.write("\n# edited in the uv cache\n")
 
+    monkeypatch.setenv("WEDGE_CACHE", str(tmp_path / "wedge-after"))
     after = build(skill, tmp_path / "out-after")
 
+    assert installed == [{"base_dep"}, {"base_dep"}]
     assert after.content_sha256 == clean.content_sha256
 
 
@@ -265,6 +264,7 @@ def test_cold_interpreter_roots_produce_identical_archives(
         install_root.mkdir()
         assert list(install_root.iterdir()) == []
         monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(install_root))
+        monkeypatch.setenv("WEDGE_CACHE", str(tmp_path / f"wedge-{label}"))
         monkeypatch.setenv("UV_PYTHON_INSTALL_BIN", "0")
         results.append(build(skill, tmp_path / f"out-{label}"))
     assert results[0].key == results[1].key

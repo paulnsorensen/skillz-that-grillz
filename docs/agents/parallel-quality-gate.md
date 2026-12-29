@@ -165,6 +165,11 @@ Keep all gate lanes and ancestor checks enabled.
 Changing `TMPDIR` alone would not have moved the former fixed `/tmp` test base.
 Do not delete a shared Git entry without ownership evidence.
 
+A direct pytest run does not use the scheduler root, so its test directories can be below `/tmp`.
+The `host_login` fixture therefore hides the directories above `tmp_path` from the Claude workspace checks.
+This also covers a group-writable `TMPDIR`, which `mkdir` makes under umask 002.
+One test in `test_claude_git_ancestor.py` runs the unbounded walk of production.
+
 A private `/tmp` bubblewrap wrapper is not a verified workaround on this host.
 Its nested sandbox cannot create a namespace under the host security policy.
 Do not weaken that policy or replace the real boundary checks.

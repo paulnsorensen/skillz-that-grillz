@@ -36,6 +36,7 @@ def _path() -> Path:
 def test_the_store_lives_under_xdg_state_with_private_modes_and_one_line_per_run(history_state: Path) -> None:
     path = _path()
     assert path.parent == history_state / "skillz" / "history" == directory()
+    assert not history_state.exists(), "the fixture sets the path without creating the directory"
     assert re.fullmatch(r"[0-9a-f]{64}\.jsonl", path.name) and path != store_path("echo-skill", "/skills/other")
     assert write(path, _record(), "run-a", [_attempt(1, extra="dropped")]) is None
     assert stat.S_IMODE(path.stat().st_mode) == 0o600

@@ -19,8 +19,6 @@ ARGS = ("--kind", "journey", "--seed", "20261006", "--edit", "prose")
 
 
 def _preview(target: Path, draft: Path, capsys: Capture, *args: str) -> dict[str, object]:
-    cases = cast(list[dict[str, object]], loads_untrusted(draft.read_text()))
-    write(draft, [case | {"human_review": "Synthetic reviewer checked the reference."} for case in cases])
     report = plan_multi_pass(target, draft, capsys, *ARGS, *args)
     preview = mapping(report["preview"])
     assert "review_hash" in preview
@@ -222,7 +220,7 @@ def test_no_nomination_preview_for_task_only_or_plain_plans(
     target, out = make_target(tmp_path), tmp_path / "run"
     out.mkdir(mode=0o700)
     draft = out / DRAFT_NAME
-    write(draft, [case | {"human_review": "Synthetic reviewer checked the reference."} for case in tasks(6)])
+    write(draft, tasks(6))
     task_plan = plan_multi_pass(target, draft, capsys)
     assert "nomination" not in mapping(task_plan["preview"])
 

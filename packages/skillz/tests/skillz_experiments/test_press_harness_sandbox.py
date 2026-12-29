@@ -368,8 +368,7 @@ def test_runUsageErrors_exitNonzeroAsJsonAndCreateNothingUnderOut(
     assert not out.exists()
 
 
-@pytest.mark.parametrize('kind', ['missing', 'directory', 'empty', 'binary', 'array', 'bad-version', 'unknown-role',
-                                  'nono-key'])
+@pytest.mark.parametrize('kind', ['missing', 'directory', 'empty', 'binary', 'array'])
 def test_harnessConfig_thatCannotLoad_exitsNonzeroAsJsonAndCreatesNothingUnderOut(
         tmp_path: Path, target: Path, capsys: pytest.CaptureFixture[str], kind: str) -> None:
     config = tmp_path / 'cfg.json'
@@ -381,15 +380,30 @@ def test_harnessConfig_thatCannotLoad_exitsNonzeroAsJsonAndCreatesNothingUnderOu
         _ = config.write_bytes(bytes([255, 254, 0, 1]))
     elif kind == 'array':
         _ = config.write_text('[]')
-    elif kind == 'bad-version':
-        _ = config.write_text(json.dumps({'schema_version': 2}))
-    elif kind == 'unknown-role':
-        _ = config.write_text(json.dumps({'schema_version': 1, 'roles': {'extra': {}}}))
-    elif kind == 'nono-key':
-        _ = config.write_text(json.dumps({'schema_version': 1, 'adapter': 'codex', 'isolation': 'nono'}))
     out = tmp_path / 'run'
     code, _, err = _cli_run(capsys, target, out, '--harness-config', str(config))
     assert code != 0 and 'error' in err and not out.exists()
+
+
+@pytest.mark.parametrize(('change', 'diagnostic', 'error_code'), [
+    ({'schema_version': 2}, 'unsupported harness configuration version', None),
+    ({'roles': {'extra': {}}}, 'unknown harness role', None),
+    ({'isolation': 'nono'}, 'this run used the nono isolation backend, which the runner no longer supports', 'nono-removed'),
+], ids=['bad-version', 'unknown-role', 'nono-key'])
+def test_invalid_harness_config_field_is_reported_before_any_work(
+        tmp_path: Path, target: Path, capsys: pytest.CaptureFixture[str], change: dict[str, object],
+        diagnostic: str, error_code: str | None) -> None:
+    config, _, log = _config(tmp_path)
+    _ = config.write_text(json.dumps(read(config) | change))
+    out = tmp_path / 'run'
+    code, stdout, err = _cli_run(capsys, target, out, '--harness-config', str(config))
+    assert code == err['exit_code'] == 1
+    assert err.get('code') == error_code
+    if error_code is None:
+        assert err['error'] == f'ValueError: {diagnostic}'
+    else:
+        assert str(err['error']).startswith(diagnostic + ';')
+    assert not stdout and not out.exists() and not log.exists()
 
 
 @pytest.mark.parametrize('via', ['symlinked-config', 'relative-script', 'relative-executable'])

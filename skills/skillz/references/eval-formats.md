@@ -13,6 +13,7 @@ The parent writes and owns these eval files. The skill writer never writes, chan
 | `evals/journeys.json` | `references/schemas/journeys.schema.json` | CI reads it strictly. The seed reads it with the same code. |
 | `evals/autoimprove.json` | `references/schemas/autoimprove.schema.json` | `run` and `validate` load it as the contract. |
 | `evals/gates/*.py` | none | The contract names a gate file in a kind `gate` field. |
+| `evals/design.json` | none | `review` and `run` read it strictly and stop with `design-invalid`. |
 | `evals/grading.json` | `references/schemas/grading.schema.json` | `need` reads it. You write it after the user's review. |
 | `evals/need.json` | `references/schemas/need.schema.json` | `need --keep` writes its records. A person writes `decision`. |
 
@@ -86,9 +87,6 @@ A `pass-to-pass` case is a floor case. The run keeps it as a regression floor. T
 A `partial` case still has headroom, so the `cases-too-easy` decision counts it, as it counts a `fail-to-pass` case.
 The run records `headroom.reproduction.<id>` for each regression case, with `solvable: "unknown"`, because one seed run cannot show that the case is solvable.
 The draft case format (`cases.draft.json`) takes the same `regression` field.
-A draft case also accepts `human_review`, a nonblank sign-off that a human adds after checking the case.
-The multi-pass plan requires it for each scored case with no command grader or with a judge.
-It is part of the review hash, not part of the frozen case or its identity.
 
 The `expected` object takes only these keys. It needs a nonempty `must` or `must_not`. The `criteria` list is optional in `journeys.json`, but intake requires it before a run scores a judged case:
 
@@ -251,6 +249,37 @@ Search also rejects a proposal that adds a sandbox path from a train or validati
 A `<n>` placeholder in a path, as in `output/pr-<n>.md`, matches any number.
 A path or phrase that a seed file already holds stays allowed.
 
+## `design.json`
+
+The design file explains the eval set to the person who approves it. No judge, gate, or task run reads it.
+It is optional. `review` shows each family that has no wrong answer as a gap. Any other key is an error.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | The integer `1`. |
+| `wrong_answers` | A map of family name to text: the plausible wrong answer that the cases of the family must catch. |
+| `choices` | A list of design choices. Each one has the text fields `question`, `pick`, and `reason`, and `by`, which is `user` or `agent`. |
+| `approved` | The hash of the approved set. Only `review --approve-cases` writes it. |
+
+```json
+{
+  "schema_version": 1,
+  "wrong_answers": {
+    "two-changes": "The agent writes one message for both changes, and the message does not name the rename."
+  },
+  "choices": [
+    {
+      "question": "What does the skill do when one diff holds two unrelated changes?",
+      "pick": "It stops and asks the user to split the commit.",
+      "reason": "One message hides the rename from a person who reads the log.",
+      "by": "user"
+    }
+  ]
+}
+```
+
+An `autoimprove` run reads `RUN/cases.design.json` with the same fields. Without that file, its page uses `evals/design.json` of the skill.
+
 ## The minimums
 
 A run needs at least four scored families. Train needs at least four scored cases from two families.
@@ -299,12 +328,35 @@ Move fixed work into `scripts/` (see the fromargs guidance in `SKILL.md`) and te
 During a run, a command grader gets an empty `output/` directory when the final snapshot has no files.
 A task result that omits `output_files` is still an error for a command grader.
 
+## Show the whole set on one page
+
+Run `skillz-experiment.pyz review --target SKILL --out FILE.html`. It makes no model call.
+The page is one HTML file with no script and no network request. `FILE` must be outside the skill, because the page holds the expected answers.
+The page groups the cases by family. It shows the request, the good answer, the wrong answer to catch, the code checks, and the judge checks.
+
+The command prints one JSON object:
+
+| Field | Meaning |
+| --- | --- |
+| `page` | The path of the page. |
+| `case_hash` | The hash of all that the page shows, and of each file that a grader command names by absolute path. The page names the same hash. |
+| `approval` | `new` when no approval is recorded, `approved` when the recorded hash matches, and `changed` when it does not. |
+| `cases`, `families` | The counts. |
+| `no_wrong_answer` | The families that have no wrong answer in `design.json`. |
+
+With `--approve-cases HASH`, it records the hash as `approved` in `evals/design.json`.
+When the hash does not match the current files, it writes the new page, records nothing, and stops with `cases-unapproved`.
+The page then still shows the recorded state, so a hash with a typo does not make an approved set look changed.
+
 ## The files the runner writes
 
 The run directory `RUN` holds files that the runner writes. Edit only the draft.
 
 - `RUN/cases.seed.json` holds the cases that the runner reads from your files. Do not edit it.
 - `RUN/cases.draft.json` holds the cases that the agent drafts. You approve it by its hash. Its schema is `references/schemas/draft-case.schema.json`.
+- `RUN/cases.design.json` is the optional design file of that draft. You write it, not the runner.
+- `RUN/cases.review.html` is the review page of the draft. The runner writes it at the `cases-unapproved` stop.
+  Its hash covers the draft, its split, the wrong answers, and the choices, not the contract. The page marks each case that the run does not score.
 - `RUN/cases.json` holds the approved cases with their splits. Do not edit it.
 - `RUN/run.json` holds the frozen settings and the run state. Do not edit it.
 

@@ -535,7 +535,11 @@ EVALS_UNCHANGED = (
     "If the writer changed an eval, restore it from the copy.")
 EVALS_ONE_AGENT = (
     "When one agent does everything, keep this order. Do not change the evals to fit the skill. "
-    "When an eval is wrong, the parent fixes it, says so, and makes a new copy.")
+    "When an eval is wrong, the parent fixes it, says so, gets a new approval, and makes a new copy.")
+EVALS_DESIGN = (
+    "To add or change a case, follow `references/eval-design.md`. "
+    "Ask the user each open design choice on its own, before you write its cases. Then get one approval of the whole set. "
+    "2. Copy `evals/` outside the skill.")
 IMPROVE_NEVER = ("`improve` never edits before the user answers its approval question, "
                  "and it never changes protocol semantics without approval.")
 WEDGE_ASK = (
@@ -560,6 +564,8 @@ STEPS: list[tuple[str, Path, str | None, str]] = [
     ("add", SKILL, "Evals first", EVALS_FIRST),
     ("add", SKILL, "Evals first", EVALS_UNCHANGED),
     ("add", SKILL, "Evals first", EVALS_ONE_AGENT),
+    ("add", SKILL, "Evals first", EVALS_DESIGN),
+    ("add", SKILL, "Mode: add", "The evals meet step 3, and the user approved the set."),
     ("add", SKILL, "Mode: add", "The inspector reports an empty `long_sentences` list."),
     ("improve", SKILL, "Mode: improve", IMPROVE_AUDIT),
     ("improve", SKILL, "Mode: improve", IMPROVE_SHOW),

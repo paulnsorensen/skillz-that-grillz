@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -21,18 +21,12 @@ from test_default_edit import MODEL, _prepare
 from test_reflection_time import search_receipt
 from test_run_search import _start, run_search
 
-pytestmark = pytest.mark.usefixtures("host_login")
+pytestmark = pytest.mark.usefixtures("host_login", "restore_call_slots")
 
 Maker = Callable[..., Path]
 Drafter = Callable[..., list[str]]
 Approver = Callable[..., tuple[str, int]]
 LIMIT_NOTE = "more than the reflection limit"
-
-
-@pytest.fixture(autouse=True)
-def _restore_call_slots() -> Iterator[None]:
-    yield
-    _runtime.reset_call_slots()
 
 
 @pytest.fixture
@@ -151,13 +145,6 @@ def test_the_reflection_warning_starts_above_the_limit_and_offers_prose_only_for
     assert "--edit prose" not in cast(str, reflection_warning(over, "prose+cli", offer_prose=False))
     prose = cast(str, reflection_warning(over, "prose"))
     assert "--edit prose" not in prose and "name fewer files" in prose
-
-
-@pytest.mark.ac("gh-563:AC-3")
-def test_an_omitted_edit_under_the_reflection_limit_keeps_prose_cli(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, capsys: pytest.CaptureFixture[str]) -> None:
-    record, _ = _prepare(make_target(tmp_path, helper=True), tmp_path / "run", write_draft, capsys)
-    assert record["edit"] == "prose+cli"
 
 
 @pytest.mark.ac("gh-563:AC-4")

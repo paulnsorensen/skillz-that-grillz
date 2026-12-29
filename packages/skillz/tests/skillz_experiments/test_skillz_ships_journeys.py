@@ -53,11 +53,12 @@ def test_the_shipped_contract_has_a_journey_kind_that_runs_the_one_gate_copy() -
 def test_the_checked_in_journeys_equal_the_generator_output() -> None:
     kit = _kit()
     generated = cast(list[dict[str, object]], getattr(kit, "cases")())
-    improve = cast(dict[str, object], getattr(kit, "improve_case")())
+    improve = cast(list[dict[str, object]], getattr(kit, "improve_cases")())
     needs = cast(list[dict[str, object]], getattr(kit, "need_cases")())
-    expected = json.dumps([*generated, improve, *needs], indent=2) + "\n"
+    expected = json.dumps([*generated, *improve, *needs], indent=2) + "\n"
     assert (SKILL / "evals/journeys.json").read_text(encoding="utf-8") == expected
     assert len(generated) == 21 and len({case["family"] for case in generated}) == 7
+    assert [case["family"] for case in improve] == ["evals-before-skill", "eval-set-review"]
     assert [case["family"] for case in needs] == ["need-approval", "add-need-declined"]
 
 
@@ -104,13 +105,13 @@ def test_a_journey_only_run_on_the_staged_skill_scores_the_journeys_and_stops_fo
     assert _marks(data, "journey") == ["scored"] * 21
     tasks = [case for case in seeded if case["kind"] == "task"]
     assert tasks and _marks(data, "task") == ["not scored"] * len(tasks)
-    assert _marks(data, "improve-journey") == ["not scored"]
+    assert _marks(data, "improve-journey") == ["not scored"] * 2
 
 
 def test_a_default_run_on_the_staged_skill_scores_the_journeys_with_the_tasks(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data = _first_stop(_staged(tmp_path), tmp_path, capsys)
-    assert _marks(data, "journey") == ["scored"] * 21 and _marks(data, "improve-journey") == ["scored"]
+    assert _marks(data, "journey") == ["scored"] * 21 and _marks(data, "improve-journey") == ["scored"] * 2
     assert _marks(data, "need-journey") == ["scored"] * 2
     assert "scored" in _marks(data, "task") and "not scored" not in _marks(data, "task")
 
