@@ -45,11 +45,9 @@ class _SourceFinder(modulefinder.ModuleFinder):
     ) -> modulefinder.Module:
         # The archive does not ship a module from outside the site directory. Record its name, but do not read it:
         # its imports must not select bytecode, and a compile of the standard library is most of the selection time.
-        if pathname and not Path(pathname).is_relative_to(self._site_dir):
-            module = self.add_module(fqname)
-            if os.path.isdir(pathname):
-                module.__path__ = [pathname]  # pyright: ignore[reportAttributeAccessIssue]
-            return module
+        # A package directory goes to the base class, which sets the search path and then loads `__init__` here.
+        if pathname and not Path(pathname).is_relative_to(self._site_dir) and not os.path.isdir(pathname):
+            return self.add_module(fqname)
         return super().load_module(fqname, fp, pathname, file_info)
 
 
