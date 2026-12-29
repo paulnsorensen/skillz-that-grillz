@@ -79,7 +79,9 @@ def _site_modules(site_dir: Path, entry: str) -> set[Path]:
             scanned.add(path)
             source = path.read_bytes()
             # Only a file with this text can hold a literal call. A non-ASCII file can spell the name in another way.
-            if b"import_module" not in source and source.isascii():
+            # So can a declared encoding such as UTF-7; the declaration is in one of the first two lines.
+            declared = any(b"coding" in line for line in source.split(b"\n", 2)[:2])
+            if b"import_module" not in source and source.isascii() and not declared:
                 continue
             try:
                 tree = ast.parse(source, filename=str(path))

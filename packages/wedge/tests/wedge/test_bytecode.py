@@ -536,6 +536,21 @@ def test_literal_import_with_a_non_ascii_spelling_is_selected(tmp_path: Path) ->
 
     assert _site_modules(site, "app:main") == {site / "app.py", package / "__init__.py", package / "deep.py"}
 
+
+@pytest.mark.ac("gh-581:AC-5")
+def test_literal_import_in_a_declared_encoding_is_selected(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    package = site / "third"
+    package.mkdir(parents=True)
+    _ = (site / "app.py").write_text("import third\n")
+    # UTF-7 spells the full-width letter in ASCII bytes, so the bytes do not hold the text `import_module`.
+    source = b'# coding: utf-7\nimport importlib\nimportlib.+/0k-mport_module("third.deep")\n'
+    assert source.isascii() and source.decode("utf-7").splitlines()[2] == 'importlib.\uff49mport_module("third.deep")'
+    _ = (package / "__init__.py").write_bytes(source)
+    _ = (package / "deep.py").write_text("VALUE = 7\n")
+
+    assert _site_modules(site, "app:main") == {site / "app.py", package / "__init__.py", package / "deep.py"}
+
 def test_real_compiler_error_stops_tree_build(tmp_path: Path) -> None:
     site = tmp_path / "site"
     site.mkdir()
