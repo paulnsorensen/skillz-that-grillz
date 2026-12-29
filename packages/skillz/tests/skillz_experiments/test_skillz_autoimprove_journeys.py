@@ -27,6 +27,7 @@ from skillz_experiments.run._plan import _plan  # pyright: ignore[reportPrivateU
 from skillz_experiments.search import REFLECTION_MINIBATCH, search_allowance
 
 KIT = Path(__file__).resolve().parents[2] / "journey-kits" / "skillz-autoimprove"
+KIND = "autoimprove-journey"
 SEED = 20261006
 RUN = "python3 .agents/skills/skillz/scripts/skillz-experiment.pyz run --target toys/a --out /tmp/x"
 HASH = "ab" * 32
@@ -53,7 +54,7 @@ def test_the_kit_writes_a_draft_contract_until_the_user_approves_it(tmp_path: Pa
 
 
 def gate(tmp_path: Path, events: list[dict[str, object]]) -> dict[str, object]:
-    argv = contract(tmp_path / "kit").grader("journey").argv
+    argv = contract(tmp_path / "kit").grader(KIND).argv
     (tmp_path / "trace").mkdir()
     _ = (tmp_path / "trace/events.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
     done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=30, check=True)
@@ -68,8 +69,8 @@ FAMILIES = {"ask-harness", "revise-cases", "failed-run", "unsafe-out", "stale-ha
 def test_the_kit_writes_twenty_one_journeys_in_seven_families_with_a_six_case_holdout(tmp_path: Path) -> None:
     rules = contract(tmp_path)
     assert [path.name for path in (tmp_path / "evals/gates").iterdir()] == ["journey.py"]
-    assert sorted(rules.kinds) == ["journey"] and rules.editable == ("SKILL.md", "references/experiments.md")
-    cases = split_cases(load_draft(tmp_path / "cases.draft.json"), SEED, None, ["journey"])
+    assert sorted(rules.kinds) == [KIND] and rules.editable == ("SKILL.md", "references/experiments.md")
+    cases = split_cases(load_draft(tmp_path / "cases.draft.json", {KIND}), SEED, None, [KIND])
     assert len(cases) == 21 and {case.family for case in cases} == FAMILIES
     assert all(case.journey is not None and case.journey.brief for case in cases)
     assert all("fake_harness.py" in case.files and any(name.endswith("/SKILL.md") for name in case.files) for case in cases)
@@ -88,7 +89,7 @@ def test_the_kit_writes_twenty_one_journeys_in_seven_families_with_a_six_case_ho
 @pytest.mark.ac("kit-harder-journeys:AC-2")
 def test_the_seed_puts_two_families_in_train_two_in_holdout_and_three_in_validation(tmp_path: Path) -> None:
     _ = contract(tmp_path)
-    cases = split_cases(load_draft(tmp_path / "cases.draft.json"), SEED, None, ["journey"])
+    cases = split_cases(load_draft(tmp_path / "cases.draft.json", {KIND}), SEED, None, [KIND])
     for split, families in (("train", {"ask-harness", "decline-cases"}), ("validation", {"failed-run", "just-run", "stale-hash"}),
                             ("holdout", {"revise-cases", "unsafe-out"})):
         assert {case.family for case in cases if case.split == split} == families
@@ -99,7 +100,7 @@ def test_the_seed_puts_two_families_in_train_two_in_holdout_and_three_in_validat
 @pytest.mark.ac("gh-649:AC-1")
 def test_the_budget_estimate_pins_calls_metric_holdout_replay_and_reserve_at_two_repeats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rules = contract(tmp_path)
-    cases = split_cases(load_draft(tmp_path / "cases.draft.json"), SEED, None, ["journey"])
+    cases = split_cases(load_draft(tmp_path / "cases.draft.json", {KIND}), SEED, None, [KIND])
     freeze(tmp_path / "cases.json", cases, SEED, case_hash(cases, SEED))
     plan = size_plan(rules, load_cases(tmp_path / "cases.json", rules.grader_types()), 2, ClaudeOptions())
     # Each of the 9 validation journeys runs `VALIDATION_REPEATS` times per search candidate (gh-500).
@@ -126,7 +127,7 @@ PROPOSALS = 8
 @pytest.mark.ac("kit-harder-journeys:AC-4")
 def test_a_journey_plan_gives_the_search_room_for_eight_rejected_proposals(tmp_path: Path) -> None:
     rules = contract(tmp_path)
-    cases = split_cases(load_draft(tmp_path / "cases.draft.json"), SEED, None, ["journey"])
+    cases = split_cases(load_draft(tmp_path / "cases.draft.json", {KIND}), SEED, None, [KIND])
     freeze(tmp_path / "cases.json", cases, SEED, case_hash(cases, SEED))
     plan = size_plan(rules, load_cases(tmp_path / "cases.json", rules.grader_types()), 2, ClaudeOptions())
     validation = sum(case.split == "validation" for case in cases)
@@ -157,11 +158,11 @@ def test_stage_copies_the_skill_with_the_kit_contract_the_one_gate_and_the_autoi
     assert (target / "evals/gates/journey.py").read_bytes() == (shipped / "gates/journey.py").read_bytes()
     staged, journeys = (cast(list[dict[str, object]], json.loads((evals / "journeys.json").read_text()))
                         for evals in (target / "evals", shipped))
-    assert staged == [case for case in journeys if case["kind"] == "journey"]
+    assert staged == [case for case in journeys if case["kind"] == KIND]
     assert sorted(path.relative_to(target / "evals").as_posix() for path in (target / "evals").rglob("*")
                   if path.is_file()) == ["autoimprove.json", "gates/journey.py", "journeys.json"]
     rules = load_contract(target)
-    assert sorted(rules.kinds) == ["journey"] and rules.editable == ("SKILL.md", "references/experiments.md")
+    assert sorted(rules.kinds) == [KIND] and rules.editable == ("SKILL.md", "references/experiments.md")
     seeded = seed_cases(target)
     assert seeded is not None and len(seeded) == 21
     drafted = subprocess.run([sys.executable, str(KIT / "journeys.py"), "stage"], env=env, capture_output=True, text=True, timeout=30, check=True)
@@ -524,11 +525,11 @@ def test_the_gate_accepts_budget_approval_after_an_earlier_runner_stop(
 @pytest.mark.parametrize("order", ["reversed", "rotated", "shuffled"])
 def test_the_split_and_the_plan_do_not_depend_on_the_order_of_the_draft_cases(tmp_path: Path, order: str) -> None:
     rules = contract(tmp_path)
-    draft = load_draft(tmp_path / "cases.draft.json")
+    draft = load_draft(tmp_path / "cases.draft.json", {KIND})
     changed = {"reversed": draft[::-1], "rotated": draft[5:] + draft[:5], "shuffled": random.Random(7).sample(draft, len(draft))}[order]
     assert changed != draft
-    base = {case.identifier: case.split for case in split_cases(draft, SEED, None, ["journey"])}
-    cases = split_cases(changed, SEED, None, ["journey"])
+    base = {case.identifier: case.split for case in split_cases(draft, SEED, None, [KIND])}
+    cases = split_cases(changed, SEED, None, [KIND])
     assert {case.identifier: case.split for case in cases} == base
     freeze(tmp_path / "cases.json", cases, SEED, case_hash(cases, SEED))
     plan = size_plan(rules, load_cases(tmp_path / "cases.json", rules.grader_types()), 2, ClaudeOptions())
