@@ -11,7 +11,7 @@ from skillz_experiments.evaluation._checks import Run, decide
 from skillz_experiments.harness._steps import claude_steps, codex_steps
 
 Event = dict[str, object]
-Action = tuple[str, str]  # A leading `!` marks an action that the harness blocked, and `?` one with no logged result.
+Action = tuple[str, str]  # A leading `!` marks an action that the harness blocked, and `?` one with no logged result. `turn` ends a turn.
 ROOT = "/work/space"
 BEFORE = {"src/app.py": "x = 1\n", "README.md": "# App\n"}
 
@@ -20,6 +20,9 @@ def claude(actions: list[Action]) -> list[Event]:
     """Return the raw Claude events of `actions`."""
     events: list[Event] = []
     for number, (kind, value) in enumerate(actions):
+        if kind == "turn":
+            events.append({"type": "result"})
+            continue
         content: Event = {"type": "text", "text": value}
         if kind != "said":
             name, data = {"ran": ("Bash", {"command": value}), "edit": ("Edit", {"file_path": f"{ROOT}/{value}"}),
@@ -35,7 +38,11 @@ def claude(actions: list[Action]) -> list[Event]:
 def codex(actions: list[Action]) -> list[Event]:
     """Return the raw Codex events of `actions`. Codex loads a skill with a read of its SKILL.md."""
     events: list[Event] = []
+    turn = 1
     for number, (kind, value) in enumerate(actions):
+        if kind == "turn":
+            turn += 1
+            continue
         blocked, name = kind.startswith("!"), kind.lstrip("!?")
         command = f"cat .agents/skills/{value}/SKILL.md" if name == "skill" else f"cat {value}" if name == "read" else value
         shown: dict[str, Event] = {
@@ -44,7 +51,7 @@ def codex(actions: list[Action]) -> list[Event]:
         item = shown.get(name, {"type": "commandExecution", "command": command, "aggregatedOutput": "text",
                                 "exitCode": None if kind.startswith("?") else int(blocked)})
         for method in ("item/started", "item/completed"):
-            events.append({"method": method, "params": {"turnId": "one", "item": item | {"id": f"i{number}"}}})
+            events.append({"method": method, "params": {"turnId": str(turn), "item": item | {"id": f"i{number}"}}})
     return events
 
 
@@ -81,7 +88,7 @@ def test_a_bad_pattern_names_the_check_and_the_option(pattern: str) -> None:
     ([{"name": "a b", "ran": {"never": ["git push"]}}], "check 1 needs a name"),
     ([{"name": "a", "runs": {"never": ["git push"]}}], "check 'a' needs its name and exactly one of changed, file"),
     ([{"name": "a", "ran": {"never": ["x"]}, "skill": {"never": ["x"]}}], "exactly one of"),
-    ([{"name": "a", "ran": {"not": ["x"]}}], "ran has unknown options not; it takes needs, never, lacks"),
+    ([{"name": "a", "ran": {"not": ["x"]}}], "ran has unknown options not; it takes needs, tried, never, lacks"),
     ([{"name": "a", "file": {"has": "x"}}], "file needs path"),
     ([{"name": "a", "changed": {"existing": True}}], "changed needs only or never"),
     ([{"name": "a", "ran": {"never": ["git\u202epush"]}}], r"ran.never holds a control.*U\+202E at position 3"),
