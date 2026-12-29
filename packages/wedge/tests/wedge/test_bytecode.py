@@ -325,8 +325,7 @@ def test_production_selection_ignores_different_builder_packages(tmp_path: Path,
         )
         assert result.returncode == 0, result.stderr
         results.append(cast(dict[str, list[str]], json.loads(result.stdout)))
-    assert "third/extra.py" in results[0]["ambient"]
-    assert "third/extra.py" not in results[1]["ambient"]
+    assert results[0]["ambient"] == results[1]["ambient"] == ["app.py", "third/__init__.py", "third/active.py"]
     assert results[0]["selected"] == results[1]["selected"] == [
         "third/__init__.pyc", "third/active.pyc",
     ]
@@ -506,6 +505,36 @@ def test_namespace_package_without_source_loader_is_ignored(tmp_path: Path) -> N
 
     assert _site_modules(site, "app:main") == {site / "app.py"}
 
+
+@pytest.mark.ac("gh-581:AC-5")
+def test_relative_import_keeps_a_name_that_the_standard_library_cannot_import(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    package = site / "third"
+    package.mkdir(parents=True)
+    # `doctest` reaches `bdb`, which imports a top-level `__main__` that the finder cannot load.
+    _ = (site / "app.py").write_text("import doctest\nimport third.tool\n")
+    _ = (package / "__init__.py").write_text("")
+    _ = (package / "tool.py").write_text("from .__main__ import VALUE\n")
+    _ = (package / "__main__.py").write_text("VALUE = 1\n")
+
+    assert _site_modules(site, "app:main") == {
+        site / "app.py", package / "__init__.py", package / "tool.py", package / "__main__.py",
+    }
+
+
+@pytest.mark.ac("gh-581:AC-5")
+def test_literal_import_with_a_non_ascii_spelling_is_selected(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    package = site / "third"
+    package.mkdir(parents=True)
+    _ = (site / "app.py").write_text("import third\n")
+    # Python reads the full-width letter as `i`, so the bytes do not hold the text `import_module`.
+    source = 'import importlib\nimportlib.\uff49mport_module("third.deep")\n'
+    assert b"import_module" not in source.encode()
+    _ = (package / "__init__.py").write_text(source, encoding="utf-8")
+    _ = (package / "deep.py").write_text("VALUE = 7\n")
+
+    assert _site_modules(site, "app:main") == {site / "app.py", package / "__init__.py", package / "deep.py"}
 
 def test_real_compiler_error_stops_tree_build(tmp_path: Path) -> None:
     site = tmp_path / "site"

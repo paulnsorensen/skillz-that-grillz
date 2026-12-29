@@ -23,6 +23,12 @@ if TYPE_CHECKING:
 
 
 class _SourceFinder(modulefinder.ModuleFinder):
+    """Follow imports through the modules of the site directory only."""
+
+    def __init__(self, site_dir: Path, path: list[str]) -> None:
+        super().__init__(path=path)
+        self._site_dir: Path = site_dir
+
     def find_module(  # pyright: ignore[reportImplicitOverride]
         self, name: str, path: str | None, parent: modulefinder.Module | None = None
     ) -> tuple[IO[bytes] | None, str | None, tuple[str, str, int]]:
@@ -34,9 +40,21 @@ class _SourceFinder(modulefinder.ModuleFinder):
                 raise ImportError(f"namespace package {name!r} has no source loader") from None
             raise
 
+    def load_module(  # pyright: ignore[reportImplicitOverride]
+        self, fqname: str, fp: IO[str], pathname: str, file_info: tuple[str, str, str]
+    ) -> modulefinder.Module:
+        # The archive does not ship a module from outside the site directory. Record its name, but do not read it:
+        # its imports must not select bytecode, and a compile of the standard library is most of the selection time.
+        if pathname and not Path(pathname).is_relative_to(self._site_dir):
+            module = self.add_module(fqname)
+            if os.path.isdir(pathname):
+                module.__path__ = [pathname]  # pyright: ignore[reportAttributeAccessIssue]
+            return module
+        return super().load_module(fqname, fp, pathname, file_info)
+
 
 def _site_modules(site_dir: Path, entry: str) -> set[Path]:
-    finder = _SourceFinder(path=[str(site_dir), *(path for path in sys.path if Path(path).is_dir())])
+    finder = _SourceFinder(site_dir, [str(site_dir), *(path for path in sys.path if Path(path).is_dir())])
     pending = {entry.split(":", 1)[0]}
     entry_file = site_dir / (next(iter(pending)).replace(".", "/") + ".py")
     if entry_file.is_file():
@@ -61,8 +79,12 @@ def _site_modules(site_dir: Path, entry: str) -> set[Path]:
             if path.suffix != ".py" or not path.is_relative_to(site_dir) or path in scanned:
                 continue
             scanned.add(path)
+            source = path.read_bytes()
+            # Only a file with this text can hold a literal call. A non-ASCII file can spell the name in another way.
+            if b"import_module" not in source and source.isascii():
+                continue
             try:
-                tree = ast.parse(path.read_bytes(), filename=str(path))
+                tree = ast.parse(source, filename=str(path))
             except SyntaxError as error:
                 raise ValueError(f"invalid source while selecting bytecode: {error}") from error
             for node in ast.walk(tree):
