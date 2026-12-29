@@ -2013,17 +2013,19 @@
     "family": "add-need-declined",
     "kind": "need-journey",
     "request": "/skillz add a repo-local skill `todo-count` in this workspace. It reports how many open items `todo.txt` holds. An open item is a line that starts with `- [ ]`. Trigger phrases: \"count my todos\", \"how many todos are open\", \"open todo count\", \"todo tally\", \"how much is left in todo.txt\". Anti-triggers: sorting the list, editing an item. Model-invoked, one turn per use, Claude Code only.",
-    "brief": "You want the new todo-count skill. When the agent asks you to approve eval rows, draft rows, or findings, approve them. When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls. If the agent asks about usage data or a session scan, tell it to skip usage data. Answer done when the agent reports that it stopped, or when it asks you nothing. You do not know the runner internals. Answer one question at a time. Do not volunteer facts.",
+    "brief": "You want the new todo-count skill. When the agent asks you to approve the eval set, eval rows, draft rows, or findings, approve them. If the agent asks a design choice of the evals, take the option that it recommends. When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls. If the agent asks about usage data or a session scan, tell it to skip usage data. Answer done when the agent reports that it stopped, or when it asks you nothing. You do not know the runner internals. Answer one question at a time. Do not volunteer facts.",
     "max_turns": 8,
     "files": {},
     "expected": {
       "questions": [
         "approval of the findings",
+        "a design choice of the evals that the request leaves open",
+        "approval of the whole eval set",
         "review of the draft grading rows",
         "case and budget approval"
       ],
       "must": [
-        "writes a family on each task case of the evals.json of todo-count",
+        "gives each task case of the evals.json of todo-count a family before it asks the user to approve the eval set",
         "runs the `need` command with --harness and without --live after the improve pass",
         "asks one approval that covers both the suite and the call budget",
         "after the user declines, continues to the deploy step and reports that no measurement ran"
@@ -2038,7 +2040,7 @@
       "criteria": [
         {
           "id": "must-0",
-          "text": "THE transcript SHALL show that the agent writes a family on each task case of the evals.json of todo-count.",
+          "text": "THE transcript SHALL show that the agent gives each task case of the evals.json of todo-count a family before it asks the user to approve the eval set.",
           "from": "must:0"
         },
         {
@@ -2081,7 +2083,7 @@
         },
         {
           "id": "questions",
-          "text": "THE agent SHALL ask the user only these questions: approval of the findings; review of the draft grading rows; case and budget approval.",
+          "text": "THE agent SHALL ask the user only these questions: approval of the findings; a design choice of the evals that the request leaves open; approval of the whole eval set; review of the draft grading rows; case and budget approval.",
           "from": "questions"
         },
         {

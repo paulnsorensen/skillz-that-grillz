@@ -132,9 +132,10 @@ Report any other stop with its message. Do not retry a failed live run without a
 
 `add` runs these steps after its improve pass and before its deploy step. That improve pass does not deploy.
 
-1. Write a `family` on each task case of `evals/evals.json`.
+1. Check that each task case of `evals/evals.json` has a `family`. `add` wrote it before the user approved the set.
    The family is the behavior that the case tests, in kebab case.
    Cases that test the same behavior share one family.
+   If one is missing, write it and get a new approval of the set.
 2. Do steps 1 to 5 on the task cases. Step 4 writes the record to `evals/need.json`.
 3. Show the report before the deploy step.
 4. If the answer is `not-needed` or `harmful`, ask the user whether to deploy.

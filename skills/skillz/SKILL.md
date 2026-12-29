@@ -143,7 +143,7 @@ Done means: the report shows the answer "on these cases", or says that no measur
 3. The parent writes the evals first (§ Evals first). Write `evals/evals.json` from `references/harness-layout.md § Evals`.
    Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger.
    Draft at least three task cases from the purpose.
-   Give each task case `assertions` that a grader can check in the output.
+   Give each task case a `family`, and `assertions` that a grader can check in the output.
    A use of more than one turn also needs a journey in `evals/journeys.json`.
 4. Write the skill from `references/harness-layout.md § Template`.
    Keep the body ≤2k tok at birth.
@@ -154,7 +154,7 @@ Done means: the report shows the answer "on these cases", or says that no measur
 6. Run the prose check on `SKILL.md` and on each changed reference before you report the mode as done.
 7. Run `improve` on the new file once. Skip Usage, because a new skill has no sessions.
    Skip its deploy step. Step 9 deploys after the report.
-8. Write a `family` on each task case. Then run the `need` steps on the task cases (`references/need.md § After add`).
+8. Run the `need` steps on the task cases (`references/need.md § After add`).
    Write the record to `evals/need.json` and show the report before the deploy step.
    If the user declines the approval, continue and report that no measurement ran.
 9. If the answer is `not-needed` or `harmful`, ask the user whether to deploy. Do not decide for the user.
