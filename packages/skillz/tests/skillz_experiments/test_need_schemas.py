@@ -16,7 +16,8 @@ from skillz_experiments.run import Stop, _need_suite
 
 ROW = {"input_hash": "abc", "criteria": [CRITERION], "control_prompt": "Write it."}
 RECORD = {"harness": "claude", "date": "2026-01-01T00:00:00Z", "requested_model": "m", "observed_model": None,
-          "suite_hash": "s", "skill_hash": "k", "engine_hash": "e", "families": [{"family": "f", "finding": "floor"}]}
+          "suite_hash": "s", "skill_hash": "k", "engine_hash": "e", "kinds": ["task"],
+          "families": [{"family": "f", "finding": "floor"}]}
 DECISION = {"choice": "retire", "reason": "The model does this.", "revisit": "Never."}
 
 
@@ -49,6 +50,7 @@ def reads(name: SchemaName, document: object, root: Path) -> bool:
     ("need", records(decision={"choice": "keep"}), False),
     ("need", records(records=[RECORD | {"families": [{"family": "f"}]}]), False),
     ("need", records(records=[RECORD | {"routing": {"catalog_hash": ""}}]), False),
+    ("need", records(records=[RECORD | {"kinds": []}]), False),
 ])
 def test_the_schema_and_the_reader_agree(tmp_path: Path, name: SchemaName, document: object, valid: bool) -> None:
     assert (accepts(name, document), reads(name, document, tmp_path)) == (valid, valid)

@@ -140,6 +140,7 @@ def record(**changes: object) -> dict[str, object]:
     base: dict[str, object] = {
         "harness": "claude", "cli_version": "2.0", "engine_hash": "e1", "requested_model": "sonnet",
         "observed_model": "claude-new", "suite_hash": "s1", "skill_hash": "k1", "date": "2026-12-27T00:00:00Z",
+        "kinds": ["task"],
         "families": report.family_rows(trials([0.4, 0.4, 0.4], [0.7, 0.7, 0.7])), "answer": "needed",
         "reason": "the skill is better in 1 of 1 family and worse in none", "skipped": [], "skill_only": [],
         "cost": cost, "controls": cost["controls"],
@@ -247,6 +248,7 @@ def test_compare_picks_the_newest_record_of_another_model_on_the_same_harness() 
         older("claude-older", "2026-01-01T00:00:00Z"),
         older("claude-new", "2026-11-01T00:00:00Z"),
         older("gpt", "2026-12-01T00:00:00Z", harness="codex"),
+        older("claude-old", "2026-12-02T00:00:00Z", kinds=["journey"]),
     ]
 
     comparison = report.compare(record(), earlier)

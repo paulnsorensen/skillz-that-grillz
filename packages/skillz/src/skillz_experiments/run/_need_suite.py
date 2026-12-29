@@ -170,6 +170,11 @@ def _record(value: object) -> Mapping[str, object]:
     for name in OPTIONAL_TEXTS:
         if record.get(name) is not None:
             _ = string(record[name], name)
+    kinds = record.get("kinds")
+    if not isinstance(kinds, list) or not kinds:
+        raise ValueError("`kinds` must be a list with at least one kind")
+    for kind in cast(list[object], kinds):
+        _ = string(kind, "kinds")
     families = record.get("families")
     if not isinstance(families, list):
         raise ValueError("`families` must be a list")

@@ -1,4 +1,4 @@
-"""`need --keep`: the runner writes the record into `evals/need.json` of the skill and keeps what a person owns."""
+"""The runner keeps the record of `need` in `evals/need.json` of the skill, and it keeps what a person owns."""
 from __future__ import annotations
 
 import fcntl
@@ -152,7 +152,7 @@ def test_a_symlinked_record_file_is_refused(tmp_path: Path) -> None:
     target, out = write_skill(tmp_path), tmp_path / "run"
     elsewhere = tmp_path / "elsewhere.json"
     write_json(elsewhere, {"version": 1, "records": []})
-    _ = measured(target, out)
+    _ = measured(target, out, keep=False)
     records_file(target).symlink_to(elsewhere)
     before = elsewhere.read_text()
 
@@ -179,7 +179,7 @@ def test_a_stop_or_a_failed_run_with_keep_writes_nothing_into_the_skill(tmp_path
 @pytest.mark.ac("gh-933:AC-24")
 def test_a_later_keep_on_a_complete_run_writes_its_record_with_no_model_call(tmp_path: Path) -> None:
     target, out = write_skill(tmp_path), tmp_path / "run"
-    result = measured(target, out)
+    result = measured(target, out, keep=False)
     assert not records_file(target).exists() and "kept" not in result
     fake = FakeNeed()
 
@@ -195,7 +195,7 @@ def test_a_later_keep_on_a_complete_run_writes_its_record_with_no_model_call(tmp
 @pytest.mark.ac("gh-933:AC-24")
 def test_a_keep_never_replaces_a_newer_record(tmp_path: Path) -> None:
     target, out = write_skill(tmp_path), tmp_path / "run"
-    result = measured(target, out)
+    result = measured(target, out, keep=False)
     newer = record_of(result) | {"date": "2999-01-01T00:00:00Z"}
     write_json(records_file(target), {"version": 1, "records": [newer]})
     before = records_file(target).read_bytes()
@@ -203,32 +203,65 @@ def test_a_keep_never_replaces_a_newer_record(tmp_path: Path) -> None:
     with pytest.raises(CodedError) as stopped:
         _ = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
 
-    assert stopped.value.code == "need-record-newer"
+    assert stopped.value.code == "need-record-newer" and "--no-keep" in str(stopped.value)
     assert records_file(target).read_bytes() == before
+    assert need(target, out, MODEL, factory=FakeNeed().open, keep=False) == result
 
 
 @pytest.mark.ac("gh-933:AC-24")
 @pytest.mark.parametrize("older", [False, True])
 def test_a_keep_replaces_a_record_of_the_same_date_or_an_older_one(tmp_path: Path, older: bool) -> None:
     target, out = write_skill(tmp_path), tmp_path / "run"
-    record = record_of(measured(target, out))
+    record = record_of(measured(target, out, keep=False))
     old = record | {"suite_hash": "old"} | ({"date": "2000-01-01T00:00:00Z"} if older else {})
     write_json(records_file(target), {"version": 1, "records": [old]})
 
-    result = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+    _ = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
 
-    assert records(target) == [record] and "replaced_kinds" not in result
+    assert records(target) == [record]
 
 
 @pytest.mark.ac("gh-933:AC-24")
-def test_a_keep_names_the_other_kinds_of_the_replaced_record(tmp_path: Path) -> None:
+def test_a_keep_replaces_only_the_record_of_the_same_kinds(tmp_path: Path) -> None:
     target, out = write_skill(tmp_path), tmp_path / "run"
-    record = record_of(measured(target, out))
-    write_json(records_file(target), {"version": 1, "records": [record | {"kinds": ["journey"]}]})
+    record = record_of(measured(target, out, keep=False))
+    journey, both = record | {"kinds": ["journey"]}, record | {"kinds": ["task", "journey"]}
+    write_json(records_file(target), {"version": 1, "records": [journey, both]})
 
     result = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+    _ = _need_keep.keep_record(target, result | {"record": record | {"kinds": ["journey", "task"]}})
 
-    assert result["replaced_kinds"] == ["journey"] and records(target) == [record]
+    assert records(target) == [journey, record | {"kinds": ["journey", "task"]}, record]  # The order has no meaning.
+
+
+@pytest.mark.ac("gh-933:AC-24")
+def test_the_run_keeps_its_record_by_default_and_the_question_names_the_file(tmp_path: Path) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    with pytest.raises(Stop) as stopped:
+        _ = need(target, out, MODEL, factory=FakeNeed().open)
+    assert str(records_file(target)) in cast(str, stopped.value.data["question"])
+    with pytest.raises(Stop) as stopped:
+        _ = need(target, out, MODEL, factory=FakeNeed().open, keep=False)
+    assert "need.json" not in cast(str, stopped.value.data["question"])
+
+    result = measured(target, out)
+
+    assert result["kept"] == str(records_file(target)) and records(target) == [record_of(result)]
+
+
+@pytest.mark.ac("gh-933:AC-24")
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")
+def test_a_read_only_skill_stops_before_a_model_call_unless_the_run_does_not_keep(tmp_path: Path) -> None:
+    target, fake = write_skill(tmp_path), FakeNeed()
+    (target / "evals").chmod(0o500)
+    try:
+        with pytest.raises(CodedError) as stopped:
+            _ = need(target, tmp_path / "run", MODEL, factory=fake.open)
+        assert stopped.value.code == "need-records-read-only" and "--no-keep" in str(stopped.value)
+        assert fake.opened == 0
+        assert "kept" not in measured(target, tmp_path / "run", keep=False)
+    finally:
+        (target / "evals").chmod(0o700)
 
 
 def _hold(target: Path) -> int:
@@ -240,7 +273,7 @@ def _hold(target: Path) -> int:
 @pytest.mark.ac("gh-933:AC-24")
 def test_a_keep_stops_when_another_keep_holds_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target, out = write_skill(tmp_path), tmp_path / "run"
-    _ = measured(target, out)
+    _ = measured(target, out, keep=False)
     before = tree_digest(target)
     monkeypatch.setattr(_need_keep, "LOCK_SECONDS", 0, raising=False)
     held = _hold(target)
@@ -256,7 +289,7 @@ def test_a_keep_stops_when_another_keep_holds_the_file(tmp_path: Path, monkeypat
 @pytest.mark.ac("gh-933:AC-24")
 def test_two_keeps_at_once_keep_both_records(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = write_skill(tmp_path)
-    first = measured(target, tmp_path / "first")
+    first = measured(target, tmp_path / "first", keep=False)
     other = first | {"record": record_of(first) | {"requested_model": "claude-other-model"}}
     inside, release = Event(), Event()
 

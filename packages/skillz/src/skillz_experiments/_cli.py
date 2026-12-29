@@ -211,11 +211,11 @@ def schema_command(name: SchemaName) -> None:
 def need_command(*, target: Path, out: Path, model: str, harness: Harness | None = None, judge_model: str | None = None,
                  effort: Effort | None = None, live: bool = False, approve_cases: str | None = None,
                  approve_budget: int | None = None, kind: list[str] | None = None,
-                 routing: bool = False, keep: bool = False) -> dict[str, object]:
+                 routing: bool = False, keep: bool = True) -> dict[str, object]:
     """Score a skill with the skill and with no skill. Approve the cases and the calls first. With no --kind, run task.
 
     --routing also probes which skill each trigger and near-miss prompt starts.
-    --keep writes the record of the complete run into evals/need.json of the skill.
+    The complete run writes its record into evals/need.json of the skill. --no-keep leaves the skill unchanged.
     """
     from skillz_experiments.run import run
     with _coded():

@@ -32,8 +32,8 @@ def approvals(target: Path, out: Path) -> dict[str, object]:
     return {"approve_cases": data["suite_hash"], "approve_budget": cast(dict[str, int], data["estimate"])["calls"]}
 
 
-def measured(target: Path, out: Path, fake: FakeNeed) -> dict[str, object]:
-    return need(target, out, MODEL, live=True, factory=fake.open, **approvals(target, out))  # pyright: ignore[reportArgumentType]
+def measured(target: Path, out: Path, fake: FakeNeed, **arguments: object) -> dict[str, object]:
+    return need(target, out, MODEL, live=True, factory=fake.open, **approvals(target, out), **arguments)  # pyright: ignore[reportArgumentType]
 
 
 def record_of(result: Mapping[str, object]) -> dict[str, object]:
@@ -81,7 +81,7 @@ def test_a_live_run_scores_each_case_twice_per_arm_and_leaves_the_skill_alone(tm
     target, out, fake = write_skill(tmp_path), tmp_path / "run", FakeNeed()
     before = tree_digest(target)
 
-    result = measured(target, out, fake)
+    result = measured(target, out, fake, keep=False)
 
     assert sorted((row["arm"], row["repeat"], row["score"], row["status"], row["task_tokens"]) for row in rows_of(result)) == [
         ("control", 0, 0.0, "scored", 25), ("control", 1, 0.0, "scored", 25),
