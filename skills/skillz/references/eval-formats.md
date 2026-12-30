@@ -15,7 +15,7 @@ The parent writes and owns these eval files. The skill writer never writes, chan
 | `evals/gates/*.py` | none | The contract names a gate file in a kind `gate` field. |
 | `evals/design.json` | none | `review` and `run` read it strictly and stop with `design-invalid`. |
 | `evals/grading.json` | `references/schemas/grading.schema.json` | `need` reads it. You write it after the user's review. |
-| `evals/need.json` | `references/schemas/need.schema.json` | `need --keep` writes its records. A person writes `decision`. |
+| `evals/need.json` | `references/schemas/need.schema.json` | `need` writes its records. A person writes `decision`. |
 
 The `need` mode section of SKILL.md names the reference with the fields and steps of the last two files.
 
