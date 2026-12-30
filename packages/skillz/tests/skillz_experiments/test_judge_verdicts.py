@@ -190,7 +190,7 @@ def rubrics() -> dict[str, str]:
 @pytest.mark.ac("judge-criteria-verdicts:AC-16")
 def test_ac16_no_shipped_or_default_rubric_holds_score_arithmetic_or_a_questions_or_final_stop_rule() -> None:
     found = rubrics()
-    assert {"intake TASK_RUBRIC", "scaffold RUBRIC", "skills/skillz task", "skills/skillz autoimprove-journey", "skills/skillz journey"} <= set(found)
+    assert {"intake TASK_RUBRIC", "scaffold RUBRIC", "skills/skillz task", "skills/skillz journey"} <= set(found)
     assert any(name.startswith("packages/skillz/journey-kits/") for name in found)
     for name, rubric in found.items():
         assert rubric.strip(), name

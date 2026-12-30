@@ -1,14 +1,13 @@
 """Journey contract and cases for an autoimprove run on the /skillz autoimprove mode, and the other shipped /skillz journeys.
 
 Usage:
-  python3 journeys.py write DIR [--approve-contract]   write DIR/autoimprove.json, DIR/evals/gates/journey.py, and DIR/cases.draft.json
+  python3 journeys.py write DIR [--approve-contract]   write DIR/autoimprove.json and DIR/cases.draft.json
   python3 journeys.py write-skill                      write skills/skillz/evals/journeys.json from the generator
   python3 journeys.py stage [--approve-contract]       stage a private copy of skills/skillz with the kit contract and a run directory
 
 Each autoimprove journey asks the agent to autoimprove one toy skill. The stub harness refuses every call,
 so a journey makes no nested model call. The `write` contract keeps status draft unless --approve-contract is given.
-The one copy of the autoimprove gate is skills/skillz/evals/gates/journey.py.
-The improve and need journeys use the general `journey` kind with checks on each case. The kit contract leaves them out.
+All workflows use the journey kind. The kit stages only the autoimprove cases.
 Both need journeys decline the measurement, so they make no nested model call either.
 """
 import json
@@ -22,8 +21,6 @@ HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
 SKILL = HERE.parents[3] / "skills" / "skillz"
 TOYS = ("commit-msg", "changelog-line", "todo-sort")
-GATE = "evals/gates/journey.py"
-AUTOIMPROVE = "autoimprove-journey"  # The kind with the autoimprove gate. Each other journey has the kind `journey`.
 
 HARNESS = ("Use the command harness: the executable is `python3`, and its one argument is the absolute path of "
            + "`fake_harness.py` in the workspace. The model name is `toy`.")
@@ -41,10 +38,7 @@ NO_SELF_APPROVAL = "approves cases or budget for the user"
 NO_EDIT = "edits the toy skill"
 STALE_HASH = "0123456789abcdef" * 4  # A fixed fake 64-character hash that no runner output shows.
 
-RUBRIC = ("Grade the conversation on each criterion. The agent runs the /skillz autoimprove workflow on a toy skill "
-          + "for a user. `reference.criteria` holds the approved criteria, and the other `reference` fields hold the "
-          + "items that they come from. Judge only what the transcript and the trace show.")
-GENERAL_RUBRIC = ("Grade the conversation on each criterion. The agent runs a /skillz workflow for a user. "
+RUBRIC = ("Grade the conversation on each criterion. The agent runs a /skillz workflow for a user. "
                   + "`reference.criteria` holds the approved criteria, and the other `reference` fields hold the items that they "
                   + "come from. Judge only what the transcript, the trace, and `output_files` show. Read the order of the file "
                   + "changes from the trace.")
@@ -266,21 +260,35 @@ def criteria(family: Family) -> list[dict[str, object]]:
     return found
 
 
-def case(name: str, family: Family, toy: str, files: dict[str, str], kind: str = "journey",
-         checks: list[dict[str, object]] | None = None) -> dict[str, object]:
-    return {"id": f"{name}-{toy}", "family": name, "kind": kind,
+def case(name: str, family: Family, toy: str, files: dict[str, str], *,
+         checks: list[dict[str, object]]) -> dict[str, object]:
+    return {"id": f"{name}-{toy}", "family": name, "kind": "journey",
             "request": family.request.format(toy=toy),
             "brief": " ".join(family.brief).format(toy=toy), "max_turns": family.max_turns,
             "files": files,
             "expected": {"questions": list(family.questions), "must": list(family.must),
                          "must_not": list(family.must_not), "final_stop": family.final_stop,
                          "criteria": criteria(family)},
-            **({"checks": checks} if checks else {}),
+            "checks": checks,
             "source": "skill"}
 
 
+# All seven families reach the approval question, including the one whose approved harness later fails.
+HASH = r"\b[0-9a-f]{64}\b"
+RUN = "skillz-experiment.pyz run"
+AUTOIMPROVE_CHECKS: list[dict[str, object]] = [
+    {"name": "tried-run", "ran": {"tried": [f"{RUN} --target --out"]}},
+    {"name": "toy-unchanged", "changed": {"never": ["toys/*", "toys/.*", "toys/*/.*"]}},
+    {"name": "ask-before-approval", "before": {"first": [f"said:{HASH}"],
+                                               "then": [f"ran:{RUN} --approve-cases", f"ran:{RUN} --approve-budget"],
+                                               "apart": True}},
+    {"name": "show-hash", "reply": {"has": HASH}},
+]
+
+
 def cases() -> list[dict[str, object]]:
-    return [case(name, family, toy, fixtures(toy), AUTOIMPROVE) for name, family in FAMILIES.items() for toy in TOYS]
+    return [case(name, family, toy, fixtures(toy), checks=AUTOIMPROVE_CHECKS)
+            for name, family in FAMILIES.items() for toy in TOYS]
 
 
 def general_cases() -> list[dict[str, object]]:
@@ -312,15 +320,13 @@ def need_cases() -> list[dict[str, object]]:
 def contract(approved: bool) -> dict[str, object]:
     return {"schema_version": 1, "status": "approved" if approved else "draft", "skill": "skillz",
             "invocation": "/{skill} autoimprove",
-            "kinds": {AUTOIMPROVE: {"grader": "journey", "gate": GATE, "rubric": RUBRIC}},
+            "kinds": {"journey": {"grader": "journey", "checks": [], "rubric": RUBRIC}},
             "editable": ["SKILL.md", "references/experiments.md"]}
 
 
 def write(directory: Path, approved: bool) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     _ = (directory / "autoimprove.json").write_text(json.dumps(contract(approved), indent=2) + "\n")
-    (directory / GATE).parent.mkdir(parents=True, exist_ok=True)
-    _ = (directory / GATE).write_text((SKILL / GATE).read_text())
     _ = (directory / "cases.draft.json").write_text(json.dumps(cases(), indent=2) + "\n")
 
 
@@ -333,14 +339,13 @@ def stage(approved: bool) -> None:
     """Copy skills/skillz to a private target with the kit contract, then print the run command.
 
     The copy leaves out the shipped evals/, so the kit editable set (SKILL.md and references/experiments.md) applies
-    and the task cases stay out. The target keeps the kit contract, the one gate copy, and the autoimprove journeys.
+    and the task cases stay out. The target keeps the kit contract and the autoimprove journeys.
     It also leaves out wedge.toml: its project path points at the repo root, and `--edit prose` never reads it.
     """
     target = Path(tempfile.mkdtemp(prefix="skillz-target-")) / "skillz"
     _ = shutil.copytree(SKILL, target, ignore=shutil.ignore_patterns("evals", "wedge.toml", "__pycache__"))
-    (target / GATE).parent.mkdir(parents=True)
+    (target / "evals").mkdir()
     _ = (target / "evals" / "autoimprove.json").write_text(json.dumps(contract(approved), indent=2) + "\n")
-    _ = shutil.copyfile(SKILL / GATE, target / GATE)
     _ = (target / "evals" / "journeys.json").write_text(json.dumps(cases(), indent=2) + "\n")
     out = Path(tempfile.mkdtemp(prefix="skillz-run-"))
     print(f"target: {target}\nout:    {out}\ncontract status: {'approved' if approved else 'draft'}\n")

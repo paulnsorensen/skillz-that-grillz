@@ -32,7 +32,7 @@ EASY_CHEESE: dict[str, object] = {
 }
 CRITERIA = [{"id": "c-0", "text": "WHEN the user asks, THE agent SHALL answer."}]
 # gh-756: the kit case hash covers the new approval turns and expected stops.
-KIT_HASH = "f2d0474fde99f4e329ca7745b1bd38296905cf1b6849826a1fa453e80bbd561e"
+KIT_HASH = "b66dbe7f98871bb8deedf5391b0bb8e29501443ff647ee2487f06adb25536452"
 # gh-300: the seeded order gives train 1 of the 5 task families, so train takes 2 families and the pin moved.
 TASK_HASH = "be623b4e2092030d13056fcb7a6c9e40be3aa6d4879aaef31b4c668109cde72e"
 
@@ -133,7 +133,7 @@ def kit() -> ModuleType:
 @pytest.mark.ac("gh-368:AC-5")
 def test_the_scaffold_and_kit_rubrics_name_every_field_and_the_next_step_lists_them() -> None:
     fields = set(JOURNEY_EXPECTED_FIELDS)
-    for rubric in (RUBRIC, cast(str, kit().RUBRIC), cast(str, kit().GENERAL_RUBRIC)):
+    for rubric in (RUBRIC, cast(str, kit().RUBRIC)):
         assert "criteria" in names(rubric) and names(rubric) <= fields
     assert all(f"expected.{name}" in NEXT for name in fields)
 
@@ -216,7 +216,7 @@ def without_files(item: dict[str, object]) -> dict[str, object]:
 @pytest.mark.ac("gh-368:AC-10")
 def test_the_kit_cases_and_a_task_run_keep_their_case_hash(tmp_path: Path) -> None:
     cast(Callable[[Path, bool], None], getattr(kit(), "write"))(tmp_path / "kit", False)
-    kit_cases = split_cases(load_draft(tmp_path / "kit/cases.draft.json", {"autoimprove-journey"}), 7, None, ["autoimprove-journey"])
+    kit_cases = split_cases(load_draft(tmp_path / "kit/cases.draft.json", {"journey"}), 7, None, ["journey"])
     assert case_hash(kit_cases, 7) == KIT_HASH
     task_cases = split_cases(load_draft(write_draft(tmp_path, [task(index) for index in range(20)])), 3)
     assert case_hash(task_cases, 3) == TASK_HASH

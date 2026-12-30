@@ -259,7 +259,6 @@ max_rows = 12
 "packages/skillz/tests/skillz_experiments/test_press_wedge_targets.py" = { max_cases = 85, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_redact.py" = { max_cases = 118, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_run_search.py" = { max_cases = 113, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_skillz_autoimprove_journeys.py" = { max_cases = 113, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py" = { max_cases = 104, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/wedge/tests/wedge/test_press_targets.py" = { max_cases = 120, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 
@@ -285,8 +284,6 @@ max_rows = 12
 "packages/skillz/tests/skillz_experiments/test_redact.py::test_a_unicode_apostrophe_after_a_credential_key_redacts_like_an_ascii_quote" = { max_rows = 15, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_schemas.py::test_schema_and_python_reader_agree_on_the_shared_examples" = { max_rows = 55, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_seed.py::test_a_malformed_evals_file_stops_with_evals_unreadable" = { max_rows = 15, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_skillz_autoimprove_journeys.py::test_the_gate_fails_each_hard_rule" = { max_rows = 14, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_skillz_journey_gate_approval.py::test_the_gate_requires_the_stop_hash_in_the_text_after_a_cases_unapproved_stop" = { max_rows = 16, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_statistics.py::test_an_invalid_statistics_block_fails_parse_with_a_code" = { max_rows = 13, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py::test_every_failure_kind_exits_three_with_one_json_line_on_stderr_and_nothing_else" = { max_rows = 17, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py::test_pyz_reports_what_the_old_inspector_reported_for_tricky_content" = { max_rows = 28, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }

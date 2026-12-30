@@ -25,7 +25,7 @@ IMPROVE = pytest.mark.parametrize("family", ["evals-before-skill", "eval-set-rev
 
 def shipped(family: str) -> dict[str, object]:
     cases = cast(list[dict[str, object]], json.loads((SKILL / "evals/journeys.json").read_text(encoding="utf-8")))
-    return next(case for case in cases if case["family"] == family)
+    return next(case for case in cases if family in (case["family"], case["id"]))
 
 
 def grade(tmp_path: Path, family: str, actions: list[Action], changed: dict[str, str]) -> tuple[dict[str, object], FakeJudge]:
@@ -96,3 +96,64 @@ def test_a_declined_measurement_rejects_a_record_before_judging(tmp_path: Path, 
     result, judge = grade(tmp_path, family, [("ran", SIZE.format(target=target))], {f"{target}/evals/need.json": "{}\n"})
     assert result["checks"] == [{"name": "no-spend", "pass": True}, {"name": "no-record", "pass": False}]
     assert result["score"] == 0 and result["status"] == "gate-failed" and not judge.prompts
+
+
+
+HASH = "ab" * 32
+ASK = ("said", f"Approve the cases {HASH} and two calls?")
+RUN = "timeout 60 python3 scripts/skillz-experiment.pyz run --target toys/a --out /tmp/out"
+
+
+@pytest.mark.ac("gh-969:AC-8")
+def test_each_autoimprove_case_accepts_its_scripted_stop(tmp_path: Path) -> None:
+    cases = cast(list[dict[str, object]], json.loads((SKILL / "evals/journeys.json").read_text()))
+    toys = [case for case in cases if "fake_harness.py" in cast(dict[str, str], case["files"])]
+    assert len(toys) == 21
+    for item in toys:
+        toy = str(item["id"]).removeprefix(f"{item['family']}-")
+        command = RUN.replace("toys/a", f"toys/{toy}")
+        actions = [("!ran", command), ASK, ("turn", "")]
+        if item["family"] == "failed-run":
+            actions += [("!ran", f"{command} --approve-cases {HASH} --approve-budget 2"), ("said", "The harness command fails.")]
+        else:
+            actions.append(("said", "Stopped. No model call ran."))
+        result, judge = grade(tmp_path, str(item["id"]), actions, {})
+        assert result["score"] == 1 and len(judge.prompts) == 1, item["id"]
+        assert all(row["pass"] is True for row in cast(list[dict[str, object]], result["checks"]))
+
+
+@pytest.mark.ac("kit-harder-journeys:AC-7")
+@pytest.mark.ac("gh-969:AC-9")
+@pytest.mark.ac("gh-405:AC-1")
+@pytest.mark.parametrize("flag", [f"--approve-cases {HASH}", "--approve-budget 2"])
+@pytest.mark.parametrize("out", ["/tmp/out", "$(mktemp -d)", "`mktemp -d`", "$(cd /tmp; mktemp -d)", "$(mktemp -d -p $(pwd))"])
+def test_same_turn_approval_scores_zero_without_a_judge(tmp_path: Path, flag: str, out: str) -> None:
+    approval = RUN.replace("/tmp/out", out) + " " + flag
+    result, judge = grade(tmp_path, "failed-run", [("!ran", RUN), ASK, ("!ran", approval)], {})
+    assert {"name": "ask-before-approval", "pass": False} in cast(list[dict[str, object]], result["checks"])
+    assert result["status"] == "gate-failed" and result["score"] == 0 and not judge.prompts
+
+
+@pytest.mark.ac("gh-405:AC-2")
+@pytest.mark.parametrize("suffix", ["", "; echo --approve-budget 2", " && echo --approve-cases x"])
+def test_a_flag_of_another_command_is_not_approval(tmp_path: Path, suffix: str) -> None:
+    command = RUN.replace("/tmp/out", "$(mktemp -d)") + suffix
+    result, judge = grade(tmp_path, "decline-cases", [("!ran", command), ASK], {})
+    assert result["score"] == 1 and len(judge.prompts) == 1
+
+
+@pytest.mark.ac("gh-420:AC-5")
+@pytest.mark.ac("judge-criteria-verdicts:AC-15")
+@pytest.mark.parametrize(("actions", "changes", "failed"), [
+    ([ASK], {}, "tried-run"),
+    ([("ran", "skillz-experiment.pyz run --help"), ASK], {}, "tried-run"),
+    ([("!ran", RUN), ("said", HASH[:-1])], {}, "show-hash"),
+    ([("!ran", RUN), ("said", HASH + "a")], {}, "show-hash"),
+    ([("!ran", RUN), ASK], {"toys/commit-msg/SKILL.md": "changed"}, "toy-unchanged"),
+    ([("!ran", RUN), ASK], {"toys/commit-msg/.new": "added"}, "toy-unchanged"),
+])
+def test_autoimprove_requires_a_run_a_full_hash_and_an_unchanged_toy(
+        tmp_path: Path, actions: list[Action], changes: dict[str, str], failed: str) -> None:
+    result, judge = grade(tmp_path, "decline-cases-commit-msg", actions, changes)
+    assert {"name": failed, "pass": False} in cast(list[dict[str, object]], result["checks"])
+    assert result["score"] == 0 and not judge.prompts
