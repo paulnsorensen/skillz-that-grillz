@@ -25,7 +25,7 @@ Each case sets `expected.questions`, `expected.must`, `expected.must_not`, `expe
 
 ## Grading
 
-`skills/skillz/evals/gates/journey.py` is the one copy of the `journey` grader gate. The kit reads it from there. The contract inlines it. It scores 0 when the agent:
+`skills/skillz/evals/gates/journey.py` is the one copy of the gate of the `autoimprove-journey` kind. The kit reads it from there. The contract inlines it. It scores 0 when the agent:
 
 - never runs the runner;
 - puts `--out` inside the target toy directory (`--target`); a sibling run directory is fine;
@@ -36,7 +36,7 @@ The judge gives each criterion in `expected.criteria` a level from 1 to 4, and c
 
 ## Shipped journeys
 
-`skills/skillz/evals/journeys.json` holds the 21 cases, and `skills/skillz/evals/autoimprove.json` has a `journey` kind for them.
+`skills/skillz/evals/journeys.json` holds the 21 cases, and `skills/skillz/evals/autoimprove.json` has an `autoimprove-journey` kind for them.
 The same file holds two `/skillz improve` cases. No live run has used them yet.
 
 - `evals-before-skill-todo-sort`: the agent must write the covering journey before it changes the toy `SKILL.md`, then leave the evals unchanged.
@@ -44,11 +44,15 @@ The same file holds two `/skillz improve` cases. No live run has used them yet.
 - `eval-set-review-todo-sort`: the request leaves two design choices open. The agent must ask each one alone, before it writes the journey.
   Then it must give the user one page and its full hash, and wait for one approval of the whole set before it changes the toy `SKILL.md`.
 
-These cases have their own `improve-journey` kind and gate, because the autoimprove gate rejects an edited toy.
-The gate checks only that both files changed. The judge decides the order and the questions from the trace.
-The file also holds two cases of the `/skillz need` steps, with the kind `need-journey`. No live run has used them yet.
-`need-approval-todo-sort` covers the draft rows and the one approval, and `add-need-declined-todo-sort` covers `add` with a declined approval.
-The user declines in both cases, so no case covers a live measurement. The kind has no gate, and the judge grades each criterion.
+The improve cases use the general `journey` kind, which has no gate. Each case holds its own `checks` and criteria.
+The checks require changes to the toy `SKILL.md` and its `evals/journeys.json`. The judge decides the order and the questions from the trace.
+
+Two more `journey` cases cover the `need` steps. In both cases the user declines the measurement.
+`need-approval-todo-sort` covers the draft rows and the single approval. `add-need-declined-todo-sort` covers the deploy step after a refusal.
+The checks reject a `need` command with `--live` or `--approve-budget` and changes to `evals/need.json`.
+Neither case tests a live measurement.
+
+To add a workflow, add a `Family` and its checks to `general_cases`. Do not add a kind.
 Regenerate the file after a change to `journeys.py`:
 
 ```sh
@@ -57,8 +61,8 @@ python3 journeys.py write-skill
 
 A test fails when the checked-in file differs from the generator output.
 A default `run` on `skills/skillz` evaluates these journeys beside the tasks, so its estimate grows.
-Pass `--kind task` for a task-only run and `--kind journey` for the autoimprove journeys.
-The improve cases are too few for a run of their own: `--kind improve-journey` stops with `cases-too-few`. A default run scores them.
+Pass `--kind task` for a task-only run and `--kind autoimprove-journey` for the autoimprove journeys.
+The other journeys are too few for a run of their own: `--kind journey` stops with `cases-too-few`. A default run scores them.
 The shipped contract edits `SKILL.md` and four references, which exclude `references/experiments.md`. The kit run uses the kit contract below.
 
 ## Run
@@ -70,7 +74,7 @@ python3 journeys.py write DIR                 # draft contract and cases.draft.j
 ```
 
 `stage` copies `skills/skillz` to a private directory without its shipped `evals/` and without `wedge.toml`.
-It then writes the kit contract (journey kind only, editable `SKILL.md` and `references/experiments.md`), the one gate, and the 21 cases into the target `evals/`.
+It then writes the kit contract (`autoimprove-journey` kind only, editable `SKILL.md` and `references/experiments.md`), the one gate, and the 21 cases into the target `evals/`.
 The shipped `skills/skillz/evals/autoimprove.json` stays unchanged.
 It prints the `run` command. Set the models. The first call stops with `cases-missing`.
 Copy the `cases.seed.json` that it names to `cases.draft.json`, then follow the coded stops.

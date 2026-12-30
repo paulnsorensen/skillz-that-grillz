@@ -198,6 +198,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
 - [gh-859](./gh-859.md) — gh-859: mark unproven step order in the journey judge trace
 - [gh-933](./gh-933.md) — gh-933: the `need` command measures a skill against no skill
+- [gh-969](./gh-969.md) — gh-969: the journey checks accept a tried command and a turn between two events
 - [journey-checks](./journey-checks.md) — journey-checks: a journey declares rules that code decides before the judge
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
@@ -205,6 +206,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [run-observability](./run-observability.md) — run-observability: query and watch an autoimprove run from run.json
 - [skill-helper-tests-ci](./skill-helper-tests-ci.md) — skill-helper-tests-ci: run offline helper tests with pytest
 - [skillz-autoimprove-claims](./skillz-autoimprove-claims.md) — skillz-autoimprove-claims: validate the three autoimprove claims separately
+- [skillz-case-kinds](./skillz-case-kinds.md) — skillz-case-kinds: one general journey kind, with the rules on each case
 - [skillz-eval-set-review](./skillz-eval-set-review.md) — skillz-eval-set-review: the user answers the design forks, then approves the whole eval set from one page
 - [skillz-experiments-end-to-end](./skillz-experiments-end-to-end.md) — Skillz experiments end-to-end prototype criteria
 - [skillz-pragmatic-autoimprove](./skillz-pragmatic-autoimprove.md) — skillz-pragmatic-autoimprove: pragmatic autoimprove

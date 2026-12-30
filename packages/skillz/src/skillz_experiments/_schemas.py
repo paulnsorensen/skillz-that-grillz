@@ -117,7 +117,8 @@ def _checks(description: str) -> Json:
     events: Json = {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": f"^(?:{'|'.join(EVENTS)}):[\\s\\S]*\\S"}}
     kinds: Json = {name: {
         "type": "object", "description": kind.meaning, "required": list(kind.required), "additionalProperties": False,
-        "properties": {option: events if name == "before" else shapes[shape] for option, shape in kind.options.items()},
+        "properties": {option: events if (name, shape) == ("before", "list") else shapes[shape]
+                       for option, shape in kind.options.items()},
     } | _any_of(*kind.decides) for name, kind in KINDS.items()}
     # In Python, `$` also matches before a final line break. The lookahead refuses it in every regex dialect.
     named: Json = {"type": "string", "pattern": "^" + NAME.pattern + "$(?![\\s\\S])", "description": "Unique name. A failed check shows it."}

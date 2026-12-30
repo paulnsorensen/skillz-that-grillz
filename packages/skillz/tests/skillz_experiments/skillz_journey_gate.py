@@ -21,7 +21,7 @@ CASES = "Approve the cases with hash " + HASH + "?"
 def _journey_argv() -> tuple[str, ...]:
     """Build the kit once per worker. The contract inlines the gate source in argv."""
     with TemporaryDirectory() as kit:
-        return contract(Path(kit)).grader("journey").argv
+        return contract(Path(kit)).grader("autoimprove-journey").argv
 
 
 def gate(tmp_path: Path, events: list[dict[str, object]]) -> dict[str, object]:
