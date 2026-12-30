@@ -44,13 +44,15 @@ def test_the_need_mode_drafts_the_rows_and_asks_one_approval_before_a_live_run()
 
 
 @pytest.mark.ac("gh-933:AC-25")
-def test_add_writes_a_family_and_runs_need_after_its_improve_pass() -> None:
+def test_add_writes_a_family_before_the_approval_and_runs_need_after_its_improve_pass() -> None:
     steps = _section("SKILL.md", "## Mode: add")
-    improve, family, deploy = (steps.index(text) for text in
-                               ("Run `improve` on the new file", "Write a `family` on each task case", "deploy step ("))
-    assert improve < family < deploy
-    assert "run the `need` steps on the task cases" in steps
-    assert "Write a `family` on each task case" in _section("references/need.md", "## After add")
+    family, improve, need, deploy = (steps.index(text) for text in
+                                     ("Give each task case a `family`", "Run `improve` on the new file",
+                                      "Run the `need` steps on the task cases", "deploy step ("))
+    assert family < improve < need < deploy
+    # A case that changes after the user approved the set needs a new approval, so no later step writes the family.
+    assert "Write a `family`" not in steps
+    assert "`add` wrote it before the user approved the set" in _section("references/need.md", "## After add")
 
 
 @pytest.mark.ac("gh-933:AC-26")

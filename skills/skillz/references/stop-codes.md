@@ -11,7 +11,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | Code | Meaning | What to do |
 |---|---|---|
 | `cases-missing` | No case draft exists. | Write the draft at the reported path. Start with the seed file if the stop provides one. |
-| `cases-unapproved` | Case approval is missing or does not match. | Show the baseline estimate and full case hash. Ask for case and call approval together unless unchanged committed cases form a valid draft and the contract is approved. In that case ask only for the call count. Obtain any required review first. Wait for explicit approval of the calls, then record and pass the full case hash. |
+| `cases-unapproved` | Case approval is missing or does not match. | Show the review page, the full case hash, and the baseline estimate. Ask for the whole set and the calls together unless unchanged committed cases form a valid draft and the contract is approved. In that case ask only for the call count. Wait for explicit approval of the calls, then record and pass the full case hash. For `review`, ask again with the page and the hash in the stop. |
 | `budget-unapproved` | The plan lacks approval or does not fit the cap. | Show the estimate for this stage. Ask for separate search approval after the baseline. Resize the plan if it cannot fit. |
 | `budget-cap-exceeded` | The requested cap is above the ceiling. | Plan within the ceiling. Review and approve the revised plan before spending. |
 | `budget-exhausted` | The approved calls or global time ran out. | Do not add spend to this run. Audit charges before approving a new run. |
@@ -38,6 +38,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `cases-too-large` | The cases or their fixtures exceed the input limit. | Reduce the input size without dropping important coverage. |
 | `cases-uncovered` | The draft omits an observable from the source cases. | Restore coverage before asking for approval. |
 | `evals-unreadable` | The runner cannot load the evals or their fixtures. | Fix the named path or data, then validate again. |
+| `evals-missing` | The skill has no evals to review. | Write `evals/evals.json` or `evals/journeys.json`, then build the page. |
 | `expected-missing` | A scored case has no expected result. | Add the expected result for that case kind. |
 | `journey-checks-invalid` | A journey case has invalid checks. | Fix the checks on the named case and validate the draft. |
 | `journey-checks-unsupported` | The runner cannot read task steps from this adapter. | Select a task adapter that records steps. Keep the checks intact. |
@@ -60,8 +61,9 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `contract-surface-unsupported` | The adapter cannot enforce the declared surface. | Choose a compatible adapter. Do not drop controls to get a run. |
 | `contract-unapproved` | The contract is not approved. | Ask the user to approve it. Do not mark it approved on their behalf. |
 | `contract-unreadable` | The contract could not be read or parsed. | Fix the file at the reported location and validate it. |
+| `design-invalid` | The file of design choices and wrong answers has a wrong field, or names a family that no case has. | Fix the named field or family. Build the page again, and ask for approval of the new hash. |
 | `nomination-coverage` | The scored cases do not cover `--nominate-on`. | Require the named criterion on a training journey and in at least two validation families. Each scored validation case must be a journey with a required criterion. Review the revised draft, or omit `--nominate-on`. |
-| `review-changed` | The cases, sign-offs, or grader no longer match the reviewed plan. | Restore the reviewed inputs or repeat the plan and obtain fresh review. |
+| `review-changed` | The cases or grader no longer match the reviewed plan. | Restore the reviewed inputs or repeat the plan and obtain fresh review. |
 
 ## Baseline, search, and confirmation
 

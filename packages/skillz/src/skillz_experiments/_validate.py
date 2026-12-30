@@ -42,9 +42,11 @@ def _failure(error: Exception, file: str) -> Finding:
     return _finding("invalid", "error", file, str(error))
 
 
-def _inspect_contract(target: Path, document: object, findings: list[Finding]) -> Contract:
-    """Check a draft against the same schema without granting permission to run it."""
-    raw = mapping(expand_gates(document, target))
+def draft_contract(target: Path, findings: list[Finding], document: object = None) -> Contract:
+    """Return the contract, also one with status draft, without permission to run it. `document` is the contract file when the caller read it."""
+    if not os.path.lexists(target / LOCATION):
+        return intake_contract(target)
+    raw = mapping(expand_gates(read_contract(target) if document is None else document, target))
     if raw.get("status") == "draft":
         findings.append(_finding("contract-unapproved", "warning", LOCATION, "contract has status draft; approve it before a run",
                                  "set status to approved after review", "/status"))
@@ -123,7 +125,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
     document = None
     try:
         document = read_contract(target) if source == "skill" else None
-        contract = _inspect_contract(target, document, findings) if source == "skill" else intake_contract(target)
+        contract = draft_contract(target, findings, document)
         status = mapping(document)["status"] if document is not None else None
     except FAILURES as error:
         contract, status = None, "draft" if findings else None

@@ -1,9 +1,12 @@
 """Fixtures shared by the inspector tests and the experiment tests."""
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
 import re
+import shutil
+import subprocess
 from types import ModuleType
 from typing import cast
 
@@ -27,6 +30,19 @@ def pytest_sessionstart() -> None:
     st.characters(codec="utf-8").validate()
 
 
+def _start_node_once(items: list[pytest.Item]) -> None:
+    """Start `node` once before the first test when this process collected a hooks-catalog test.
+
+    The first `node` start on a CI runner reads a binary of about 150 MB and takes 2 s to 7 s; a later start takes
+    0.1 s. Without this call, each xdist worker that waits for that read charges it to a test, and the test-time
+    ratchet adds the waits of every shard. A missing or broken `node` still fails only in the tests that need it.
+    """
+    node = shutil.which("node")
+    if node is not None and any(item.path.name == "test_hooks_catalog.py" for item in items):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            _ = subprocess.run([node, "--version"], capture_output=True, timeout=30, check=False)
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Fail collection on a malformed ``ac`` marker, then skip each `live` test unless `SKILLZ_LIVE=1`.
 
@@ -42,6 +58,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 raise pytest.UsageError(
                     f"{item.nodeid}: ac marker {marker.args!r} must be {form} (see docs/agents/criteria/index.md)"
                 )
+    _start_node_once(items)
     if os.environ.get("SKILLZ_LIVE") == "1":
         return
     skip = pytest.mark.skip(reason="live test: set SKILLZ_LIVE=1 and use `just live-smoke` to make real model calls")

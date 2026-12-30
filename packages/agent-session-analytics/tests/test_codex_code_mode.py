@@ -1,4 +1,4 @@
-"""CLI regression for static tool sites inside a Codex code-mode exec."""
+"""Static tool sites in Codex code-mode JavaScript and their CLI database rows."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 from typing import cast
 
 import pytest
+from agent_session_analytics._code_mode import static_tool_names
 
 from .conftest import Sandbox, needs_duckdb
 
@@ -71,7 +72,6 @@ def test_codex_exec_static_tool_sites(sandbox: Sandbox) -> None:
     assert sandbox.query("SELECT * FROM agent_spawns") == []
 
 
-@needs_duckdb
 @pytest.mark.ac("gh-794:AC-1")
 @pytest.mark.parametrize(
     "code",
@@ -110,16 +110,10 @@ def test_codex_exec_static_tool_sites(sandbox: Sandbox) -> None:
         ),
     ],
 )
-def test_codex_exec_tool_site_boundaries(sandbox: Sandbox, code: str) -> None:
-    _write_exec(sandbox, code)
-    result = sandbox.run("ingest", "--force")
-    assert result.returncode == 0, result.stderr
-    assert sandbox.query("SELECT tool_name FROM tool_uses WHERE parent_tool_use_id = 'k1'") == [
-        {"tool_name": "mcp__real__search"},
-    ]
+def test_codex_exec_tool_site_boundaries(code: str) -> None:
+    assert list(static_tool_names(code)) == ["mcp__real__search"]
 
 
-@needs_duckdb
 @pytest.mark.ac("gh-794:AC-1")
 @pytest.mark.parametrize(
     ("code", "expected"),
@@ -138,20 +132,10 @@ def test_codex_exec_tool_site_boundaries(sandbox: Sandbox, code: str) -> None:
         ),
     ],
 )
-def test_codex_exec_tool_site_order(sandbox: Sandbox, code: str, expected: list[str]) -> None:
-    _write_exec(sandbox, code)
-    result = sandbox.run("ingest", "--force")
-    assert result.returncode == 0, result.stderr
-    assert sandbox.query(
-        "SELECT tool_name, tool_use_id FROM tool_uses WHERE parent_tool_use_id = 'k1' ORDER BY tool_use_id"
-    ) == [
-        {"tool_name": name, "tool_use_id": f"k1:{ordinal}"}
-        for ordinal, name in enumerate(expected, 1)
-    ]
-    assert sandbox.query("SELECT tool_use_id FROM tool_results") == [{"tool_use_id": "k1"}]
+def test_codex_exec_tool_site_order(code: str, expected: list[str]) -> None:
+    assert list(static_tool_names(code)) == expected
 
 
-@needs_duckdb
 @pytest.mark.ac("gh-794:AC-1")
 @pytest.mark.parametrize(
     ("code", "expected"),
@@ -172,20 +156,8 @@ def test_codex_exec_tool_site_order(sandbox: Sandbox, code: str, expected: list[
         pytest.param("return tools.invalid();", [], id="invalid-top-level-return"),
     ],
 )
-def test_codex_exec_parser_boundaries(sandbox: Sandbox, code: str, expected: list[str]) -> None:
-    _write_exec(sandbox, code)
-    result = sandbox.run("ingest", "--force")
-    assert result.returncode == 0, result.stderr
-    assert sandbox.query(
-        "SELECT tool_name, tool_use_id, parent_tool_use_id FROM tool_uses " +
-        "WHERE parent_tool_use_id = 'k1' ORDER BY tool_use_id"
-    ) == [
-        {"tool_name": name, "tool_use_id": f"k1:{ordinal}", "parent_tool_use_id": "k1"}
-        for ordinal, name in enumerate(expected, 1)
-    ]
-    assert sandbox.query("SELECT tool_use_id, content FROM tool_results") == [
-        {"tool_use_id": "k1", "content": "done"}
-    ]
+def test_codex_exec_parser_boundaries(code: str, expected: list[str]) -> None:
+    assert list(static_tool_names(code)) == expected
 
 
 @needs_duckdb
@@ -215,7 +187,6 @@ def test_codex_exec_without_call_id_keeps_wrapper_only(sandbox: Sandbox) -> None
     ]
 
 
-@needs_duckdb
 @pytest.mark.ac("gh-794:AC-1")
 @pytest.mark.parametrize(
     "code",
@@ -230,14 +201,5 @@ def test_codex_exec_without_call_id_keeps_wrapper_only(sandbox: Sandbox) -> None
         pytest.param("tools // note\u2029 .real(1);", id="paragraph-separator-after-comment"),
     ],
 )
-def test_codex_exec_javascript_grammar(sandbox: Sandbox, code: str) -> None:
-    _write_exec(sandbox, code)
-    result = sandbox.run("ingest", "--force")
-    assert result.returncode == 0, result.stderr
-    assert sandbox.query(
-        "SELECT tool_name, tool_use_id, parent_tool_use_id FROM tool_uses " +
-        "WHERE parent_tool_use_id = 'k1'"
-    ) == [{"tool_name": "real", "tool_use_id": "k1:1", "parent_tool_use_id": "k1"}]
-    assert sandbox.query("SELECT tool_use_id, content FROM tool_results") == [
-        {"tool_use_id": "k1", "content": "done"}
-    ]
+def test_codex_exec_javascript_grammar(code: str) -> None:
+    assert list(static_tool_names(code)) == ["real"]

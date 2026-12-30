@@ -1,8 +1,4 @@
-"""Adversarial tests for multi-target ``wedge.toml`` and the reusable site layer.
-
-The builds run offline: a fake closure and a fake third-party install replace
-the network step, while the real archive writer runs.
-"""
+"""Adversarial tests for multi-target ``wedge.toml`` and the reusable site layer."""
 
 from __future__ import annotations
 
@@ -463,15 +459,28 @@ def test_build_many_target_order_does_not_change_any_target_output(
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-3")
 def test_build_many_targets_with_one_site_install_once_and_other_groups_install_again(
-    tmp_path: Path, copy_repo_subset: CopySubset, installs: list[tuple[str, ...]]
+    tmp_path: Path, copy_consumer: CopySubset, group_wheel_installs: Callable[[Path], list[set[str]]],
 ) -> None:
-    skill = copy_repo_subset(tmp_path / "checkout")
-    _write(skill, _table("a"), _table("b"), _table("c", extra='groups = ["extra"]\n'))
+    project = copy_consumer(tmp_path / "consumer")
+    installed = group_wheel_installs(project)
+    skill = project / "skills" / "hello"
+    _write(
+        skill,
+        _table("a", entry="hello:main", source="hello.py"),
+        _table("b", entry="hello:main", source="hello.py"),
+        _table("c", entry="hello:main", source="hello.py", extra='groups = ["extra"]\n'),
+        head='project = "../.."\nbytecode = []\n',
+    )
 
     outcomes = build_many([skill], tmp_path / "out", jobs=1)
 
-    assert [o.error for o in outcomes] == [None, None, None]
-    assert sorted(installs) == [(), ("extra",)]
+    assert [(o.item, o.error) for o in outcomes] == [(skill, None)] * 3
+    assert installed == [{"base_dep"}, {"base_dep", "extra_dep"}]
+    for outcome, name in zip(outcomes, ("a", "b", "c"), strict=True):
+        assert outcome.value is not None and outcome.value.name == name
+        with ZipFile(outcome.value.path) as archive:
+            assert archive.read("site-packages/base_dep/__init__.py") == b"VALUE = 1\n"
+            assert ("site-packages/extra_dep/__init__.py" in archive.namelist()) == (name == "c")
 
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-3")

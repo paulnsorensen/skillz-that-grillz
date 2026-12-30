@@ -150,7 +150,7 @@ metadata:
 
 ## Evals (`add`)
 
-The parent writes these files before the skill text exists.
+The parent writes these files before the skill text exists. The eval design reference that `SKILL.md` lists comes first.
 `add` writes `evals/evals.json` in the agentskills.io shape.
 Anthropic skill-creator and NVIDIA SkillEvaluator read the same shape.
 When a use takes more than one turn, `add` also writes `evals/journeys.json`.

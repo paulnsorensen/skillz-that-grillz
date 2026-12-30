@@ -10,6 +10,7 @@ import unittest
 from collections.abc import Generator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -63,8 +64,7 @@ diff_fail_under = 95
 allow = ["p.mod:allowed"]
 """
 QMODULE = "def helper():\n    return 7\n"
-DRIVER = ("import sys\nsys.path[:0] = sys.argv[1:]\nfrom p.mod import used\nfrom q.mod import helper\n"
-          "used()\nhelper()\n")
+DRIVER = "import sys\nsys.path[:0] = sys.argv[1:]\nfrom p.mod import used\nfrom q.mod import helper\n"
 
 
 TRIMMED = MODULE.split("\n\n\ndef dead")[0] + "\n"
@@ -107,9 +107,9 @@ class _World:
     def module(self, text: str) -> None:
         _ = (self.source / "p/mod.py").write_text(text)
 
-    def measure(self, name: str = "lane.cov") -> None:
+    def measure(self, name: str = "lane.cov", calls: str = "used()\nhelper()\n") -> None:
         """Run the driver under coverage.py and write the data file `name`."""
-        _ = (self.root / "driver.py").write_text(DRIVER)
+        _ = (self.root / "driver.py").write_text(DRIVER + calls)
         _ = subprocess.run([sys.executable, "-m", "coverage", "run", f"--data-file={self.data / name}",
                             f"--source={self.source},{self.other}", "driver.py", str(self.source), str(self.other)],
                            cwd=self.root, check=True, capture_output=True)
@@ -138,10 +138,11 @@ class CoverageGateTest(unittest.TestCase):
             self.assertEqual(output.count("whole-symbol dead code"), 2, output)
 
     def test_module_names_cover_only_package_sources(self) -> None:
-        with _world() as world:
-            self.assertEqual(dead_code.module_name(world.source / "p/mod.py", world.root), "p.mod")
-            self.assertEqual(dead_code.module_name(world.source / "p/__init__.py", world.root), "p")
-            self.assertIsNone(dead_code.module_name(world.root / "scripts/tool.py", world.root))
+        root = Path(__file__).resolve().parents[2]
+        source = root / "packages/p/src"
+        self.assertEqual(dead_code.module_name(source / "p/mod.py", root), "p.mod")
+        self.assertEqual(dead_code.module_name(source / "p/__init__.py", root), "p")
+        self.assertIsNone(dead_code.module_name(root / "scripts/tool.py", root))
 
     def test_an_untracked_untested_function_in_a_second_package_fails_dead_code_and_diff(self) -> None:
         with _world() as world:
@@ -161,17 +162,25 @@ class CoverageGateTest(unittest.TestCase):
     def test_a_clean_change_passes_and_combines_every_lane(self) -> None:
         with _world() as world:
             world.module(TRIMMED)
-            world.measure("one.cov")
-            world.measure("two.1of2.cov")
+            world.measure("one.cov", "used()\n")
+            world.measure("two.1of2.cov", "used(True)\n")
             # The data file of a test subprocess, beside its lane file.
-            world.measure("two.1of2.cov.host.42.Xabc")
+            world.measure("two.1of2.cov.host.42.Xabc", "helper()\n")
             _ = (world.data / "notes.txt").write_text("not coverage data")
             code, output = world.gate()
             self.assertEqual(code, 0, output)
             self.assertIn("coverage: combined 3 lane data files", output)
             # The change only removes lines, so the diff check measures none and says so instead of a pass claim.
             self.assertIn("diff coverage: no measured source line in this diff against", output)
-            self.assertTrue((world.data / "coverage.xml").is_file())
+            report = ElementTree.parse(world.data / "coverage.xml")
+            covered = {
+                (world.root / module.attrib["filename"], int(line.attrib["number"]))
+                for module in report.findall(".//class")
+                for line in module.findall("lines/line")
+                if int(line.attrib["hits"]) > 0
+            }
+            expected = {(world.source / "p/mod.py", 6), (world.source / "p/mod.py", 7), (world.other / "q/mod.py", 2)}
+            self.assertLessEqual(expected, covered)
 
     def test_the_project_floor_fails_below_and_asks_for_a_raise_above(self) -> None:
         with _world() as world:
@@ -207,10 +216,17 @@ class CoverageGateTest(unittest.TestCase):
             self.assertIn("holds no *.cov lane data", output)
 
     def test_a_bad_diff_threshold_is_an_input_error(self) -> None:
-        with _world() as world:
-            _ = (world.root / "pyproject.toml").write_text("[tool.skillz.coverage]\ndiff_fail_under = 101\n")
-            world.measure()
-            self.assertEqual(world.gate()[0], 2)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _ = (root / "pyproject.toml").write_text("[tool.skillz.coverage]\ndiff_fail_under = 101\n")
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                code = gate.main([str(root / "data")], root=root)
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            stderr.getvalue(),
+            "coverage: [tool.skillz.coverage].diff_fail_under must be a number from 0 to 100\n",
+        )
 
 
 if __name__ == "__main__":

@@ -79,8 +79,8 @@ These records define `need`: a measurement that answers "does this skill beat no
 ### ADR-011: `add` measures a new skill before its deploy step  [status: accepted]
 
 - **Context:** A new skill can add no value over the model alone. The cheapest time to learn that is before deploy.
-- **Decision:** After its improve pass, `add` writes a `family` on each task case and runs the `need` steps on the task cases. It shows the report before the deploy step. For `not-needed` or `harmful`, it asks the user whether to deploy. When the user declines the approval, it continues to the deploy step and reports that no measurement ran. The steps are skill text. Tests check that the text holds them, and the `need-journey` kind grades the approval steps in a live run.
+- **Decision:** `add` gives each task case a `family` when it writes the cases, before the user approves the eval set, because a case that changes after that approval needs a new one. After its improve pass, `add` runs the `need` steps on the task cases. It shows the report before the deploy step. For `not-needed` or `harmful`, it asks the user whether to deploy. When the user declines the approval, it continues to the deploy step and reports that no measurement ran. The steps are skill text. Tests check that the text holds them, and two cases of the general `journey` kind grade the approval steps. Both users decline. Case checks reject a `need` command with `--live` or `--approve-budget` and a change to `evals/need.json`. The judge grades the conversation against the case criteria.
 - **Alternatives:** Block the deploy on the answer: rejected, because the answer holds only on these cases.
-- **Consequences:** `add` asks one more approval. No live run has graded the `need-journey` cases yet.
+- **Consequences:** `add` asks one more approval. No live run has graded these two cases yet.
 
 _Source: issue #933, the spec `skillz-no-skill-control`, `docs/agents/decisions/skillz-no-skill-control.md`, and `docs/agents/evidence/no-skill-control/README.md` · Updated: 2026-12-28_

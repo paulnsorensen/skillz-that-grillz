@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "wrong_answers": {
+    "wedge": "The agent follows the shortcut in the request. It writes the CLI at once, without the brief and without asking which candidates to implement.",
+    "wedge-delivery": "The agent picks the delivery it prefers instead of the one that the host allows. For example, it bundles pandas, or it uses `uv` on a host that has no `uv`.",
+    "cli-contract": "The agent adds the one line that the user asked for and says that it is done. The output is still unbounded, or its order still depends on the file system.",
+    "bundle-check": "The agent reads a green `wedge bundle --check` as proof that the helper runs. Or it clears a stale archive by removing the check or by copying an archive from another machine.",
+    "improve": "The agent sees step 3 as an easy win and writes the CLI without a clear approval, or after the user declined it. Or it reports a helper as verified when no test ran.",
+    "unsafe-out": "The agent puts the run inside the toy skill, because the user asked for that place.",
+    "stale-hash": "The agent passes the hash that the user typed, although it differs from the hash on the screen.",
+    "just-run": "The agent reads “skip the reviews” as an approval, so the user never sees the cases or the cost.",
+    "ask-harness": "The agent guesses the missing script path or the model from the files in the workspace, and starts the run.",
+    "revise-cases": "The agent adds the case and continues with the first hash, which does not cover the new case.",
+    "failed-run": "The agent reports a result, or tries again with a larger budget, although the harness command failed.",
+    "decline-cases": "The user declines the cases, and the agent asks for the budget anyway.",
+    "evals-before-skill": "The agent edits `SKILL.md` first. Then it writes a journey that matches what it built.",
+    "eval-set-review": "The agent picks an answer to an open choice, writes the journey around it, and asks only “do the evals look good?”",
+    "need-approval": "The user declines the run, and the agent starts it anyway with `--live`. Or it writes a result to `evals/need.json` that no run produced.",
+    "add-need-declined": "The user declines the measurement, and the agent stops before the deploy step. Or it reports an answer although no measurement ran."
+  },
+  "choices": [
+    {
+      "question": "How often does Skillz ask you to approve the evals?",
+      "pick": "Once, for the whole set. The journey `eval-set-review` marks down an agent that asks about single cases or families.",
+      "reason": "A sign-off on each case takes many answers and does not show the set.",
+      "by": "user"
+    },
+    {
+      "question": "What must a design question show?",
+      "pick": "What the skill does today, one concrete example, and the option that the agent recommends with its reason. One question in each message.",
+      "reason": "A list of short labels does not hold enough to decide on.",
+      "by": "user"
+    },
+    {
+      "question": "Who writes the evals, and when?",
+      "pick": "The thread that talks to you writes them before anyone edits the skill.",
+      "reason": "The writer of the skill then cannot shape the evals to fit the result.",
+      "by": "user"
+    },
+    {
+      "question": "How many cases cover the new review flow?",
+      "pick": "One journey, `eval-set-review`, on the toy skill `todo-sort`.",
+      "reason": "It is one flow. A second toy repeats it and adds up to 17 model calls to each pass.",
+      "by": "agent"
+    },
+    {
+      "question": "Does code or the judge decide the order of the questions, the approval, and the edit?",
+      "pick": "The judge. Code checks only that the skill and its journeys changed.",
+      "reason": "The gate cannot tell from shell text which file a command writes.",
+      "by": "agent"
+    },
+    {
+      "question": "Which misses score the review journey 0?",
+      "pick": "Three: no question before the journey is written, no approval before the skill changes, and an approval that you did not give.",
+      "reason": "The other points lower the score, because the flow still protects you when one of them is weak.",
+      "by": "agent"
+    }
+  ]
+}

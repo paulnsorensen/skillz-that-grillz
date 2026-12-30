@@ -42,10 +42,11 @@ Never ask about keys, tokens, or manifests. The question under `No contract` is 
 ## Questions
 
 Ask the user at most these three questions, in this order.
+The design choices of the cases come before them and do not count. Ask them as the eval design reference that `SKILL.md` lists says.
 
 1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
-2. Baseline approval: show the `question`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
-   Normally, ask the user to approve the cases and the baseline calls together.
+2. Baseline approval: give the path of the review `page`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
+   Normally, ask the user to approve the whole set and the baseline calls together.
    Use the shortcut only if the valid draft is committed in Git, reused unchanged, and the contract is approved.
    In that case, ask only for the baseline call count. Record and pass the full case hash yourself.
 3. Search budget approval: ask only when the user requests a search. Show the search `estimate` from `budget-unapproved`.
@@ -139,7 +140,7 @@ Without `--kind`, the kind that drives the split is `task` when the contract dec
 Without `--kind`, a default run also evaluates the other journey kinds. Journey cases take a seeded split and do not size the task holdout.
 With `--kind`, a drafted case of an unselected kind shows as `not scored` in the question and stays out of `cases.json` `cases`.
 The first run freezes the choice, and a resume ignores `--kind`.
-A default `run` on `skills/skillz` evaluates the 18 checked-in journeys beside the tasks, so its estimate grows. Pass `--kind task` for a task-only run. Pass `--kind journey` for a journey-only run.
+A default `run` on `skills/skillz` evaluates the checked-in journeys beside the tasks, so its estimate grows. Pass `--kind task` for a task-only run. Pass `--kind autoimprove-journey` for a run of the autoimprove journeys only. The other journeys, of kind `journey`, are too few for a run of their own.
 The contract helper applies to task cases only. A journey case gets no helper instruction and needs no helper credit.
 Run journeys from a copy of the skill with `--edit prose`. A frozen helper stops only `--edit prose+cli`.
 `--edit prose` reads only the target names from the skill's own `wedge.toml`. The copy needs no parent `wedge.toml` and no source path, but each `scripts/<name>.pyz` must exist.
@@ -172,14 +173,10 @@ When the run directory already holds a run, the same command resumes it. A resum
 A value that you pass on a resume must match the first run. The target skill directory must also match.
 
 `plan --multi-pass` checks the draft offline and gives separate estimates for development and search.
-Each scored case without a command grader or with a judge needs a human-authored `human_review` string in the draft.
 A successful review gives `preview.review_hash`. If the runner cannot verify a command grader, the plan reports a `review-changed` finding in its JSON on stdout.
 It gives no review hash. Resolve the change and repeat the plan before asking for approval.
 On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
 It writes the two scores of each training and validation case to `RUN/development.json`. On a resume, any review hash you pass must match the recorded hash.
-Before spending on a resume, the runner checks the required sign-offs against the private draft, even if you omit `--reviewed-plan`.
-If a required sign-off changed or is missing, it refuses with `review-changed`. Restore the reviewed draft or repeat the offline review for a new run.
-Reading a finished report does not recheck the draft.
 `--record-evidence` saves the judge input of each eligible training and validation journey in a private `RUN/observation-*.json` file.
 It records only the trials that run after you add it. A resume cannot recover the input of a trial that already has a score.
 An attempt gets no file when its gate fails, its kind declares `capture`, or one of its checks is open.
@@ -199,7 +196,7 @@ Map each coded stop to its next step:
 |---|---|---|
 | `host-not-ready` | `ok`, `harness`, `checks` (each with `check`, `status`, `detail`, and `fix` on a failure) | Show the user each failed check and its fix. Run again after the fix. No model call ran. |
 | `cases-missing` | `draft` (path), `facts` (skill name, description, files), `seed_file` (the path of `RUN/cases.seed.json`) and `seed_summary` (`cases`, `journeys` (the journey case count), and the case count of each kind and each family; a task case with no family is in no family count; both only when `evals/evals.json` or `evals/journeys.json` exists), `doctor` (the host checks) | Write the case draft. Start from the `seed_file` when it is present. Then run again. |
-| `cases-unapproved` | `question`, `case_hash`, `estimate`, `seed`, `statistics` | Show the case question and baseline estimate together. Use the baseline approval rules under Questions. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
+| `cases-unapproved` | `question`, `page` (the path of `RUN/cases.review.html`), `case_hash`, `estimate`, `seed`, `statistics` | Give the user the page, the hash, and the baseline estimate together. Use the baseline approval rules under Questions. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
 | `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | If only the case hash was approved, show the baseline estimate again and wait for budget approval. For search, ask for separate budget approval. Pass the approved `--approve-budget CALLS` on the next call. |
 | `cases-unscorable` | `next`, and `cases` (each case id, its split, its family, and the cause of the setup fault) | Report each case and its cause. Fix the setup (the gate, the activation, or the capture) in a new run directory. No search call ran. A resume of this run returns the same stop. |
 | `cases-too-easy` | `suite` (`mixed` or `all-saturated`), `family_groups` (`passing` and `failing` family names by train and validation split), `next`, and the saved `baseline` | Report the baseline and both groups. For a mixed suite, advise moving the passing families into their own regression suite. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then apply the baseline approval rules under Questions. No search call ran. A resume of this run returns the same stop. |
@@ -244,6 +241,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `evals-unreadable` | `evals/evals.json` or `evals/journeys.json` is a symlink, too large, or malformed. An entry can also have an unknown `kind`, a duplicate case id (also across the two files), assertions on a trigger or near-miss, or a string `expected_skill` with no `kind` (the message says to set `kind`). At the `cases-missing` stop, an entry can also list a fixture that is unsafe, missing, empty, too large, or not UTF-8 text, or the seed can be too large. The message names the problem. | Fix the eval file or the fixture, set `kind` on an ambiguous entry, then run again. |
 | `cases-uncovered` | The draft lacks an entry of `evals/evals.json` or a journey of `evals/journeys.json`. It can also change an entry `kind` or `request`, or a journey `brief`. The message names each entry and the difference. The stop comes after the draft loads. | Restore the entry in the draft. To drop it on purpose, remove it from its eval file. Then run again. A run directory that an older version drafted can stop here: a kind-less entry with no assertions moved from `trigger` to `task`. Copy the seed again, or set `kind` in the entry. |
 | `cases-invalid` | A draft case lacks a required field, a `task` case has no `files`, or a `task` case lacks the contract helper input in `files`. The message names the case id and the field or file. | Add the field, or add the helper input file to the `files` of each `task` case. For a `task` case with no `files`, add a fixture to its `evals/evals.json` entry, name the fixture in the entry `prompt`, and copy the new seed case. Then run again. |
+| `design-invalid` | `RUN/cases.design.json` or `evals/design.json` has a field, a type, or a version that the runner does not accept. In `RUN/cases.design.json`, a wrong answer can also name a family that the draft does not have. The message names the file and the problem. | Fix the file that the message names, then run again. |
 | `cases-too-few` | The scored families cannot fill the splits. A run needs 4 scored families: train 4 scored cases from 2 families, validation 1 family, and a holdout of 6 scored cases. The message names the cases and families that each split needs, the validation family, the train families, the holdout capacity, the deficit, and a fix. The data holds `families`, `families_minimum`, `holdout_minimum`, `train_minimum`, `train_families_minimum`, `holdout_capacity`, `deficit`, `shortfall` (the missing `cases` and `families` of each split), and `fix`. | Follow the fix: add scored cases to other families, or add a family. Then run again. |
 | `search-failed` | Every search evaluation failed. | Check the model, then start a new run directory. |
 | `search-faulted` | At least 4 search evaluations finished in this session and more than half failed, or the 5 newest failed in a row. A resume starts a new count. The message gives the failed counts by reason. | Wait for the provider, then resume the run in the same directory. |
@@ -335,7 +333,8 @@ Do this even when the target ships cases. Do not wait for `cases-too-easy`.
    Leave judgments such as the explanation of a trade-off to the judge.
 
 Before the case draft, write one representative example as a pair. State each request, the expected behavior and the observable checks that refute it.
-Show the pair to the user with the case approval question.
+Name the pair to the user with the case approval question. The review page shows it in full.
+Write the design choices and one plausible wrong answer for each family to `RUN/cases.design.json`.
 The agent drafts only. The parent checks the draft and owns it. The skill writer never changes these cases.
 Wait for the user to approve the cases and budget before scoring.
 Write `RUN/cases.draft.json`. It holds a nonempty list of cases, or an object with a `fixtures` map and a nonempty `cases` list.

@@ -59,5 +59,14 @@ All other depth limits stay unchanged.
 - **Context:** #657 adds one dedicated slice for offline case proof. Its approved facade is a single function re-export.
 - **Decision:** Map only `proof/` as a new slice and allow only the app-to-proof edge. Set the initial proof depth baseline to one public name and zero crust statements, complexity, and unused exports. No existing cap increases.
 - **Consequences:** The slice guard and depth ratchet enforce the new seam. The facade stays free of function bodies.
+
+### ADR-008: Allow one run review export and one public-surface cap change  [status: accepted]
+
+- **Context:** The command `skillz-experiment review` needs `run.review`, because the CLI uses only the `run` facade. `run` was at its cap of 12 names. No other package code calls `run.compare`, but `experiments.md` documents it, and ADR-014 of `skillz-autoimprove.md` makes it a part of the facade.
+- **Decision:** Add `review` and raise only `run.M09.public_surface` from 12 to 13.[^review-surface]
+- **Alternatives:** Replace `compare` with `review` (ADR-006 rejected a removal that only makes room, and `compare` is documented). Use another slice (each one is at its cap) or a new slice (it needs a slice map entry for one function). Change the ratchet (it counts the names correctly, and a raise with a reason is its normal path).
+- **Consequences:** `run` keeps zero crust statements and complexity. Every other cap is unchanged. This allowance covers `review` only.
+
 [^pr-691-surface]: User approval, 2026-11-10: “Approve the limit increase to 11”; `depth-ratchet.json:46-52`; PR #691.
 [^pr-691-callers]: `packages/skillz/src/skillz_experiments/run/__init__.py:1-11`; `packages/skillz/src/skillz_experiments/_cli.py`; `packages/skillz/src/skillz_experiments/_validate.py:23,146`.
+[^review-surface]: User decision, 2026-12-27: “if the depth ratchet makes sense to raise, then raise it”; PR #922.

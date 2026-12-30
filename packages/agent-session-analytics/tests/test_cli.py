@@ -101,20 +101,22 @@ def test_ingest_query_cache_hit_and_stage_cleanup(sandbox: Sandbox) -> None:
 @needs_duckdb
 def test_ingest_elapsed_seconds_includes_the_stage_step(sandbox: Sandbox) -> None:
     _seed_claude(sandbox)
-    stage_delay = 2.0
-    # Slow the real stage step from outside; the CLI and DuckDB run unchanged.
+    stage_delay = 2.5
     script = (
-        "import sys, time\n"
+        "import sys\n"
+        "from types import SimpleNamespace\n"
         "from agent_session_analytics import _ingest, main\n"
+        "clock = SimpleNamespace(now=10.0, monotonic=lambda: clock.now)\n"
+        "_ingest.time = clock\n"
         "real = _ingest.stage_harnesses\n"
-        "def slow():\n"
-        f"    time.sleep({stage_delay})\n"
-        "    return real()\n"
-        "_ingest.stage_harnesses = slow\n"
+        "def timed_stage():\n"
+        "    loaded = real()\n"
+        f"    clock.now += {stage_delay}\n"
+        "    return loaded\n"
+        "_ingest.stage_harnesses = timed_stage\n"
         "sys.argv = ['agent-session-analytics', 'ingest', '--force']\n"
         "sys.exit(main())\n"
     )
-    started = time.monotonic()
     result = subprocess.run(
         [sys.executable, "-c", script],
         env=sandbox.env,
@@ -123,10 +125,11 @@ def test_ingest_elapsed_seconds_includes_the_stage_step(sandbox: Sandbox) -> Non
         text=True,
         check=False,
     )
-    wall = time.monotonic() - started
     assert result.returncode == 0, result.stderr
-    elapsed = cast(float, _json(result.stdout)["elapsed_seconds"])
-    assert stage_delay <= elapsed <= wall + 0.1, (elapsed, wall)
+    summary = _json(result.stdout)
+    assert summary["status"] == "ingested"
+    assert summary["elapsed_seconds"] == stage_delay
+    assert sandbox.query("SELECT skill_name FROM skill_invocations") == [{"skill_name": "skillz"}]
 
 
 @needs_duckdb

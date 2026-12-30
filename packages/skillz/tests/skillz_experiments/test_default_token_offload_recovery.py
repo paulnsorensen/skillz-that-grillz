@@ -8,7 +8,7 @@ import pytest
 from automatic_cli_support import check_automatic_cli_build, offload_wheelhouse as offload_wheelhouse
 from test_search_objective import Approver, Drafter, Maker
 
-pytestmark = pytest.mark.usefixtures("host_login")
+pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
 
 
 @pytest.mark.ac("gh-875:AC-7")

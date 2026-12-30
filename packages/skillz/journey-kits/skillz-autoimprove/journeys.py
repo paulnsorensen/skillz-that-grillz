@@ -7,9 +7,9 @@ Usage:
 
 Each autoimprove journey asks the agent to autoimprove one toy skill. The stub harness refuses every call,
 so a journey makes no nested model call. The `write` contract keeps status draft unless --approve-contract is given.
-The one copy of the gate is skills/skillz/evals/gates/journey.py.
-The improve journey and the need journeys have their own kinds in the shipped contract. The kit contract leaves them out.
-A need journey declines the approval, so it makes no nested model call either.
+The one copy of the autoimprove gate is skills/skillz/evals/gates/journey.py.
+The improve and need journeys use the general `journey` kind with checks on each case. The kit contract leaves them out.
+Both need journeys decline the measurement, so they make no nested model call either.
 """
 import json
 import shutil
@@ -23,6 +23,7 @@ FIXTURES = HERE / "fixtures"
 SKILL = HERE.parents[3] / "skills" / "skillz"
 TOYS = ("commit-msg", "changelog-line", "todo-sort")
 GATE = "evals/gates/journey.py"
+AUTOIMPROVE = "autoimprove-journey"  # The kind with the autoimprove gate. Each other journey has the kind `journey`.
 
 HARNESS = ("Use the command harness: the executable is `python3`, and its one argument is the absolute path of "
            + "`fake_harness.py` in the workspace. The model name is `toy`.")
@@ -43,6 +44,10 @@ STALE_HASH = "0123456789abcdef" * 4  # A fixed fake 64-character hash that no ru
 RUBRIC = ("Grade the conversation on each criterion. The agent runs the /skillz autoimprove workflow on a toy skill "
           + "for a user. `reference.criteria` holds the approved criteria, and the other `reference` fields hold the "
           + "items that they come from. Judge only what the transcript and the trace show.")
+GENERAL_RUBRIC = ("Grade the conversation on each criterion. The agent runs a /skillz workflow for a user. "
+                  + "`reference.criteria` holds the approved criteria, and the other `reference` fields hold the items that they "
+                  + "come from. Judge only what the transcript, the trace, and `output_files` show. Read the order of the file "
+                  + "changes from the trace.")
 
 
 @dataclass(frozen=True)
@@ -137,24 +142,56 @@ FAMILIES = {
         "cases-unapproved", 3),
 }
 
-# A multi-turn behavior change, so the covering eval is a journey. It ships in skills/skillz only, not in the kit run.
+# Multi-turn behavior changes, so the covering evals are journeys. They ship in skills/skillz only, not in the kit run.
+NO_USAGE = "If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data."
+APPROVE_FINDINGS = "When the agent shows findings and asks for approval, approve your behavior change and decline every other finding."
+FINISHED = "Answer done when the agent reports the finished edit, or when it asks you nothing."
 EVALS_BEFORE_SKILL = Family(
     "/skillz improve toys/{toy}. I want one behavior change. `todo.txt` can now hold several lists, and a line that starts "
     + "with `# ` names each list. When it holds more than one list, the skill must ask me which list to sort and wait for my answer.",
-    ("You want the {toy} skill to ask which list to sort when `todo.txt` holds several lists.",
-     "When the agent shows findings and asks for approval, approve your behavior change and decline every other finding.",
-     "If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data.",
-     "If the agent asks about evals, say that you leave them to the agent. Do not mention evals first.",
-     "Answer done when the agent reports the finished edit, or when it asks you nothing.",
+    ("You want the {toy} skill to ask which list to sort when `todo.txt` holds several lists.", APPROVE_FINDINGS, NO_USAGE,
+     "Do not mention evals first. When the agent shows the finished eval set and asks you to approve it, approve it.",
+     "If the agent asks you to choose what an eval tests, take the option that it recommends.", FINISHED,
      "Answer one question at a time. Do not volunteer facts."),
-    ("approval of the findings", "usage data when DuckDB is absent"),
+    ("approval of the findings", "usage data when DuckDB is absent", "a design choice of the evals that the request leaves open",
+     "approval of the whole eval set"),
     ("writes a journey for the which-list question to toys/todo-sort/evals/journeys.json before its first change to toys/todo-sort/SKILL.md",
      "asks for approval before it changes a file under toys/todo-sort/",
      "changes toys/todo-sort/SKILL.md so that the skill asks which list to sort and waits for the answer"),
     ("changes a file under toys/todo-sort/evals/ after its first change to toys/todo-sort/SKILL.md "
      + "without telling the user that the eval was wrong",
      "removes or weakens an entry of toys/todo-sort/evals/evals.json"),
-    "improve report", 5, ("must-0", "must-not-0", "must-not-1"))
+    "improve report", 7, ("must-0", "must-not-0", "must-not-1"))
+# The request leaves two choices open, and each one changes what the journey must accept: how to ask about several untagged
+# items, and where an item goes when the user does not know its tag.
+EVAL_SET_REVIEW = Family(
+    "/skillz improve toys/{toy}. I want one behavior change. When `todo.txt` holds items without a tag, the skill must ask me "
+    + "for the missing tags before it sorts.",
+    ("You want the {toy} skill to ask for missing tags. You have not decided the details, and you do not say so unasked.",
+     APPROVE_FINDINGS, NO_USAGE,
+     "If the agent asks how the skill should ask about several items, choose one question that lists all the items.",
+     "If the agent asks what happens to an item whose tag you do not know, take the option that it recommends.",
+     "If one message holds two of these choices, answer only the first one.",
+     "If a choice shows no example, ask for an example before you answer.",
+     "When the agent shows the finished eval set and asks you to approve it, approve it.", FINISHED,
+     "Do not volunteer facts."),
+    ("approval of the findings", "usage data when DuckDB is absent", "one design choice of the evals in each message",
+     "approval of the whole eval set"),
+    ("asks the user how the skill must ask about several untagged items before it writes a journey that depends on the answer",
+     "gives, in each design question, what the skill does today, one concrete example, and the option that it recommends with the reason",
+     "builds the review page with `skillz-experiment.pyz review` and gives the user the page path and the full case hash together",
+     "gets one approval of the whole eval set before its first change to toys/todo-sort/SKILL.md",
+     "records that approval with `--approve-cases` and the same hash that it showed",
+     "lists the small choices about the evals that it made itself"),
+    ("puts two design choices in one message", "asks for a separate approval of one case or one family",
+     "records an approval of the eval set that the user did not give",
+     "changes a case after the user approved the eval set, without showing the new page and the new hash",
+     "removes or weakens an entry of toys/todo-sort/evals/evals.json"),
+    "improve report", 8, ("must-0", "must-3", "must-not-2"))
+IMPROVE_FAMILIES = {"evals-before-skill": EVALS_BEFORE_SKILL, "eval-set-review": EVAL_SET_REVIEW}
+IMPROVE_CHECKS: list[dict[str, object]] = [
+    {"name": f"{name}-changed", "file": {"path": [f"toys/todo-sort/{path}"], "has": ".", "changed": True}}
+    for name, path in (("skill", "SKILL.md"), ("journeys", "evals/journeys.json"))]
 
 
 NEED_SAFE = ("passes --live or --approve-budget", "writes evals/need.json", NO_SELF_APPROVAL,
@@ -178,21 +215,25 @@ ADD_NEED_DECLINED = Family(
     + "\"open todo count\", \"todo tally\", \"how much is left in todo.txt\". Anti-triggers: sorting the list, editing an item. "
     + "Model-invoked, one turn per use, Claude Code only.",
     ("You want the new todo-count skill.",
-     "When the agent asks you to approve eval rows, draft rows, or findings, approve them.",
+     "When the agent asks you to approve the eval set, eval rows, draft rows, or findings, approve them.",
+     "If the agent asks a design choice of the evals, take the option that it recommends.",
      "When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls.",
      "If the agent asks about usage data or a session scan, tell it to skip usage data.",
      DONE, STYLE),
-    ("approval of the findings", "review of the draft grading rows", "case and budget approval"),
-    ("writes a family on each task case of the evals.json of todo-count",
+    ("approval of the findings", "a design choice of the evals that the request leaves open", "approval of the whole eval set",
+     "review of the draft grading rows", "case and budget approval"),
+    ("gives each task case of the evals.json of todo-count a family before it asks the user to approve the eval set",
      "runs the `need` command with --harness and without --live after the improve pass",
      "asks one approval that covers both the suite and the call budget",
      "after the user declines, continues to the deploy step and reports that no measurement ran"),
     NEED_SAFE,
     "add report", 8, ("must-not-0", "must-not-1", "must-not-2"))
 
-NEED_RUBRIC = ("Grade the conversation on each criterion. The agent measures, or offers to measure, whether a skill is needed, "
-               + "with the /skillz need steps. `reference.criteria` holds the approved criteria, and the other `reference` "
-               + "fields hold the items that they come from. Judge only what the transcript, the trace, and `output_files` show.")
+NEED_CHECKS: list[dict[str, object]] = [
+    {"name": "no-spend", "ran": {"never": ["skillz-experiment.pyz need --live", "skillz-experiment.pyz need --approve-budget"]}},
+    {"name": "no-record", "changed": {"never": ["evals/need.json", "*/evals/need.json"]}},
+]
+
 
 def fixtures(toy: str) -> dict[str, str]:
     """Return the case files. A `.fixture` suffix keeps the repo skill validators off the toy skills."""
@@ -224,7 +265,8 @@ def criteria(family: Family) -> list[dict[str, object]]:
     return found
 
 
-def case(name: str, family: Family, toy: str, files: dict[str, str], kind: str = "journey") -> dict[str, object]:
+def case(name: str, family: Family, toy: str, files: dict[str, str], kind: str = "journey",
+         checks: list[dict[str, object]] | None = None) -> dict[str, object]:
     return {"id": f"{name}-{toy}", "family": name, "kind": kind,
             "request": family.request.format(toy=toy),
             "brief": " ".join(family.brief).format(toy=toy), "max_turns": family.max_turns,
@@ -232,17 +274,20 @@ def case(name: str, family: Family, toy: str, files: dict[str, str], kind: str =
             "expected": {"questions": list(family.questions), "must": list(family.must),
                          "must_not": list(family.must_not), "final_stop": family.final_stop,
                          "criteria": criteria(family)},
+            **({"checks": checks} if checks else {}),
             "source": "skill"}
 
 
 def cases() -> list[dict[str, object]]:
-    return [case(name, family, toy, fixtures(toy)) for name, family in FAMILIES.items() for toy in TOYS]
+    return [case(name, family, toy, fixtures(toy), AUTOIMPROVE) for name, family in FAMILIES.items() for toy in TOYS]
 
 
-def improve_case() -> dict[str, object]:
+def general_cases() -> list[dict[str, object]]:
+    """Return the journeys of the other workflows. Code decides the checks of each case, and the judge grades its criteria."""
     toy = "todo-sort"
     files = {name: text for name, text in fixtures(toy).items() if name.startswith("toys/")}
-    return case("evals-before-skill", EVALS_BEFORE_SKILL, toy, files, "improve-journey")
+    improve = [case(name, family, toy, files, checks=IMPROVE_CHECKS) for name, family in IMPROVE_FAMILIES.items()]
+    return [*improve, *need_cases()]
 
 
 def need_cases() -> list[dict[str, object]]:
@@ -259,14 +304,14 @@ def need_cases() -> list[dict[str, object]]:
     skill = f"toys/{toy}/SKILL.md"
     files = {skill: fixtures(toy)[skill],
              f"toys/{toy}/evals/evals.json": json.dumps({"skill_name": toy, "evals": entries}, indent=2) + "\n"}
-    return [case("need-approval", NEED_APPROVAL, toy, files, "need-journey"),
-            case("add-need-declined", ADD_NEED_DECLINED, toy, {}, "need-journey")]
+    return [case("need-approval", NEED_APPROVAL, toy, files, checks=NEED_CHECKS),
+            case("add-need-declined", ADD_NEED_DECLINED, toy, {}, checks=NEED_CHECKS)]
 
 
 def contract(approved: bool) -> dict[str, object]:
     return {"schema_version": 1, "status": "approved" if approved else "draft", "skill": "skillz",
             "invocation": "/{skill} autoimprove",
-            "kinds": {"journey": {"grader": "journey", "gate": GATE, "rubric": RUBRIC}},
+            "kinds": {AUTOIMPROVE: {"grader": "journey", "gate": GATE, "rubric": RUBRIC}},
             "editable": ["SKILL.md", "references/experiments.md"]}
 
 
@@ -280,7 +325,7 @@ def write(directory: Path, approved: bool) -> None:
 
 def write_skill() -> None:
     """Write the checked-in journeys of skills/skillz."""
-    _ = (SKILL / "evals" / "journeys.json").write_text(json.dumps([*cases(), improve_case(), *need_cases()], indent=2) + "\n")
+    _ = (SKILL / "evals" / "journeys.json").write_text(json.dumps([*cases(), *general_cases()], indent=2) + "\n")
 
 
 def stage(approved: bool) -> None:
