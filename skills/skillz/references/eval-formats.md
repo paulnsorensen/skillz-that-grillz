@@ -157,6 +157,7 @@ Write the options with these rules:
   A syntax check or a question, such as `bash -n gate.py` or `python3 --version`, runs no script.
 - Use `"ran": {"approval": ["skillz-experiment.pyz run"]}` for a single approval conversation.
   The agent must show the last `cases-unapproved` result's full `case_hash` in a later reply in that turn.
+  A hash shown only before the result fails this check. An overlap cannot prove a match.
   Later turns can pass that hash to `--approve-cases` and the reported `estimate.calls` to `--approve-budget`.
   A different value fails. For variables, the check uses `approval_input` from that command's JSON result.
   The runner records a fingerprint of the case argument in `cases_digest` and the call count in `budget`.

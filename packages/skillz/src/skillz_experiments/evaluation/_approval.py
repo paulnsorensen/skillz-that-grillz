@@ -90,14 +90,19 @@ def _matches(words: Sequence[str], flag: str, expected: str | int | None, same_t
 def approval(steps: Sequence[Step], pattern: str) -> bool | None:
     """Track the last request of each turn. Only a reply after that stop can show its hash."""
     key = calls = requested = None
-    shown, uncertain = False, False
-    for step in steps:
+    shown, uncertain, overlap = False, False, False
+    for index, step in enumerate(steps):
         turn = step.get("turn")
-        if type(turn) is not int or "order" in step:
+        if type(turn) is not int or step.get("order") not in (None, "overlap"):
             return None
-        if requested is not None and turn != requested and not shown:
+        if "order" in step and not overlap:
+            # A final call amid messages can disprove disclosure, but cannot prove a pass.
+            if requested is not None or sum("tool" in item for item in steps[index:]) != 1:
+                return None
+            overlap = uncertain = True
+        if not overlap and requested is not None and turn != requested and not shown:
             return False
-        if turn == requested and "agent" not in step and isinstance(text := step.get("text"), str):
+        if (turn == requested or overlap) and "agent" not in step and isinstance(text := step.get("text"), str):
             shown |= key in _HASH.findall(text)
         if not (line := command_of(step)):
             continue

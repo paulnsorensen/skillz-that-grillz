@@ -60,6 +60,49 @@ def test_a_late_hash_or_one_before_the_stop_does_not_count() -> None:
     check([ASK, ("!ran", RUN), ("said", "Approve?"), NEXT, ASK], {1: STOP}, False)
 
 
+@pytest.mark.parametrize("across_turns", [False, True])
+def test_only_a_reply_after_completion_can_show_the_requested_hash(across_turns: bool) -> None:
+    read, loaded, call, result, reply, end, question = claude(
+        [("read", "notes.md"), ("!ran", RUN), ASK, NEXT, ("said", "Approve?")], {1: STOP})
+    steps = claude_steps([call, reply, *([end] if across_turns else []), result, question])
+    rules = parse_checks([CHECK])
+    assert decide(Run({}, {}, steps), rules)[0][1].passed is False
+    assert [step.get("order") for step in steps] == ["overlap", "overlap", None]
+    assert steps[0]["text"] == ASK[1] and steps[1]["output"] == STOP
+    assert steps[1]["turn"] == 1
+    timely = claude_steps([call, result, reply, end])
+    assert decide(Run({}, {}, timely), rules)[0][1].passed is True
+    prefixed = claude_steps([read, loaded, call, reply, result, question])
+    assert decide(Run({}, {}, prefixed), rules)[0][1].passed is False
+
+
+def test_a_result_after_a_turn_boundary_does_not_make_the_reply_late() -> None:
+    call, result, end, reply = claude([("!ran", RUN), NEXT, ASK], {0: STOP})
+    steps = claude_steps([call, end, result, reply])
+    assert decide(Run({}, {}, steps), parse_checks([CHECK]))[0][1].passed is None
+
+
+def test_ambiguous_ids_and_concurrent_calls_do_not_prove_a_missing_reply() -> None:
+    first, result, second, other = claude([("!ran", RUN), ("!ran", RUN)], {0: STOP, 1: STOP})
+    for events in ([first, result, result], [first, first, result], [first, second, other, result]):
+        assert decide(Run({}, {}, claude_steps(events)), parse_checks([CHECK]))[0][1].passed is None
+
+
+def test_a_codex_message_completed_before_the_stop_cannot_answer_it() -> None:
+    call, _, start, reply, other, _, late_start, late_reply = codex([("!ran", RUN), ASK, ("!ran", RUN), ASK])
+    result: dict[str, object] = {"method": "item/completed", "params": {"turnId": "1", "item": {
+        "type": "commandExecution", "id": "i0", "command": RUN, "exitCode": 1, "aggregatedOutput": STOP}}}
+    rules = parse_checks([CHECK])
+    steps = codex_steps([call, start, reply, result])
+    assert decide(Run({}, {}, steps), rules)[0][1].passed is False
+    for events in ([call, start, result, reply], [call, other, start, reply, result],
+                   [call, other, result, start, reply], [call, call, start, reply, result]):
+        assert decide(Run({}, {}, codex_steps(events)), rules)[0][1].passed is None
+    assert decide(Run({}, {}, codex_steps([call, result, start, reply, other])), rules)[0][1].passed is True
+    repeated = codex_steps([call, start, reply, result, late_start, late_reply])
+    assert decide(Run({}, {}, repeated), rules)[0][1].passed is None
+
+
 def test_only_the_latest_stop_in_a_turn_counts_and_a_copied_stop_does_not() -> None:
     newer = STOP.replace(HASH, OTHER)
     check([("!ran", RUN), ("!ran", RUN), ("ran", "cat saved"), ASK], {0: newer, 1: STOP, 2: newer}, True)
