@@ -112,6 +112,9 @@ A judged case without criteria stops with `case-criteria-missing`. A criterion w
 A check is a rule that code decides on each finished journey, before the judge. It makes no model call and needs no script.
 Use a check when a file, a command, a loaded skill, a phrase, or an order proves the rule. Use a criterion when a reader must judge it.
 Put a check that every case needs in the kind object of the contract. Put a check of one case in the case.
+A new workflow needs no new kind. Give its cases the kind `journey`, and put their rules in the checks and criteria of each case.
+The contract must declare that kind once, as `kinds.journey` with `"grader": "journey"`, before a case can use it.
+Add a journey kind only for a hard rule that no check can express, such as one that needs a gate file.
 
 ```json
 "checks": [

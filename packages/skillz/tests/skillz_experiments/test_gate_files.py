@@ -205,7 +205,7 @@ def test_the_kit_stage_moves_the_gate_into_the_target(tmp_path: Path) -> None:
     done = subprocess.run([sys.executable, str(kit), "stage", "--approve-contract"], env={**os.environ, "TMPDIR": str(tmp_path)},
                           capture_output=True, text=True, timeout=30, check=True)
     target = Path(next(line for line in done.stdout.splitlines() if line.startswith("target:")).split(maxsplit=1)[1])
-    assert load_contract(target).grader("journey").argv[:3] == ("python3", "-I", "-c")
+    assert load_contract(target).grader("autoimprove-journey").argv[:3] == ("python3", "-I", "-c")
 
 
 FORWARD_REF = ("from __future__ import annotations\n\nimport json\nimport typing\nfrom dataclasses import dataclass\n\n"
