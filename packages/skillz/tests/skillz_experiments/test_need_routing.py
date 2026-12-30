@@ -119,8 +119,10 @@ def test_the_routing_line_does_not_change_the_families_or_the_answer(tmp_path: P
 
     for key in ("families", "answer", "reason"):
         assert cast(dict[str, object], with_probe["record"])[key] == cast(dict[str, object], without["record"])[key]
-    lines = cast(str, with_probe["report"]).splitlines()
-    assert [line for line in lines if not line.startswith("routing:")] == cast(str, without["report"]).splitlines()
+    # The probe adds its own line, and its calls count in the run cost.
+    lines, plain = ([line for line in cast(str, result["report"]).splitlines() if not line.startswith(("routing:", "run cost"))]
+                    for result in (with_probe, without))
+    assert lines == plain
     assert "routing" not in cast(dict[str, object], without["record"])
 
 

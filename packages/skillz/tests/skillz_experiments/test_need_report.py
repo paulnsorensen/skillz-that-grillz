@@ -136,7 +136,7 @@ SPENT = [
 
 
 def record(**changes: object) -> dict[str, object]:
-    cost = report.cost(SPENT)
+    cost = report.cost(SPENT) | {"run": {"usd": 1.6, "calls": 22, "priced_calls": 22}}
     base: dict[str, object] = {
         "harness": "claude", "cli_version": "2.0", "engine_hash": "e1", "requested_model": "sonnet",
         "observed_model": "claude-new", "suite_hash": "s1", "skill_hash": "k1", "date": "2026-12-27T00:00:00Z",
@@ -184,17 +184,20 @@ def test_an_arm_total_is_unknown_when_a_trial_of_the_arm_reports_no_value() -> N
 def test_the_cost_line_holds_tokens_dollars_ratio_and_controls() -> None:
     text = report.render(record(), None)
 
-    assert ("cost: skill 300 task tokens ($0.7500), control 300 task tokens ($0.2500), spend ratio 1.00; "
+    assert ("arm cost (task calls of the trials, without voided attempts): "
+            "skill 300 task tokens ($0.7500), control 300 task tokens ($0.2500), spend ratio 1.00; "
             "controls passed: presence 1 of 2, absence 2 of 3, grading 3 of 3") in text.splitlines()
 
 
 @pytest.mark.ac("gh-933:AC-18")
 def test_the_cost_line_omits_dollars_that_the_adapter_does_not_report() -> None:
-    cost = report.cost([trial("skill", "a", 1.0), trial("control", "a", 1.0)])
+    cost = (report.cost([trial("skill", "a", 1.0), trial("control", "a", 1.0)])
+            | {"run": {"usd": None, "calls": 2, "priced_calls": 0}})
 
     text = report.render(record(cost=cost, controls=cost["controls"]), None)
 
-    assert ("cost: skill unknown task tokens, control unknown task tokens, spend ratio unknown; "
+    assert ("arm cost (task calls of the trials, without voided attempts): "
+            "skill unknown task tokens, control unknown task tokens, spend ratio unknown; "
             "controls passed: presence 1 of 1, absence 1 of 1, grading 2 of 2") in text.splitlines()
 
 

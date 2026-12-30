@@ -198,6 +198,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
 - [gh-859](./gh-859.md) — gh-859: mark unproven step order in the journey judge trace
 - [gh-933](./gh-933.md) — gh-933: the `need` command measures a skill against no skill
+- [gh-952](./gh-952.md) — gh-952: the `need` report says what its dollars cover and gives the spend of the whole run
 - [gh-969](./gh-969.md) — gh-969: the journey checks accept a tried command and a turn between two events
 - [journey-checks](./journey-checks.md) — journey-checks: a journey declares rules that code decides before the judge
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score

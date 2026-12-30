@@ -77,7 +77,11 @@ Show these items from the output:
 
 - The `report` text.
 - The answer and its reason, with the words "on these cases".
-- The cost line of the report.
+- The two cost lines of the report. The arm line covers the task calls of the trials, without `voided` attempts.
+  The run line covers every call. Do not give the arm dollars as the price of the run.
+  An `unknown` run cost means that some calls reported no cost. Codex reports none.
+  A routing trial that starts a tool reports none. Do not estimate the missing part.
+  The dollars are an estimate by the host CLI, not a bill.
 - The `comparison` with the newest record for another model on the same harness, kinds, and exact case set,
   or that no such record exists. A model change also requires the same suite and skill hashes.
 - The path in `kept`.
