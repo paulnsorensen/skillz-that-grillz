@@ -122,9 +122,12 @@ def test_a_conversation_costs_its_last_running_total_and_not_the_sum_of_its_turn
     ([{"total_cost_usd": 0.25}, {}], []),
     ([{"total_cost_usd": 0.5}, {"total_cost_usd": 0.25}], []),
     ([{"total_cost_usd": 0.25, "session_id": "a"}, {"total_cost_usd": 0.5, "session_id": "b"}], []),
+    ([{"total_cost_usd": 0.5, "session_id": list[str]()}], []),
+    ([{"total_cost_usd": 10**400}], []),
     ([{"total_cost_usd": 0, "is_error": True}], []),
     ([], []),
-], ids=["running-total", "early-turn-silent", "last-turn-silent", "total-fell", "session-cleared", "crash", "no-result"])
+], ids=["running-total", "early-turn-silent", "last-turn-silent", "total-fell", "session-cleared",
+        "invalid-session", "out-of-range", "crash", "no-result"])
 def test_a_conversation_with_no_whole_total_stays_unpriced(
         results: list[dict[str, object]], prices: list[tuple[int, float]]) -> None:
     found: list[tuple[int, float]] = []

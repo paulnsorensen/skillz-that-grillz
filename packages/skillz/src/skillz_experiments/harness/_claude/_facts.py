@@ -1,14 +1,14 @@
 """What a finished Claude Code call reports beyond its answer: cost, model, CLI version, and, for a control call, tool uses."""
 from __future__ import annotations
 
-import math
+import sys
 from typing import cast
 
 from skillz_experiments.harness._claude._pairs import tool_pairs
 
 
 def _amount(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= sys.float_info.max:
         return None
     return float(value)
 
@@ -23,7 +23,12 @@ def reported_cost(events: list[dict[str, object]]) -> float | None:
     """
     results = [event for event in events if event.get("type") == "result"]
     totals = [_amount(event.get("total_cost_usd")) for event in results]
-    if not totals or (last := totals[-1]) is None or len({event.get("session_id") for event in results}) > 1:
+    if not totals or (last := totals[-1]) is None:
+        return None
+    session = results[-1].get("session_id")
+    if session is not None and not isinstance(session, str):
+        return None
+    if any(event.get("session_id") != session for event in results):
         return None
     known = [total for total in totals if total is not None]
     crashed = last == 0 and results[-1].get("is_error") is True
