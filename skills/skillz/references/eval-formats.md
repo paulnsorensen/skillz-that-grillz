@@ -130,9 +130,9 @@ Each check has a `name` and exactly one kind. The name is unique in its list and
 | `changed` | `only`, `never`: path globs. `existing`: a flag. | Every changed file that is not hidden matches `only`, and no changed file matches `never`. A new, edited, or deleted file is a change. A blocked edit counts too. `existing: true` ignores new files. |
 | `file` | `path`: globs, required. `has`, `lacks`: a regex. `changed`: a flag. | One final file that matches `path` has the text, and none has the `lacks` text. `changed: true` skips the case files that the agent left as they were. |
 | `reply` | `has`, `lacks`: a regex. | One message of the agent has the text, and none has the `lacks` text. |
-| `ran` | `needs`, `never`: commands. `lacks`: a regex. | Each `needs` command ran without an error. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. |
+| `ran` | `needs`, `tried`, `never`: commands. `lacks`: a regex. | Each `needs` command ran without an error. The agent tried each `tried` command, with any result. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. |
 | `skill` | `needs`, `never`: skill names. | The agent loaded each `needs` skill and no `never` skill. |
-| `before` | `first`, `then`: events. Both are required. | One `first` event comes before every `then` event. It also passes when no `then` event happens. |
+| `before` | `first`, `then`: events. Both are required. `apart`: a flag. | One `first` event comes before every `then` event. It also passes when no `then` event happens. `apart: true` also wants `first` in an earlier turn, so the user had a turn between the two. |
 
 Write the options with these rules:
 

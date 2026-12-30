@@ -9,7 +9,8 @@ from skillz_experiments._cases import Case
 from skillz_experiments._checks import Check
 from skillz_experiments._contract import Grader
 from skillz_experiments._redact import redact
-from skillz_experiments.evaluation._checks import Run, Step, Verdict, decide
+from skillz_experiments.evaluation._actions import Step
+from skillz_experiments.evaluation._checks import Run, Verdict, decide
 
 _EVIDENCE_ITEMS, _EVIDENCE_CHARS = 3, 200  # What the diagnostic shows of one failed check.
 
