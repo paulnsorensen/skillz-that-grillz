@@ -50,6 +50,10 @@ class Suite:
     dropped: tuple[dict[str, str], ...] = ()
     """The `kind` and `check` name of each check that neither arm is scored on."""
 
+    @property
+    def case_ids(self) -> list[str]:
+        return sorted({case.identifier for case in self.cases})
+
 
 def input_hash(request: str, files: Mapping[str, Fixture]) -> str:
     """Return the digest of the input of a case. A grading row is current only for this value."""
@@ -175,6 +179,12 @@ def _record(value: object) -> Mapping[str, object]:
         raise ValueError("`kinds` must be a list with at least one kind")
     for kind in cast(list[object], kinds):
         _ = string(kind, "kinds")
+    case_ids = record.get("case_ids")
+    if not isinstance(case_ids, list) or not case_ids:
+        raise ValueError("`case_ids` must be a list with at least one case ID")
+    ids = [string(case_id, "case_ids") for case_id in cast(list[object], case_ids)]
+    if len(set(ids)) != len(ids):
+        raise ValueError("`case_ids` must not contain duplicates")
     families = record.get("families")
     if not isinstance(families, list):
         raise ValueError("`families` must be a list")

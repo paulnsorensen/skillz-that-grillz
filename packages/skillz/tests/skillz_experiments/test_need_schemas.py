@@ -16,7 +16,7 @@ from skillz_experiments.run import Stop, _need_suite
 
 ROW = {"input_hash": "abc", "criteria": [CRITERION], "control_prompt": "Write it."}
 RECORD = {"harness": "claude", "date": "2026-01-01T00:00:00Z", "requested_model": "m", "observed_model": None,
-          "suite_hash": "s", "skill_hash": "k", "engine_hash": "e", "kinds": ["task"],
+          "suite_hash": "s", "skill_hash": "k", "engine_hash": "e", "kinds": ["task"], "case_ids": ["c1"],
           "families": [{"family": "f", "finding": "floor"}]}
 DECISION = {"choice": "retire", "reason": "The model does this.", "revisit": "Never."}
 
@@ -54,6 +54,28 @@ def reads(name: SchemaName, document: object, root: Path) -> bool:
 ])
 def test_the_schema_and_the_reader_agree(tmp_path: Path, name: SchemaName, document: object, valid: bool) -> None:
     assert (accepts(name, document), reads(name, document, tmp_path)) == (valid, valid)
+
+
+@pytest.mark.ac("gh-933:AC-24")
+@pytest.mark.parametrize("fields", [{}, {"case_ids": "c1"}, {"case_ids": []}, {"case_ids": [1]},
+                                    {"case_ids": ["", "c1"]}, {"case_ids": [" ", "c1"]},
+                                    {"case_ids": ["c1", "c1"]}])
+def test_invalid_case_ids_fail_schema_and_stop_need_before_spend(tmp_path: Path, fields: dict[str, object]) -> None:
+    target, fake = write_skill(tmp_path), FakeNeed()
+    with pytest.raises(Stop) as approval:
+        _ = need(target, tmp_path / "run", "m", factory=fake.open, keep=False)
+    data = approval.value.data
+    record = {key: value for key, value in RECORD.items() if key != "case_ids"} | fields
+    document = records(records=[record])
+    write_json(target / "evals/need.json", document)
+
+    with pytest.raises(CodedError, match="case_ids") as stopped:
+        _ = need(target, tmp_path / "run", "m", factory=fake.open, keep=False, live=True,
+                 approve_cases=cast(str, data["suite_hash"]),
+                 approve_budget=cast(dict[str, int], data["estimate"])["calls"])
+
+    assert stopped.value.code == "need-records-unreadable" and fake.opened == 0
+    assert not accepts("need", document)
 
 
 @pytest.mark.ac("gh-933:AC-24")

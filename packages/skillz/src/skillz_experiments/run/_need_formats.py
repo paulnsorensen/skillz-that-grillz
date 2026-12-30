@@ -32,9 +32,10 @@ def _records(text: Json) -> Json:
     optional: Json = {"anyOf": [text, {"type": "null"}]}
     family: Json = {"type": "object", "required": ["family", "finding"], "properties": {"family": text, "finding": text}}
     record: Json = {
-        "type": "object", "required": [*RECORD_TEXTS, "kinds", "families"],
+        "type": "object", "required": [*RECORD_TEXTS, "kinds", "case_ids", "families"],
         "properties": {name: text for name in RECORD_TEXTS} | {name: optional for name in OPTIONAL_TEXTS} | {
             "kinds": {"type": "array", "minItems": 1, "items": text},
+            "case_ids": {"type": "array", "minItems": 1, "uniqueItems": True, "items": text},
             "families": {"type": "array", "items": family},
             "routing": {"type": "object", "properties": {"catalog_hash": text}},
         }}

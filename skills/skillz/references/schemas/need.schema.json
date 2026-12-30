@@ -23,6 +23,7 @@
           "skill_hash",
           "engine_hash",
           "kinds",
+          "case_ids",
           "families"
         ],
         "properties": {
@@ -97,6 +98,15 @@
           "kinds": {
             "type": "array",
             "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "case_ids": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
             "items": {
               "type": "string",
               "pattern": "\\S"

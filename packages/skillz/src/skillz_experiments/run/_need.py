@@ -33,7 +33,7 @@ from skillz_experiments._records import read, write
 RECORD = "need.json"
 # Each value that a stored result must share with the current call, as `(name, record key)`.
 _REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("judge", "judge_model"), ("effort", "effort"),
-              ("suite", "suite_hash"), ("skill", "skill_hash"))
+              ("suite", "suite_hash"), ("skill", "skill_hash"), ("case ids", "case_ids"))
 
 
 def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = None, live: bool = False,
@@ -81,7 +81,8 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
         probe = build(target, candidate, suite) if routing else None
         if stored is not None:
             found = _stored(stored, {"requested_model": asked, "harness": task, "judge_model": judge, "effort": level,
-                                     "suite_hash": suite.identity, "skill_hash": candidate.identity}, probe)
+                                     "suite_hash": suite.identity, "skill_hash": candidate.identity,
+                                     "case_ids": suite.case_ids}, probe)
             return keep_record(target, found) if keep else found
         records = earlier_records(target)
         _check_control(task)
@@ -268,6 +269,7 @@ def _record(suite: Suite, candidate: Candidate, trials: list[dict[str, object]],
         "harness": harness, "cli_version": cli_version, "engine_hash": engine_hash(), "requested_model": model,
         "observed_model": _joined(trials, "model"), "judge_model": judge_model, "effort": effort,
         "suite_hash": suite.identity, "skill_hash": candidate.identity, "kinds": list(suite.kinds),
+        "case_ids": suite.case_ids,
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "trials_per_arm": TRIALS,
         "families": families, "answer": verdict, "reason": reason, "skipped": skipped, "cost": spent,
         "controls": spent["controls"], "skill_only": _skill_only(suite, candidate),

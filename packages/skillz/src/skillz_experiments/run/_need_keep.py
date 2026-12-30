@@ -12,7 +12,7 @@ from typing import cast
 
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._records import write_bytes
-from skillz_experiments.run._need_report import kinds_key, model_key
+from skillz_experiments.run._need_report import model_key, selection_key
 from skillz_experiments.run._need_suite import RECORDS, read_records
 
 LOCK_SECONDS = 10.0
@@ -28,7 +28,7 @@ def check_writable(target: Path) -> None:
 
 
 def keep_record(target: Path, result: Mapping[str, object]) -> dict[str, object]:
-    """Write the record of `result` in place of the record of its harness, model, and kinds. Name the file in `kept`.
+    """Replace the record of the same harness, model, kinds, and case set. Name the file in `kept`.
 
     Every other record and the `decision` object stay. A newer record stays, and the call stops. A record with no
     `routing`, or with a failed probe over a probe that did not fail, keeps the replaced `routing`.
@@ -37,15 +37,16 @@ def keep_record(target: Path, result: Mapping[str, object]) -> dict[str, object]
     with _locked((target / RECORDS).parent):
         document = read_records(target)
         records = cast(list[Mapping[str, object]], document["records"])
-        place = next((index for index, old in enumerate(records) if _key(old) == _key(record)), None)
+        key = _key(record)
+        place = next((index for index, old in enumerate(records) if _key(old) == key), None)
         if place is None:
             records.append(record)
         else:
             old = records[place]
             if str(old["date"]) > str(record["date"]):
                 raise CodedError("need-record-newer", f"{target / RECORDS} holds a record of {old['date']} for this "
-                                 + f"harness, model, and kinds, and this run is older ({record['date']}); nothing "
-                                 + "changed; call need again with --no-keep to read the result of this run")
+                                 + f"harness, model, kinds, and case set, and this run is older ({record['date']}); "
+                                 + "nothing changed; call need again with --no-keep to read the result of this run")
             records[place] = _merged(old, record)
         data = json.dumps(document, sort_keys=True, indent=2) + "\n"
         _ = write_bytes(target / RECORDS, data.encode(), mode=0o644)  # The skill commits this file.
@@ -81,5 +82,5 @@ def _locked(directory: Path) -> Generator[None]:
         os.close(descriptor)
 
 
-def _key(record: Mapping[str, object]) -> tuple[object, str, frozenset[str]]:
-    return record["harness"], model_key(record), kinds_key(record)
+def _key(record: Mapping[str, object]) -> tuple[object, str, frozenset[str], frozenset[str]]:
+    return record["harness"], model_key(record), *selection_key(record)

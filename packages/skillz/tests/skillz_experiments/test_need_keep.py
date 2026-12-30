@@ -85,6 +85,44 @@ def test_a_keep_replaces_only_the_record_of_the_same_harness_and_model(tmp_path:
 
 
 @pytest.mark.ac("gh-933:AC-24")
+def test_a_keep_preserves_both_case_sets_and_replaces_an_equal_set_in_any_order(tmp_path: Path) -> None:
+    cases = [entry(f"c{index:02d}") for index in range(25, 0, -1)]
+    excluded = entry("skipped", "Run /skillz on this.")
+    target = write_skill(tmp_path, [*cases, excluded])
+    evals = target / "evals/evals.json"
+    write_json(evals, {"skill_name": "skillz", "evals": [*cases[:4], excluded]})
+    short = record_of(measured(target, tmp_path / "short", keep=True))
+
+    write_json(evals, {"skill_name": "skillz", "evals": [*cases, excluded]})
+    full = record_of(measured(target, tmp_path / "full", keep=True))
+    assert records(target) == [short, full]
+    assert short["case_ids"] == ["c22", "c23", "c24", "c25"]
+    full_ids = [f"c{index:02d}" for index in range(1, 26)]
+    assert full["case_ids"] == full_ids
+
+    reversed_full = full | {"case_ids": full_ids[::-1]}
+    write_json(records_file(target), {"version": 1, "records": [short, reversed_full]})
+    rerun = record_of(measured(target, tmp_path / "rerun", keep=True))
+
+    assert records(target) == [short, rerun]
+
+
+@pytest.mark.ac("gh-933:AC-24")
+def test_a_complete_run_without_case_ids_cannot_be_kept(tmp_path: Path) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    result = measured(target, out, keep=False)
+    record = {key: value for key, value in record_of(result).items() if key != "case_ids"}
+    write_json(out / "need.json", result | {"record": record})
+    fake = FakeNeed()
+
+    with pytest.raises(CodedError, match="case ids") as stopped:
+        _ = need(target, out, MODEL, factory=fake.open, keep=True)
+
+    assert stopped.value.code == "run-directory-in-use" and fake.opened == 0
+    assert not records_file(target).exists()
+
+
+@pytest.mark.ac("gh-933:AC-24")
 def test_the_observed_model_is_the_key_when_the_record_holds_one(tmp_path: Path) -> None:
     target = write_skill(tmp_path)
     seen: dict[str, object] = {"model": "claude-observed"}

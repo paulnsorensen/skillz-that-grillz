@@ -61,7 +61,8 @@ If the user declines, stop the mode. Report that no measurement ran.
 
 `HASH` is the `suite_hash`. `CALLS` is `estimate.calls`.
 A complete run writes its `record` object into `evals/need.json`.
-It replaces only the record of the same harness, model, and `kinds`, with or without `--routing`.
+The record lists the sorted IDs of the cases that ran in `case_ids`. Skipped cases are not in this list.
+It replaces only the record of the same harness, model, kinds, and exact case set, with or without `--routing`.
 The model is the observed model, or else the requested model.
 Claude reports the observed model. Codex reports none, so a Codex record uses the requested model.
 A record never replaces a newer record.
@@ -77,7 +78,8 @@ Show these items from the output:
 - The `report` text.
 - The answer and its reason, with the words "on these cases".
 - The cost line of the report.
-- The `comparison` with the earlier record, or that no earlier record exists.
+- The `comparison` with the newest record for another model on the same harness, kinds, and exact case set,
+  or that no such record exists. A model change also requires the same suite and skill hashes.
 - The path in `kept`.
 - The `touched` list of each trial in `trials` with the status `control-contaminated`.
   Each entry names the `tool` and the `input` that touched a skill. The run directory keeps the list in `need.json`.

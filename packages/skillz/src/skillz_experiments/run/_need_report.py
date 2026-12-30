@@ -142,9 +142,9 @@ def model_key(record: Mapping[str, object]) -> str:
     return cast(str, record.get("observed_model") or record["requested_model"])
 
 
-def kinds_key(record: Mapping[str, object]) -> frozenset[str]:
-    """Return the kinds that a record measured. Their order has no meaning."""
-    return frozenset(cast(list[str], record["kinds"]))
+def selection_key(record: Mapping[str, object]) -> tuple[frozenset[str], frozenset[str]]:
+    """Return the kinds and exact case set of a checked record, independent of order."""
+    return frozenset(cast(list[str], record["kinds"])), frozenset(cast(list[str], record["case_ids"]))
 
 
 def _findings(record: Mapping[str, object]) -> dict[str, str]:
@@ -152,12 +152,13 @@ def _findings(record: Mapping[str, object]) -> dict[str, str]:
 
 
 def compare(record: Mapping[str, object], earlier: Sequence[Mapping[str, object]]) -> dict[str, object] | None:
-    """Compare with the newest earlier record of the same harness and kinds and another model, or return None.
+    """Compare with the newest record of another model on the same harness, kinds, and case set.
 
     Only an equal suite hash and skill hash make the difference a model change. Another judge model, effort, engine,
     or host CLI version is named, because the built-in judge follows the task model.
     """
-    others = [old for old in earlier if old["harness"] == record["harness"] and kinds_key(old) == kinds_key(record)
+    selection = selection_key(record)
+    others = [old for old in earlier if old["harness"] == record["harness"] and selection_key(old) == selection
               and model_key(old) != model_key(record)]
     if not others:
         return None
