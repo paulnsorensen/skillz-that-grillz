@@ -7,7 +7,7 @@ The user needs no contract or case manifest.
 
 Ask for the harness and model only when the user did not name them. Do not ask for keys or tokens.
 Use the installed archive. Put the run directory outside the target and keep it private.
-Set `HARNESS` once to the flags of the selected harness. Pass `"${HARNESS[@]}"` on every run call.
+Choose the harness flags once. Pass `"${HARNESS[@]}"` on every run call.
 
 - A built-in adapter: `HARNESS=(--harness claude)` or `HARNESS=(--harness codex)`.
 - A role file: `HARNESS=(--harness-config /absolute/path/to/harness.json)`.
@@ -16,18 +16,17 @@ Set `HARNESS` once to the flags of the selected harness. Pass `"${HARNESS[@]}"` 
 The `claude` and `codex` adapters take `--effort`. Only the `claude` adapter takes `--sandbox-read` and `--sandbox-seconds`. Add them to `HARNESS`.
 A role file sets them per role instead. The adapter capability table in the harness reference lists what each adapter runs.
 
+Run `mktemp -d` in a separate tool call. Save the path it prints and reuse it for the whole run.
+Invoke each `run` in its own tool call. Start each call with the assignments below, using the saved values.
+Set any other variables the command needs in that call too. A fresh shell does not keep variables from earlier calls.
+Keep the archive name visible and the JSON output intact so the journey check can match the result to the command.
+
 ```bash
 SKILLZ=/absolute/path/to/installed/skillz
 TARGET=/absolute/path/to/target-skill
 MODEL=your-selected-model
 HARNESS=(--harness claude)  # Replace with the flags of the selected harness.
-OUT=$(mktemp -d)
-```
-
-Invoke each `run` in its own tool call. Keep the archive name visible and the JSON output intact.
-This lets a journey check pair the approval question and the inputs with the commands that produced them.
-
-```bash
+OUT=/absolute/path/printed/by/mktemp
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
 ```
 
@@ -347,10 +346,12 @@ Keep quality and token approvals separate. A reviewed run defaults to quality an
 2. If the reviewed baseline meets the requirements twice and records usage, request `--search --objective tokens` in the **same** directory only if no search was approved there. This needs `min_token_saving`.
 3. After an approved quality search, check `claims.apply` if there is a patch. Ask for permission and apply the patch only if approved. Then measure the target in a new reviewed directory, even if there was no patch. Use fresh confirmation cases if the earlier ones informed the edit.
 
-For the ordinary, unreviewed two-pass procedure, start the second pass in a new directory without `--live`:
+For the ordinary, unreviewed two-pass procedure, start the second pass in a new directory without `--live`.
+Run `mktemp -d` in a separate tool call and save the new path. In the next call, repeat the assignments
+from step 1 with `OUT_TOKENS` in place of `OUT`:
 
 ```bash
-OUT_TOKENS=$(mktemp -d)
+OUT_TOKENS=/absolute/path/printed/by/mktemp
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT_TOKENS" --model "$MODEL" "${HARNESS[@]}" --search --objective tokens
 ```
 

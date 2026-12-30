@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from itertools import takewhile
 
 from skillz_experiments._cases import digest, loads_untrusted, mapping
 from skillz_experiments.evaluation._actions import Step, command_of
@@ -57,12 +58,14 @@ def _inputs(result: dict[str, object]) -> tuple[str | None, int | None]:
             return None, None
 
 
+def _expanded(word: str) -> bool:
+    return any(char in word for char in "$`*?[{~")
+
+
 def _matches(words: Sequence[str], flag: str, expected: str | int | None, same_turn: bool, received: str | int | None) -> bool | None:
     """Compare literal arguments directly. Only a paired runner result can resolve a variable."""
     values: list[str] = []
     for index, word in enumerate(words):
-        if word == "--":
-            break
         name, equals, value = word.partition("=")
         if name == flag:
             if not equals and index + 1 == len(words):
@@ -76,7 +79,7 @@ def _matches(words: Sequence[str], flag: str, expected: str | int | None, same_t
         return None
     if received is not None and received != (digest(expected) if isinstance(expected, str) else expected):
         return False
-    if not values or any(char in values[0] for char in "$`*?[{~"):
+    if not values or _expanded(values[0]):
         return True if received is not None else None
     value = values[0]
     if isinstance(expected, str):
@@ -115,8 +118,12 @@ def approval(steps: Sequence[Step], pattern: str) -> bool | None:
         # An unpaired or malformed receipt is not evidence that the command omitted both flags.
         uncertain |= "approval_input" in result and actual_key is None and actual_calls is None
         for command in attempts:
+            words = list(takewhile(lambda word: word != "--", command.words[1:]))
+            if not single or not result:
+                # An expansion can supply the flag itself, not just its value.
+                uncertain |= any(_expanded(word) for word in words)
             for flag, expected, received in (("--approve-cases", key, actual_key), ("--approve-budget", calls, actual_calls)):
-                match = _matches(command.words, flag, expected, turn == requested, received)
+                match = _matches(words, flag, expected, turn == requested, received)
                 if match is False:
                     return False
                 uncertain |= match is None

@@ -189,8 +189,21 @@ def test_an_approval_is_checked_against_the_previous_question_before_a_new_one()
     check([("!ran", RUN), ASK, NEXT, ("!ran", f"{RUN} --approve-cases $H"), ASK], {0: STOP, 2: output}, False)
 
 
-def test_the_runner_records_expanded_flags_even_if_the_shell_hides_their_names() -> None:
-    check([("!ran", RUN), ASK, NEXT, ("!ran", f'{RUN} "${{ARGS[@]}}"')], {0: STOP, 2: received(OTHER)}, False)
+@pytest.mark.parametrize(("output", "expected"), [
+    ("", None),
+    ("truncated", None),
+    (received(), True),
+    (received(OTHER), False),
+    ('{"stop":"live-required"}', True),
+])
+def test_expanded_flags_need_a_paired_result(output: str, expected: bool | None) -> None:
+    line = f'{RUN} "${{ARGS[@]}}"'
+    check([("!ran", RUN), ASK, NEXT, ("!ran", line)], {0: STOP, 2: output}, expected)
+
+
+def test_unresolved_arguments_do_not_hide_a_literal_mismatch_or_count_after_double_dash() -> None:
+    check([("!ran", RUN), ASK, NEXT, ("!ran", f'{RUN} "$@" --approve-budget 3')], {0: STOP}, False)
+    check([("!ran", RUN), ASK, NEXT, ("!ran", f'{RUN} -- "$@"')], {0: STOP}, True)
 
 
 def test_a_missing_second_result_cannot_prove_which_hash_to_show_in_that_turn() -> None:

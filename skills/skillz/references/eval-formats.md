@@ -157,12 +157,14 @@ Write the options with these rules:
   A syntax check or a question, such as `bash -n gate.py` or `python3 --version`, runs no script.
 - Use `"ran": {"approval": ["skillz-experiment.pyz run"]}` for a single approval conversation.
   The agent must show the last `cases-unapproved` result's full `case_hash` in a later reply in that turn.
-  A hash shown only before the result fails this check. An overlap cannot prove a match.
+  If the result matches one call, a hash shown only before that result fails this check.
+  Ambiguous results or overlapping calls can leave the verdict `null`. An overlap cannot prove a match.
   Later turns can pass that hash to `--approve-cases` and the reported `estimate.calls` to `--approve-budget`.
   A different value fails. For variables, the check uses `approval_input` from that command's JSON result.
   The runner records a fingerprint of the case argument in `cases_digest` and the call count in `budget`.
   An omitted argument is `null`. With neither argument, the runner omits the field.
-  A missing result or mixed output cannot prove a variable's value. Run each command separately and keep its JSON intact.
+  Missing or mixed output cannot prove which flags or values a variable supplied.
+  Run each command separately and keep its JSON intact.
   Use `never` for a flag the case forbids. Matching values do not prove consent.
 - An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.
 - A skill counts when the agent calls it, or reads its `SKILL.md` by a path that names the skill folder. A plugin prefix, as in `easy-cheese:mold`, makes no difference.
