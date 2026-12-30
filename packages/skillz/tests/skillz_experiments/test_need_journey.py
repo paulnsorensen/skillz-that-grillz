@@ -53,6 +53,16 @@ def test_a_journey_kind_runs_each_journey_case_in_both_arms(tmp_path: Path) -> N
     assert [row["family"] for row in cast(list[dict[str, object]], record["families"])] == ["default", "planning"]
 
 
+def test_a_family_named_after_its_first_journey_stays_together(tmp_path: Path) -> None:
+    cases = [journey(case, family="plan") for case in ("plan", "plan-2", "plan-3")]
+    result, _ = measured(write_journey_skill(tmp_path, cases), tmp_path / "run", kinds=("journey",))
+
+    record = record_of(result)
+    families = cast(list[dict[str, object]], record["families"])
+    assert [(row["family"], row["cases"], row["finding"]) for row in families] == [("plan", 3, "skill-better")]
+    assert record["answer"] == "needed"
+
+
 @pytest.mark.ac("gh-933:AC-30")
 def test_the_estimate_prices_each_turn_of_a_journey_case(tmp_path: Path) -> None:
     stop, _ = stopped(write_journey_skill(tmp_path), tmp_path / "run", kinds=BOTH)

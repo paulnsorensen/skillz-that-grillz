@@ -13,7 +13,7 @@ from typing import cast
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._records import write_bytes
 from skillz_experiments.run._need_report import model_key
-from skillz_experiments.run._need_suite import RECORDS, read_records
+from skillz_experiments.run._need_suite import FILE_LIMIT, RECORDS, read_records
 
 LOCK_SECONDS = 10.0
 _RETRY_SECONDS = 0.05
@@ -44,8 +44,11 @@ def keep_record(target: Path, result: Mapping[str, object]) -> dict[str, object]
             if isinstance(replaced, list) and set(map(str, cast(list[object], replaced))) != set(
                     cast(list[str], record["kinds"])):
                 report["replaced_kinds"] = cast(list[object], replaced)
-        data = json.dumps(document, sort_keys=True, indent=2) + "\n"
-        _ = write_bytes(target / RECORDS, data.encode(), mode=0o644)  # The skill commits this file.
+        data = (json.dumps(document, sort_keys=True, indent=2) + "\n").encode()
+        if len(data) > FILE_LIMIT:
+            raise CodedError("need-records-too-large", f"{target / RECORDS} would exceed {FILE_LIMIT} bytes; "
+                             + "archive older records and retry with `--keep`; nothing changed")
+        _ = write_bytes(target / RECORDS, data, mode=0o644)  # The skill commits this file.
     return dict(result) | report
 
 

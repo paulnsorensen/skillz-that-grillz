@@ -385,7 +385,7 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
         if mode == "journey-exit-before-result":
             return 1
         skills = listed_skills(mode, config) + list(BUILTIN_SKILLS)
-        if mode == "journey-init-changes" and turn == 2:
+        if (mode, turn) in {("journey-control-foreign", 1), ("journey-init-changes", 2)}:
             skills.append("intruder-skill")
         mold = mode == "journey-mold"
         init: dict[str, object] = {"type": "system", "subtype": "init", "skills": skills, "tools": ["Bash", "Read", "Skill"],

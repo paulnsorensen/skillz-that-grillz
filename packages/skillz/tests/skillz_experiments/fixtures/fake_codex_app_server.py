@@ -12,6 +12,9 @@ workspace = None
 thread = "thread-1"
 turns = 0
 mode = Path(__file__).with_suffix(".mode").read_text().strip()
+if sys.argv[1:2] == ["sandbox"] and mode.startswith("control_"):
+    print('{"score": 1}')
+    sys.exit(0)
 
 
 def send(message: dict[str, object]) -> None:
@@ -35,7 +38,7 @@ for line in sys.stdin:
         cwds = cast(list[str], params["cwds"])
         assert len(cwds) == 1 and params["forceReload"] is True
         skill_paths = list((Path(cwds[0]) / ".agents/skills").glob("*/SKILL.md"))
-        control = mode in {"control", "control_listed"}
+        control = mode.startswith("control")
         assert len(skill_paths) == (0 if control else 1)
         if mode == "control_listed":
             skill_paths = [Path(cwds[0]) / "intruder/SKILL.md"]
@@ -45,7 +48,7 @@ for line in sys.stdin:
     elif method == "thread/start":
         params = cast(dict[str, object], request["params"])
         workspace = Path(cast(str, params["cwd"]))
-        assert params["ephemeral"] is True and params["approvalPolicy"] == "never"
+        assert params["ephemeral"] is (mode != "control_child") and params["approvalPolicy"] == "never"
         assert os.environ["HOME"] == str(workspace / "home")
         assert "--strict-config" in sys.argv
         assert any("network={enabled=false}" in part for part in sys.argv)
@@ -116,7 +119,25 @@ for line in sys.stdin:
         if mode == "bad_quote":
             send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn,
                     "item": {"type": "commandExecution", "command": "cat '", "exitCode": 0}}})
-        if mode not in {"unloaded", "control"}:
+        if mode == "control_native":
+            send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": {
+                "type": "fileChange", "id": "native-edit", "status": "completed",
+                "changes": [{"path": "skills/demo/SKILL.md", "diff": "+changed"}]}}})
+        if mode == "control_child":
+            child, child_turn = "agent-1", f"child-turn-{turns}"
+            send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": {
+                "type": "subAgentActivity", "id": "spawn", "agentThreadId": child, "kind": "spawned"}}})
+            send({"method": "turn/started", "params": {"threadId": child, "turn": {"id": child_turn}}})
+            send({"method": "item/completed", "params": {"threadId": child, "turnId": child_turn, "item": {
+                "type": "commandExecution", "id": "child-read", "status": "completed",
+                "command": "/usr/bin/cat skills/demo/SKILL.md", "exitCode": 0}}})
+            send({"method": "turn/completed", "params": {"threadId": child,
+                  "turn": {"id": child_turn, "status": "completed"}}})
+        if mode == "control_text":
+            send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": {
+                "type": "commandExecution", "id": "ordinary-read", "status": "completed",
+                "command": "/usr/bin/cat output.txt", "aggregatedOutput": "skills/demo/SKILL.md", "exitCode": 0}}})
+        if mode != "unloaded" and not mode.startswith("control"):
             for index, name in enumerate(("SKILL.md", "EXPERIMENT_MARKER")):
                 item = {"id": f"command-{turns}-{index}", "type": "commandExecution",
                         "command": f"{'./cat' if mode == 'workspace_cat' else '/usr/bin/cat'} .agents/skills/echo-skill/{name}",
@@ -150,6 +171,8 @@ for line in sys.stdin:
             send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": first}})
         message = {"id": f"message-{turns}", "type": "agentMessage", "text": (f"Approve {('ab' * 32)}?" if mode.startswith("gate_journey") and turns == 1
                                                                    else "summary" if mode == "two_messages" else f"turn={turns} previous={previous}")}
+        if mode == "control_text":
+            message["text"] = "I mentioned skills/demo/SKILL.md."
         if mode != "no_answer":
             send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": message,
                                                              "completedAtMs": 1}})

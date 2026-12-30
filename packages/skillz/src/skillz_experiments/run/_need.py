@@ -83,6 +83,11 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
         records = earlier_records(target)
         _check_control(task)
         _check_conversation(task, suite)
+        captures = configuration.judge_captures() if configuration is not None else adapter in supporting("capture")
+        for kind in suite.kinds:
+            if suite.contract.kinds[kind].capture and not captures:
+                raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and the judge role cannot "
+                                 + f"show capture files to the judge; {run_with(supporting('capture'))}")
         if routing:
             _check_routing(task)
         chosen = configuration
@@ -124,7 +129,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
             record = _record(suite, candidate, trials, harness=task, model=asked, judge_model=judge, effort=level,
                              cli_version=cli_version, run=spent)
             if routed is not None:
-                record["routing"] = routed
+                record["routing"] = routed | {"date": record["date"]}
             comparison = compare(record, records)
             result: dict[str, object] = {
                 "schema_version": 1, "phase": "complete", "estimate": shown, "record": record, "trials": trials,
@@ -221,7 +226,8 @@ def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: in
                                        + f"({probe.calls} of those calls), ")
     gates = [f" Kind {kind} runs its gate command in both arms." for kind in suite.kinds
              if kind in suite.contract.journey_kinds() and suite.contract.grader(kind).argv]
-    return (f"Run {', '.join(cases)} with and without skill snapshot {candidate.identity}, "
+    return (f"Skill snapshot (not locked): {candidate.identity}\n"
+            + f"Approve this suite and its call budget: run {', '.join(cases)} with and without the skill, "
             + f"{TRIALS} trials per arm, {routed}at most {calls} model calls? "
             + f"{retries} of those calls run only when a control trial touches a skill and runs again. "
             + f"Skipped: {', '.join(skipped) or 'none'}. "

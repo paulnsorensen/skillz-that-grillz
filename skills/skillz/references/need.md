@@ -50,6 +50,7 @@ Show the `question`, the `suite_hash`, and the `estimate` of the stop.
 The estimate holds `control_retries`: a control trial that touches a skill runs again one time.
 Those calls run only in that event, and the budget must cover them.
 Ask ONE approval for the suite and the call budget. Do not start a live run before the user approves.
+The approval does not lock the skill snapshot.
 If the user declines, stop the mode. Report that no measurement ran.
 
 ### 4. Run
@@ -68,6 +69,7 @@ Tell the user this before a keep that replaces a record with other `kinds`.
 A record never replaces a newer record.
 It keeps the other records and the `decision` object. A record with no `routing` keeps the earlier `routing`.
 A failed probe does not replace an earlier `measured` or `not-applicable` `routing`.
+An earlier measurement keeps its own date, prompt hash, and catalog hash. It is not a new measurement.
 Do not write `evals/need.json` by hand.
 If the run completed without `--keep`, run the same command again with `--keep`. It makes no model call.
 
@@ -122,11 +124,13 @@ Keep the same flags on every call of one run.
 | `grading-unreadable`, `need-records-unreadable` | Show the message. Fix the file with the user. |
 | `need-record-newer` | Show the message. Keep the newer record, or run `need` again in a new `RUN`. |
 | `need-records-locked` | Wait for the other keep to end. Then run the same command again. |
+| `need-records-too-large` | The kept file did not change. Ask the user to archive older records. Retry `--keep` with the same completed `RUN`. It makes no model call. |
 | `cases-missing` | Do step 2 for each `not-applicable` skip. Move the case files of a `files-under-skills` skip out of `skills/`. Or add cases of the selected kinds. |
-| `expected-missing` | Give the case an expected value, or change the grader of its kind. |
+| `expected-missing`, `expected-invalid` | Give the case a valid expected value. For `exact-json`, set `expected_output` to JSON text, for example `"null"` for a JSON null. |
 | `contract-kinds` | Name a declared kind, or change the contract with the user. |
 | `control-unsupported`, `routing-unsupported`, `journey-unsupported` | Choose a `--harness` that the message names. |
-| `review-changed` | Fix the grader command that the message describes. |
+| `contract-capture-unsupported` | Use a judge adapter that can show the required capture files. |
+| `review-changed` | Fix the selected grader or capture command. The runner resolves executables on the sandbox path `/usr/bin:/bin` and must be able to verify the executable and any external script it runs. |
 | `need-run-incomplete`, `run-directory-in-use` | Make a new `RUN` with `mktemp -d`. |
 | `out-inside-target` | Make `RUN` outside the skill directory. |
 

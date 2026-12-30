@@ -58,15 +58,15 @@ def _entries(target: Path, findings: list[dict[str, object]] | None = None) -> l
     return list(parsed.entries)
 
 
-def _journeys(target: Path, indices: list[int] | None = None,
-              findings: list[dict[str, object]] | None = None) -> list[dict[str, object]] | None:
+def _journeys(target: Path, indices: list[int] | None = None, findings: list[dict[str, object]] | None = None,
+              family_fallback: str | None = None) -> list[dict[str, object]] | None:
     """Return the validated journey cases in file order, or None when the skill has no `journeys.json`."""
     if not (target / JOURNEYS).is_symlink() and not (target / JOURNEYS).exists():
         return None
     try:
         document = loads_untrusted(read_text(target, JOURNEYS, READ_LIMIT))
         warn_legacy_proof(document, JOURNEYS, findings)
-        parsed = parse_journeys(document, strict=False, indices=indices)
+        parsed = parse_journeys(document, strict=False, indices=indices, family_fallback=family_fallback)
     except ValueError as error:
         raise CodedError("evals-unreadable", f"{JOURNEYS} cannot seed the cases: {error}") from None
     if parsed.errors:
@@ -130,9 +130,9 @@ def seed_size(cases: Sequence[Mapping[str, object]]) -> int:
     return len((json.dumps(seed_document(cases), sort_keys=True, indent=2) + "\n").encode("utf-8"))
 
 
-def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = None,
+def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = None, journey_family: str | None = None,
                findings: list[dict[str, object]] | None = None) -> list[dict[str, object]] | None:
-    """Read both seed files, recording origins and warnings on request. Return None if both files are absent."""
+    """Read both seed files, using `journey_family` for omitted journey families if set. None if both files are absent."""
     try:
         entries = _entries(target, findings)
     except CodedError:
@@ -142,7 +142,7 @@ def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = Non
                 _ = _journeys(target, findings=findings)
         raise
     journey_indices: list[int] = []
-    journeys = _journeys(target, journey_indices, findings)
+    journeys = _journeys(target, journey_indices, findings, journey_family)
     if entries is None and journeys is None:
         return None
     cases: list[dict[str, object]] = []
