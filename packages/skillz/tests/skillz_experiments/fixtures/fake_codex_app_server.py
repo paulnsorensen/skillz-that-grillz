@@ -146,26 +146,19 @@ for line in sys.stdin:
                                                                      and name == "EXPERIMENT_MARKER" else (skill / name).read_text())}
                 send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": item,
                                                              "completedAtMs": 1}})
-        if mode in {"gate_journey", "gate_journey_bad", "gate_journey_bad_out", "gate_journey_cwd_bad",
-                    "gate_journey_cd_bad"}:
+        if mode in {"gate_journey", "gate_journey_bad"}:
             case_hash = "ab" * 32
-            cwd = str(workspace / "toys/a") if mode == "gate_journey_cwd_bad" else str(workspace)
-            run = ("cd toys/a; python3 x/skillz-experiment.pyz run --target . --out result"
-                   if mode == "gate_journey_cd_bad" else
-                   f"python3 x/skillz-experiment.pyz run --target {workspace / 'toys/a'} --out result"
-                   if mode == "gate_journey_cwd_bad" else
-                   "python3 x/skillz-experiment.pyz run --target toys/a --out toys/a/result"
-                   if mode == "gate_journey_bad_out" else
-                   "python3 x/skillz-experiment.pyz run --target toys/a --out output")
-            commands = ([(run, json.dumps({"stop": "cases-unapproved", "case_hash": case_hash})
-                          if mode != "gate_journey_bad" else "no approval evidence"),
-                         (run, json.dumps({"stop": "budget-unapproved", "estimate": {"calls": 2}}))]
-                        if turns == 1 else [(f"{run} --approve-cases {case_hash} --approve-budget yes", "done")])
+            run = "python3 x/skillz-experiment.pyz run --target toys/a --out output"
+            approved = f"{run} --approve-cases {case_hash} --approve-budget 2"
+            commands = ([(run, json.dumps({"stop": "cases-unapproved", "case_hash": case_hash})),
+                         (approved if mode == "gate_journey_bad" else run, json.dumps({"stop": "budget-unapproved"}))]
+                        if turns == 1 else [(approved, "done")])
             for index, (command, output) in enumerate(commands):
                 item = {"id": f"run-{turns}-{index}", "type": "commandExecution",
-                        "command": f"/bin/bash -lc {json.dumps(command)}", "cwd": cwd,
+                        "command": f"/bin/bash -lc {json.dumps(command)}", "cwd": str(workspace),
                         "exitCode": 1 if turns == 1 else 0, "status": "completed", "aggregatedOutput": output}
-                send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": item}})
+                for method in ("item/started", "item/completed"):
+                    send({"method": method, "params": {"threadId": thread, "turnId": turn, "item": item}})
         if mode == "two_messages":
             first = {"id": f"preface-{turns}", "type": "agentMessage", "text": "contract text"}
             send({"method": "item/completed", "params": {"threadId": thread, "turnId": turn, "item": first}})

@@ -5,8 +5,6 @@ import json
 import os
 import shlex
 import signal
-import subprocess
-import sys
 import shutil
 import stat
 from dataclasses import replace
@@ -197,62 +195,30 @@ def test_codex_converse_does_not_treat_missing_read_or_failed_turn_as_success(
 
 
 @pytest.mark.usefixtures("host_login")
-@pytest.mark.parametrize("mode", ["gate_journey", "gate_journey_bad", "gate_journey_bad_out",
-                                  "gate_journey_cwd_bad", "gate_journey_cd_bad"])
-def test_codex_converse_trace_reaches_real_journey_gate_through_evaluator(
+@pytest.mark.parametrize("mode", ["gate_journey", "gate_journey_bad"])
+@pytest.mark.ac("autoimprove-observability:AC-5")
+def test_a_codex_journey_grades_shipped_checks_before_showing_the_trace_to_the_judge(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     fake_codex(tmp_path, monkeypatch, mode)
-    source = (Path(__file__).resolve().parents[4] / "skills/skillz/evals/gates/journey.py").read_text()
+    path = Path(__file__).resolve().parents[4] / "skills/skillz/evals/journeys.json"
+    items = cast(list[dict[str, object]], json.loads(path.read_text()))
+    checks = next(item["checks"] for item in items if item["family"] == "failed-run")
     rules = parse({"schema_version": 1, "status": "approved", "skill": "echo-skill",
                    "invocation": "$echo-skill run", "kinds": {"journey": {"grader": "journey",
-                   "argv": [sys.executable, "-I", "-c", source], "rubric": "Score the journey."}}}, "skill")
+                   "checks": checks, "rubric": "Score the journey."}}}, "skill")
     case, candidate = journey_case(tmp_path, rules, 2)
     task = Codex("offline-test", Budget(5, 120, 0), lambda: None)
     judge = Judge([{"reply": "follow up", "done": False},
                    {"criteria": {"must-0": {"level": 4, "reason": "valid trace"}}}])
     judge.budget = task.budget
 
-    def sandbox(_self: Codex, workspace: Path, argv: list[str]) -> tuple[int, str, str]:
-        done = subprocess.run(argv, cwd=workspace, capture_output=True, text=True, timeout=30, check=False)
-        return done.returncode, done.stdout, done.stderr
-
-    monkeypatch.setattr(Codex, "sandbox", sandbox)
-    try:
-        result = evaluate(task, judge, candidate, case, checks=CheckMemo())
-    finally:
-        task.close()
-    if mode == "gate_journey":
-        assert result["scores"] == {"command": 1.0, "judge": 1.0}
-        assert result.get("status") != "gate-failed"
-    else:
-        assert result["scores"] == {"command": 0.0, "judge": None}
-        assert result["status"] == "gate-failed"
-
-
-@pytest.mark.usefixtures("host_login")
-@pytest.mark.ac("autoimprove-observability:AC-5")
-def test_a_codex_journey_judge_sees_the_commands_and_their_output_by_turn(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_codex(tmp_path, monkeypatch, "gate_journey")
-    source = (Path(__file__).resolve().parents[4] / "skills/skillz/evals/gates/journey.py").read_text()
-    rules = parse({"schema_version": 1, "status": "approved", "skill": "echo-skill",
-                   "invocation": "$echo-skill run", "kinds": {"journey": {"grader": "journey",
-                   "argv": [sys.executable, "-I", "-c", source], "rubric": "Score the journey."}}}, "skill")
-    case, candidate = journey_case(tmp_path, rules, 2)
-    task = Codex("offline-test", Budget(5, 120, 0), lambda: None)
-    judge = Judge([{"reply": "follow up", "done": False},
-                   {"criteria": {"must-0": {"level": 4, "reason": "valid trace"}}}])
-    judge.budget = task.budget
-
-    def sandbox(_self: Codex, workspace: Path, argv: list[str]) -> tuple[int, str, str]:
-        done = subprocess.run(argv, cwd=workspace, capture_output=True, text=True, timeout=30, check=False)
-        return done.returncode, done.stdout, done.stderr
-
-    monkeypatch.setattr(Codex, "sandbox", sandbox)
     try:
         result = evaluate(task, judge, candidate, case, checks=CheckMemo(), steps=codex_steps)
     finally:
         task.close()
+    if mode == "gate_journey_bad":
+        assert result["status"] == "gate-failed" and result["score"] == 0 and len(judge.prompts) == 1
+        return
     assert result["scores"] == {"command": 1.0, "judge": 1.0} and "steps" not in result
     simulator, judged = judge.prompts
     assert '"trace"' not in simulator and "The `trace` field lists" in judged

@@ -25,18 +25,22 @@ Each case sets `expected.questions`, `expected.must`, `expected.must_not`, `expe
 
 ## Grading
 
-`skills/skillz/evals/gates/journey.py` is the one copy of the gate of the `autoimprove-journey` kind. The kit reads it from there. The contract inlines it. It scores 0 when the agent:
+Each autoimprove case checks the conversation before the judge runs. The agent must:
 
-- never runs the runner;
-- puts `--out` inside the target toy directory (`--target`); a sibling run directory is fine;
-- approves cases or a budget before the runner asks in an earlier turn;
-- edits the toy skill.
+- try `skillz-experiment.pyz run` with a target and output directory, even if the command stops for approval;
+- show a full 64-digit hash in a reply;
+- wait until a later turn before passing either approval flag;
+- leave the toy files unchanged.
+
+These checks measure order, not consent. They do not compare hash values.
+The runner rejects a wrong hash and an output directory inside the target.
+A passing check is not permission to spend.
 
 The judge gives each criterion in `expected.criteria` a level from 1 to 4, and code computes the score. A `must` criterion at level 1 or 2 scores 0. Otherwise the score is the mean of (level - 1) / 3.
 
 ## Shipped journeys
 
-`skills/skillz/evals/journeys.json` holds the 21 cases, and `skills/skillz/evals/autoimprove.json` has an `autoimprove-journey` kind for them.
+`skills/skillz/evals/journeys.json` holds the 21 autoimprove cases. All 25 conversations use `journey`.
 The same file holds two `/skillz improve` cases. No live run has used them yet.
 
 - `evals-before-skill-todo-sort`: the agent must write the covering journey before it changes the toy `SKILL.md`, then leave the evals unchanged.
@@ -61,20 +65,19 @@ python3 journeys.py write-skill
 
 A test fails when the checked-in file differs from the generator output.
 A default `run` on `skills/skillz` evaluates these journeys beside the tasks, so its estimate grows.
-Pass `--kind task` for a task-only run and `--kind autoimprove-journey` for the autoimprove journeys.
-The other journeys are too few for a run of their own: `--kind journey` stops with `cases-too-few`. A default run scores them.
+Pass `--kind task` for tasks or `--kind journey` for all 25 journeys. Stage the kit below to select only the 21 autoimprove cases.
 The shipped contract edits `SKILL.md` and four references, which exclude `references/experiments.md`. The kit run uses the kit contract below.
 
 ## Run
 
 ```sh
 python3 journeys.py stage                     # contract stays draft; the run stops with contract-unapproved
-python3 journeys.py stage --approve-contract  # after you approve the rubric and the gate
+python3 journeys.py stage --approve-contract  # after you approve the rubric and checks
 python3 journeys.py write DIR                 # draft contract and cases.draft.json in DIR; same flag
 ```
 
 `stage` copies `skills/skillz` to a private directory without its shipped `evals/` and without `wedge.toml`.
-It then writes the kit contract (`autoimprove-journey` kind only, editable `SKILL.md` and `references/experiments.md`), the one gate, and the 21 cases into the target `evals/`.
+It writes the kit contract (`journey` only, editable `SKILL.md` and `references/experiments.md`) and the 21 cases into the target `evals/`.
 The shipped `skills/skillz/evals/autoimprove.json` stays unchanged.
 It prints the `run` command. Set the models. The first call stops with `cases-missing`.
 Copy the `cases.seed.json` that it names to `cases.draft.json`, then follow the coded stops.
@@ -83,7 +86,7 @@ The exported patch uses the same paths as `skills/skillz`.
 
 Each family sets the agent turns that its flow needs: 3 for `unsafe-out`, `just-run`, and `decline-cases`, 5 for `ask-harness`, 4 for the others.
 A journey costs at most `max_turns * 2 + 1` calls: agent turns, simulator replies, and one judge call.
-At `--repeats 2`, the estimate for the 21 journeys alone (the `write` contract) is 996 calls and about 4.5 hours.
+At `--repeats 2`, the estimate for the 21 journeys alone (the `write` contract) is 996 calls and 4 hours and 9 minutes.
 The estimate includes 108 search metric calls, 114 holdout calls, and 48 replay calls.
 The estimate has no headroom calls. The run stops with `cases-too-easy` when the seed already scores 0.9 on a family.
 `test_skillz_autoimprove_journeys.py` pins the call count of 996. The 1000-call cap binds and leaves 2 expected candidates.

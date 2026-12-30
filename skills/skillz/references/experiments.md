@@ -140,7 +140,7 @@ Without `--kind`, the kind that drives the split is `task` when the contract dec
 Without `--kind`, a default run also evaluates the other journey kinds. Journey cases take a seeded split and do not size the task holdout.
 With `--kind`, a drafted case of an unselected kind shows as `not scored` in the question and stays out of `cases.json` `cases`.
 The first run freezes the choice, and a resume ignores `--kind`.
-A default `run` on `skills/skillz` evaluates the checked-in journeys beside the tasks, so its estimate grows. Pass `--kind task` for a task-only run. Pass `--kind autoimprove-journey` for a run of the autoimprove journeys only. The other journeys, of kind `journey`, are too few for a run of their own.
+A default `run` on `skills/skillz` evaluates the checked-in journeys beside the tasks. Pass `--kind task` for tasks or `--kind journey` for all 25 journeys. The 21 autoimprove cases, two improve cases and two need cases share a rubric. Each case has its own checks.
 The contract helper applies to task cases only. A journey case gets no helper instruction and needs no helper credit.
 Run journeys from a copy of the skill with `--edit prose`. A frozen helper stops only `--edit prose+cli`.
 `--edit prose` reads only the target names from the skill's own `wedge.toml`. The copy needs no parent `wedge.toml` and no source path, but each `scripts/<name>.pyz` must exist.

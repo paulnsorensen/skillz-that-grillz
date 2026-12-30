@@ -1,4 +1,4 @@
-"""skills/skillz ships its journeys: the contract kinds, the one gate copy, the generated file, and an autoimprove-only run."""
+"""Skillz ships two quality kinds. The separate kit stages the autoimprove subset."""
 from __future__ import annotations
 
 import importlib.util
@@ -36,15 +36,14 @@ def _kit() -> ModuleType:
 
 @pytest.mark.ac("gh-369:AC-6")
 @pytest.mark.ac("skillz-case-kinds:AC-1")
-def test_the_shipped_contract_gates_the_autoimprove_journeys_and_leaves_the_general_kind_to_its_cases() -> None:
-    rules, kit = load_contract(SKILL), _kit()
-    assert sorted(rules.kinds) == ["autoimprove-journey", "journey", "task"]
-    gated, general = rules.grader("autoimprove-journey"), rules.grader("journey")
-    assert gated.type == general.type == "journey"
-    assert gated.argv == ("python3", "-I", "-c", (SKILL / "evals/gates/journey.py").read_text(encoding="utf-8"))
-    assert not general.argv and not general.checks
-    assert (gated.rubric, general.rubric) == (getattr(kit, "RUBRIC"), getattr(kit, "GENERAL_RUBRIC"))
-    assert not (KIT.parent / "gate.py").exists()
+@pytest.mark.ac("gh-969:AC-7")
+def test_the_shipped_journeys_use_one_rubric_and_no_gate() -> None:
+    rules = load_contract(SKILL)
+    assert sorted(rules.kinds) == ["journey", "task"]
+    grader = rules.grader("journey")
+    assert grader.type == "journey" and not grader.argv and not grader.checks
+    assert grader.rubric == getattr(_kit(), "RUBRIC")
+    assert not (SKILL / "evals/gates/journey.py").exists()
 
 
 @pytest.mark.ac("gh-369:AC-6")
@@ -57,7 +56,7 @@ def test_the_checked_in_journeys_equal_the_generator_output() -> None:
     expected = json.dumps([*generated, *general], indent=2) + "\n"
     assert (SKILL / "evals/journeys.json").read_text(encoding="utf-8") == expected
     assert len(generated) == 21 and len({case["family"] for case in generated}) == 7
-    assert {case["kind"] for case in generated} == {"autoimprove-journey"}
+    assert all(case["kind"] == "journey" and case["checks"] for case in generated)
     assert [case["family"] for case in general] == [
         "evals-before-skill", "eval-set-review", "need-approval", "add-need-declined"]
     assert all(case["kind"] == "journey" and case["checks"] for case in general)
@@ -98,22 +97,21 @@ def _marks(data: dict[str, object], kind: str) -> list[str]:
 
 
 @pytest.mark.ac("gh-369:AC-7")
-def test_an_autoimprove_only_run_on_the_staged_skill_scores_those_journeys_and_stops_for_approval(
+def test_a_journey_only_run_scores_all_workflows_and_stops_for_approval(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target = _staged(tmp_path)
-    data = _first_stop(target, tmp_path, capsys, "--kind", "autoimprove-journey")
+    data = _first_stop(target, tmp_path, capsys, "--kind", "journey")
     seeded = cast(list[dict[str, object]], seed_cases(target))
-    assert _marks(data, "autoimprove-journey") == ["scored"] * 21
+    assert _marks(data, "journey") == ["scored"] * 25
     tasks = [case for case in seeded if case["kind"] == "task"]
     assert tasks and _marks(data, "task") == ["not scored"] * len(tasks)
-    assert _marks(data, "journey") == ["not scored"] * 4
 
 
 @pytest.mark.ac("skillz-case-kinds:AC-5")
 def test_a_default_run_on_the_staged_skill_scores_the_journeys_with_the_tasks(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data = _first_stop(_staged(tmp_path), tmp_path, capsys)
-    assert _marks(data, "autoimprove-journey") == ["scored"] * 21 and _marks(data, "journey") == ["scored"] * 4
+    assert _marks(data, "journey") == ["scored"] * 25
     assert "scored" in _marks(data, "task") and "not scored" not in _marks(data, "task")
 
 
@@ -122,7 +120,7 @@ def test_a_kit_run_scores_the_journeys_under_the_kit_contract(tmp_path: Path, ca
                           capture_output=True, text=True, timeout=60, check=True)
     target = Path(next(line for line in done.stdout.splitlines() if line.startswith("target:")).split(maxsplit=1)[1])
     data = _first_stop(target, tmp_path, capsys)
-    assert _marks(data, "autoimprove-journey") == ["scored"] * 21 and "kinds autoimprove-journey" in str(data["question"])
+    assert _marks(data, "journey") == ["scored"] * 21 and "kinds journey" in str(data["question"])
 
 
 def _stop_errors(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], edit: str) -> tuple[dict[str, object], dict[str, object]]:
@@ -133,7 +131,7 @@ def _stop_errors(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
     command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", edit, "--repeats", "1",
-               "--kind", "autoimprove-journey", "--harness", "claude"]
+               "--kind", "journey", "--harness", "claude"]
     _ = main(command)
     first = capsys.readouterr()
     error = _coded(first.err)
@@ -164,7 +162,7 @@ def test_the_shipped_journey_run_shows_the_plan_rate_and_no_reflection_time_warn
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
     command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose", "--repeats", "1",
-               "--kind", "autoimprove-journey", "--harness", "claude"]
+               "--kind", "journey", "--harness", "claude"]
     _ = main(command)
     shown = cast(dict[str, object], json.loads(capsys.readouterr().out))["case_hash"]
     _ = main([*command, "--approve-cases", str(shown)])
