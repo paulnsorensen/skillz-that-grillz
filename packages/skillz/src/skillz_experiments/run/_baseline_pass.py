@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import cast
 
 from skillz_experiments._cases import Case, CodedError, Split, digest, mapping
 from skillz_experiments._contract import Contract
+from skillz_experiments._intake import SPLITS, IntakeCase
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.run._baseline_report import write_baseline_report
 from skillz_experiments.run._headroom import score_seed_slots, seed_headroom
@@ -16,7 +18,17 @@ from skillz_experiments.run._reproduce import reproduction_entry
 from skillz_experiments.run._signals import warn
 from skillz_experiments.run._state import RunState
 
-_SPLITS: tuple[Split, ...] = ("train", "validation", "holdout")
+BASELINE_REPEATS = 2
+
+
+def baseline_splits(reviewed: bool) -> tuple[Split, ...]:
+    """A reviewed baseline leaves the holdout untouched until confirmation."""
+    return tuple(split for split in SPLITS if not reviewed or split != "holdout")
+
+
+def baseline_preview(cases: Sequence[IntakeCase], splits: Sequence[Split]) -> list[IntakeCase]:
+    """Keep deferred cases visible for review without promising to run them."""
+    return [case if case.split in splits else replace(case, scored=False) for case in cases]
 
 
 def _slots(case: Case) -> tuple[tuple[str, int | None], tuple[str, int]]:
@@ -84,8 +96,8 @@ def measure_baseline(state: RunState) -> dict[str, object]:
     """Resume missing seed slots, then publish the report before marking the measurement complete."""
     reviewed = "reviewed_plan" in state.record
     partial = state.record.get("partial") is True
-    trials = int_field(state.record, "repeats") if partial else 2
-    cases = [case for split in _SPLITS if not reviewed or split != "holdout" for case in state.cases_for(split)]
+    trials = int_field(state.record, "repeats") if partial else BASELINE_REPEATS
+    cases = [case for split in baseline_splits(reviewed) for case in state.cases_for(split)]
     slots = {case.identifier: ([("baseline", repeat) for repeat in range(trials)] if partial else _slots(case))
              for case in cases}
     with state.lock:

@@ -10,6 +10,7 @@ import pytest
 
 from _need_journey_skill import (
     CRITERION,
+    MODEL,
     NAMED,
     OPENING,
     add_row,
@@ -20,12 +21,12 @@ from _need_journey_skill import (
     write_contract,
     write_journey_skill,
 )
-from _need_skill import write_json, write_skill
+from _need_skill import FakeNeed, write_json, write_skill
 from claude_need import need
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments.harness import Configuration
-from skillz_experiments.run import _need_suite
+from skillz_experiments.run import Stop, _need_suite
 
 BOTH = ("task", "journey")
 
@@ -69,6 +70,10 @@ def test_the_estimate_prices_each_turn_of_a_journey_case(tmp_path: Path) -> None
 
     estimate = cast(dict[str, dict[str, int]], stop.data["estimate"])
     # Two trials of one task case (2 calls) and one journey case (3 turns, 3 simulator calls, 1 judge call).
+    plan = cast(dict[str, object], stop.data["trial_plan"])
+    cases = cast(dict[str, dict[str, object]], plan["cases"])
+    assert set(cases) == {"c1", "j1"} and set(cast(dict[str, object], plan["graders"])) == set(BOTH)
+    assert cases["j1"]["max_turns"] == 3 and "brief" not in cases["j1"] and "max_turns" not in cases["c1"]
     assert estimate["skill"] == estimate["control"] == {"calls": 2 * (2 + 7)}
 
 
@@ -104,6 +109,30 @@ def test_an_opening_that_names_the_skill_with_no_control_prompt_runs_in_neither_
 
     assert {case for _, case, _, _ in fake.calls} == {"j1"}
     assert record_of(result)["skipped"] == [{"case_id": "named", "reason": "not-applicable"}]
+
+
+def test_removing_a_control_prompt_revokes_approval_for_the_same_kind(tmp_path: Path) -> None:
+    target = write_journey_skill(tmp_path, [journey(), journey("named", NAMED)])
+    add_row(target, "named", NAMED, control_prompt="Plan the week.")
+    out, kinds = tmp_path / "run", ("journey",)
+    approved, _ = stopped(target, out, kinds=kinds)
+    before = cast(dict[str, object], approved.data["trial_plan"])
+    assert set(cast(dict[str, object], before["cases"])) == {"j1", "named"}
+
+    add_row(target, "named", NAMED)
+    fake = FakeNeed()
+    with pytest.raises(Stop) as rejected:
+        _ = need(target, out, MODEL, kinds=kinds, live=True, factory=fake.open,
+                 approve_cases=cast(str, approved.data["suite_hash"]),
+                 approve_budget=cast(dict[str, int], approved.data["estimate"])["calls"])
+    assert rejected.value.code == "cases-unapproved"
+    after = cast(dict[str, object], rejected.value.data["trial_plan"])
+    assert set(cast(dict[str, object], after["cases"])) == {"j1"}
+    assert fake.opened == 0 and not (out / "need.json").exists()
+
+    result, fresh = measured(target, out, kinds=kinds)
+    assert record_of(result)["kinds"] == ["journey"]
+    assert {case for _, case, _, _ in fresh.calls} == {"j1"}
 
 
 @pytest.mark.ac("gh-933:AC-33")
@@ -228,6 +257,9 @@ def test_the_approval_and_the_record_name_each_dropped_check(tmp_path: Path) -> 
     result, _ = measured(target, tmp_path / "run", kinds=("journey",))
 
     assert stop.data["dropped_checks"] == dropped
+    assert result["trial_plan"] == stop.data["trial_plan"]
+    graders = cast(dict[str, dict[str, object]], cast(dict[str, object], result["trial_plan"])["graders"])
+    assert [check["name"] for check in cast(list[dict[str, object]], graders["journey"]["checks"])] == ["answers"]
     assert "Checks left out of the score: journey/loads." in cast(str, stop.data["question"])
     assert record_of(result)["dropped_checks"] == dropped
     assert "checks left out of the score: journey/loads" in cast(str, result["report"]).splitlines()
