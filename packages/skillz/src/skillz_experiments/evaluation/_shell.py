@@ -284,7 +284,7 @@ def commands(text: str, depth: int = 0, certain: bool = True, single: bool = Fal
     found = reader.found
     if reader.open_quote:  # The quotes do not pair, so read plain words. Then a command after the open quote still counts.
         found = [Command(part.split(), False) for part in re.split(r"[;&|()\n]+", text)]
-    if single and sum(bool(command.words) for command in found) != 1:
+    if single and sum(any(not ASSIGNMENT.match(word) for word in command.words) for command in found) != 1:
         return []
     return [reading for command in found for reading in _readings(command, depth, single)]
 

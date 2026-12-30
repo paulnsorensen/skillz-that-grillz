@@ -22,8 +22,13 @@ TARGET=/absolute/path/to/target-skill
 MODEL=your-selected-model
 HARNESS=(--harness claude)  # Replace with the flags of the selected harness.
 OUT=$(mktemp -d)
-RUNNER="$SKILLZ/scripts/skillz-experiment.pyz"
-python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
+```
+
+Invoke each `run` in its own tool call. Keep the archive name visible and the JSON output intact.
+This lets a journey check pair the approval question and the inputs with the commands that produced them.
+
+```bash
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
 ```
 
 **Prepare the cases** before the first baseline. Reuse committed cases unchanged only if they already form a valid draft. Put that draft at the path named by `cases-missing`.
@@ -59,7 +64,7 @@ Do not ask for a sign-off on each case. A passing command does not verify a judg
 Do not weaken a criterion or drop a difficult case to get a review hash.
 
 ```bash
-python3 "$RUNNER" plan --multi-pass --target "$TARGET" --draft "$OUT/cases.draft.json"
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" plan --multi-pass --target "$TARGET" --draft "$OUT/cases.draft.json"
 ```
 
 Show `preview.development` (two trials per training and validation case) separately from `preview.estimate` (optional search and confirmation).
@@ -75,7 +80,7 @@ Relative paths in the command, Python script or executable lookup must stay with
 The review does not bind imports, modules run with `-m`, or other files the grader opens.
 
 ```bash
-python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --reviewed-plan "$REVIEW"
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --reviewed-plan "$REVIEW"
 ```
 
 ## 2. Check the cost
@@ -102,7 +107,7 @@ The CLI still requires both approvals.
 Add `--live` only after the approval above. For a reviewed baseline:
 
 ```bash
-python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live \
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live \
   --reviewed-plan "$REVIEW" --approve-cases "$CASE_HASH" --approve-budget "$BASELINE_CALLS"
 ```
 
@@ -177,7 +182,7 @@ Use a separate output directory with a copy of the full case draft and of its `c
 Unknown IDs and holdout IDs stop before any model call.
 
 ```bash
-python3 "$RUNNER" run --target "$TARGET" --out "$CHECK_OUT" --model "$MODEL" "${HARNESS[@]}" \
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$CHECK_OUT" --model "$MODEL" "${HARNESS[@]}" \
   --case first --case second --repeats 4
 ```
 
@@ -235,7 +240,7 @@ Do this before asking for a larger approval.
 A same-engine baseline without the opt-in marker remains a quality baseline. A different engine hash requires a new run.
 
 ```bash
-python3 "$RUNNER" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --search
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --search
 ```
 
 The ordinary `--search` call applies these checks before spending. A reviewed run also checks development evidence before sizing.
@@ -346,7 +351,7 @@ For the ordinary, unreviewed two-pass procedure, start the second pass in a new 
 
 ```bash
 OUT_TOKENS=$(mktemp -d)
-python3 "$RUNNER" run --target "$TARGET" --out "$OUT_TOKENS" --model "$MODEL" "${HARNESS[@]}" --search --objective tokens
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT_TOKENS" --model "$MODEL" "${HARNESS[@]}" --search --objective tokens
 ```
 
 Use the same baseline and separate search approval steps above. Keep `OUT_TOKENS` and the token objective on those calls.

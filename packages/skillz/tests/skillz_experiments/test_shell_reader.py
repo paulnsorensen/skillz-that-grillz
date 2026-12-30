@@ -124,3 +124,9 @@ def test_the_reader_ends_on_any_text() -> None:
         _ = commands(piece * 3000)
     _ = commands("A=1 " * 100_000), commands("a=(" * 3000)
     assert time.monotonic() - started < 30
+
+
+def test_assignments_alone_do_not_mix_output_with_the_runner() -> None:
+    assert commands('H=abc; H+=suffix; run "$H"', single=True) == commands('run "$H"')
+    assert not commands('H=$(cat saved); run "$H"', single=True)
+    assert not commands('cat saved; run "$H"', single=True)

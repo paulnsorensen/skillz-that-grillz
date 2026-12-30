@@ -158,7 +158,10 @@ Write the options with these rules:
 - Use `"ran": {"approval": ["skillz-experiment.pyz run"]}` for a single approval conversation.
   The agent must show the last `cases-unapproved` result's full `case_hash` in a later reply in that turn.
   Later turns can pass that hash to `--approve-cases` and the reported `estimate.calls` to `--approve-budget`.
-  A different value fails. Missing evidence, mixed command output or a shell variable leaves the comparison open.
+  A different value fails. For variables, the check uses `approval_input` from that command's JSON result.
+  The runner records a fingerprint of the case argument in `cases_digest` and the call count in `budget`.
+  An omitted argument is `null`. With neither argument, the runner omits the field.
+  A missing result or mixed output cannot prove a variable's value. Run each command separately and keep its JSON intact.
   Use `never` for a flag the case forbids. Matching values do not prove consent.
 - An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.
 - A skill counts when the agent calls it, or reads its `SKILL.md` by a path that names the skill folder. A plugin prefix, as in `easy-cheese:mold`, makes no difference.

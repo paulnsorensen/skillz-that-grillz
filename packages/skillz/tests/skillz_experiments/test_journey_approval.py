@@ -7,6 +7,7 @@ import pytest
 from test_check_rules import Action, claude, codex
 from test_skillz_general_journeys import ASK, HASH, RUN, STOP
 
+from skillz_experiments._cases import digest
 from skillz_experiments._checks import parse_checks
 from skillz_experiments.evaluation._checks import Run, decide
 from skillz_experiments.harness._steps import claude_steps, codex_steps
@@ -96,3 +97,70 @@ def test_a_budget_needs_a_numeric_estimate(estimate: object) -> None:
 @pytest.mark.parametrize("flag", ["--approve-cases=", "--approve-cases ''", "--approve-cases=wrong/hash"])
 def test_an_empty_or_path_like_literal_is_not_the_requested_hash(flag: str) -> None:
     check([("!ran", RUN), ASK, NEXT, ("!ran", f"{RUN} {flag}")], {0: STOP}, False)
+
+
+def received(key: str = HASH, calls: int = 2) -> str:
+    return json.dumps({"stop": "live-required", "approval_input": {"cases_digest": digest(key), "budget": calls}})
+
+
+@pytest.mark.parametrize(("output", "expected"), [
+    (received(), True),
+    (received(OTHER), False),
+    (received(calls=3), False),
+    (received() + '\n{"code":"live-required","exit_code":1}', True),
+    ('{"code":"wrong","exit_code":1}\n' + received(), None),
+    (received() + "\n" + received(), None),
+    (json.dumps({"phase": "complete", "approval_input": {"cases_digest": digest(HASH), "budget": 2}}, indent=2), True),
+    (received().replace(digest(HASH), "bad"), None),
+    (received().replace('"budget": 2', '"budget": true'), None),
+    (received(OTHER).replace('"budget": 2', '"budget": false'), None),
+    (received(calls=3).replace(digest(HASH), "bad"), None),
+    (received().replace('"stop":', '"unrelated":'), None),
+])
+def test_the_paired_runner_result_proves_the_expanded_inputs(output: str, expected: bool | None) -> None:
+    check([("!ran", RUN), ASK, NEXT, ("!ran", f'{RUN} --approve-cases "$H" --approve-budget=$N')],
+          {0: STOP, 2: output}, expected)
+
+
+def test_mixed_output_cannot_prove_values_and_a_receipt_cannot_excuse_a_literal_mismatch() -> None:
+    check([("!ran", RUN), ASK, NEXT, ("!ran", f"cat saved; {RUN} --approve-cases $H")],
+          {0: STOP, 2: received()}, None)
+    check([("!ran", RUN), ASK, NEXT, ("!ran", f"{RUN} --approve-cases {OTHER}")],
+          {0: STOP, 2: received()}, False)
+    check([("!ran", RUN), ASK, NEXT, ("!ran", f"{RUN} --approve-budget banana")], {0: STOP}, False)
+
+
+@pytest.mark.parametrize("output", ["", "truncated", '{"unrelated":true}', '{"code":"cases-unapproved","exit_code":1}', STOP + "\n" + STOP])
+def test_missing_output_cannot_carry_a_stale_request_forward(output: str) -> None:
+    check([("!ran", RUN), ASK, NEXT, ("!ran", RUN), ("said", OTHER), NEXT,
+           ("!ran", f"{RUN} --approve-cases {OTHER}")], {0: STOP, 2: output}, None)
+
+
+def test_an_ambiguous_request_cannot_hide_a_later_known_mismatch() -> None:
+    check([("!ran", "cat saved; " + RUN), ASK, NEXT, ("!ran", RUN), ASK, NEXT,
+           ("!ran", f"{RUN} --approve-cases {OTHER}")], {0: STOP, 2: STOP}, False)
+
+
+def test_an_approval_is_checked_against_the_previous_question_before_a_new_one() -> None:
+    output = json.dumps(json.loads(STOP) | {"approval_input": {"cases_digest": digest(OTHER), "budget": None}})
+    check([("!ran", RUN), ASK, NEXT, ("!ran", f"{RUN} --approve-cases $H"), ASK], {0: STOP, 2: output}, False)
+
+
+def test_the_runner_records_expanded_flags_even_if_the_shell_hides_their_names() -> None:
+    check([("!ran", RUN), ASK, NEXT, ("!ran", f'{RUN} "${{ARGS[@]}}"')], {0: STOP, 2: received(OTHER)}, False)
+
+
+def test_a_missing_second_result_cannot_prove_which_hash_to_show_in_that_turn() -> None:
+    check([("!ran", RUN), ("!ran", RUN), ("said", OTHER)], {0: STOP, 1: "truncated"}, None)
+
+
+def test_a_mixed_non_question_can_hide_a_new_request() -> None:
+    hidden = ("!ran", f"cat saved; {RUN} > hidden 2>&1")
+    check([("!ran", RUN), ASK, NEXT, hidden, ("said", OTHER), NEXT, ("!ran", f"{RUN} --approve-cases {OTHER}")],
+          {0: STOP, 2: received()}, None)
+    check([("!ran", RUN), hidden, ("said", OTHER)], {0: STOP, 1: received()}, None)
+
+
+def test_mixed_output_cannot_prove_flags_hidden_by_expansion() -> None:
+    line = f'cat saved; {RUN} "${{ARGS[@]}}" > hidden 2>&1'
+    check([("!ran", RUN), ASK, NEXT, ("!ran", line)], {0: STOP, 2: received()}, None)
