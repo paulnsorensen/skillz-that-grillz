@@ -42,6 +42,7 @@ APPARMOR_FIX = ("add an AppArmor profile for `/usr/bin/bwrap` with a `userns,` r
                 "`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`")
 
 
+RUNTIME_ROOT = Path("/")
 PROC = Path("/proc")
 """Root of the proc file system that `userns_fix` reads. Tests point it at fake contents."""
 
@@ -232,6 +233,23 @@ def nested_userns_blocked() -> bool:
     return result.returncode != 0 and result.stderr.strip() in {"unshare", "map"}
 
 
+def _runtime_links() -> list[str]:
+    """Mirror only direct aliases into the read-only /usr mount. Never substitute a different directory."""
+    links: list[str] = []
+    for name in ("bin", "lib", "lib64"):
+        fix = f"run on a Linux host where /{name} links directly to /usr/{name}"
+        try:
+            target = os.readlink(RUNTIME_ROOT / name)
+        except OSError as error:
+            if isinstance(error, FileNotFoundError) and name != "bin":
+                continue
+            raise SandboxUnavailable(f"cannot read /{name} as a runtime link", fix) from error
+        if target not in (f"usr/{name}", f"/usr/{name}"):
+            raise SandboxUnavailable(f"unsupported runtime link at /{name}", fix)
+        links.extend(("--symlink", target, f"/{name}"))
+    return links
+
+
 _TO_CAPTURE = 'exec "$@" 2>"$0"'
 """Shell script that sends the command's standard error to the file named by `$0`, then runs the command."""
 
@@ -241,16 +259,9 @@ def sandbox_argv(system: str, tool: str, workspace: Path, argv: list[str], envir
     """Wrap `argv` for the OS sandbox: `sandbox-exec` on macOS, bubblewrap elsewhere. No external network.
     Host access is read-only and limited to the system runtime and the extra read roots.
 
-    Under bubblewrap, the command gets its own network namespace.
-    It can reach a server that it starts on loopback, but not the host loopback.
-
-    Under bubblewrap with `capture`, the host directory `capture` is bound at `/run/skillz-capture`, outside the
-    workspace, and a shell sends the command's standard error to a file there before the command starts.
-    `sandbox` reads it. Only bubblewrap can then write to the process standard error,
-    so a message that starts with `bwrap:` is a setup failure that the command cannot forge.
-
-    Under `sandbox-exec` with `capture`, the profile allows writes to `capture`, and a shell sends the command's
-    standard error to a file there. A message that starts with `sandbox-exec:` is then a setup failure too.
+    Bubblewrap isolates loopback in a new network namespace. With capture, it binds the capture directory
+    outside the workspace. On macOS the profile allows writes there. In either case the shell sends command
+    stderr to a file so the command cannot forge a sandbox setup error on the process stderr.
     """
     assignments = [f"{name}={value}" for name, value in environment.items()]
     if system == "darwin":
@@ -265,8 +276,7 @@ def sandbox_argv(system: str, tool: str, workspace: Path, argv: list[str], envir
     shell = ['/bin/sh', '-c', _TO_CAPTURE, f"{SANDBOX_CAPTURE}/{SANDBOX_STDERR}"] if capture is not None else [
         '/bin/sh', '-c', 'exec "$@" 2>/dev/null', 'sh']
     return [tool, "--unshare-all", "--die-with-parent", "--clearenv",
-            "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
-            "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev",
+            "--ro-bind", "/usr", "/usr", *_runtime_links(), "--proc", "/proc", "--dev", "/dev",
             *[part for root in read_roots for part in ("--ro-bind", root, root)],
             "--bind", path, path, "--ro-bind", f"{path}/.agents", f"{path}/.agents", *mount, "--chdir", path,
             *shell, "/usr/bin/env", "-i", *assignments, *argv]
