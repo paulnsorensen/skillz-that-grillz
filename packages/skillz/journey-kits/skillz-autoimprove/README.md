@@ -44,8 +44,14 @@ The same file holds two `/skillz improve` cases. No live run has used them yet.
 - `eval-set-review-todo-sort`: the request leaves two design choices open. The agent must ask each one alone, before it writes the journey.
   Then it must give the user one page and its full hash, and wait for one approval of the whole set before it changes the toy `SKILL.md`.
 
-These cases use the general `journey` kind, which has no gate. Each case holds its own `checks` and criteria.
-The checks decide only that the toy `SKILL.md` and its `evals/journeys.json` both changed. The judge decides the order and the questions from the trace.
+The improve cases use the general `journey` kind, which has no gate. Each case holds its own `checks` and criteria.
+The checks require changes to the toy `SKILL.md` and its `evals/journeys.json`. The judge decides the order and the questions from the trace.
+
+Two more `journey` cases cover the `need` steps. In both cases the user declines the measurement.
+`need-approval-todo-sort` covers the draft rows and the single approval. `add-need-declined-todo-sort` covers the deploy step after a refusal.
+The checks reject a `need` command with `--live` or `--approve-budget` and changes to `evals/need.json`.
+Neither case tests a live measurement.
+
 To add a workflow, add a `Family` and its checks to `general_cases`. Do not add a kind.
 Regenerate the file after a change to `journeys.py`:
 

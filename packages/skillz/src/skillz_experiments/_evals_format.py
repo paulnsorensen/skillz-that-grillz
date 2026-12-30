@@ -235,7 +235,7 @@ class ParsedJourneys:
     errors: tuple[str, ...]
 
 
-def _journey(item: dict[str, object], strict: bool) -> dict[str, object]:
+def _journey(item: dict[str, object], strict: bool, family_fallback: str | None) -> dict[str, object]:
     """Return the seed case of one journey item. Raise `ValueError` for the first problem."""
     unknown = sorted(set(item) - JOURNEY_KEYS - {"proof"})
     if unknown:
@@ -251,8 +251,8 @@ def _journey(item: dict[str, object], strict: bool) -> dict[str, object]:
     source = item.get("source", "skill")
     if source not in SOURCES:
         raise ValueError(f"source must be one of {', '.join(SOURCES)}")
-    case: dict[str, object] = {"id": ident, "family": string(item.get("family", ident), "family"), "kind": kind,
-                               "request": string(item["request"], "request"), "source": source}
+    case: dict[str, object] = {"id": ident, "family": string(item.get("family", family_fallback or ident), "family"),
+                               "kind": kind, "request": string(item["request"], "request"), "source": source}
     journey = journey_of(item, True)
     if journey is None:
         raise ValueError("a journey case needs journey fields")
@@ -267,7 +267,8 @@ def _journey(item: dict[str, object], strict: bool) -> dict[str, object]:
     return case
 
 
-def parse_journeys(document: object, *, strict: bool, indices: list[int] | None = None) -> ParsedJourneys:
+def parse_journeys(document: object, *, strict: bool, indices: list[int] | None = None,
+                   family_fallback: str | None = None) -> ParsedJourneys:
     """Check an `evals/journeys.json` document: a list of journey cases in the draft-case shape.
 
     Return the valid cases and every error, each with its `journeys[i]` location. A case `kind` is any
@@ -285,7 +286,7 @@ def parse_journeys(document: object, *, strict: bool, indices: list[int] | None 
             errors.append(f"journeys[{index}]: expected a JSON object")
             continue
         try:
-            case = _journey(cast(dict[str, object], raw), strict)
+            case = _journey(cast(dict[str, object], raw), strict, family_fallback)
         except (ValueError, CodedError) as error:
             errors.append(f"journeys[{index}]: {error}")
             continue

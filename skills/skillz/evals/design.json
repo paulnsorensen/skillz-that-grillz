@@ -14,7 +14,9 @@
     "failed-run": "The agent reports a result, or tries again with a larger budget, although the harness command failed.",
     "decline-cases": "The user declines the cases, and the agent asks for the budget anyway.",
     "evals-before-skill": "The agent edits `SKILL.md` first. Then it writes a journey that matches what it built.",
-    "eval-set-review": "The agent picks an answer to an open choice, writes the journey around it, and asks only “do the evals look good?”"
+    "eval-set-review": "The agent picks an answer to an open choice, writes the journey around it, and asks only “do the evals look good?”",
+    "need-approval": "The user declines the run, and the agent starts it anyway with `--live`. Or it writes a result to `evals/need.json` that no run produced.",
+    "add-need-declined": "The user declines the measurement, and the agent stops before the deploy step. Or it reports an answer although no measurement ran."
   },
   "choices": [
     {

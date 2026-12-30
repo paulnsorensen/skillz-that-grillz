@@ -14,13 +14,17 @@ The parent writes and owns these eval files. The skill writer never writes, chan
 | `evals/autoimprove.json` | `references/schemas/autoimprove.schema.json` | `run` and `validate` load it as the contract. |
 | `evals/gates/*.py` | none | The contract names a gate file in a kind `gate` field. |
 | `evals/design.json` | none | `review` and `run` read it strictly and stop with `design-invalid`. |
+| `evals/grading.json` | `references/schemas/grading.schema.json` | `need` reads it. You write it after the user's review. |
+| `evals/need.json` | `references/schemas/need.schema.json` | `need --keep` writes its records. A person writes `decision`. |
+
+The `need` mode section of SKILL.md names the reference with the fields and steps of the last two files.
 
 The Python readers are the source of truth. A schema gives your editor completion and a first check.
 A schema cannot express a duplicate id or check name, a family count, or a missing file.
 It also accepts a check with a hidden character or a pattern that does not compile. Run `validate` for those rules.
 
 The schema files are generated from the Python constants. Do not edit them by hand.
-To print one, run `skillz-experiment.pyz schema evals`, `journeys`, `contract`, or `draft`.
+To print one, run `skillz-experiment.pyz schema evals`, `journeys`, `contract`, `draft`, `grading`, or `need`.
 A test fails when a committed schema differs from the generated text, and it prints the command to regenerate it.
 
 ### The `$schema` key

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import cast, final
+from typing import cast
 
 from skillz_experiments._budget import SECONDS_PER_CALL, Budget, CallRateLimited, CallTimeout
 from skillz_experiments._candidate import NEW_CLI, Candidate
@@ -17,7 +17,6 @@ from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import ClaudeOptions, Configuration, Effort, stop_kind
 from skillz_experiments.run._record_fields import unique_json_keys
-from skillz_experiments.run._run import run as _run
 from skillz_experiments.run._rerun_grant import consume, issue
 
 
@@ -209,10 +208,10 @@ def _report(result: dict[str, object], budget: Budget) -> dict[str, object]:
             "status": status, "judge_score": judge, "criteria": verdicts, "loaded": result.get("loaded") is True}
 
 
-def _rerun(saved: Path, *, target: Path, case_file: Path, case: str, arm: str,
-           harness: str, model: str, judge_model: str | None = None, effort: Effort | None = None,
-           live: bool = False, approve_rerun: str | None = None, approve_budget: int | None = None,
-           approve_send: bool = False) -> dict[str, object]:
+def rerun(saved: Path, *, target: Path, case_file: Path, case: str, arm: str,
+          harness: str, model: str, judge_model: str | None = None, effort: Effort | None = None,
+          live: bool = False, approve_rerun: str | None = None, approve_budget: int | None = None,
+          approve_send: bool = False) -> dict[str, object]:
     if arm not in ("seed", "winner"):
         raise _Refused("rerun requires --arm seed or --arm winner")
     try:
@@ -253,12 +252,3 @@ def _rerun(saved: Path, *, target: Path, case_file: Path, case: str, arm: str,
     if not consume(approve_rerun, binding, paths):
         raise _Refused(need_approval)
     return display | _perform(configuration, identity, candidate, selected, preflight)
-
-
-@final
-class _Run:
-    __call__ = staticmethod(_run)
-    rerun = staticmethod(_rerun)
-
-
-run = _Run()

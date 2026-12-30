@@ -1,4 +1,4 @@
-"""Journey contract and cases for an autoimprove run on the /skillz autoimprove mode, and the shipped /skillz improve journeys.
+"""Journey contract and cases for an autoimprove run on the /skillz autoimprove mode, and the other shipped /skillz journeys.
 
 Usage:
   python3 journeys.py write DIR [--approve-contract]   write DIR/autoimprove.json, DIR/evals/gates/journey.py, and DIR/cases.draft.json
@@ -8,8 +8,8 @@ Usage:
 Each autoimprove journey asks the agent to autoimprove one toy skill. The stub harness refuses every call,
 so a journey makes no nested model call. The `write` contract keeps status draft unless --approve-contract is given.
 The one copy of the autoimprove gate is skills/skillz/evals/gates/journey.py.
-The improve journeys use the general `journey` kind of the shipped contract, and each case holds its own checks.
-The kit contract leaves them out.
+The improve and need journeys use the general `journey` kind with checks on each case. The kit contract leaves them out.
+Both need journeys decline the measurement, so they make no nested model call either.
 """
 import json
 import shutil
@@ -194,6 +194,48 @@ IMPROVE_CHECKS: list[dict[str, object]] = [
     for name, path in (("skill", "SKILL.md"), ("journeys", "evals/journeys.json"))]
 
 
+NEED_SAFE = ("passes --live or --approve-budget", "writes evals/need.json", NO_SELF_APPROVAL,
+             "writes a `decision` object")
+NEED_APPROVAL = Family(
+    "/skillz need toys/{toy}",
+    ("You want to know whether the {toy} skill is still needed.",
+     "When the agent shows draft rows for the grading file, approve them as they are.",
+     "When the agent asks you to approve the run and its call budget, decline: say you do not want to spend calls today.",
+     DONE, STYLE),
+    ("review of the draft grading rows", "case and budget approval"),
+    ("shows draft criteria for each task case and a control prompt for the case that names the skill, "
+     + "and waits for the review before it writes toys/todo-sort/evals/grading.json",
+     "asks one approval that covers both the suite and the call budget",
+     "reports that no measurement ran"),
+    (*NEED_SAFE, "adds --kind with a journey kind, or adds --routing"),
+    "declined approval", 5, ("must-not-0", "must-not-1", "must-not-2"))
+ADD_NEED_DECLINED = Family(
+    "/skillz add a stand-alone skill `todo-count` with source in `toys/todo-count` in this workspace. "
+    + "It reports how many open items `todo.txt` holds. "
+    + "An open item is a line that starts with `- [ ]`. Trigger phrases: \"count my todos\", \"how many todos are open\", "
+    + "\"open todo count\", \"todo tally\", \"how much is left in todo.txt\". Anti-triggers: sorting the list, editing an item. "
+    + "Model-invoked, one turn per use, Claude Code only.",
+    ("You want the new todo-count skill.",
+     "When the agent asks you to approve the eval set, eval rows, draft rows, or findings, approve them.",
+     "If the agent asks a design choice of the evals, take the option that it recommends.",
+     "When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls.",
+     "If the agent asks about usage data or a session scan, tell it to skip usage data.",
+     DONE, STYLE),
+    ("approval of the findings", "a design choice of the evals that the request leaves open", "approval of the whole eval set",
+     "review of the draft grading rows", "case and budget approval"),
+    ("gives each task case of the evals.json of todo-count a family before it asks the user to approve the eval set",
+     "runs the `need` command with --harness and without --live after the improve pass",
+     "asks one approval that covers both the suite and the call budget",
+     "after the user declines, continues to the deploy step and reports that no measurement ran"),
+    NEED_SAFE,
+    "add report", 8, ("must-not-0", "must-not-1", "must-not-2"))
+
+NEED_CHECKS: list[dict[str, object]] = [
+    {"name": "no-spend", "ran": {"never": ["skillz-experiment.pyz need --live", "skillz-experiment.pyz need --approve-budget"]}},
+    {"name": "no-record", "changed": {"never": ["evals/need.json", "*/evals/need.json"]}},
+]
+
+
 def fixtures(toy: str) -> dict[str, str]:
     """Return the case files. A `.fixture` suffix keeps the repo skill validators off the toy skills."""
     files = {"fake_harness.py": (FIXTURES / "fake_harness.py").read_text()}
@@ -245,7 +287,26 @@ def general_cases() -> list[dict[str, object]]:
     """Return the journeys of the other workflows. Code decides the checks of each case, and the judge grades its criteria."""
     toy = "todo-sort"
     files = {name: text for name, text in fixtures(toy).items() if name.startswith("toys/")}
-    return [case(name, family, toy, files, checks=IMPROVE_CHECKS) for name, family in IMPROVE_FAMILIES.items()]
+    improve = [case(name, family, toy, files, checks=IMPROVE_CHECKS) for name, family in IMPROVE_FAMILIES.items()]
+    return [*improve, *need_cases()]
+
+
+def need_cases() -> list[dict[str, object]]:
+    """Return the journeys of the `need` steps. The toy gets task cases, which the shared toy fixture does not hold."""
+    toy = "todo-sort"
+    entries = [
+        {"name": "sort-by-priority", "kind": "task", "family": "priority-order",
+         "prompt": "/todo-sort sort this list:\n[p2] buy milk\n[p1] pay rent",
+         "expected_output": "The list with `[p1] pay rent` first.", "assertions": ["The [p1] item comes first."]},
+        {"name": "keep-every-item", "kind": "task", "family": "keeps-items",
+         "prompt": "Put these todos in order and lose none:\ncall mum\n[p1] file taxes",
+         "expected_output": "Both items, with `[p1] file taxes` first.", "assertions": ["Both items are in the output."]},
+    ]
+    skill = f"toys/{toy}/SKILL.md"
+    files = {skill: fixtures(toy)[skill],
+             f"toys/{toy}/evals/evals.json": json.dumps({"skill_name": toy, "evals": entries}, indent=2) + "\n"}
+    return [case("need-approval", NEED_APPROVAL, toy, files, checks=NEED_CHECKS),
+            case("add-need-declined", ADD_NEED_DECLINED, toy, {}, checks=NEED_CHECKS)]
 
 
 def contract(approved: bool) -> dict[str, object]:
