@@ -84,7 +84,14 @@ def test_a_live_run_scores_each_case_twice_per_arm_and_leaves_the_skill_alone(tm
     target, out, fake = write_skill(tmp_path), tmp_path / "run", FakeNeed()
     before = tree_digest(target)
 
+    preview = stop_of(target, out, fake, keep=False).data
     result = measured(target, out, fake, keep=False)
+    plan = cast(dict[str, object], preview["trial_plan"])
+    assert result["trial_plan"] == plan and "trial_plan" not in record_of(result)
+    assert plan["private_record"] == str(out / "need.json") and "kept_record" not in plan
+    assert plan["repeats"] == 2 and plan["arms"] == ["skill", "control"]
+    assert set(cast(dict[str, object], plan["cases"])) == {row["case_id"] for row in rows_of(result)}
+    assert plan["skill_hash"] == record_of(result)["skill_hash"]
 
     assert sorted((row["arm"], row["repeat"], row["score"], row["status"], row["task_tokens"]) for row in rows_of(result)) == [
         ("control", 0, 0.0, "scored", 25), ("control", 1, 0.0, "scored", 25),
@@ -225,7 +232,13 @@ def test_each_arm_gets_its_own_prompt_and_a_skipped_case_runs_in_neither(tmp_pat
     entries = [entry("named", "Run /skillz on this."), entry("skipped", "Run /skillz on that.")]
     target = write_skill(tmp_path, entries, prompts={"named": "Report on this."})
     fake = FakeNeed()
-
+    preview = stop_of(target, tmp_path / "run", fake).data
+    budget = stop_of(target, tmp_path / "run", fake, approve_cases=preview["suite_hash"])
+    plan = cast(dict[str, object], preview["trial_plan"])
+    assert budget.code == "budget-unapproved" and budget.data["trial_plan"] == plan
+    assert plan["kept_record"] == str(target / "evals/need.json")
+    cases = cast(dict[str, dict[str, object]], plan["cases"])
+    assert set(cases) == {"named"} and cases["named"]["control_prompt"] == "Report on this."
     result = measured(target, tmp_path / "run", fake)
 
     assert {(arm, case, sent) for arm, case, sent, _ in fake.calls} == {
