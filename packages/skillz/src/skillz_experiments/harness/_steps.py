@@ -3,12 +3,14 @@
 A step is a message, `{"turn", "text"}`, or a tool call, `{"turn", "tool", "input", "output", "error"}`.
 A Codex command also has `exit_code`. `turn` counts the agent turns from 1, so a step lines up with the transcript.
 A step of a Codex sub-agent has `agent`, the path of that agent, and the turn of the journey that it ran in.
+A Claude Agent or Task call can have host evidence: task_started, task_status, and the status of a structured tool result.
 A step whose order against the other steps the events do not prove has `order`, `"overlap"` or `"unknown"`.
 The evaluator bounds and redacts the steps before the judge sees them.
 """
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from collections.abc import Callable
 from typing import cast
 
@@ -57,6 +59,51 @@ def _mark_order(steps: list[Step], spans: list[tuple[Position, Position | None]]
         reach = max(reach, ends[index])
 
 
+def _task_events(events: list[Step], agents: dict[str, int], steps: list[Step],
+                 spans: list[tuple[Position, Position | None]]) -> None:
+    """Join host lifecycle events to unique Agent requests. Never parse descriptions, summaries or message text."""
+    starts: dict[str, tuple[int, Step] | None] = {}
+    uses: Counter[str] = Counter()
+    ends: dict[str, list[tuple[int, Step]]] = {}
+    for position, event in enumerate(events):
+        task = event.get("task_id")
+        if event.get("type") != "system" or not isinstance(task, str) or not task.strip():
+            continue
+        if event.get("subtype") == "task_started":
+            starts[task] = (position, event) if task not in starts else None
+            if isinstance(use := event.get("tool_use_id"), str):
+                uses[use] += 1
+        elif event.get("subtype") in ("task_notification", "task_updated"):
+            ends.setdefault(task, []).append((position, event))
+
+    for task, start in starts.items():
+        if not start:
+            continue
+        position, event = start
+        use = event.get("tool_use_id")
+        if (not isinstance(use, str) or use not in agents or uses[use] != 1
+                or event.get("task_type") not in (None, "local_agent", "remote_agent")):
+            continue
+        index = agents[use]
+        request, result = spans[index]
+        if position <= request[0]:
+            continue
+        steps[index]["task_started"] = True
+        last = position
+        statuses: set[str] = set()
+        for at, end in ends.get(task, []):
+            status = end.get("status")
+            if at > position and end.get("tool_use_id") in (None, use) and isinstance(status, str):
+                if status in ("completed", "failed", "stopped", "killed"):
+                    statuses.add(status)
+                    last = at
+        if len(statuses) == 1:
+            steps[index]["task_status"] = statuses.pop()
+        # A later notification belongs to this call, not to intervening parent actions. Keep their spans unchanged.
+        if result is not None and index + 1 < len(spans) and spans[index + 1][0][0] < last:
+            steps[index]["order"] = "overlap"
+
+
 def claude_steps(events: list[dict[str, object]]) -> list[Step]:
     """Return the assistant messages and tool calls of a Claude stream. Each `result` event ends a turn.
 
@@ -100,6 +147,8 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
                 unique = role == "user" and answered in calls and answered not in results
                 results[answered] = block if unique else None
                 _ = answered_at.setdefault(answered, here)
+    agents = {key: index for key, index in calls.items()
+              if steps[index]["tool"] in ("Agent", "Task") and (key not in results or results[key] is not None)}
     for identifier, index in calls.items():
         result = results.get(identifier)
         if result is None:
@@ -110,6 +159,16 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
         output = _text(result.get("content"))
         if isinstance(error, bool) and output is not None:
             steps[index].update(output=output, error=error)
+            if identifier in agents and not error:
+                match events[answered_at[identifier][0]]:
+                    case {"tool_use_result": {"agentId": str(child), "status": str(status)},
+                          "message": {"content": [{"type": "tool_result"}]}}:
+                        if child.strip() and status in ("completed", "async_launched"):
+                            steps[index]["tool_result_status"] = status
+                    case _:
+                        pass
+    if agents:
+        _task_events(events, agents, steps, spans)
     _mark_order(steps, spans)
     return steps
 
@@ -133,6 +192,13 @@ def _codex_item(item: dict[str, object]) -> Step | None:
     if not isinstance(kind, str) or kind in _SKIPPED_ITEMS:
         return None
     rest = {key: value for key, value in item.items() if key not in ("id", "type")}
+    if kind in ("collabAgentToolCall", "subAgentActivity"):
+        # Keep host status ahead of a prompt that can exceed the field limit.
+        rest = {key: rest[key] for key in ("tool", "status", "kind") if key in rest} | rest
+    if kind == "collabAgentToolCall":
+        status = item.get("status")
+        failed = False if status == "completed" else True if status in ("failed", "declined") else None
+        return {"tool": kind, "input": rest, "output": None, "error": failed}
     return {"tool": kind, "input": rest, "output": None, "error": item.get("status") not in (None, "completed")}
 
 

@@ -2,8 +2,7 @@
 
 Each text value passes through `redact`. A text value longer than `FIELD_CHARS` keeps its head and its tail, because a
 command shows its result at the end. A nested value whose JSON is longer than `FIELD_CHARS` becomes that cut JSON text.
-When the steps still exceed `TRACE_CHARS` of JSON, the trace keeps the first steps up to a third of the limit and the
-last steps up to the rest, and one `{"omitted_steps": n}` entry marks the gap.
+Past the JSON limit, keep the ends and reserve space for delegation. Each omitted run has its own count.
 """
 from __future__ import annotations
 
@@ -68,26 +67,93 @@ def _bounded(value: object) -> object:
     return value
 
 
-def judge_trace(steps: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Return the steps with each value bounded and redacted, and the middle steps dropped past `TRACE_CHARS`."""
-    kept = [{_cut(str(key)): "[redacted]" if is_credential_key(str(key)) else _bounded(value)
-             for key, value in step.items()} for step in steps]
-    sizes = [len(json.dumps(step)) for step in kept]
-    if 2 + sum(sizes) + 2 * max(0, len(kept) - 1) <= TRACE_CHARS:
-        return kept
-    used = head = 0
-    while head < len(kept) and 2 + used + sizes[head] + 2 * head <= TRACE_CHARS // 3:
+def _delegation(steps: list[dict[str, object]], head: int) -> list[int]:
+    """Prefer host activity and child work to requests. Never search message text."""
+    lifecycle: list[int] = []
+    requests: list[int] = []
+    children: dict[str, int] = {}
+    for index in range(head, len(steps)):
+        step = steps[index]
+        tool = step.get("tool")
+        if (tool == "subAgentActivity" or "task_started" in step or "tool_result_status" in step
+                or (tool == "collabAgentToolCall" and step.get("error") is False)):
+            lifecycle.append(index)
+        elif tool in ("Agent", "Task", "collabAgentToolCall"):
+            requests.append(index)
+        elif isinstance(agent := step.get("agent"), str) and agent:
+            _ = children.setdefault(agent, index)
+    return [*lifecycle, *children.values(), *requests]
+
+
+def _compact(step: dict[str, object]) -> dict[str, object]:
+    """Shorten bulky payloads when they would crowd out the other calls. Keep status and order intact."""
+    copy = step.copy()
+    for key in ("input", "output", "text", "command"):
+        value = step.get(key)
+        encoded = json.dumps(value)
+        if len(encoded) > 512:
+            text = value if isinstance(value, str) else encoded
+            # Aim for 512 JSON characters. This field may already have a cut, so don't recount it.
+            head = max(1, 128 * len(text) // len(encoded))
+            copy[key] = f"{text[:head]}\n[... excerpt shortened ...]\n{text[-3 * head:]}"
+    return copy
+
+
+def _window(steps: list[dict[str, object]], sizes: list[int]) -> list[dict[str, object]]:
+    """Reserve up to a third for delegation. Each saved step can split one gap into two."""
+    gap = len(json.dumps({"omitted_steps": len(steps)})) + 2
+    # Unicode escapes can make even a single bounded message larger than its share.
+    for index in {0, len(steps) - 1}:
+        if sizes[index] + gap > TRACE_CHARS // 3:
+            steps[index] = _compact(steps[index])
+            sizes[index] = len(json.dumps(steps[index])) + 2
+    head = used = 0
+    while head < len(steps) and used + sizes[head] <= TRACE_CHARS // 3:
         used += sizes[head]
         head += 1
-    tail = len(kept)
+
+    saved: set[int] = set()
+    reserved = 0
+    candidates = _delegation(steps, head)
+    compact = sum(sizes[index] + gap for index in candidates) > TRACE_CHARS // 3
+    for index in candidates:
+        step = _compact(steps[index]) if compact else steps[index]
+        cost = len(json.dumps(step)) + 2 + gap
+        if reserved + cost <= TRACE_CHARS // 3:
+            steps[index] = step
+            saved.add(index)
+            reserved += cost
+
+    tail = len(steps)
+    remaining = TRACE_CHARS - used - reserved - gap
     while tail > head:
-        marker_size = len(json.dumps({"omitted_steps": tail - 1 - head}))
-        separators = 2 * (head + len(kept) - tail + 1)
-        if 2 + used + sizes[tail - 1] + marker_size + separators > TRACE_CHARS:
+        if tail - 1 in saved:
+            saved.remove(tail - 1)
+            remaining += gap
+        elif sizes[tail - 1] <= remaining:
+            remaining -= sizes[tail - 1]
+        else:
             break
-        used += sizes[tail - 1]
         tail -= 1
-    return [*kept[:head], {"omitted_steps": tail - head}, *kept[tail:]]
+
+    trace = steps[:head]
+    for index in sorted(saved):
+        if index > head:
+            trace.append({"omitted_steps": index - head})
+        trace.append(steps[index])
+        head = index + 1
+    if tail > head:
+        trace.append({"omitted_steps": tail - head})
+    return [*trace, *steps[tail:]]
+
+
+def judge_trace(steps: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Select only from the bounded, redacted steps that the judge is allowed to see."""
+    kept = [{_cut(str(key)): "[redacted]" if is_credential_key(str(key)) else _bounded(value)
+             for key, value in step.items()} for step in steps]
+    # For a nonempty list, its brackets cost the same two characters as one separator.
+    sizes = [len(json.dumps(step)) + 2 for step in kept]
+    return kept if sum(sizes) <= TRACE_CHARS else _window(kept, sizes)
 
 
 def command_steps(events: object, *, blind: bool = False) -> list[dict[str, object]]:
