@@ -186,6 +186,20 @@ def test_a_bad_or_linked_sibling_is_skipped_and_listed(tmp_path: Path) -> None:
     assert routing["skipped_siblings"] == ["broken", "copy", "escape", "leaf", "linked"]
 
 
+@pytest.mark.ac("gh-933:AC-35")
+def test_a_quoted_sibling_description_is_staged_as_yaml_reads_it(tmp_path: Path) -> None:
+    target = write(tmp_path, siblings={
+        "double": sibling("double", '"Use the \\u0072eport \\"now\\"."'),
+        "single": sibling("single", "'It''s a sorter.'"),
+        "odd": sibling("odd", '"A \\x41 escape that only YAML reads."')})
+    fake = FakeNeed()
+
+    routing = routing_of(run(target, tmp_path / "run", fake))
+
+    assert fake.routed[0][2] == {"double": 'Use the report "now".', "single": "It's a sorter."}
+    assert routing["skipped_siblings"] == ["odd"]
+
+
 def test_the_catalog_hash_follows_a_sibling_description_and_the_suite_hash_does_not(tmp_path: Path) -> None:
     target = write(tmp_path, siblings={"sorter": sibling("sorter")})
     before = run(target, tmp_path / "one", FakeNeed())
@@ -208,6 +222,12 @@ def test_the_suite_hash_covers_the_routing_prompts_only_with_routing(tmp_path: P
 
     assert _need_suite.load(target).identity == plain
     assert _need_suite.load(target, routing=True).identity != probed
+
+
+def test_the_suite_hash_follows_the_routing_selection_with_no_routing_prompt(tmp_path: Path) -> None:
+    target = write(tmp_path, [entry("c1")])
+
+    assert _need_suite.load(target, routing=True).identity != _need_suite.load(target).identity
 
 
 @pytest.mark.ac("gh-933:AC-38")

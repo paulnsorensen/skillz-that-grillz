@@ -64,9 +64,8 @@ def suite_hash(contract: Contract, cases: Sequence[Case], control_prompts: Mappi
              "journey": None if case.journey is None else case.journey.data(),
              "control_prompt": control_prompts.get(case.identifier)}
             for case in sorted(cases, key=lambda case: case.identifier)]
-    commands = {name: argv for kind in kinds
-                for name, argv in ((kind, contract.grader(kind).argv), (f"{kind}-capture", contract.grader(kind).capture))
-                if argv}
+    commands = {name: argv for kind in kinds for name, argv in (
+        (f"gate:{kind}", contract.grader(kind).argv), (f"capture:{kind}", contract.grader(kind).capture)) if argv}
     try:
         graders = grader_fingerprint(commands)  # The content of the external files that the gates and the captures run.
     except CodedError:
@@ -83,7 +82,8 @@ def suite_hash(contract: Contract, cases: Sequence[Case], control_prompts: Mappi
 def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> Suite:
     """Read the suite of the skill at `target` for `kinds`, or for `task` alone. Stop with a `CodedError`.
 
-    `routing` adds the `trigger` and `near-miss` prompts of evals/evals.json, and the suite hash then covers them.
+    `routing` adds the `trigger` and `near-miss` prompts of evals/evals.json, and the suite hash then covers them. It
+    changes the hash also when the skill has no such prompt.
     """
     contract = intake_contract(target)
     selected_kinds = tuple(dict.fromkeys(kinds)) or (KIND,)
@@ -116,7 +116,7 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
     identity = suite_hash(contract, cases, prompts, selected_kinds)  # Over the declared checks, before the drop.
     probes = tuple((cast(str, entry["kind"]), cast(str, entry["request"]))
                    for entry in seeded if entry["kind"] in ROUTED_KINDS) if routing else ()
-    if probes:
+    if routing:
         identity = digest({"suite": identity, "routing": sorted(probes), "settings": ROUTE_SETTINGS})
     contract, cases, dropped = without_skill_checks(contract, cases, selected_kinds, named)
     return Suite(contract, cases, prompts, tuple(skipped), identity, selected_kinds, probes, dropped)

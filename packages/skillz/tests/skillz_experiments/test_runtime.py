@@ -17,25 +17,17 @@ from skillz_contract import SKILLZ_CONTRACT
 
 
 @pytest.mark.parametrize("startup_delay", [0, 1])
-def test_deadline_kills_process_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, startup_delay: float) -> None:
+def test_deadline_kills_process_group(tmp_path: Path, clock_at_marker: Callable[[Path], list[float]],
+                                      startup_delay: float) -> None:
     script = (f"import subprocess,sys,time,pathlib;time.sleep({startup_delay}); "
               + "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)']); "
               + "pathlib.Path('descendant.pid').write_text(str(child.pid));"
               + "pathlib.Path('ready').touch();time.sleep(30)")
-    real = cast(Callable[..., tuple[str, str]], subprocess.Popen.communicate)
-
-    def after_ready(self: subprocess.Popen[str], *args: object, **kwargs: object) -> tuple[str, str]:
-        # Start the real timeout only after the process group exists.
-        deadline = time.monotonic() + 10
-        while not (tmp_path / "ready").exists() and self.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert (tmp_path / "ready").exists(), "descendant did not start"
-        return real(self, *args, **kwargs)
-
-    monkeypatch.setattr(subprocess.Popen, "communicate", after_ready)
+    ready = clock_at_marker(tmp_path / "ready")
     with pytest.raises(BudgetExhausted, match="terminated"):
         _ = process([sys.executable, "-c", script], cwd=tmp_path,
                     timeout=0.5, environment={"PATH": os.defpath})
+    assert len(ready) == 1
     pid = int((tmp_path / "descendant.pid").read_text())
     status = Path(f"/proc/{pid}/stat")
     deadline = time.monotonic() + 2
@@ -49,15 +41,18 @@ def test_deadline_kills_process_group(tmp_path: Path, monkeypatch: pytest.Monkey
         time.sleep(0.02)
     assert state == "Z"
 
-def test_deadline_sends_sigterm_before_sigkill_so_a_wrapper_runs_its_stopper(tmp_path: Path) -> None:
+def test_deadline_sends_sigterm_before_sigkill_so_a_wrapper_runs_its_stopper(
+        tmp_path: Path, clock_at_marker: Callable[[Path], list[float]]) -> None:
     script = ("import signal,sys,pathlib,time\n"
               "def stop(*_):\n"
               " pathlib.Path('stopper.ran').write_text('yes'); sys.exit(0)\n"
               "signal.signal(signal.SIGTERM, stop)\n"
               "pathlib.Path('ready').write_text('1')\n"
               "time.sleep(30)\n")
+    ready = clock_at_marker(tmp_path / "ready")
     with pytest.raises(BudgetExhausted, match="terminated"):
-        _ = process([sys.executable, "-c", script], cwd=tmp_path, timeout=5, environment={"PATH": os.defpath})
+        _ = process([sys.executable, "-c", script], cwd=tmp_path, timeout=0.5, environment={"PATH": os.defpath})
+    assert len(ready) == 1
     assert (tmp_path / "stopper.ran").read_text() == "yes"
 
 

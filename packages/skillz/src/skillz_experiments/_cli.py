@@ -73,17 +73,13 @@ def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | 
 
 @app.command(name="run")
 def run_command(*, target: Path, out: Path, model: str, judge_model: str | None = None, harness: RunHarness | None = None,
-                harness_config: Path | None = None, command: list[str] | None = None,
-                live: bool = False, edit: Edit | None = None, repeats: int | None = None, seed: int | None = None,
-                approve_cases: str | None = None, approve_budget: int | None = None,
-                effort: Effort | None = None, sandbox_read: list[Path] | None = None,
-                sandbox_seconds: int | None = None, min_gain: float | None = None,
-                min_lower_bound: float | None = None, family_budget: float | None = None,
-                max_token_increase_per_gain: float | None = None,
-                min_token_saving: float | None = None, min_coverage: float | None = None,
-                max_quality_loss: float | None = None, history: bool | None = None,
-                kind: list[str] | None = None, case: list[str] | None = None, val_policy: Literal["full", "subset"] | None = None,
-                record_evidence: bool = False, nominate_on: str | None = None, reviewed_plan: str | None = None,
+                harness_config: Path | None = None, command: list[str] | None = None, live: bool = False, edit: Edit | None = None,
+                repeats: int | None = None, seed: int | None = None, approve_cases: str | None = None, approve_budget: int | None = None,
+                effort: Effort | None = None, sandbox_read: list[Path] | None = None, sandbox_seconds: int | None = None, min_gain: float | None = None,
+                min_lower_bound: float | None = None, family_budget: float | None = None, max_token_increase_per_gain: float | None = None,
+                min_token_saving: float | None = None, min_coverage: float | None = None, max_quality_loss: float | None = None,
+                history: bool | None = None, kind: list[str] | None = None, case: list[str] | None = None, record_evidence: bool = False,
+                val_policy: Literal["full", "subset"] | None = None, nominate_on: str | None = None, reviewed_plan: str | None = None,
                 search: bool = False, objective: Literal["quality", "journey-progress", "tokens", "quality-then-tokens"] | None = None) -> dict[str, object]:
     """Measure the seed. --reviewed-plan HASH defers holdout. --record-evidence saves judge inputs. --nominate-on tests a required journey criterion.
     Parameters
@@ -134,12 +130,10 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     with _coded():
         from skillz_experiments.run import run
         adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
-        return run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan,
-                   repeats=repeats, seed=seed, approve_cases=approve_cases, approve_budget=approve_budget, effort=effort,
-                   sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], objective=objective,
-                   sandbox_seconds=sandbox_seconds, statistics=statistics or None,
-                   judge_model=judge_model, history=history, kinds=kind or (), case_ids=case or (), val_policy=val_policy,
-                   search=search, record_evidence=record_evidence, nominate_on=nominate_on)
+        return run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan, repeats=repeats, seed=seed,
+                   approve_cases=approve_cases, approve_budget=approve_budget, effort=effort, sandbox_seconds=sandbox_seconds, objective=objective,
+                   sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], statistics=statistics or None, search=search,
+                   judge_model=judge_model, history=history, kinds=kind or (), case_ids=case or (), val_policy=val_policy, record_evidence=record_evidence, nominate_on=nominate_on)
 
 @app.command(name="doctor")
 def doctor_command(*, harness: Harness | None = None) -> dict[str, object]:
@@ -174,6 +168,14 @@ def scaffold_command(*, target: Path) -> dict[str, object]:
     from skillz_experiments._scaffold import scaffold
     with _coded():
         return scaffold(target)
+
+@app.command(name="review")
+def review_command(*, target: Path, out: Path, approve_cases: str | None = None) -> dict[str, object]:
+    """Write the skill's whole eval set to the HTML page --out. --approve-cases HASH records the user's approval of that set."""
+    from skillz_experiments._validate import draft_contract
+    from skillz_experiments.run import review
+    with _coded():
+        return review(target, draft_contract(target, []), out, approve_cases)
 
 def _checked(report: dict[str, object]) -> dict[str, object]:
     if not report["ok"]:

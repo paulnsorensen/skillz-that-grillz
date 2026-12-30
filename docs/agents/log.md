@@ -270,4 +270,3 @@
 - 2026-12-27 · skillz-need · new-page · criteria/gh-933.md · Criteria of layer 1, the `need` runner (AC-1 to AC-21).
 - 2026-12-28 · gh-952 · new-page · criteria/gh-952.md · Criteria of the run cost of `need` (AC-1 to AC-5).
 - 2026-12-28 · gh-952 · merged · decisions/skillz-need.md · `total_cost_usd` is a running total in one streamed Claude conversation, so a journey costs its last value and not a sum.
-

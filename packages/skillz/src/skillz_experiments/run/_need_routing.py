@@ -1,12 +1,14 @@
 """The routing probe of `need`: the skill catalog, the trials of each routing prompt, and the record."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from typing import cast
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import CodedError, digest
@@ -58,6 +60,17 @@ def _fields(text: str) -> Mapping[str, Field]:
     return read_fields(lines, lines.index("---", 1))[0]
 
 
+def _scalar(field: Field) -> str:
+    """Return the text of a field with its quoting read. Raise `ValueError` for a double-quoted value that JSON cannot read.
+
+    The stub of a sibling is a JSON string, so a description must come back as the same text.
+    """
+    text = field.text()
+    if field.value[:1] == "'":
+        return text.replace("''", "'")
+    return cast(str, json.loads(f'"{text}"', strict=False)) if field.value[:1] == '"' else text
+
+
 def _siblings(target: Path, skill: str) -> tuple[dict[str, str], tuple[str, ...]]:
     """Return the stubs and the skipped directories beside `target`, only when its parent is named `skills`."""
     stubs: dict[str, str] = {}
@@ -72,7 +85,7 @@ def _siblings(target: Path, skill: str) -> tuple[dict[str, str], tuple[str, ...]
             if path.is_symlink():
                 raise ValueError("the sibling directory is a symlink")
             fields = _fields(read_text(parent, f"{path.name}/SKILL.md", FILE_LIMIT))
-            name, description = fields["name"].text(), fields["description"].text()
+            name, description = _scalar(fields["name"]), _scalar(fields["description"])
             if not _NAME.fullmatch(name) or not description or name == skill or name in stubs:
                 raise ValueError("the sibling has no usable name and description")
         except (KeyError, ValueError, OSError):

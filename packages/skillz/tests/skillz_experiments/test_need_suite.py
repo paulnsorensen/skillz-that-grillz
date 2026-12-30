@@ -183,6 +183,23 @@ def test_the_suite_hash_covers_what_the_result_depends_on(
     assert _need_suite.load(target).identity != before
 
 
+@pytest.mark.ac("gh-933:AC-3")
+def test_the_suite_hash_covers_a_capture_beside_a_kind_that_ends_in_capture(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target, capture, gate = write_skill(tmp_path), tmp_path / "capture.py", tmp_path / "gate.py"
+    _ = capture.write_text("print(1)\n")
+    _ = gate.write_text("print(1)\n")
+    contract = intake_contract(target)
+    kinds = {"task": replace(contract.grader("task"), capture=(sys.executable, str(capture))),
+             "task-capture": Grader("journey", argv=(sys.executable, str(gate)), rubric="Grade the talk.")}
+    _regrade(monkeypatch, replace(contract, kinds=kinds))
+    before = _need_suite.load(target, ("task", "task-capture")).identity
+
+    _ = capture.write_text("print(0)\n")
+
+    assert _need_suite.load(target, ("task", "task-capture")).identity != before
+
+
 def test_the_suite_hash_ignores_a_kind_that_need_does_not_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = write_skill(tmp_path)
     contract = intake_contract(target)

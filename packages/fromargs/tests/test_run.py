@@ -782,23 +782,27 @@ def _raising_app(exc: BaseException, *, is_async: bool = False) -> fromargs.App:
 
 @pytest.mark.parametrize("is_async", [False, True])
 @pytest.mark.parametrize(
-    ("code", "status"), [(4, 4), (True, 1), ("bad input", 1), (object, 1), (0.0, 1)]
+    ("code", "status", "error"),
+    [
+        (4, 4, "exited with status 4"),
+        (True, 1, "exited with status 1"),
+        ("bad input", 1, "bad input"),
+        (object, 1, "<class 'object'>"),
+        (0.0, 1, "0.0"),
+    ],
 )
 def test_system_exit_failure_is_an_envelope_with_that_status(
-    capsys: pytest.CaptureFixture[str], is_async: bool, code: object, status: int
+    capsys: pytest.CaptureFixture[str], single_json_line: JsonLine, is_async: bool,
+    code: object, status: int, error: str,
 ) -> None:
     app = _raising_app(SystemExit(code), is_async=is_async)
 
     assert app.run(["leave"]) == status
     captured = capsys.readouterr()
     assert captured.out == ""
-    lines = captured.err.splitlines()
-    assert len(lines) == 1
-    envelope = cast("dict[str, object]", json.loads(lines[0]))
-    assert envelope == {"error": envelope["error"], "exit_code": status}
+    envelope = single_json_line(captured.err)
+    assert envelope == {"error": error, "exit_code": status}
     assert type(envelope["exit_code"]) is int
-    if isinstance(code, str):
-        assert envelope["error"] == code
 
 
 @pytest.mark.parametrize("is_async", [False, True])

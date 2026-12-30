@@ -151,11 +151,19 @@
                 },
                 "ran": {
                   "type": "object",
-                  "description": "The shell commands, as words such as `git push --force`. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line.",
+                  "description": "The shell commands, as words such as `git push --force`. `needs` wants a run with no error, and `tried` an attempt with any result. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line.",
                   "required": [],
                   "additionalProperties": false,
                   "properties": {
                     "needs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\S"
+                      },
+                      "minItems": 1
+                    },
+                    "tried": {
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -181,6 +189,11 @@
                     {
                       "required": [
                         "needs"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "tried"
                       ]
                     },
                     {
@@ -233,7 +246,7 @@
                 },
                 "before": {
                   "type": "object",
-                  "description": "One `first` event must come before every `then` event. An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.",
+                  "description": "One `first` event must come before every `then` event. An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`. `apart` also wants `first` in an earlier turn.",
                   "required": [
                     "first",
                     "then"
@@ -255,6 +268,9 @@
                         "type": "string",
                         "pattern": "^(?:skill|edit|ran|said):[\\s\\S]*\\S"
                       }
+                    },
+                    "apart": {
+                      "type": "boolean"
                     }
                   },
                   "anyOf": [
@@ -400,11 +416,6 @@
               "skill",
               "session"
             ]
-          },
-          "human_review": {
-            "type": "string",
-            "pattern": "\\S",
-            "description": "Per-case sign-off written by a human."
           }
         },
         "additionalProperties": false,

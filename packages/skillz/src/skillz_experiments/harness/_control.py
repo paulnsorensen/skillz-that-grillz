@@ -15,8 +15,8 @@ from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._transport import Transport
 
 CONTROL_UNSUPPORTED = "a control trial needs a task adapter that can run with no skill; "
-# A `skills/` path, or a path that ends at a skill directory such as `.claude/skills`.
-_SKILL_PATH = re.compile(r"(?<![\w-])skills/|/skills(?![\w.-])")
+# A `skills` path component: `skills/`, or a path that ends at a skill directory such as `.claude/skills`.
+_SKILL_PATH = re.compile(r"(?<![\w.-])skills/|/skills(?![\w.-])")
 # The trace item fields that hold what a tool received. Tool output and agent messages are not inputs.
 _INPUT_FIELDS = ("command", "input", "arguments", "changes", "path")
 # In a mapping, only these keys name a file or a command. Other keys, such as `content`, hold free text.

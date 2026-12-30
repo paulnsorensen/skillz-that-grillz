@@ -1,5 +1,4 @@
 """The schemas of `evals/grading.json` and `evals/need.json`, and their parity with the `need` readers."""
-# pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 from __future__ import annotations
 
 import json
@@ -26,7 +25,7 @@ def records(**changes: object) -> dict[str, object]:
 
 
 def accepts(name: SchemaName, document: object) -> bool:
-    return Draft202012Validator(schema(name)).is_valid(document)  # pyright: ignore[reportArgumentType]
+    return Draft202012Validator(schema(name)).is_valid(document)  # pyright: ignore[reportArgumentType, reportUnknownMemberType]
 
 
 def reads(name: SchemaName, document: object, root: Path) -> bool:

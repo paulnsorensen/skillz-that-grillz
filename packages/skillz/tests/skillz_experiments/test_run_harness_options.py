@@ -98,31 +98,23 @@ def target(tmp_path: Path, make_target: Callable[..., Path]) -> Path:
 
 
 @pytest.mark.usefixtures("headroom_off")
-def test_a_config_file_runs_every_role_through_the_command_to_completion(
+def test_a_config_file_runs_every_role_and_a_completed_summary_needs_no_config(
         tmp_path: Path, target: Path, write_draft: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]) -> None:
     config, _, log = _config(tmp_path)
     out = tmp_path / "run"
     _ = write_draft(out)
-    code, result, _ = _Driver(capsys, target, out, ["--harness-config", str(config)]).finish()
-    assert code == 0 and result["phase"] == "complete"
+    driver = _Driver(capsys, target, out, ["--harness-config", str(config)])
+    code, result, err = driver.finish()
+    assert code == 0 and not err and result["phase"] == "complete"
     assert {"sandbox", "discover", "infer"} <= set(_operations(log))
     roles = cast(dict[str, dict[str, object]], read(out / "run.json")["harness"])
     assert {name: role["adapter"] for name, role in roles.items()} == {
         "task": "command", "reflection": "command", "judge": "command"}
-
-
-@pytest.mark.usefixtures("headroom_off")
-def test_a_completed_run_returns_its_summary_after_the_config_is_deleted(
-        tmp_path: Path, target: Path, write_draft: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]) -> None:
-    config, _, _ = _config(tmp_path)
-    out = tmp_path / "run"
-    _ = write_draft(out)
-    driver = _Driver(capsys, target, out, ["--harness-config", str(config)])
-    code, _, _ = driver.finish()
-    assert code == 0
+    requests = log.read_bytes()
     config.unlink()
     code, again, err = driver.call()
-    assert code == 0 and not err and again["phase"] == "complete"
+    assert code == 0 and not err and again == result
+    assert log.read_bytes() == requests
 
 
 @pytest.mark.usefixtures("headroom_off")
