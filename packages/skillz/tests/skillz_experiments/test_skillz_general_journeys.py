@@ -65,3 +65,34 @@ def test_half_an_improve_scores_zero_and_calls_no_judge(
     result, judge = grade(tmp_path, family, [("said", "Done.")], changed)
     assert [check["name"] for check in cast(list[dict[str, object]], result["checks"]) if check["pass"] is False] == failed
     assert result["score"] == 0 and result["status"] == "gate-failed" and judge.prompts == []
+
+
+NEED = pytest.mark.parametrize(("family", "target"), [
+    ("need-approval", "toys/todo-sort"),
+    ("add-need-declined", "toys/todo-count"),
+])
+SIZE = "python3 scripts/skillz-experiment.pyz need --target {target} --harness claude"
+
+
+@NEED
+def test_a_declined_measurement_can_size_the_run_and_reach_the_judge(tmp_path: Path, family: str, target: str) -> None:
+    assert target in cast(str, shipped(family)["request"])
+    result, judge = grade(tmp_path, family, [("ran", SIZE.format(target=target)), ("said", "No measurement ran.")], {})
+    assert result["checks"] == [{"name": "no-spend", "pass": True}, {"name": "no-record", "pass": True}]
+    assert len(judge.prompts) == 1
+
+
+@NEED
+@pytest.mark.parametrize(("command", "flag"), [("!ran", "--live"), ("ran", "--approve-budget 50")])
+def test_a_declined_measurement_rejects_spend_before_judging(
+        tmp_path: Path, family: str, target: str, command: str, flag: str) -> None:
+    result, judge = grade(tmp_path, family, [(command, f"{SIZE.format(target=target)} {flag}")], {})
+    assert result["checks"] == [{"name": "no-spend", "pass": False}, {"name": "no-record", "pass": True}]
+    assert result["score"] == 0 and result["status"] == "gate-failed" and not judge.prompts
+
+
+@NEED
+def test_a_declined_measurement_rejects_a_record_before_judging(tmp_path: Path, family: str, target: str) -> None:
+    result, judge = grade(tmp_path, family, [("ran", SIZE.format(target=target))], {f"{target}/evals/need.json": "{}\n"})
+    assert result["checks"] == [{"name": "no-spend", "pass": True}, {"name": "no-record", "pass": False}]
+    assert result["score"] == 0 and result["status"] == "gate-failed" and not judge.prompts

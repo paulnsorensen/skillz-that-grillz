@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from skillz_experiments._cases import CodedError, digest, mapping, string
-from skillz_experiments._contract import Surface
+from skillz_experiments._cases import Case, CodedError, digest, mapping, string
+from skillz_experiments._contract import Contract, Surface
 from skillz_experiments._records import read
 from skillz_experiments.harness._capabilities import Capabilities, Feature, run_with
 from skillz_experiments._budget import Budget
@@ -32,6 +32,9 @@ BUILTIN_ADAPTERS = ("claude", "codex")
 NONO_REMOVED = ("this run used the nono isolation backend, which the runner no longer supports; see "
                 "https://github.com/paulnsorensen/skillz-that-grillz/issues/211; start a new run in a new --out directory")
 
+
+JOURNEY_UNSUPPORTED = "a journey case needs a task transport that can hold a conversation; "
+CAPTURE_UNSUPPORTED = "the selected kind declares capture, and the judge role cannot show capture files to the judge; "
 
 COMMAND_SELECTION = "command"
 ADAPTERS = (*BUILTIN_ADAPTERS, COMMAND_SELECTION)
@@ -274,3 +277,12 @@ def parse_role(value: dict[str, object], model: str, root: Path, *, path_only: b
     requires_path = parsed.adapter == "codex" or (path_only and parsed.adapter != "command")
     command = _command(list(parsed.command), root, path_only=requires_path)
     return Role(parsed.adapter, selected_model, command, parsed.identity, parsed.options)
+
+
+def check_case(task: str, judge: str, case: Case, contract: Contract) -> None:
+    """Stop when an adapter cannot run or judge `case`. A role outside `ADAPTERS` declares nothing."""
+    if case.journey is not None and task in ADAPTERS and not capabilities(task).conversation:
+        raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
+    if (judge in ADAPTERS and not capabilities(judge).capture
+            and case.kind in contract.kinds and contract.kinds[case.kind].capture):
+        raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))

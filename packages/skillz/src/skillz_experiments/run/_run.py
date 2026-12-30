@@ -1,7 +1,6 @@
 """Measure the seed and optionally run a search, holdout gate, and patch replay."""
 from __future__ import annotations
 
-import fcntl
 import time
 import uuid
 from collections import Counter
@@ -32,8 +31,8 @@ from skillz_experiments.run._multi_pass import objective_for, reviewed_inputs
 from skillz_experiments.run._plan import plan_estimate, preflight_calls, scored_kinds
 from skillz_experiments.run._sizing import baseline_plan, budget_data, raised_cap
 from skillz_experiments.run._resume import (
-    check_resume, check_statistics, check_statistics_flags, check_val_policy, frozen_statistics,
-    host_not_ready, open_lock, refuse_nono, refuse_terminated, require_private, resolve_statistics, select_install,
+    check_resume, check_statistics, check_statistics_flags, check_val_policy, claim, frozen_statistics,
+    host_not_ready, open_lock, refuse_nono, refuse_terminated, require_run_directory, resolve_statistics, select_install,
 )
 from skillz_experiments.run._review import case_page, run_approval
 from skillz_experiments.run._open import check_engine, engine_hash, validation_policy
@@ -287,13 +286,10 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = No
     if not out.exists():
         _ = named_harness(), configured()
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require_private(out)
+    require_run_directory(out)
     with open_lock(out) as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Stop("run-in-progress", "another run holds this run directory",
-                       {"next": "wait for the other run to finish, then call run again"}) from None
+        claim(lock, "run")
+        require_run_directory(out)  # A `need` run can finish between the first check and the lock.
         path = out / "run.json"
         record = open_record(path) if path.exists() else None
         check_selection_mode(record, case_ids, search or review is not None, repeats, approve_budget)

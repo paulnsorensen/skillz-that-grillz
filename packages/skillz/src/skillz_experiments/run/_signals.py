@@ -24,7 +24,8 @@ _NEXT = ("fix the gate, the capture, or the case so that its seed run reaches a 
          + "new directory and ask the case question again")
 
 
-def _setup_fault(fault: object, status: object) -> str | None:
+def setup_fault(fault: object, status: object) -> str | None:
+    """Return the name of the setup fault of an outcome, or None when the gate or the judge reached a verdict."""
     if fault in SETUP_FAULTS:
         return cast(str, fault)
     return cast(str, status) if status in SETUP_STATUSES else None
@@ -43,7 +44,7 @@ def _entry(case: Case, items: Sequence[Mapping[str, object]], state: object) -> 
 
 def _faults(entry: Mapping[str, object]) -> list[str | None]:
     """Return the setup fault of each repeat of `entry`, None for a repeat that reached a verdict."""
-    return [_setup_fault(fault, status) for fault, status in zip(
+    return [setup_fault(fault, status) for fault, status in zip(
         cast(list[object], entry["gate_fault"]), cast(list[object], entry["status"]), strict=True)]
 
 

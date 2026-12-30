@@ -1,9 +1,10 @@
 ---
 name: skillz
 description: >
-  Add, improve, audit, wedge, or autoimprove a skill. Improve and audit also accept a
+  Add, improve, audit, wedge, autoimprove, or measure the need for a skill. Improve and audit also accept a
   sub-agent definition. The result runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts.
-  Use for /skillz <add|improve|audit|wedge|autoimprove>, "improve this skill",
+  Use for /skillz <add|improve|audit|wedge|autoimprove|need>, "improve this skill",
+  "is this skill still needed",
   "autoimprove this skill",
   "optimize this skill", "tighten this skill",
   "audit this agent", "new skill for X", "skill not triggering", "fix
@@ -12,7 +13,7 @@ description: >
   CLAUDE.md or system-prompt edits, or for code changes that a cheese
   pipeline skill owns.
 disable-model-invocation: true
-argument-hint: "<add|improve|audit|wedge|autoimprove> [<path>|<name>]"
+argument-hint: "<add|improve|audit|wedge|autoimprove|need> [<path>|<name>]"
 license: MIT
 metadata:
   author: paulnsorensen
@@ -36,6 +37,7 @@ Ask for a missing mode or target.
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, its helper tests, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
+| `need <path>` | none | a skill directory | no | `evals/grading.json` after review; `evals/need.json` | a measurement of the skill against no skill on its cases |
 
 Usage in `audit`, `improve`, and `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which refreshes the analytics cache.
 Skip Usage and the raw-log fallback write no cache.
@@ -123,6 +125,16 @@ Skip this rule for an agent file, or for an edit that keeps semantics and behavi
 After approval, use [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest) for new offloads and edits to existing helpers.
 Check whether the target repository's CI runs those tests. Ask for separate approval before editing CI.
 
+## Mode: need
+
+Measure the task cases of a skill with the skill and with no skill.
+Follow `references/need.md`. It does not use the shared protocol. To draft criteria, also read `references/criteria-drafting.md`.
+Ask one approval for the suite and the call budget before a live run.
+Run the kind `task` alone unless the user asks for a journey kind or for routing.
+Never write or change the `decision` object of `evals/need.json`.
+
+Done means: the report shows the answer "on these cases", or says that no measurement ran.
+
 ## Mode: add
 
 1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.
@@ -131,7 +143,7 @@ Check whether the target repository's CI runs those tests. Ask for separate appr
 3. The parent writes the evals first (§ Evals first). Write `evals/evals.json` from `references/harness-layout.md § Evals`.
    Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger.
    Draft at least three task cases from the purpose.
-   Give each task case `assertions` that a grader can check in the output.
+   Give each task case a `family`, and `assertions` that a grader can check in the output.
    A use of more than one turn also needs a journey in `evals/journeys.json`.
 4. Write the skill from `references/harness-layout.md § Template`.
    Keep the body ≤2k tok at birth.
@@ -141,11 +153,19 @@ Check whether the target repository's CI runs those tests. Ask for separate appr
    Place a repo-local skill per `references/harness-layout.md § Repo-local skills`.
 6. Run the prose check on `SKILL.md` and on each changed reference before you report the mode as done.
 7. Run `improve` on the new file once. Skip Usage, because a new skill has no sessions.
+   Skip its deploy step. Step 9 deploys after the report.
+8. Run the `need` steps on the task cases (`references/need.md § After add`).
+   Write the record to `evals/need.json` and show the report before the deploy step.
+   If the user declines the approval, continue and report that no measurement ran.
+9. If the answer is `not-needed` or `harmful`, ask the user whether to deploy. Do not decide for the user.
    Then run the repo's deploy step (a sync script, `npx skills add`, or a copy) when one exists.
 
 Done means: the file exists and the repo index names it, or every repo-local host path resolves.
-The evals meet step 3, and the user approved the set. The last `evals/` check of § Evals first prints nothing.
-The deploy step exits 0 when one exists. The Invocation lens passes.
+The evals meet step 3, and the user approved the set.
+`evals/need.json` holds the record of the run, or the report says that no measurement ran.
+The last `evals/` check of § Evals first prints nothing.
+Step 8 writes to `evals/` after that check.
+The deploy step exits 0 when one exists and the user did not refuse it. The Invocation lens passes.
 The inspector reports an empty `long_sentences` list.
 
 ## Mode: improve
@@ -246,6 +266,7 @@ N findings were `<don't know>` or trivial.
 ## References
 
 - `references/harness-layout.md` — Portability or Tool scoping lens fires, or `add`.
+- `references/need.md` — `need`, or `add` after its improve pass.
 - `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
@@ -268,7 +289,7 @@ N findings were `<don't know>` or trivial.
 - `references/autoimprove-run.md` — run steps.
 - `references/stop-codes.md` — a run reports a coded stop.
   Read it before proposing a retry.
-- `references/criteria-drafting.md` — `autoimprove` case drafting.
+- `references/criteria-drafting.md` — `autoimprove` case drafting, and the criteria of `need`.
 - `references/eval-design.md` — you add or change an eval case.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks custom commands or role files.

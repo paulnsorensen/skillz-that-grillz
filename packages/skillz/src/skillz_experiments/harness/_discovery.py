@@ -13,7 +13,8 @@ from skillz_experiments._cases import loads_untrusted, mapping
 from skillz_experiments._runtime import kill_group
 
 
-def valid_listing(value: object, workspace: Path, skill: str) -> bool:
+def valid_listing(value: object, workspace: Path, skill: str | None) -> bool:
+    """Accept a listing of exactly the staged `skill`, or of no skill at all when `skill` is None."""
     result = mapping(value)
     data = result.get("data")
     if not isinstance(data, list) or len(cast(list[object], data)) != 1:
@@ -23,8 +24,10 @@ def valid_listing(value: object, workspace: Path, skill: str) -> bool:
     if listing.get("cwd") != str(workspace) or listing.get("errors") != []:
         return False
     skills = listing.get("skills")
-    if not isinstance(skills, list) or len(cast(list[object], skills)) != 1:
+    if not isinstance(skills, list) or len(cast(list[object], skills)) != (0 if skill is None else 1):
         return False
+    if skill is None:
+        return True
     listed = mapping(cast(list[object], skills)[0])
     return (listed.get("name") == skill and listed.get("enabled") is True
             and listed.get("scope") == "repo" and listed.get("pluginId") is None
@@ -36,7 +39,7 @@ def _send(stream: IO[bytes], messages: list[dict[str, object]]) -> None:
     stream.flush()
 
 
-def _reply(message: dict[str, object], stream: IO[bytes], workspace: Path, skill: str) -> bool | None:
+def _reply(message: dict[str, object], stream: IO[bytes], workspace: Path, skill: str | None) -> bool | None:
     """Return the discovery verdict, or None while the server has more to say."""
     if message.get("id") == 0:
         if "error" in message:
@@ -49,7 +52,7 @@ def _reply(message: dict[str, object], stream: IO[bytes], workspace: Path, skill
 
 
 def _verdict(child: subprocess.Popen[bytes], stream: IO[bytes], deadline: float, workspace: Path,
-             skill: str) -> bool | None:
+             skill: str | None) -> bool | None:
     assert child.stdout is not None
     buffer = bytearray()
     while time.monotonic() < deadline:
@@ -71,7 +74,7 @@ def _verdict(child: subprocess.Popen[bytes], stream: IO[bytes], deadline: float,
 
 
 def discover(command: list[str], workspace: Path, environment: dict[str, str], timeout: float,
-             skill: str) -> bool:
+             skill: str | None) -> bool:
     deadline = time.monotonic() + timeout
     with tempfile.TemporaryFile() as errors, subprocess.Popen(command, cwd=workspace, env=environment, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=errors, start_new_session=True) as child:

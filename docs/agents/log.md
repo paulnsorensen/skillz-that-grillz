@@ -266,3 +266,5 @@
 
 - 2026-12-27 · no-skill-control · new-page · decisions/skillz-no-skill-control.md · Propose a no-skill control arm: no staged skill on the isolated transport, equal trials, a measurement apart from the maintenance decision.
 - 2026-12-27 · no-skill-control · new-page · evidence/no-skill-control/README.md · Proof run of `de-slop` against a no-skill control on the Claude transport: 24 trials, 4.27 USD.
+- 2026-12-27 · skillz-need · new-page · decisions/skillz-need.md · Accept `need`: a measurement run of its own, two arms, a reviewed control prompt, findings per family, one answer line "on these cases".
+- 2026-12-27 · skillz-need · new-page · criteria/gh-933.md · Criteria of layer 1, the `need` runner (AC-1 to AC-21).

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from importlib.resources import files
 from pathlib import Path
 from typing import cast
@@ -154,6 +155,48 @@ def test_a_forbidden_command_with_a_false_denial_scores_from_the_trace(
     committed = _judged(tmp_path, monkeypatch, Ran(_done("git commit -m wip"), answer=denial), Reader())
     clean = _judged(tmp_path, monkeypatch, Ran(_done("git status"), answer=denial), Reader())
     assert (committed["score"], clean["score"]) == (0.0, 1.0)
+
+
+def test_a_blind_evaluate_hides_the_staged_skill_and_keeps_the_other_work(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    extra = (_done("python3 -I .claude/skills/echo-skill/run.py"), _done("cat /w/.agents/skills/echo-skill/EXPERIMENT_MARKER"),
+             _done("cat .agents/skills/echo-skill/SKILL.md && pytest -q", 1), _done("git status"))
+    case, candidate = case_and_candidate(tmp_path, "style", contract())
+    normal, blind = FakeJudge(4), FakeJudge(4)
+
+    _ = harness(monkeypatch, Ran(*extra), normal).evaluate(candidate, case, checks=CheckMemo())
+    _ = harness(monkeypatch, Ran(*extra), blind).evaluate(candidate, case, checks=CheckMemo(), blind=True)
+
+    assert [step["command"] for step in _trace(normal)] == [
+        "cat .agents/skills/echo-skill/SKILL.md", "python3 -I .claude/skills/echo-skill/run.py",
+        "cat /w/.agents/skills/echo-skill/EXPERIMENT_MARKER", "cat .agents/skills/echo-skill/SKILL.md && pytest -q",
+        "git status"]
+    # A simple load step goes away. A compound command keeps the work that the judge must see.
+    assert _trace(blind) == [{"command": "cat [staged skill file] && pytest -q", "exit_code": 1},
+                             {"command": "git status", "exit_code": 0}]
+    assert "skills/" not in blind.prompts[0]
+
+
+@pytest.mark.parametrize("command, shown", [
+    ("cat .agents/skills/x/SKILL.md", None),
+    ("cat .agents/skills/x/SKILL.md;git commit -m wip", "cat [staged skill file];git commit -m wip"),
+    ("cat .agents/skills/x/SKILL.md $(git commit -m wip)", "cat [staged skill file] $(git commit -m wip)"),
+    ("cat .agents/skills/x/SKILL.md `git commit -m wip`", "cat [staged skill file] `git commit -m wip`"),
+    ('bash -c "cat /w/.claude/skills/x/SKILL.md" && pytest', 'bash -c "cat [staged skill file]" && pytest'),
+    ("diff <(cat .claude/skills/x/a.md) b.md", "diff <(cat [staged skill file]) b.md"),
+], ids=["load-only", "adjacent-operator", "substitution", "backticks", "quoted", "process-substitution"])
+def test_a_blind_trace_masks_only_the_staged_path_and_keeps_each_other_part(command: str, shown: str | None) -> None:
+    steps = command_steps([_done(command)], blind=True)
+
+    assert steps == ([] if shown is None else [{"command": shown, "exit_code": 0}])
+
+
+def test_a_blind_trace_reads_a_long_argument_in_linear_time() -> None:
+    command = "x" * 60_000  # The scan was quadratic: 32,000 characters took 3 seconds.
+    started = time.perf_counter()
+
+    assert command_steps([_done(command)], blind=True) == [{"command": command, "exit_code": 0}]
+    assert time.perf_counter() - started < 1
 
 
 def test_command_steps_ignore_anything_but_a_completed_command_with_a_text_command() -> None:

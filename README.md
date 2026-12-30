@@ -71,7 +71,7 @@ Each helper starts about 0.25 s slower than in a terminal install. The
    this skill".
 
 Chat runs in a sandbox, not on your computer, so only `audit` and `improve`
-apply there. `wedge` and `autoimprove` need a coding app. The chat app does not
+apply there. `wedge`, `autoimprove`, and `need` need a coding app. The chat app does not
 document user-only skills such as `skillz`, so Claude can ignore it.
 
 **Coding apps.** Unzip `skillz-desktop.zip`. Copy the `skillz` folder into the
@@ -116,6 +116,7 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
 | `audit <path>` | Scores a skill or sub-agent file against the rubric and reports calibrated findings. It never modifies the target. |
 | `wedge <path>` | Finds fixed computation, writes a behavior contract for each candidate, and builds the ones that you select as `fromargs` CLIs. |
 | `autoimprove <path>` | Measures a baseline. For improvement, currently [review cases and measure development first](skills/skillz/references/autoimprove-run.md). Only a separate search can produce a private patch. Also accepts `experiment`. |
+| `need <path>` | Measures the task cases with the skill and with no skill, after you approve the cases and the call budget. It gives no verdict. See [the need steps](skills/skillz/references/need.md). |
 
 ## Requirements
 
@@ -127,7 +128,7 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
   The session cache comes from
   [`agent-session-analytics`](packages/agent-session-analytics/README.md).
 - Optional: Codex, Claude Code, or a configured trusted harness wrapper for
-  `autoimprove`. See [the autoimprove workflow](skills/skillz/references/experiments.md).
+  `autoimprove` and `need`. See [the autoimprove workflow](skills/skillz/references/experiments.md).
 
 No MCP server and no source checkout are needed.
 

@@ -8,7 +8,8 @@ import pytest
 
 from gate_rules import always_promote, never_promote
 from skillz_experiments import _cli
-from skillz_experiments.gate import POWER_EFFECTS, Power, Verdict, simulate, simulate_cheaper, simulate_power
+from skillz_experiments.gate import Power, Verdict, _report, simulate
+from skillz_experiments.gate._simulate import POWER_EFFECTS, simulate_cheaper, simulate_power
 
 # Each simulation is deterministic, so every test that needs a default-argument run shares one real run per argument set.
 # Tests that check determinism or the seed call the uncached functions.
@@ -19,9 +20,9 @@ _cheaper = cache(simulate_cheaper)
 
 @pytest.fixture(autouse=True)
 def _shared_simulations(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_cli, "simulate_gate", _gate)
-    monkeypatch.setattr(_cli, "simulate_power", _power)
-    monkeypatch.setattr(_cli, "simulate_cheaper", _cheaper)
+    monkeypatch.setattr(_report, "simulate_gate", _gate)
+    monkeypatch.setattr(_report, "simulate_power", _power)
+    monkeypatch.setattr(_report, "simulate_cheaper", _cheaper)
 
 
 @pytest.mark.parametrize("effect", POWER_EFFECTS)
@@ -122,8 +123,8 @@ def test_a_power_selector_runs_one_power_simulation_and_no_null_simulation(monke
     def forbidden() -> object:
         raise AssertionError("a power selector must not run the null simulation")
 
-    monkeypatch.setattr(_cli, "simulate_power", counting)
-    monkeypatch.setattr(_cli, "simulate_gate", forbidden)
+    monkeypatch.setattr(_report, "simulate_power", counting)
+    monkeypatch.setattr(_report, "simulate_gate", forbidden)
     _ = _cli.self_test(simulate=True, metric="power_effect_20")
     assert calls == [0.2]
 
@@ -132,7 +133,7 @@ def test_a_false_promotion_selector_runs_no_power_simulation(monkeypatch: pytest
     def forbidden(effect: float) -> object:
         raise AssertionError(f"a false-promotion selector must not simulate power at {effect}")
 
-    monkeypatch.setattr(_cli, "simulate_power", forbidden)
+    monkeypatch.setattr(_report, "simulate_power", forbidden)
     assert _cli.self_test(simulate=True, metric="rate_2se") == _gate().rate_2se
 
 

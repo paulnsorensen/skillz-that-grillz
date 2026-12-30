@@ -314,16 +314,17 @@ def test_coverage_does_not_read_fixtures(tmp_path: Path, make_target: Maker, wri
 
 
 @pytest.mark.ac("gh-366:AC-1")
-def test_the_repository_skill_seeds_only_task_cases_in_three_families() -> None:
+def test_the_repository_skill_seeds_task_cases_in_three_families_with_its_routing_cases() -> None:
     target = Path(__file__).resolve().parents[4] / "skills/skillz"
     seed = seed_cases(target)
     assert seed
     journeys = load_contract(target).journey_kinds()
     evals_json = [case for case in seed if case["kind"] not in journeys]
-    summary = seed_summary(evals_json)
-    assert summary["kinds"] == {"task": 17}
-    assert len(cast(dict[str, int], summary["families"])) >= 3
-    assert seed_summary(seed)["kinds"] == {"task": 17, "autoimprove-journey": 21, "journey": 2}
+    tasks = seed_summary([case for case in evals_json if case["kind"] == "task"])
+    assert len(cast(dict[str, int], tasks["families"])) >= 3
+    assert seed_summary(evals_json)["kinds"] == {"task": 17, "trigger": 1, "near-miss": 1}
+    assert seed_summary(seed)["kinds"] == {
+        "task": 17, "trigger": 1, "near-miss": 1, "autoimprove-journey": 21, "journey": 4}
 
 
 @pytest.mark.ac("gh-366:AC-2")

@@ -510,7 +510,7 @@ ADD_PARENT = ("3. The parent writes the evals first (§ Evals first). "
               "Write `evals/evals.json` from `references/harness-layout.md § Evals`.")
 ADD_EVALS = ("Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger. "
              "Draft at least three task cases from the purpose. "
-             "Give each task case `assertions` that a grader can check in the output. "
+             "Give each task case a `family`, and `assertions` that a grader can check in the output. "
              "A use of more than one turn also needs a journey in `evals/journeys.json`.")
 IMPROVE_AUDIT = (
     "1. Get a current audit of the target. "

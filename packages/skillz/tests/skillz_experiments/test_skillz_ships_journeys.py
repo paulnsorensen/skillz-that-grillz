@@ -58,7 +58,8 @@ def test_the_checked_in_journeys_equal_the_generator_output() -> None:
     assert (SKILL / "evals/journeys.json").read_text(encoding="utf-8") == expected
     assert len(generated) == 21 and len({case["family"] for case in generated}) == 7
     assert {case["kind"] for case in generated} == {"autoimprove-journey"}
-    assert [case["family"] for case in general] == ["evals-before-skill", "eval-set-review"]
+    assert [case["family"] for case in general] == [
+        "evals-before-skill", "eval-set-review", "need-approval", "add-need-declined"]
     assert all(case["kind"] == "journey" and case["checks"] for case in general)
 
 
@@ -69,11 +70,17 @@ def _staged(tmp_path: Path) -> Path:
     return target
 
 
+def _draft_criteria(cases: list[dict[str, object]]) -> None:
+    """Add criteria to each case that has an expected value. A routing case has none."""
+    for case in cases:
+        if "expected" in case:
+            _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+
+
 def _first_stop(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> dict[str, object]:
     seeded = seed_cases(target)
     assert seeded is not None
-    for case in seeded:
-        _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+    _draft_criteria(seeded)
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
@@ -99,14 +106,14 @@ def test_an_autoimprove_only_run_on_the_staged_skill_scores_those_journeys_and_s
     assert _marks(data, "autoimprove-journey") == ["scored"] * 21
     tasks = [case for case in seeded if case["kind"] == "task"]
     assert tasks and _marks(data, "task") == ["not scored"] * len(tasks)
-    assert _marks(data, "journey") == ["not scored"] * 2
+    assert _marks(data, "journey") == ["not scored"] * 4
 
 
 @pytest.mark.ac("skillz-case-kinds:AC-5")
 def test_a_default_run_on_the_staged_skill_scores_the_journeys_with_the_tasks(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data = _first_stop(_staged(tmp_path), tmp_path, capsys)
-    assert _marks(data, "autoimprove-journey") == ["scored"] * 21 and _marks(data, "journey") == ["scored"] * 2
+    assert _marks(data, "autoimprove-journey") == ["scored"] * 21 and _marks(data, "journey") == ["scored"] * 4
     assert "scored" in _marks(data, "task") and "not scored" not in _marks(data, "task")
 
 
@@ -152,8 +159,7 @@ def test_the_shipped_journey_run_shows_the_plan_rate_and_no_reflection_time_warn
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target = _staged(tmp_path)
     seeded = cast(list[dict[str, object]], seed_cases(target))
-    for case in seeded:
-        _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+    _draft_criteria(seeded)
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
