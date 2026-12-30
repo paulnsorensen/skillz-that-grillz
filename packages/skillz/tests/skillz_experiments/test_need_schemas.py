@@ -54,6 +54,19 @@ def test_the_schema_and_the_reader_agree(tmp_path: Path, name: SchemaName, docum
     assert (accepts(name, document), reads(name, document, tmp_path)) == (valid, valid)
 
 
+@pytest.mark.parametrize("name,document", [("grading", {"version": True, "cases": {}}), ("need", records(version=True))])
+def test_true_is_not_schema_version_one(tmp_path: Path, name: SchemaName, document: object) -> None:
+    assert not accepts(name, document)
+    assert not reads(name, document, tmp_path)
+
+
+@pytest.mark.parametrize("field,value", [("prompt_hash", 5), ("date", "")])
+def test_routing_measurement_identity_must_be_nonempty_text(tmp_path: Path, field: str, value: object) -> None:
+    document = records(records=[RECORD | {"routing": {field: value}}])
+    assert not reads("need", document, tmp_path)
+    assert not accepts("need", document)
+
+
 @pytest.mark.ac("gh-933:AC-24")
 def test_a_kept_file_and_the_grading_file_pass_their_schemas(tmp_path: Path) -> None:
     trigger: dict[str, object] = {"name": "t1", "prompt": "START the report", "kind": "trigger"}

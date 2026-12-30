@@ -35,7 +35,7 @@ def _records(text: Json) -> Json:
         "type": "object", "required": [*RECORD_TEXTS, "families"],
         "properties": {name: text for name in RECORD_TEXTS} | {name: optional for name in OPTIONAL_TEXTS} | {
             "families": {"type": "array", "items": family},
-            "routing": {"type": "object", "properties": {"catalog_hash": text}},
+            "routing": {"type": "object", "properties": {name: text for name in ("catalog_hash", "prompt_hash", "date")}},
         }}
     decision: Json = {
         "type": "object", "required": list(DECISION_KEYS), "additionalProperties": False,

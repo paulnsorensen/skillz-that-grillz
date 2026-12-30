@@ -8,9 +8,12 @@ import pytest
 
 from _need_journey_skill import MODEL, lines, write_journey_skill
 from _need_skill import write_json
+from skillz_experiments._cases import CodedError
+from skillz_experiments.evaluation import Reply, Transcript
 from skillz_experiments.harness import Configuration
+from skillz_experiments.harness._claude import ClaudeCode
 from skillz_experiments.run import Stop, _need
-from test_journey import fake_claude
+from test_journey import contract, fake_claude, harness, journey_case, received
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -84,3 +87,26 @@ def test_a_journey_row_and_record_hold_the_model_and_cli_version_that_claude_rep
         ("skill", "claude-observed", "9.8.7"), ("control", "claude-observed", "9.8.7")}
     record = cast(dict[str, object], result["record"])
     assert (record["observed_model"], record["cli_version"]) == ("claude-observed", "9.8.7")
+
+
+@pytest.mark.ac("gh-933:AC-30")
+def test_the_control_initial_foreign_skill_stops_before_simulation(tmp_path: Path) -> None:
+    executable = fake_claude(tmp_path, "journey-control-foreign")
+    session = harness(tmp_path, executable)
+    case, _ = journey_case(tmp_path, contract(), 2)
+    calls: list[Transcript] = []
+
+    def simulate(transcript: Transcript) -> Reply:
+        calls.append(transcript)
+        return Reply("next", False)
+
+    try:
+        task = session.transports["task"]
+        assert isinstance(task, ClaudeCode)
+        with pytest.raises(CodedError, match="intruder-skill") as caught:
+            _ = task.converse("first request", None, case, False, simulate)
+    finally:
+        session.close()
+
+    assert caught.value.code == "isolation-failed"
+    assert not calls and received(executable) == ["first request"]

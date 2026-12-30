@@ -15,7 +15,7 @@ from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._frontmatter import Field, read_fields
 from skillz_experiments._records import read_text
 from skillz_experiments._redact import redact
-from skillz_experiments.run._need_report import ROUTE_TRIALS, rate
+from skillz_experiments.run._need_report import ROUTE_SETTINGS, ROUTE_TRIALS, rate
 from skillz_experiments.run._need_suite import FILE_LIMIT, Suite
 from skillz_experiments.run._need_trials import NeedHarness, run_pool
 
@@ -120,4 +120,5 @@ def run_probe(harness: NeedHarness, probe: Probe) -> dict[str, object]:
             "recall": rate(sum(counts["trigger"]), len(counts["trigger"])),
             "false_start": rate(sum(counts["near-miss"]), len(counts["near-miss"])),
             "catalog_size": 1 + len(probe.stubs), "catalog_hash": probe.identity,
+            "prompt_hash": digest({"prompts": sorted(probe.prompts), "settings": ROUTE_SETTINGS}),
             "skipped_siblings": list(probe.skipped)}

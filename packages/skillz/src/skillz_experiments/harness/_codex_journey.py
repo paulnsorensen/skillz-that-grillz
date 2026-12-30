@@ -7,7 +7,7 @@ import shlex
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import final
 from skillz_experiments._budget import Budget, CallTimeout
@@ -85,6 +85,25 @@ def _item_event(item: dict[str, object]) -> dict[str, object] | None:
         return {"type": "item.completed", "item": {"type": "command_execution", "command": item.get("command"),
                 "exit_code": item.get("exitCode"), "output": item.get("aggregatedOutput")}}
     return None
+
+
+_CONTROL_INPUTS = {
+    "commandExecution": ("command", "cwd"), "fileChange": ("changes",),
+    "mcpToolCall": ("arguments",), "dynamicToolCall": ("arguments",),
+    "imageView": ("path",), "webSearch": ("action",),
+}
+
+
+def _control_inputs(raw: list[dict[str, object]]) -> Iterator[dict[str, object]]:
+    """Keep tool inputs from all threads without adding child actions to the root trace."""
+    for event in raw:
+        if event.get("method") != "item/completed":
+            continue
+        item = mapping(mapping(event.get("params")).get("item"))
+        kind = item.get("type")
+        if isinstance(kind, str) and kind in _CONTROL_INPUTS:
+            tool = "command_execution" if kind == "commandExecution" else kind
+            yield {"item": {"type": tool, "input": {key: item.get(key) for key in _CONTROL_INPUTS[kind]}}}
 
 
 _GLOBAL_NOTIFICATIONS = frozenset({
@@ -249,7 +268,8 @@ def converse(request: str, candidate: Candidate | None, case: Case, holdout: boo
                         else {"input_tokens": None, "cached_input_tokens": None, "output_tokens": None},
                         "workspace": str(workspace),
                         "latency_seconds": time.monotonic() - started, **final_files(workspace, case),
-                        "transcript": transcript, "raw_events": server.raw}
+                        "transcript": transcript, "raw_events": server.raw,
+                        **({"control_inputs": list(_control_inputs(server.raw))} if candidate is None else {})}
             except RuntimeError as error:
                 # Stdout EOF can precede process exit. Read available stderr without waiting for poll().
                 _ = errors.seek(0, os.SEEK_END)

@@ -53,9 +53,9 @@ def stopped(target: Path, out: Path, **arguments: object) -> Stop:
     return stop.value
 
 
-def run(target: Path, out: Path, fake: FakeNeed, *, routing: bool = True) -> dict[str, object]:
+def run(target: Path, out: Path, fake: FakeNeed, *, routing: bool = True, model: str = MODEL) -> dict[str, object]:
     question = stopped(target, out, routing=routing).data
-    return need(target, out, MODEL, live=True, factory=fake.open, routing=routing,
+    return need(target, out, model, live=True, factory=fake.open, routing=routing,
                 approve_cases=cast(str, question["suite_hash"]),
                 approve_budget=cast(dict[str, int], question["estimate"])["calls"])
 
@@ -133,19 +133,24 @@ def test_a_class_with_no_prompt_has_no_rate(tmp_path: Path) -> None:
 
 
 @pytest.mark.ac("gh-933:AC-37")
-def test_an_earlier_record_with_another_catalog_names_the_catalog_for_the_routing_line(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changed", [False, True])
+def test_only_a_changed_catalog_blocks_the_routing_comparison(tmp_path: Path, changed: bool) -> None:
     target = write(tmp_path)
     first = run(target, tmp_path / "one", FakeNeed())
-    earlier = cast(dict[str, object], first["record"]) | {"requested_model": "older-model"}
-    earlier["routing"] = routing_of(first) | {"catalog_hash": "another"}
+    old_date = "2000-01-01T00:00:00Z"
+    earlier = cast(dict[str, object], first["record"]) | {"requested_model": "older-model", "date": old_date}
+    routing = routing_of(first) | {"date": old_date}
+    earlier["routing"] = routing | ({"catalog_hash": "another"} if changed else {})
     write_json(target / "evals/need.json", {"version": 1, "records": [earlier]})
 
     result = run(target, tmp_path / "two", FakeNeed())
 
     comparison = cast(dict[str, object], result["comparison"])
     assert comparison["comparable"] is True and comparison["differs"] == []
-    assert comparison["routing_differs"] == ["catalog"]
-    assert "routing line not comparable with older-model: catalog differs" in cast(str, result["report"])
+    assert comparison.get("routing_differs") == (["catalog"] if changed else None)
+    report = cast(str, result["report"])
+    assert f"older-model at {old_date}" in report
+    assert ("routing line not comparable with older-model: catalog differs" in report) is changed
 
 
 @pytest.mark.parametrize("starts,low,high", [(0, 0.0, 0.3903), (3, 0.1876, 0.8124), (6, 0.6097, 1.0)])
@@ -240,7 +245,8 @@ def test_a_skill_that_disables_model_invocation_is_not_applicable_and_gets_no_ca
 
     assert estimate["routing"] == {"calls": 0} and fake.routed == []
     assert routing_of(result) == {"status": "not-applicable",
-                                  "reason": "the skill declares disable-model-invocation: true"}
+                                  "reason": "the skill declares disable-model-invocation: true",
+                                  "date": cast(dict[str, object], result["record"])["date"]}
     assert "routing: not-applicable" in cast(str, result["report"])
 
 
@@ -281,7 +287,8 @@ def test_a_failed_probe_keeps_the_answer_of_the_arms(tmp_path: Path, error: Exce
     assert result["phase"] == "complete" and again == result and fake.closed == 1
     for key in ("families", "answer", "reason"):
         assert cast(dict[str, object], result["record"])[key] == cast(dict[str, object], without["record"])[key]
-    assert routing_of(result) == {"status": "failed", "reason": reason, "message": "the probe broke"}
+    assert routing_of(result) == {"status": "failed", "reason": reason, "message": "the probe broke",
+                                  "date": cast(dict[str, object], result["record"])["date"]}
     [line] = [line for line in cast(str, result["report"]).splitlines() if line.startswith("routing:")]
     assert line == f"routing: failed, {reason}: the probe broke"
 
@@ -316,3 +323,36 @@ def test_a_kept_failed_probe_replaces_no_measured_routing(tmp_path: Path, earlie
     [kept] = cast(list[dict[str, object]], json.loads((target / "evals/need.json").read_text())["records"])
     measured_before = earlier is not None and earlier["status"] != "failed"
     assert kept["routing"] == (earlier if measured_before else routing_of(result))
+
+
+@pytest.mark.ac("gh-933:AC-37")
+def test_a_failed_refresh_keeps_the_old_routing_date_and_prompt_identity(tmp_path: Path) -> None:
+    target = write(tmp_path)
+    old_date = "2000-01-01T00:00:00Z"
+    first = run(target, tmp_path / "original", FakeNeed())
+    original = cast(dict[str, object], first["record"])
+    old_routing = routing_of(first)
+    write_json(target / "evals/need.json", {"version": 1, "records": [
+        original | {"date": old_date, "routing": old_routing | {"date": old_date}}]})
+    changed = [*ENTRIES[:2], routed("t2", "START a different report", "trigger"), ENTRIES[3]]
+    write_json(target / "evals/evals.json", {"skill_name": "skillz", "evals": changed})
+
+    out = tmp_path / "refresh"
+    refresh = run(target, out, BrokenProbe(RuntimeError("the refresh failed")))
+    _ = need(target, out, MODEL, factory=FakeNeed().open, routing=True, keep=True)
+    [kept] = _need_suite.earlier_records(target)
+    current = run(target, tmp_path / "new-model", FakeNeed(), model="new-model")
+    refreshed = cast(dict[str, object], refresh["record"])
+
+    assert routing_of(refresh)["status"] == "failed"
+    assert kept == refreshed | {"routing": old_routing | {"date": old_date}}
+    assert kept["date"] != old_date and kept["suite_hash"] != original["suite_hash"]
+    assert old_routing["date"] == original["date"]
+    assert old_routing["catalog_hash"] == routing_of(current)["catalog_hash"]
+    assert old_routing["prompt_hash"] != routing_of(current)["prompt_hash"]
+    comparison = cast(dict[str, object], current["comparison"])
+    assert comparison["comparable"] is True and comparison["differs"] == []
+    assert comparison["routing_differs"] == ["prompt set"]
+    report = cast(str, current["report"])
+    assert f"{MODEL} at {old_date}" in report
+    assert f"routing line not comparable with {MODEL}: prompt set differs" in report

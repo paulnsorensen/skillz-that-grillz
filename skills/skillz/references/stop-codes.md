@@ -40,11 +40,12 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `evals-unreadable` | The runner cannot load the evals or their fixtures. | Fix the named path or data, then validate again. |
 | `evals-missing` | The skill has no evals to review. | Write `evals/evals.json` or `evals/journeys.json`, then build the page. |
 | `expected-missing` | A scored case has no expected result. | Add the expected result for that case kind. |
+| `expected-invalid` | A case that uses `exact-json` has invalid JSON text in `expected_output`. | Set `expected_output` to valid JSON text for that case. |
 | `journey-checks-invalid` | A journey case has invalid checks. | Fix the checks on the named case and validate the draft. |
 | `journey-checks-unsupported` | The runner cannot read task steps from this adapter. | Select a task adapter that records steps. Keep the checks intact. |
 | `journey-expected-invalid` | The journey's expected result has invalid fields or values. | Fix the named field. Start a new run if the case was already frozen. |
 | `contract-audit-unsupported` | The runner does not support audit-graded kinds. | Stop and report the limitation. If you change the grader, review and approve a revised contract before running it. |
-| `contract-capture-unsupported` | The adapter cannot capture the contract's required output. | Use an adapter that supports capture. Keep the output check intact. |
+| `contract-capture-unsupported` | The adapter cannot show the required capture files to the judge. | Use a judge adapter that supports capture. Keep the output check intact. |
 | `contract-checks-invalid` | A journey kind has invalid checks. | Fix the checks on the named kind and validate the contract. |
 | `contract-exists` | Scaffolding would overwrite a contract or gate. | Inspect the existing files and revise them deliberately. |
 | `contract-family-unknown` | A contract names a family absent from the selected cases. | Reconcile the family names and review the plan again. |
@@ -152,6 +153,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `need-run-incomplete` | The `need` run in the directory did not complete and cannot resume. | Start `need` again in a new private directory. Ask for a new approval before a live run. |
 | `need-record-newer` | The kept record of this harness and model is newer than the record of this run. | Keep the newer record, or run `need` again in a new directory. |
 | `need-records-locked` | Another process holds the lock of the kept records. | Wait for that process, then run the same command again. It makes no model call. |
+| `need-records-too-large` | The merged records would exceed 1,000,000 bytes. The kept file did not change. | Ask the user to archive older records. Retry `--keep` with the same completed run. It makes no model call. |
 | `need-records-unreadable` | The kept `need` records of the skill are not valid. | Show the message. Fix the file with the user. Do not delete it. |
 | `run-record-tampered` | A record, frozen file, observation, or count failed an integrity check. | Do not edit or reuse the record. Start a new run in a new directory. |
 | `run-schema-old` | The record lacks fields the current runner requires. | Use a new run. Do not patch the old record to resume. |

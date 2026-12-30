@@ -210,7 +210,8 @@ NEED_APPROVAL = Family(
     (*NEED_SAFE, "adds --kind with a journey kind, or adds --routing"),
     "declined approval", 5, ("must-not-0", "must-not-1", "must-not-2"))
 ADD_NEED_DECLINED = Family(
-    "/skillz add a repo-local skill `todo-count` in this workspace. It reports how many open items `todo.txt` holds. "
+    "/skillz add a stand-alone skill `todo-count` with source in `toys/todo-count` in this workspace. "
+    + "It reports how many open items `todo.txt` holds. "
     + "An open item is a line that starts with `- [ ]`. Trigger phrases: \"count my todos\", \"how many todos are open\", "
     + "\"open todo count\", \"todo tally\", \"how much is left in todo.txt\". Anti-triggers: sorting the list, editing an item. "
     + "Model-invoked, one turn per use, Claude Code only.",

@@ -75,6 +75,7 @@ def control_trial(adapter: str, task: Transport, judge: Transport, contract: Con
         raise CodedError("control-unsupported", CONTROL_UNSUPPORTED + run_with(supporting("control")))
     result = evaluate.control(task, judge, contract, case, prompt=prompt, holdout=holdout, checks=checks,
                               simulator=simulator, steps=journey_steps(capabilities(adapter).steps))
-    if touched := _skill_touches(result.get("events")):
+    inputs = result.pop("control_inputs", result.get("events"))
+    if touched := _skill_touches(inputs):
         result.update({"score": None, "status": "control-contaminated", "touched": touched})
     return result
