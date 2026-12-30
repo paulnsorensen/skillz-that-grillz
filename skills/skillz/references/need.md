@@ -47,6 +47,11 @@ Stop when the stop is `cases-unapproved` and no `not-applicable` case lacks a `c
 ### 3. Ask one approval
 
 Show the `question`, the `suite_hash`, and the `estimate` of the stop.
+Read `trial_plan` at either approval stop. It lists the cases by ID, the effective grading rules, control prompts,
+roles, skill snapshot, arms, repeats and record paths. Routing prompts are separate from the scored cases.
+The private `RUN/need.json` keeps this plan. Only the summary goes into the skill. With `--no-keep` the plan has no `kept_record`.
+The suite hash covers the selection and grading rules. It does not lock the model, skill files or record paths.
+Confirm those choices before spending.
 The estimate holds `control_retries`: a control trial that touches a skill runs again one time.
 Those calls run only in that event, and the budget must cover them.
 The question also names the file that the run writes in the skill.

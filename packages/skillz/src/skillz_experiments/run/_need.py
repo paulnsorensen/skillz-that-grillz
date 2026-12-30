@@ -18,13 +18,14 @@ from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import Configuration, check_selection, run_with, stop_kind, supporting
 from skillz_experiments.run._export import is_inside
 from skillz_experiments.run._need_keep import check_writable, keep_record
-from skillz_experiments.run._need_report import CONTROL_RETRIES, TRIALS, answer, compare, cost, family_rows, named_checks, render
+from skillz_experiments.run._need_report import CONTROL_RETRIES, ROUTE_TRIALS, TRIALS, answer, compare, cost, family_rows, named_checks, render
 from skillz_experiments.run._need_routing import Probe, build, run_probe
 from skillz_experiments.run._need_suite import RECORDS, Suite, earlier_records, load
 from skillz_experiments.run._need_trials import ARMS, NeedFactory, NeedHarness, run_trials
 from skillz_experiments.run._open import engine_hash
 from skillz_experiments.run._plan import case_calls, preflight_calls
 from skillz_experiments.run._resume import claim, open_lock, require_private, select_install
+from skillz_experiments.run._review import trial_plan
 from skillz_experiments.run._sizing import raised_cap
 from skillz_experiments.run._state import HarnessName
 from skillz_experiments.run._stop import Stop, baseline_rejected, check_timeout
@@ -98,11 +99,21 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
         if factory is None:
             chosen = select_install(configuration or Configuration.split(adapter, model, judge_model, options), target)
             chosen.check_read_roots(out)
+        kept = target / RECORDS if keep else None
+        preview = trial_plan(suite.contract, suite.cases, phase="need", repeats=TRIALS, snapshot=candidate.identity,
+                             record=path, configuration=chosen, adapter=task, model=asked, judge_model=judge,
+                             controls=suite.control_prompts)
+        preview["arms"] = list(ARMS)
+        if kept is not None:
+            preview["kept_record"] = str(kept)
+        if probe is not None:
+            preview["routing"] = {"repeats": 0 if probe.disabled else ROUTE_TRIALS,
+                                  "prompts": [{"kind": kind, "prompt": prompt} for kind, prompt in probe.prompts]}
         shown, budget = _approve(suite, candidate, probe, chosen if configuration else None, approve_cases,
-                                 approve_budget, target / RECORDS if keep else None)
+                                 approve_budget, kept, preview)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call need again with --live"})
-        head: dict[str, object] = {"schema_version": 1, "estimate": shown, "suite_hash": suite.identity}
+        head: dict[str, object] = {"schema_version": 1, "estimate": shown, "trial_plan": preview, "suite_hash": suite.identity}
         write(path, head | {"phase": "prepared"})
         trials: list[dict[str, object]] = []
         warning: dict[str, str] | None = None
@@ -136,7 +147,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
                 record["routing"] = routed | {"date": record["date"]}
             comparison = compare(record, records)
             result: dict[str, object] = {
-                "schema_version": 1, "phase": "complete", "estimate": shown, "record": record, "trials": trials,
+                **head, "phase": "complete", "record": record, "trials": trials,
                 "report": render(record, comparison), "comparison": comparison}
             if warning is not None:
                 result["close_warning"] = warning
@@ -195,7 +206,8 @@ def _check_conversation(adapter: str, suite: Suite) -> None:
 
 
 def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: Configuration | None,
-             approve_cases: str | None, approve_budget: int | None, kept: Path | None) -> tuple[dict[str, object], Budget]:
+             approve_cases: str | None, approve_budget: int | None, kept: Path | None,
+             preview: Mapping[str, object]) -> tuple[dict[str, object], Budget]:
     """Size the run and check both approvals. Return the shown estimate and the budget that caps the run."""
     arm = TRIALS * sum(case_calls(suite.contract, case) for case in suite.cases)
     retries = CONTROL_RETRIES * arm  # The most: each control trial touched a skill and ran again.
@@ -211,7 +223,7 @@ def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: 
         shown["routing"] = {"calls": routed}
     shown |= {"preflight": {"calls": preflight}, "calls": sized.calls, "seconds": sized.seconds}
     data: dict[str, object] = {"question": _question(suite, candidate, probe, sized.calls, retries, kept),
-                               "suite_hash": suite.identity, "estimate": shown, "skipped": list(suite.skipped),
+                               "suite_hash": suite.identity, "estimate": shown, "trial_plan": preview, "skipped": list(suite.skipped),
                                "dropped_checks": list(suite.dropped)}
     if not approved:
         raise Stop("cases-unapproved", "approve the suite before any model call",

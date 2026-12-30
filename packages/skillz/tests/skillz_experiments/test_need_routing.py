@@ -72,6 +72,10 @@ def test_the_estimate_holds_three_calls_for_each_routing_prompt_and_the_budget_c
     estimate = cast(dict[str, object], data["estimate"])
 
     assert "routing" not in plain
+    plan = cast(dict[str, object], data["trial_plan"])
+    assert set(cast(dict[str, object], plan["cases"])) == {"c1"}
+    routing = cast(dict[str, object], plan["routing"])
+    assert routing["repeats"] == 3 and len(cast(list[object], routing["prompts"])) == 3
     assert estimate["routing"] == {"calls": 9}
     assert estimate["calls"] == cast(int, plain["calls"]) + 9
     assert "3 routing prompts" in cast(str, data["question"])
