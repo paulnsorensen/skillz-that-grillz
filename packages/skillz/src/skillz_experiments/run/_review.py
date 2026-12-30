@@ -147,10 +147,10 @@ def case_page(out: Path, target: Path, contract: Contract, cases: Sequence[Intak
 def trial_plan(contract: Contract, cases: Sequence[IntakeCase | TrialCase], *, repeats: int, phase: str,
                snapshot: str, record: Path, configuration: Configuration | None, adapter: str, model: str,
                judge_model: str | None, controls: Mapping[str, str] | None = None) -> dict[str, object]:
-    """Describe the trials already selected for sizing. Never copy the simulator brief into the plan."""
+    """Describe the selected trials without copying expected answers or simulator briefs into run records."""
     rows: dict[str, dict[str, object]] = {}
     for case in cases:
-        row: dict[str, object] = {"kind": case.kind, "family": case.family, "expected": case.expected}
+        row: dict[str, object] = {"kind": case.kind, "family": case.family}
         if isinstance(case, IntakeCase):
             row["split"] = case.split
         if case.journey is not None:
