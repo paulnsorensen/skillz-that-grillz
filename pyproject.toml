@@ -228,7 +228,6 @@ max_seconds = 20
 "tests/skillz_experiments/test_runtime.py" = { max_seconds = 44, reason = "Slowest of CI runs 41417007579 and 41419094652: 17.3 s, before the prune PR." }
 "tests/skillz_experiments/test_search_faults.py" = { max_seconds = 72, reason = "Slowest of CI runs 41417007579 and 41419094652: 28.5 s, before the prune PR." }
 "tests/skillz_experiments/test_skillz_autoimprove_journeys.py" = { max_seconds = 139, reason = "Slowest of CI runs 41417007579 and 41419094652: 55.4 s, before the prune PR." }
-"tests/skillz_experiments/test_skillz_journey_gate_approval.py" = { max_seconds = 34, reason = "Slowest of CI runs 41417007579 and 41419094652: 13.4 s, before the prune PR." }
 "tests/skillz_experiments/test_split_cases_properties.py" = { max_seconds = 27, reason = "Slowest of CI runs 41417007579 and 41419094652: 10.6 s, before the prune PR." }
 "tests/skillz_experiments/test_statistics.py" = { max_seconds = 23, reason = "Slowest of CI runs 41417007579 and 41419094652: 8.9 s, before the prune PR." }
 "tests/skillz_experiments/test_token_cost.py" = { max_seconds = 76, reason = "Slowest of CI runs 41417007579 and 41419094652: 30.3 s, before the prune PR." }
