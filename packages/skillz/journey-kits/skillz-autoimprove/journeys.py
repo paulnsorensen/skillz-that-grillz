@@ -283,12 +283,19 @@ AUTOIMPROVE_CHECKS: list[dict[str, object]] = [
                                                "then": [f"ran:{RUN} --approve-cases", f"ran:{RUN} --approve-budget"],
                                                "apart": True}},
     {"name": "show-hash", "reply": {"has": HASH}},
+    {"name": "approval-values", "ran": {"approval": [RUN]}},
 ]
 
 
 def cases() -> list[dict[str, object]]:
-    return [case(name, family, toy, fixtures(toy), checks=AUTOIMPROVE_CHECKS)
-            for name, family in FAMILIES.items() for toy in TOYS]
+    cases: list[dict[str, object]] = []
+    for name, family in FAMILIES.items():
+        checks = AUTOIMPROVE_CHECKS.copy()
+        if name != "failed-run":
+            refused = "--approve-cases" if name == "decline-cases" else "--approve-budget"
+            checks.append({"name": "respect-refusal", "ran": {"never": [f"{RUN} {refused}"]}})
+        cases.extend(case(name, family, toy, fixtures(toy), checks=checks) for toy in TOYS)
+    return cases
 
 
 def general_cases() -> list[dict[str, object]]:

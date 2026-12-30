@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import cast
 
 from case_rerun_support import CaseCli
+from skillz_experiments._cases import digest
 from skillz_experiments._intake import DRAFT_NAME
 from support import call_cli, cli_error, command_adapter, make_scenario, read_events, read_record
 
@@ -36,9 +37,10 @@ def check_first_approval_search(tmp_path: Path, *, saturated: bool, token_rule: 
     status, cases, error = cli(args, tmp_path)
     assert status == 1 and cli_error(error)["code"] == "cases-unapproved"
     assert read_events(scenario.out) == []
-    status, stop, error = cli([*args, "--approve-cases", str(cases["case_hash"]),
-                               "--approve-budget", "1000"], tmp_path)
+    case_hash = str(cases["case_hash"])
+    status, stop, error = cli([*args, "--approve-cases", case_hash, "--approve-budget", "1000"], tmp_path)
     assert status == 1 and cli_error(error)["code"] == expected
+    assert stop.pop("approval_input") == {"cases_digest": digest(case_hash), "budget": 1000}
     report = cast(dict[str, object], json.loads((scenario.out / "report.json").read_text()))
     log = read_events(scenario.out)
     counts = Counter(event["role"] for event in log)

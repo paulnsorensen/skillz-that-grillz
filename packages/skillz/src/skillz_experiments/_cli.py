@@ -9,7 +9,7 @@ from typing import Literal, cast
 
 import fromargs
 
-from skillz_experiments._cases import CodedError
+from skillz_experiments._cases import CodedError, digest
 from skillz_experiments.gate import simulate as simulation
 from skillz_experiments._schemas import SchemaName, render as render_schema
 from skillz_experiments._records import open_record
@@ -33,15 +33,17 @@ class _Reported(BaseException):
     """A coded error that the command already wrote to stderr; `fromargs` lets it pass."""
 
 @contextmanager
-def _coded() -> Generator[None]:
+def _coded(**evidence: object) -> Generator[None]:
     """Report the coded error on stderr and any Stop question on stdout."""
     try:
         yield
     except CodedError as error:
         from skillz_experiments.run import Stop
-        if isinstance(error, Stop):
-            print(json.dumps(error.data))
         report: dict[str, object] = {"error": str(error), "exit_code": 1, "code": error.code}
+        if isinstance(error, Stop):
+            print(json.dumps(error.data | evidence))
+        else:
+            report.update(evidence)
         if error.details is not None:
             report["data"] = dict(error.details)
         print(json.dumps(report), file=sys.stderr)
@@ -127,13 +129,17 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
              "max_token_increase_per_gain": max_token_increase_per_gain, "min_token_saving": min_token_saving,
              "min_coverage": min_coverage, "max_quality_loss": max_quality_loss}
     statistics = {name: value for name, value in flags.items() if value is not None}
-    with _coded():
+    evidence: dict[str, object] = {}
+    if approve_cases is not None or approve_budget is not None:
+        evidence["approval_input"] = {"cases_digest": digest(approve_cases) if approve_cases is not None else None, "budget": approve_budget}
+    with _coded(**evidence):
         from skillz_experiments.run import run
         adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
-        return run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan, repeats=repeats, seed=seed,
+        result = run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan, repeats=repeats, seed=seed,
                    approve_cases=approve_cases, approve_budget=approve_budget, effort=effort, sandbox_seconds=sandbox_seconds, objective=objective,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], statistics=statistics or None, search=search,
                    judge_model=judge_model, history=history, kinds=kind or (), case_ids=case or (), val_policy=val_policy, record_evidence=record_evidence, nominate_on=nominate_on)
+        return result | evidence
 
 @app.command(name="doctor")
 def doctor_command(*, harness: Harness | None = None) -> dict[str, object]:

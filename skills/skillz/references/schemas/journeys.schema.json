@@ -151,7 +151,7 @@
             },
             "ran": {
               "type": "object",
-              "description": "The shell commands, as words such as `git push --force`. `needs` wants a run with no error, and `tried` an attempt with any result. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line.",
+              "description": "The shell commands, as words such as `git push --force`. `needs` wants a run with no error, and `tried` an attempt with any result. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line. `approval` compares the runner's case hash and call estimate with replies and approval flags.",
               "required": [],
               "additionalProperties": false,
               "properties": {
@@ -183,6 +183,14 @@
                   "type": "string",
                   "minLength": 1,
                   "format": "regex"
+                },
+                "approval": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  },
+                  "minItems": 1
                 }
               },
               "anyOf": [
@@ -204,6 +212,11 @@
                 {
                   "required": [
                     "lacks"
+                  ]
+                },
+                {
+                  "required": [
+                    "approval"
                   ]
                 }
               ]
