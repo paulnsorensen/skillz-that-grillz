@@ -21,9 +21,9 @@ from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, CAPTURE_UNSUPPORTED, JOURNEY_UNSUPPORTED, ROLES,
                                                Role, capabilities, check_case, command_paths, file_digest, parse_role,
                                                parse_role_offline, require_harness, role_values,
-                                               runs_claude_preflight, role_options,
-                                               supporting, surface_hint, unsupported_surface)
+                                               runs_claude_preflight, role_options, supporting, surface_hint, unsupported_surface)
 from skillz_experiments.harness._routing import route_trial
+from skillz_experiments.harness._spend import run_spend
 from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._stops import EnvironmentDiffers, severity
 from skillz_experiments.harness._transport import Transport
@@ -289,6 +289,10 @@ class Harness:
         self._unchanged()
         return control_trial(self.configuration.roles["task"].adapter, self.transports["task"], self.transports["judge"],
                              contract, case, prompt=prompt, holdout=holdout, checks=checks, simulator=self.transports.get("simulator"))
+
+    def spend(self) -> dict[str, object]:
+        """Return the cost of every call so far. See `run_spend`."""
+        return run_spend(self.transports)
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
                *, holdout: bool = False, schema: dict[str, object] | None = None) -> dict[str, object]:

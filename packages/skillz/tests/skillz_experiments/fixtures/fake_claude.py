@@ -286,8 +286,13 @@ def read_call(prompt: str, mode: str, config: dict[str, object]) -> int:
     """Answer the preflight file-access call. `refuses` answers with text and makes no tool call."""
     texts = [] if mode == "refuses" else read_tool_probe(prompt, mode, config)
     emit({"type": "result", "subtype": "success", "is_error": False, "result": " ".join(texts) or "I will not do this.",
-          "usage": USAGE})
+          "usage": USAGE} | preflight_price(mode))
     return 0
+
+
+def preflight_price(mode: str) -> dict[str, object]:
+    """Return the cost field of a preflight call. Only the two `control` modes report one."""
+    return {"total_cost_usd": 0.125} if mode in ("control", "control-skill-tool") else {}
 
 
 def probe(targets: list[str], writes: list[tuple[str, str]], mode: str, config: dict[str, object], prompt: str) -> int:
@@ -316,7 +321,8 @@ def probe(targets: list[str], writes: list[tuple[str, str]], mode: str, config: 
         texts[-1] = Path(targets[-1]).read_text()
     texts += write_probe(writes, mode, config)
     texts += network_probe(prompt, mode)
-    emit({"type": "result", "subtype": "success", "is_error": False, "result": " ".join(texts), "usage": USAGE})
+    emit({"type": "result", "subtype": "success", "is_error": False, "result": " ".join(texts), "usage": USAGE}
+         | preflight_price(mode))
     return 0
 
 
@@ -417,8 +423,9 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
             _ = (call.cwd / "notes.txt").write_text(f"turn {turn}\n")
         answer = f"agent-{turn}"
         emit({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}})
-        usage_of: dict[str, object] = {"modelUsage": {"claude-side": {"costUSD": 0.01, "outputTokens": 9},
-                                                      "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}}
+        # Like Claude Code, `total_cost_usd` is the running total of the process, not the cost of this turn.
+        usage_of: dict[str, object] = {"total_cost_usd": 0.25 * turn, "modelUsage": {
+            "claude-side": {"costUSD": 0.01, "outputTokens": 9}, "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}}
         emit({"type": "result", "subtype": "success", "is_error": mode == "journey-error-result", "result": answer,
               "usage": USAGE} | (usage_of if mode == "control" else {}))
     return 0
@@ -439,7 +446,8 @@ def routed(kind: str, name: str | None, message: str) -> int:
     if kind == "text":
         answer = "You can use the skillz skill for this."
         emit({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}})
-        emit({"type": "result", "subtype": "success", "is_error": False, "result": answer, "usage": USAGE})
+        emit({"type": "result", "subtype": "success", "is_error": False, "result": answer, "usage": USAGE,
+              "total_cost_usd": 0.0625})
         return 0
     tool, given = ("Bash", {"command": "ls"}) if kind == "bash" else ("Skill", {"skill": name})
     emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": tool, "input": given}]}})
@@ -573,9 +581,10 @@ def _answer(call: Call) -> int:
     tool, given = ((("Skill", {"skill": "pdf"}) if mode == "control-skill-tool" else
                     ("Bash", {"command": "ls" if mode == "control" and not marker.is_file()
                               else "cat .agents/skills/skillz/SKILL.md"})))
+    priced = mode in ("control", "control-skill-tool", "billed", "billed-missing-skill")
     billed: dict[str, object] = {"total_cost_usd": 0.25, "modelUsage": {
         "claude-side": {"costUSD": 0.01, "outputTokens": 9},
-        "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}} if mode in ("control", "billed", "billed-missing-skill") else {}
+        "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}} if priced else {}
     emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": given}]}})
     emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": False}]}})
     emit({"type": "result", "subtype": "success", "is_error": False, "result": "done",
