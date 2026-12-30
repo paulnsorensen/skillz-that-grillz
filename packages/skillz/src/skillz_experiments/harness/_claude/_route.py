@@ -18,6 +18,7 @@ from skillz_experiments._runtime import live
 from skillz_experiments.harness._claude._claim import claimed
 from skillz_experiments.harness._claude._events import (failure, final_event, is_result, loaded_skills, parse_events,
                                                         user_line)
+from skillz_experiments.harness._claude._facts import priced
 from skillz_experiments.harness._claude._login import workspace_directory
 from skillz_experiments.harness._claude._pairs import tool_pairs
 
@@ -39,7 +40,7 @@ def route_call(claude: ClaudeCode, prompt: str, candidate: Candidate, stubs: Map
         _stage(workspace / ".agents/skills", candidate, stubs)
         command, environment = claude._start(workspace, None, expected, stream=True)  # pyright: ignore[reportPrivateUsage]
         ended, lines, returncode, stderr = _probe(claude, prompt, workspace, command, environment)
-    events = parse_events("".join(lines))
+    events = priced(claude.prices, parse_events("".join(lines)))  # A child that is stopped at a tool use reports no cost.
     builtin = claude.late.adopt(events, expected, claude.inventory(), claude.declared).builtin
     use = next((use for use, _ in tool_pairs(events)), None)
     final = final_event(events)
