@@ -254,7 +254,7 @@ def _reads_script(command: Command) -> bool:
             and not options & _NO_SCRIPT["shell"])
 
 
-def _readings(command: Command, depth: int) -> list[Command]:
+def _readings(command: Command, depth: int, single: bool = False) -> list[Command]:
     """Return the command as written, then the command that it wraps. A shell with `-c TEXT` gives only the commands of TEXT."""
     words, certain = command
     words = list(dropwhile(lambda word: word in _KEYWORDS or ASSIGNMENT.match(word) is not None, words))
@@ -263,7 +263,7 @@ def _readings(command: Command, depth: int) -> list[Command]:
     command = Command(words, certain)
     name, rest = basename(words[0]), words[1:]
     if name == "eval" and depth < _DEPTH:
-        return commands(" ".join(rest), depth + 1, certain)
+        return commands(" ".join(rest), depth + 1, certain, single)
     if name == "uv" and (after := _options(rest, _WRAPPERS["uv run"])[1])[:1] == ["run"]:
         name, rest = "uv run", after[1:]
     name = "shell" if name in _SHELLS else "python" if _PYTHON.fullmatch(name) else name
@@ -273,21 +273,20 @@ def _readings(command: Command, depth: int) -> list[Command]:
     if options & _NO_SCRIPT[name]:
         return [command]
     if name == "shell" and "-c" in options and rest:
-        return commands(rest[0], depth + 1, certain)
-    return [command, *_readings(Command(rest[1:] if name == "timeout" else rest, certain), depth + 1)]
+        return commands(rest[0], depth + 1, certain, single)
+    return [command, *_readings(Command(rest[1:] if name == "timeout" else rest, certain), depth + 1, single)]
 
 
-def commands(text: str, depth: int = 0, certain: bool = True) -> list[Command]:
-    """Return each command, in order. A wrapped command comes after its wrapper.
-
-    `sudo git push` gives itself and `git push`. `python3 x.py` gives itself and `x.py`. `bash -c TEXT` gives the commands of TEXT.
-    """
+def commands(text: str, depth: int = 0, certain: bool = True, single: bool = False) -> list[Command]:
+    """Return each command in order, including wrapped commands. With `single`, skip lines with mixed output sources."""
     reader = _Reader(text, certain)
     reader.read(depth=depth)
     found = reader.found
     if reader.open_quote:  # The quotes do not pair, so read plain words. Then a command after the open quote still counts.
         found = [Command(part.split(), False) for part in re.split(r"[;&|()\n]+", text)]
-    return [reading for command in found for reading in _readings(command, depth)]
+    if single and sum(bool(command.words) for command in found) != 1:
+        return []
+    return [reading for command in found for reading in _readings(command, depth, single)]
 
 
 def script(line: str) -> str:

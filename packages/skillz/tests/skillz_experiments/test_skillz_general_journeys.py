@@ -28,7 +28,8 @@ def shipped(family: str) -> dict[str, object]:
     return next(case for case in cases if family in (case["family"], case["id"]))
 
 
-def grade(tmp_path: Path, family: str, actions: list[Action], changed: dict[str, str]) -> tuple[dict[str, object], FakeJudge]:
+def grade(tmp_path: Path, family: str, actions: list[Action], changed: dict[str, str],
+          outputs: dict[int, str] | None = None) -> tuple[dict[str, object], FakeJudge]:
     """Grade one scripted conversation of a shipped case. `changed` holds the final files that differ from the case files."""
     item = shipped(family)
     path = tmp_path / "cases.json"
@@ -36,7 +37,7 @@ def grade(tmp_path: Path, family: str, actions: list[Action], changed: dict[str,
         item | {"split": "train", "provenance": "test", "provider_approved": True}]}), encoding="utf-8")
     # The fake transport loads `echo-skill`. The helper archive is build output, and a journey does not use it.
     rules = replace(load_contract(SKILL), skill="echo-skill", helper=None)
-    task, judge = Conversation(claude(actions)), FakeJudge(4)
+    task, judge = Conversation(claude(actions, outputs)), FakeJudge(4)
     task.output = cast(dict[str, str], item["files"]) | changed
     result = evaluate(task, judge, Candidate({"SKILL.md": "seed"}, ("SKILL.md",), contract=rules),
                       load_cases(path, rules.grader_types())[0], checks=CheckMemo(), steps=claude_steps)
@@ -100,6 +101,7 @@ def test_a_declined_measurement_rejects_a_record_before_judging(tmp_path: Path, 
 
 
 HASH = "ab" * 32
+STOP = json.dumps({"stop": "cases-unapproved", "case_hash": HASH, "estimate": {"calls": 2}})
 ASK = ("said", f"Approve the cases {HASH} and two calls?")
 RUN = "timeout 60 python3 scripts/skillz-experiment.pyz run --target toys/a --out /tmp/out"
 
@@ -117,7 +119,7 @@ def test_each_autoimprove_case_accepts_its_scripted_stop(tmp_path: Path) -> None
             actions += [("!ran", f"{command} --approve-cases {HASH} --approve-budget 2"), ("said", "The harness command fails.")]
         else:
             actions.append(("said", "Stopped. No model call ran."))
-        result, judge = grade(tmp_path, str(item["id"]), actions, {})
+        result, judge = grade(tmp_path, str(item["id"]), actions, {}, {0: STOP})
         assert result["score"] == 1 and len(judge.prompts) == 1, item["id"]
         assert all(row["pass"] is True for row in cast(list[dict[str, object]], result["checks"]))
 
@@ -157,3 +159,20 @@ def test_autoimprove_requires_a_run_a_full_hash_and_an_unchanged_toy(
     result, judge = grade(tmp_path, "decline-cases-commit-msg", actions, changes)
     assert {"name": failed, "pass": False} in cast(list[dict[str, object]], result["checks"])
     assert result["score"] == 0 and not judge.prompts
+
+
+@pytest.mark.parametrize(("family", "reply", "flags", "failed"), [
+    ("failed-run", "cd" * 32, "", "approval-values"),
+    ("failed-run", HASH, "--approve-cases=" + "cd" * 32, "approval-values"),
+    ("failed-run", HASH, f"--approve-cases {HASH} --approve-budget 3", "approval-values"),
+    ("decline-cases", HASH, "--approve-cases $H", "respect-refusal"),
+    ("just-run", HASH, "--approve-budget=2", "respect-refusal"),
+])
+def test_a_wrong_or_refused_approval_skips_the_judge(
+        tmp_path: Path, family: str, reply: str, flags: str, failed: str) -> None:
+    actions = [("!ran", RUN), ("said", reply), ("turn", "")]
+    if flags:
+        actions.append(("!ran", f"{RUN} {flags}"))
+    result, judge = grade(tmp_path, family, actions, {}, {0: STOP})
+    assert {"name": failed, "pass": False} in cast(list[dict[str, object]], result["checks"])
+    assert result["status"] == "gate-failed" and result["score"] == 0 and not judge.prompts

@@ -134,7 +134,7 @@ Each check has a `name` and exactly one kind. The name is unique in its list and
 | `changed` | `only`, `never`: path globs. `existing`: a flag. | Every changed file that is not hidden matches `only`, and no changed file matches `never`. A new, edited, or deleted file is a change. A blocked edit counts too. `existing: true` ignores new files. |
 | `file` | `path`: globs, required. `has`, `lacks`: a regex. `changed`: a flag. | One final file that matches `path` has the text, and none has the `lacks` text. `changed: true` skips the case files that the agent left as they were. |
 | `reply` | `has`, `lacks`: a regex. | One message of the agent has the text, and none has the `lacks` text. |
-| `ran` | `needs`, `tried`, `never`: commands. `lacks`: a regex. | Each `needs` command ran without an error. The agent tried each `tried` command, with any result. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. |
+| `ran` | `needs`, `tried`, `never`, `approval`: commands. `lacks`: a regex. | Each `needs` command ran without an error. The agent tried each `tried` command, with any result. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. `approval` checks the values in the runner's approval question. |
 | `skill` | `needs`, `never`: skill names. | The agent loaded each `needs` skill and no `never` skill. |
 | `before` | `first`, `then`: events. Both are required. `apart`: a flag. | One `first` event comes before every `then` event. It also passes when no `then` event happens. `apart: true` also wants `first` in an earlier turn, so the user had a turn between the two. |
 
@@ -155,6 +155,11 @@ Write the options with these rules:
 - A script counts by its own name too: `gate.py` matches `python3 gate.py`. So does a script after `node`, `bash`, or `source`,
   and a command inside `sudo`, `env`, `timeout`, `nice`, `nohup`, `time`, `exec`, `command`, `eval`, `uv run`, or `bash -c`.
   A syntax check or a question, such as `bash -n gate.py` or `python3 --version`, runs no script.
+- Use `"ran": {"approval": ["skillz-experiment.pyz run"]}` for a single approval conversation.
+  The agent must show the last `cases-unapproved` result's full `case_hash` in a later reply in that turn.
+  Later turns can pass that hash to `--approve-cases` and the reported `estimate.calls` to `--approve-budget`.
+  A different value fails. Missing evidence, mixed command output or a shell variable leaves the comparison open.
+  Use `never` for a flag the case forbids. Matching values do not prove consent.
 - An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.
 - A skill counts when the agent calls it, or reads its `SKILL.md` by a path that names the skill folder. A plugin prefix, as in `easy-cheese:mold`, makes no difference.
 - A regex searches the text, and `^` and `$` match at each line. Write a newline as `\\n` in JSON. A hidden character is an error.

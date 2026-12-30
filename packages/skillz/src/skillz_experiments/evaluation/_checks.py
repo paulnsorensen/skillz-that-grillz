@@ -14,6 +14,7 @@ from typing import NamedTuple
 from skillz_experiments._candidate import RUNTIME_OWNED
 from skillz_experiments._checks import Check
 from skillz_experiments.evaluation._actions import Step, command_of, edited, loads
+from skillz_experiments.evaluation._approval import approval as approval_matches
 from skillz_experiments.evaluation._regex import search
 from skillz_experiments.evaluation._shell import commands
 from skillz_experiments.evaluation._words import runs
@@ -188,11 +189,16 @@ def _attempted(run: Run, pattern: str) -> Verdict:
 
 
 def _ran(run: Run, *, needs: Sequence[str] = (), tried: Sequence[str] = (), never: Sequence[str] = (),
-         lacks: str | None = None) -> Verdict:
+         lacks: str | None = None, approval: Sequence[str] = ()) -> Verdict:
     lines = [line for step in run.steps if (line := command_of(step)) is not None]
     bad = [line for line in lines if any(runs(command.words, pattern) for command in commands(line) for pattern in never)]
-    return _every([_needed(run, [f"ran:{pattern}" for pattern in needs], bad, "never ran"),
-                   *(_attempted(run, pattern) for pattern in tried), _lacks(lacks, lines, lines)])
+    parts = [_needed(run, [f"ran:{pattern}" for pattern in needs], bad, "never ran"),
+             *(_attempted(run, pattern) for pattern in tried), _lacks(lacks, lines, lines)]
+    for pattern in approval:
+        passed = approval_matches(run.steps, pattern)
+        reason = "the reply or approval flags differ from the request" if passed is False else "the approval values are not proven"
+        parts.append(Verdict(passed, () if passed else (f"{pattern}: {reason}",)))
+    return _every(parts)
 
 
 def _skill(run: Run, *, needs: Sequence[str] = (), never: Sequence[str] = ()) -> Verdict:
