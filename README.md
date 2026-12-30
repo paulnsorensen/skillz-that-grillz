@@ -139,6 +139,13 @@ No MCP server and no source checkout are needed.
 
 This repo no longer publishes other skills. See the [changelog](CHANGELOG.md#unreleased) for where they went.
 
+### How evals work
+
+A normal eval gives the agent one user message. A journey lets a simulated
+user reply. Both can test tool use.
+See the [current eval formats](skills/skillz/references/eval-formats.md)
+or the [proposed domain map and simplification plan](docs/research/skillz-eval-model.md).
+
 ## Also in this repo
 
 - **`wedge`** packages a `fromargs` CLI as a content-addressed `.pyz` for a
