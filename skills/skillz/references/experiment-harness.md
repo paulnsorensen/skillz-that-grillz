@@ -274,6 +274,9 @@ A sandbox command stops after `sandbox_seconds`, 20 by default.
 A sandbox that cannot start stops the run before any task call, with the code `sandbox-unavailable`.
 The message names the cause and the fix.
 If `bwrap` is missing, install bubblewrap.
+On Linux, use a host where `/bin` links directly to `/usr/bin`.
+If `/lib` or `/lib64` exists, it must link directly to the matching directory under `/usr`.
+The sandbox stops rather than replace a separate directory with one from `/usr`.
 If `socat` is missing, install socat.
 If the runner starts inside another sandbox, such as Claude Code's sandboxed Bash, the outer sandbox blocks new user namespaces.
 The fix then says so when `/proc/self/uid_map` shows a nested user namespace or `/proc/sys/user/max_user_namespaces` is `0`.

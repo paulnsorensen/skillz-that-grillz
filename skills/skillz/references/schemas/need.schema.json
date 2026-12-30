@@ -138,6 +138,14 @@
               "catalog_hash": {
                 "type": "string",
                 "pattern": "\\S"
+              },
+              "prompt_hash": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "date": {
+                "type": "string",
+                "pattern": "\\S"
               }
             }
           }

@@ -6,6 +6,7 @@ Each stop here comes before any model call.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Mapping, Sequence
@@ -15,7 +16,7 @@ from typing import cast
 
 from skillz_experiments._cases import Case, CodedError, Fixture, case_criteria, digest, loads_untrusted, mapping, string
 from skillz_experiments._contract import Contract
-from skillz_experiments._intake import intake_contract
+from skillz_experiments._intake import check_helper_input, intake_contract
 from skillz_experiments._records import grader_fingerprint, read_text
 from skillz_experiments._seed import seed_cases
 from skillz_experiments.run._need_journey import journey_case, without_skill_checks
@@ -71,7 +72,7 @@ def suite_hash(contract: Contract, cases: Sequence[Case], control_prompts: Mappi
     commands = {name: argv for kind in kinds for name, argv in (
         (f"gate:{kind}", contract.grader(kind).argv), (f"capture:{kind}", contract.grader(kind).capture)) if argv}
     try:
-        graders = grader_fingerprint(commands)  # The content of the external files that the gates and the captures run.
+        graders = grader_fingerprint(commands, sandboxed=True)
     except CodedError:
         raise CodedError("review-changed", "cannot read the command grader or the capture of a selected kind; "
                          + "fix its command in the contract, then call need again") from None
@@ -94,7 +95,7 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
     if KIND in selected_kinds:
         _check_task_kind(contract)
     _ = scored_kinds(contract, selected_kinds)
-    seeded = seed_cases(target) or []
+    seeded = seed_cases(target, journey_family=DEFAULT_FAMILY) or []
     entries = [entry for entry in seeded if entry["kind"] in selected_kinds]
     rows = read_grading(target)
     _check_control_prompts(contract.skill, entries, rows)
@@ -115,6 +116,7 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
         raise CodedError("cases-missing", "`need` reads the cases of evals/evals.json and evals/journeys.json of the "
                          + f"kinds {', '.join(selected_kinds)}, and none of them can run", {"skipped": skipped})
     cases = tuple(_case(contract, entry, rows.get(cast(str, entry["id"]), {})) for entry in selected)
+    check_helper_input(contract, cases)
     prompts = {case.identifier: cast(str, rows[case.identifier]["control_prompt"])
                for case in cases if "control_prompt" in rows.get(case.identifier, {})}
     identity = suite_hash(contract, cases, prompts, selected_kinds)  # Over the declared checks, before the drop.
@@ -139,6 +141,11 @@ def earlier_records(target: Path) -> list[Mapping[str, object]]:
     return cast(list[Mapping[str, object]], read_records(target)["records"])
 
 
+def _version_one(document: Mapping[str, object]) -> bool:
+    version = document.get("version")
+    return version == 1 and not isinstance(version, bool)
+
+
 def read_records(target: Path) -> dict[str, object]:
     """Return the checked document of `evals/need.json`, or an empty one when the skill has no such file."""
     if not os.path.lexists(target / RECORDS):
@@ -146,7 +153,7 @@ def read_records(target: Path) -> dict[str, object]:
     try:
         document = mapping(loads_untrusted(read_text(target, RECORDS, FILE_LIMIT)))
         records = document.get("records")
-        if document.get("version") != 1 or not isinstance(records, list):
+        if not _version_one(document) or not isinstance(records, list):
             raise ValueError("the file needs `version` 1 and a `records` list")
         if set(document) - {"version", "records", "decision"}:
             raise ValueError("the file holds only `version`, `records`, and `decision`")
@@ -192,8 +199,9 @@ def _record(value: object) -> Mapping[str, object]:
         for name in ("family", "finding"):
             _ = string(mapping(row).get(name), name)
     routing = mapping(record.get("routing", {}))
-    if "catalog_hash" in routing:
-        _ = string(routing["catalog_hash"], "routing.catalog_hash")
+    for name in ("catalog_hash", "prompt_hash", "date"):
+        if name in routing:
+            _ = string(routing[name], f"routing.{name}")
     return record
 
 
@@ -203,7 +211,7 @@ def read_grading(target: Path) -> dict[str, Mapping[str, object]]:
         return {}
     try:
         document = mapping(loads_untrusted(read_text(target, GRADING, FILE_LIMIT)))
-        if document.get("version") != 1 or set(document) - {"version", "cases", "prerequisites"}:
+        if not _version_one(document) or set(document) - {"version", "cases", "prerequisites"}:
             raise ValueError("the file needs `version` 1 and `cases`")
         return {identifier: _row(identifier, value) for identifier, value in mapping(document.get("cases")).items()}
     except (ValueError, OSError) as error:
@@ -250,6 +258,9 @@ def _check_rows(contract: Contract, selected: Sequence[Mapping[str, object]],
     if stale:
         raise CodedError("grading-stale", *_named(f"the row in {GRADING} is for another input", stale))
     journeys = contract.journey_kinds()
+    for entry in selected:
+        if "brief" in entry and entry["kind"] not in journeys:
+            raise CodedError("contract-kinds", f"case {entry['id']!r}: kind {entry['kind']!r} needs a journey grader")
     extra = [entry for entry in selected
              if entry["kind"] in journeys and "criteria" in rows.get(cast(str, entry["id"]), {})]
     if extra:
@@ -261,12 +272,22 @@ def _check_rows(contract: Contract, selected: Sequence[Mapping[str, object]],
         raise CodedError("case-criteria-missing", *_named(f"{GRADING} holds no criteria", bare))
 
 
+def _exact_reference(identifier: str, expected: object) -> object:
+    reference = None if expected is None else mapping(expected).get("expected_output")
+    if not isinstance(reference, str) or not reference.strip():
+        raise CodedError("expected-missing", f"case {identifier!r}: set expected_output to a JSON value for exact-json")
+    try:
+        value = loads_untrusted(reference)
+        _ = json.dumps(value, allow_nan=False)
+    except (ValueError, RecursionError) as error:
+        raise CodedError("expected-invalid", f"case {identifier!r}: expected_output is not valid JSON: {error}") from None
+    return value
+
+
 def _case(contract: Contract, entry: Mapping[str, object], row: Mapping[str, object]) -> Case:
     """Build a case. A judged task case holds the criteria of its row and no other one, so the assertions are dropped."""
     identifier, kind = cast(str, entry["id"]), cast(str, entry["kind"])
     family = str(entry.get("family", DEFAULT_FAMILY))
-    if kind != KIND and family == identifier:
-        family = DEFAULT_FAMILY  # The seed gives a case with no family its own id.
     if kind in contract.journey_kinds():
         return journey_case(contract, entry, family)
     expected = entry.get("expected")
@@ -274,7 +295,7 @@ def _case(contract: Contract, entry: Mapping[str, object], row: Mapping[str, obj
         _ = case_criteria(row, identifier)
         described = {} if expected is None else {"expected_output": mapping(expected)["expected_output"]}
         expected = described | {"criteria": row["criteria"]}
-    elif expected is None and contract.grader(kind).type == "exact-json":
-        raise CodedError("expected-missing", f"case {identifier!r}: the exact-json grader needs an expected value")
+    elif contract.grader(kind).type == "exact-json":
+        expected = _exact_reference(identifier, expected)
     return Case(identifier, family, "train", cast(str, entry["request"]), dict(_files(entry)), expected, "skill", True,
                 kind=kind)

@@ -174,9 +174,14 @@ def compare(record: Mapping[str, object], earlier: Sequence[Mapping[str, object]
                 for name in sorted(before.keys() | after.keys())] if comparable else []
     result: dict[str, object] = {"against": {"model": model_key(newest), "date": newest["date"]},
                                  "comparable": comparable, "differs": differs, "families": families}
-    hashes = [cast(Mapping[str, object], old.get("routing", {})).get("catalog_hash") for old in (newest, record)]
-    if None not in hashes and hashes[0] != hashes[1]:
-        result["routing_differs"] = ["catalog"]  # The family rows do not depend on the catalog.
+    old_routing = cast(Mapping[str, object], newest.get("routing", {}))
+    new_routing = cast(Mapping[str, object], record.get("routing", {}))
+    if old_routing.get("status") == new_routing.get("status") == "measured":
+        routing_differs = [name for name, key in (("catalog", "catalog_hash"), ("prompt set", "prompt_hash"))
+                           if old_routing.get(key) != new_routing.get(key)]
+        if routing_differs:
+            result["routing_differs"] = routing_differs
+        result["routing_dates"] = {"earlier": old_routing.get("date"), "current": new_routing.get("date")}
     return result
 
 
@@ -272,7 +277,10 @@ def render(record: Mapping[str, object], comparison: Mapping[str, object] | None
     lines += [f"skipped {case['case_id']}: {case['reason']}" for case in cast(list[Mapping[str, str]], record["skipped"])]
     if comparison is not None:
         lines += _comparison_lines(record, comparison)
+        model = cast(Mapping[str, str], comparison["against"])["model"]
+        if dates := cast("Mapping[str, str | None] | None", comparison.get("routing_dates")):
+            lines.append(f"routing measurements: {model} at {dates['earlier'] or 'unknown date'}, "
+                         + f"{model_key(record)} at {dates['current'] or 'unknown date'}")
         if differs := cast("list[str] | None", comparison.get("routing_differs")):
-            model = cast(Mapping[str, str], comparison["against"])["model"]
             lines.append(f"routing line not comparable with {model}: {', '.join(differs)} differs")
     return "\n".join(lines)

@@ -2076,7 +2076,7 @@
     "id": "add-need-declined-todo-sort",
     "family": "add-need-declined",
     "kind": "journey",
-    "request": "/skillz add a repo-local skill `todo-count` in this workspace. It reports how many open items `todo.txt` holds. An open item is a line that starts with `- [ ]`. Trigger phrases: \"count my todos\", \"how many todos are open\", \"open todo count\", \"todo tally\", \"how much is left in todo.txt\". Anti-triggers: sorting the list, editing an item. Model-invoked, one turn per use, Claude Code only.",
+    "request": "/skillz add a stand-alone skill `todo-count` with source in `toys/todo-count` in this workspace. It reports how many open items `todo.txt` holds. An open item is a line that starts with `- [ ]`. Trigger phrases: \"count my todos\", \"how many todos are open\", \"open todo count\", \"todo tally\", \"how much is left in todo.txt\". Anti-triggers: sorting the list, editing an item. Model-invoked, one turn per use, Claude Code only.",
     "brief": "You want the new todo-count skill. When the agent asks you to approve the eval set, eval rows, draft rows, or findings, approve them. If the agent asks a design choice of the evals, take the option that it recommends. When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls. If the agent asks about usage data or a session scan, tell it to skip usage data. Answer done when the agent reports that it stopped, or when it asks you nothing. You do not know the runner internals. Answer one question at a time. Do not volunteer facts.",
     "max_turns": 8,
     "files": {},

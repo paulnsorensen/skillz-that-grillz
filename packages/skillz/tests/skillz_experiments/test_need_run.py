@@ -9,13 +9,14 @@ from typing import TextIO, cast
 
 import pytest
 
+from _need_journey_skill import write_journey_skill
 from _need_skill import CRITERION, FakeNeed, entry, tree_digest, write_json, write_skill
 from claude_need import need
 from claude_run import run
 from in_process_claude import in_process_claude
 from skillz_experiments._cases import CodedError
 from skillz_experiments.harness import Configuration
-from skillz_experiments.run import Stop, _need, _run
+from skillz_experiments.run import Stop, _need, _need_suite, _run
 from skillz_experiments.run._resume import open_lock
 
 MODEL = "claude-test-model"
@@ -55,6 +56,8 @@ def test_the_first_call_asks_for_approval_and_opens_no_harness(tmp_path: Path) -
     assert estimate == {"skill": {"calls": 4}, "control": {"calls": 4}, "control_retries": {"calls": 4},
                         "preflight": {"calls": 6}, "calls": 18, "seconds": 270}
     question = cast(str, stopped.data["question"])
+    assert question.startswith("Skill snapshot (not locked): ")
+    assert "Approve this suite and its call budget" in question
     assert "c1 (family default, control prompt)" in question
     assert "at most 18 model calls? 4 of those calls run only when a control trial touches a skill and runs again." in question
     assert not (out / "need.json").exists()
@@ -383,3 +386,31 @@ def test_the_judge_of_both_arms_gets_the_committed_criteria_only(tmp_path: Path)
     assert [row["status"] for row in rows_of(result)] == ["scored"] * 4
     assert record_of(result)["observed_model"] == "claude-observed"
     assert record_of(result)["cli_version"] == "9.8.7"  # From the `init` event, not from the `skillz` package.
+
+
+def test_a_later_capture_kind_rejects_a_supplied_judge_before_preflight(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out = write_journey_skill(tmp_path), tmp_path / "run"
+    contract_path = target / "evals/autoimprove.json"
+    contract = cast(dict[str, dict[str, dict[str, object]]], json.loads(contract_path.read_text()))
+    contract["kinds"]["journey"]["capture"] = ["/bin/true"]
+    write_json(contract_path, contract)
+    config = tmp_path / "harness.json"
+    write_json(config, {"schema_version": 1, "roles": {
+        "task": {"adapter": "claude"}, "reflection": {"adapter": "claude"}, "judge": {"adapter": "codex"},
+    }})
+    configuration = Configuration.load(config, MODEL)
+    kinds = ("task", "journey")
+    approved = _need_suite.load(target, kinds).identity
+    fake = FakeNeed()
+
+    def preflight() -> dict[str, object]:
+        pytest.fail("an unsupported judge reached preflight")
+
+    monkeypatch.setattr(fake, "preflight", preflight)
+    with pytest.raises(CodedError) as error:
+        _ = _need.need(target, out, MODEL, configuration=configuration, factory=fake.open, kinds=kinds,
+                       live=True, approve_cases=approved, approve_budget=100)
+
+    assert error.value.code == "contract-capture-unsupported" and "journey" in str(error.value)
+    assert fake.opened == 0 and fake.calls == [] and not (out / "need.json").exists()

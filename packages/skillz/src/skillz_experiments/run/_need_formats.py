@@ -37,7 +37,7 @@ def _records(text: Json) -> Json:
             "kinds": {"type": "array", "minItems": 1, "items": text},
             "case_ids": {"type": "array", "minItems": 1, "uniqueItems": True, "items": text},
             "families": {"type": "array", "items": family},
-            "routing": {"type": "object", "properties": {"catalog_hash": text}},
+            "routing": {"type": "object", "properties": {name: text for name in ("catalog_hash", "prompt_hash", "date")}},
         }}
     decision: Json = {
         "type": "object", "required": list(DECISION_KEYS), "additionalProperties": False,

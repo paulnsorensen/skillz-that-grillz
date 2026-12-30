@@ -87,6 +87,9 @@ class TurnRunner:
             return Exit.PROCESS_DIED
         if self.first is None:
             raise CodedError("isolation-failed", "Claude Code isolation fails: turn 1 " + NO_INIT)
+        if turn == 0 and not self.expected and (loaded := loaded_skills(fresh, self.builtin)):
+            raise CodedError("isolation-failed", f"Claude Code isolation fails: skills in init event {loaded}, "
+                             + "expected []; the invocation counts against the budget")
         self.transcript += [{"role": "user", "text": self.shown}, {"role": "assistant", "text": assistant_text(fresh)}]
         if turn == 0 and self.expected and not [name for name in cast(list[str], loaded_skills(fresh, self.builtin))
                                                 if name not in claude.declared.skills]:

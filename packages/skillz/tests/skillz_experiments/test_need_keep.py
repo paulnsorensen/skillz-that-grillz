@@ -15,6 +15,7 @@ from claude_need import need
 from skillz_experiments._cases import CodedError
 from skillz_experiments._records import write_bytes
 from skillz_experiments.run import Stop, _need_keep
+from skillz_experiments.run._need_suite import FILE_LIMIT
 
 MODEL = "claude-test-model"
 DECISION = {"choice": "keep", "reason": "The report format matters.", "revisit": "On the next model."}
@@ -161,6 +162,26 @@ def test_a_record_without_routing_keeps_the_earlier_routing_and_a_new_probe_repl
     again = record_of(measured(target, tmp_path / "third", keep=True, routing=True))
 
     assert records(target) == [again]
+
+
+@pytest.mark.ac("gh-933:AC-24")
+def test_a_kept_merge_that_exceeds_the_reader_limit_leaves_the_original_bytes(tmp_path: Path) -> None:
+    target, out = write_skill(tmp_path), tmp_path / "run"
+    _ = measured(target, out)
+    decision = dict(DECISION)
+    initial: dict[str, object] = {"version": 1, "records": [], "decision": decision}
+    compact = json.dumps(initial, separators=(",", ":")).encode()
+    decision["reason"] += "x" * (FILE_LIMIT - len(compact) - 1)
+    before = json.dumps(initial, separators=(",", ":")).encode()
+    assert len(before) == FILE_LIMIT - 1
+    _ = records_file(target).write_bytes(before)
+
+    with pytest.raises(CodedError, match="archive older records") as stopped:
+        _ = need(target, out, MODEL, factory=FakeNeed().open, keep=True)
+
+    assert stopped.value.code == "need-records-too-large"
+    assert "retry the same completed run" in str(stopped.value)
+    assert records_file(target).read_bytes() == before
 
 
 @pytest.mark.parametrize("text", [
