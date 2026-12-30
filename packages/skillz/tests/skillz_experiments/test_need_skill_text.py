@@ -91,8 +91,7 @@ def test_the_need_mode_states_what_routing_a_journey_brief_and_a_gate_change() -
 @pytest.mark.ac("gh-933:AC-24")
 def test_the_need_mode_says_what_a_keep_replaces() -> None:
     run = _section("references/need.md", "### 4. Run")
-    assert "whatever its `kinds` and whatever the `--routing` selection" in run
-    assert "Tell the user this before a keep that replaces a record with other `kinds`." in run
-    assert "`replaced_kinds`" in _section("references/need.md", "### 5. Report")
+    assert "replaces only the record of the same harness, model, kinds, and exact case set" in run
+    assert "Add `--no-keep`" in run
     stops = _section("references/need.md", "## Stop codes")
-    assert "`need-record-newer`" in stops and "`need-records-locked`" in stops
+    assert all(f"`need-record{name}`" in stops for name in ("-newer", "s-locked", "s-read-only"))

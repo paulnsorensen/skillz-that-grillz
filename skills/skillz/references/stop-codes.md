@@ -151,9 +151,10 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `run-directory-in-use` | The directory holds a measurement run or another `need` run. | Give this call its own private directory. |
 | `need-run-closed` | The directory holds a `need` run, and `run` cannot continue it. | Give `run` its own private directory. |
 | `need-run-incomplete` | The `need` run in the directory did not complete and cannot resume. | Start `need` again in a new private directory. Ask for a new approval before a live run. |
-| `need-record-newer` | The kept record of this harness and model is newer than the record of this run. | Keep the newer record, or run `need` again in a new directory. |
+| `need-record-newer` | The kept record of this harness, model, kinds, and case set is newer than the record of this run. | Keep the newer record. Add `--no-keep` to read the result of this run, or run `need` again in a new directory. |
 | `need-records-locked` | Another process holds the lock of the kept records. | Wait for that process, then run the same command again. It makes no model call. |
-| `need-records-too-large` | The merged records would exceed 1,000,000 bytes. The kept file did not change. | Ask the user to archive older records. Retry `--keep` with the same completed run. It makes no model call. |
+| `need-records-read-only` | The run cannot write the kept records of the skill. | Make the `evals/` directory writable, or add `--no-keep`. No model call ran. |
+| `need-records-too-large` | The merged records would exceed 1,000,000 bytes. The kept file did not change. | Ask the user to archive older records. Retry `need` with the same completed run. It makes no model call. |
 | `need-records-unreadable` | The kept `need` records of the skill are not valid. | Show the message. Fix the file with the user. Do not delete it. |
 | `run-record-tampered` | A record, frozen file, observation, or count failed an integrity check. | Do not edit or reuse the record. Start a new run in a new directory. |
 | `run-schema-old` | The record lacks fields the current runner requires. | Use a new run. Do not patch the old record to resume. |

@@ -51,6 +51,10 @@ class Suite:
     dropped: tuple[dict[str, str], ...] = ()
     """The `kind` and `check` name of each check that neither arm is scored on."""
 
+    @property
+    def case_ids(self) -> list[str]:
+        return sorted({case.identifier for case in self.cases})
+
 
 def input_hash(request: str, files: Mapping[str, Fixture]) -> str:
     """Return the digest of the input of a case. A grading row is current only for this value."""
@@ -177,6 +181,13 @@ def _record(value: object) -> Mapping[str, object]:
     for name in OPTIONAL_TEXTS:
         if record.get(name) is not None:
             _ = string(record[name], name)
+    for name, item in (("kinds", "kind"), ("case_ids", "case ID")):
+        values = record.get(name)
+        if not isinstance(values, list) or not values:
+            raise ValueError(f"`{name}` must be a list with at least one {item}")
+        entries = [string(entry, name) for entry in cast(list[object], values)]
+        if name == "case_ids" and len(set(entries)) != len(entries):
+            raise ValueError("`case_ids` must not contain duplicates")
     families = record.get("families")
     if not isinstance(families, list):
         raise ValueError("`families` must be a list")

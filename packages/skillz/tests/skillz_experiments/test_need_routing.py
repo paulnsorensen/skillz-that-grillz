@@ -283,8 +283,8 @@ def test_a_failed_probe_keeps_the_answer_of_the_arms(tmp_path: Path, error: Exce
     target, fake = write(tmp_path), BrokenProbe(error)
 
     result = run(target, tmp_path / "one", fake)
-    without = run(target, tmp_path / "two", FakeNeed(), routing=False)
     again = need(target, tmp_path / "one", MODEL, factory=FakeNeed().open, routing=True)
+    without = run(target, tmp_path / "two", FakeNeed(), routing=False)
 
     assert result["phase"] == "complete" and again == result and fake.closed == 1
     for key in ("families", "answer", "reason"):

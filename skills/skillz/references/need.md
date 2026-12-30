@@ -49,6 +49,7 @@ Stop when the stop is `cases-unapproved` and no `not-applicable` case lacks a `c
 Show the `question`, the `suite_hash`, and the `estimate` of the stop.
 The estimate holds `control_retries`: a control trial that touches a skill runs again one time.
 Those calls run only in that event, and the budget must cover them.
+The question also names the file that the run writes in the skill.
 Ask ONE approval for the suite and the call budget. Do not start a live run before the user approves.
 The approval does not lock the skill snapshot.
 If the user declines, stop the mode. Report that no measurement ran.
@@ -56,22 +57,21 @@ If the user declines, stop the mode. Report that no measurement ran.
 ### 4. Run
 
 ```sh
-<need> --target <path> --out RUN --model <model> --harness <name> --live --approve-cases HASH --approve-budget CALLS --keep
+<need> --target <path> --out RUN --model <model> --harness <name> --live --approve-cases HASH --approve-budget CALLS
 ```
 
 `HASH` is the `suite_hash`. `CALLS` is `estimate.calls`.
-`--keep` writes the `record` object into `evals/need.json`.
-It replaces only the record of the same harness and model. The model is the observed model, or else the requested model.
+A complete run writes its `record` object into `evals/need.json`.
+The record lists the sorted IDs of the cases that ran in `case_ids`. Skipped cases are not in this list.
+It replaces only the record of the same harness, model, kinds, and exact case set, with or without `--routing`.
+The model is the observed model, or else the requested model.
 Claude reports the observed model. Codex reports none, so a Codex record uses the requested model.
-It replaces that record whatever its `kinds` and whatever the `--routing` selection.
-For example, a `--keep` of a journey kind replaces a kept `task` record.
-Tell the user this before a keep that replaces a record with other `kinds`.
 A record never replaces a newer record.
 It keeps the other records and the `decision` object. A record with no `routing` keeps the earlier `routing`.
 A failed probe does not replace an earlier `measured` or `not-applicable` `routing`.
 An earlier measurement keeps its own date, prompt hash, and catalog hash. It is not a new measurement.
 Do not write `evals/need.json` by hand.
-If the run completed without `--keep`, run the same command again with `--keep`. It makes no model call.
+Add `--no-keep` to each `<need>` command only when the user wants no change in the skill directory.
 
 ### 5. Report
 
@@ -84,9 +84,9 @@ Show these items from the output:
   An `unknown` run cost means that some calls reported no cost. Codex reports none.
   A routing trial that starts a tool reports none. Do not estimate the missing part.
   The dollars are an estimate by the host CLI, not a bill.
-- The `comparison` with the earlier record, or that no earlier record exists.
+- The `comparison` with the newest record for another model on the same harness, kinds, and exact case set,
+  or that no such record exists. A model change also requires the same suite and skill hashes.
 - The path in `kept`.
-- The `replaced_kinds`, when the output has it. The replaced record held these `kinds`.
 - The `touched` list of each trial in `trials` with the status `control-contaminated`.
   Each entry names the `tool` and the `input` that touched a skill. The run directory keeps the list in `need.json`.
 - The `voided` list of a trial, when it has one. The control touched a skill in its first attempt and ran again one time.
@@ -122,9 +122,10 @@ Keep the same flags on every call of one run.
 | `case-criteria-invalid` | Fix the named criterion. Follow the criteria drafting reference. |
 | `control-prompt-names-skill` | Remove `/name` and `$name` from the control prompt. |
 | `grading-unreadable`, `need-records-unreadable` | Show the message. Fix the file with the user. |
-| `need-record-newer` | Show the message. Keep the newer record, or run `need` again in a new `RUN`. |
+| `need-record-newer` | Show the message. Keep the newer record. Add `--no-keep` to read the result of this `RUN`, or run `need` again in a new `RUN`. |
 | `need-records-locked` | Wait for the other keep to end. Then run the same command again. |
-| `need-records-too-large` | The kept file did not change. Ask the user to archive older records. Retry `--keep` with the same completed `RUN`. It makes no model call. |
+| `need-records-read-only` | Make the `evals/` directory writable with the user, or add `--no-keep`. No model call ran. |
+| `need-records-too-large` | The kept file did not change. Ask the user to archive older records. Retry `need` with the same completed `RUN`. It makes no model call. |
 | `cases-missing` | Do step 2 for each `not-applicable` skip. Move the case files of a `files-under-skills` skip out of `skills/`. Or add cases of the selected kinds. |
 | `expected-missing`, `expected-invalid` | Give the case a valid expected value. For `exact-json`, set `expected_output` to JSON text, for example `"null"` for a JSON null. |
 | `contract-kinds` | Name a declared kind, or change the contract with the user. |

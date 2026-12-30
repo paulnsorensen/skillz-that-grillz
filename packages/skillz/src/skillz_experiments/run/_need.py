@@ -1,6 +1,7 @@
 """The `need` workflow: measure the task cases of a skill with the skill and with no skill.
 
-It opens no `Session` and writes nothing into the skill directory. The run directory holds one record, `need.json`.
+It opens no `Session`. The run directory holds one record, `need.json`. A complete run also writes its record into
+`evals/need.json` of the skill, unless the call does not keep it.
 There is no resume: a run that did not complete needs a new directory.
 """
 from __future__ import annotations
@@ -16,10 +17,10 @@ from skillz_experiments._cases import CodedError, loads_untrusted, mapping
 from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import Configuration, check_selection, run_with, stop_kind, supporting
 from skillz_experiments.run._export import is_inside
-from skillz_experiments.run._need_keep import keep_record
+from skillz_experiments.run._need_keep import check_writable, keep_record
 from skillz_experiments.run._need_report import CONTROL_RETRIES, TRIALS, answer, compare, cost, family_rows, named_checks, render
 from skillz_experiments.run._need_routing import Probe, build, run_probe
-from skillz_experiments.run._need_suite import Suite, earlier_records, load
+from skillz_experiments.run._need_suite import RECORDS, Suite, earlier_records, load
 from skillz_experiments.run._need_trials import ARMS, NeedFactory, NeedHarness, run_trials
 from skillz_experiments.run._open import engine_hash
 from skillz_experiments.run._plan import case_calls, preflight_calls
@@ -32,17 +33,17 @@ from skillz_experiments._records import read, write
 RECORD = "need.json"
 # Each value that a stored result must share with the current call, as `(name, record key)`.
 _REQUESTED = (("model", "requested_model"), ("harness", "harness"), ("judge", "judge_model"), ("effort", "effort"),
-              ("suite", "suite_hash"), ("skill", "skill_hash"))
+              ("suite", "suite_hash"), ("skill", "skill_hash"), ("case ids", "case_ids"))
 
 
 def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = None, live: bool = False,
          approve_cases: str | None = None, approve_budget: int | None = None, judge_model: str | None = None,
-         effort: str | None = None, kinds: Sequence[str] = (), routing: bool = False, keep: bool = False,
+         effort: str | None = None, kinds: Sequence[str] = (), routing: bool = False, keep: bool = True,
          configuration: Configuration | None = None, factory: NeedFactory | None = None) -> dict[str, object]:
     """Score each case of `kinds` (`task` with none) in both arms and return the record. A Stop carries the question.
 
     `routing` also probes which skill each `trigger` and `near-miss` prompt starts.
-    `keep` writes the record of the complete run into `evals/need.json` of the skill.
+    `keep` writes the record of the complete run into `evals/need.json` of the skill. It is the default.
     """
     if adapter is None and configuration is not None:
         adapter = configuration.roles["task"].adapter
@@ -67,6 +68,8 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
             raise CodedError("need-run-incomplete",
                              "this `need` run did not complete and cannot resume; use a new directory from `mktemp -d`")
         suite = load(target, kinds, routing=routing)
+        if keep:
+            check_writable(target)
         # A supplied configuration names its own task model, effort, and judge model.
         role = configuration.roles["task"] if configuration else None
         task, asked = (role.adapter, role.model) if role else (adapter, model)
@@ -78,7 +81,8 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
         probe = build(target, candidate, suite) if routing else None
         if stored is not None:
             found = _stored(stored, {"requested_model": asked, "harness": task, "judge_model": judge, "effort": level,
-                                     "suite_hash": suite.identity, "skill_hash": candidate.identity}, probe)
+                                     "suite_hash": suite.identity, "skill_hash": candidate.identity,
+                                     "case_ids": suite.case_ids}, probe)
             return keep_record(target, found) if keep else found
         records = earlier_records(target)
         _check_control(task)
@@ -95,7 +99,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
             chosen = select_install(configuration or Configuration.split(adapter, model, judge_model, options), target)
             chosen.check_read_roots(out)
         shown, budget = _approve(suite, candidate, probe, chosen if configuration else None, approve_cases,
-                                 approve_budget)
+                                 approve_budget, target / RECORDS if keep else None)
         if not live:
             raise Stop("live-required", "live model calls require --live", {"next": "call need again with --live"})
         head: dict[str, object] = {"schema_version": 1, "estimate": shown, "suite_hash": suite.identity}
@@ -191,7 +195,7 @@ def _check_conversation(adapter: str, suite: Suite) -> None:
 
 
 def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: Configuration | None,
-             approve_cases: str | None, approve_budget: int | None) -> tuple[dict[str, object], Budget]:
+             approve_cases: str | None, approve_budget: int | None, kept: Path | None) -> tuple[dict[str, object], Budget]:
     """Size the run and check both approvals. Return the shown estimate and the budget that caps the run."""
     arm = TRIALS * sum(case_calls(suite.contract, case) for case in suite.cases)
     retries = CONTROL_RETRIES * arm  # The most: each control trial touched a skill and ran again.
@@ -206,7 +210,7 @@ def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: 
     if probe is not None:
         shown["routing"] = {"calls": routed}
     shown |= {"preflight": {"calls": preflight}, "calls": sized.calls, "seconds": sized.seconds}
-    data: dict[str, object] = {"question": _question(suite, candidate, probe, sized.calls, retries),
+    data: dict[str, object] = {"question": _question(suite, candidate, probe, sized.calls, retries, kept),
                                "suite_hash": suite.identity, "estimate": shown, "skipped": list(suite.skipped),
                                "dropped_checks": list(suite.dropped)}
     if not approved:
@@ -218,7 +222,7 @@ def _approve(suite: Suite, candidate: Candidate, probe: Probe | None, supplied: 
         raise Stop("budget-unapproved", str(error), data | {"approve": "call need with --approve-budget CALLS"}) from None
 
 
-def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: int, retries: int) -> str:
+def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: int, retries: int, kept: Path | None) -> str:
     cases = [f"{case.identifier} (family {case.family}"
              + (", control prompt)" if case.identifier in suite.control_prompts else ")") for case in suite.cases]
     skipped = [f"{case['case_id']} ({case['reason']})" for case in suite.skipped]
@@ -231,7 +235,8 @@ def _question(suite: Suite, candidate: Candidate, probe: Probe | None, calls: in
             + f"{TRIALS} trials per arm, {routed}at most {calls} model calls? "
             + f"{retries} of those calls run only when a control trial touches a skill and runs again. "
             + f"Skipped: {', '.join(skipped) or 'none'}. "
-            + f"Checks left out of the score: {named_checks(suite.dropped) or 'none'}." + "".join(gates))
+            + f"Checks left out of the score: {named_checks(suite.dropped) or 'none'}." + "".join(gates)
+            + ("" if kept is None else f" The complete run writes its record to {kept}."))
 
 
 def _open(factory: NeedFactory | None, chosen: Configuration | None, model: str, budget: Budget, out: Path,
@@ -271,6 +276,7 @@ def _record(suite: Suite, candidate: Candidate, trials: list[dict[str, object]],
         "harness": harness, "cli_version": cli_version, "engine_hash": engine_hash(), "requested_model": model,
         "observed_model": _joined(trials, "model"), "judge_model": judge_model, "effort": effort,
         "suite_hash": suite.identity, "skill_hash": candidate.identity, "kinds": list(suite.kinds),
+        "case_ids": suite.case_ids,
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "trials_per_arm": TRIALS,
         "families": families, "answer": verdict, "reason": reason, "skipped": skipped, "cost": spent,
         "controls": spent["controls"], "skill_only": _skill_only(suite, candidate),
