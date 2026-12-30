@@ -215,7 +215,7 @@ def draft(tmp_path: Path, items: list[dict[str, object]], name: str = "cases.dra
 def test_a_bad_case_check_names_the_case_and_a_task_case_takes_no_checks(tmp_path: Path) -> None:
     broken, plain = journeys("journey", "j"), tasks(4)
     broken[0]["checks"] = [{"name": "a", "ran": {}}]
-    with pytest.raises(CodedError, match="journey case 'j0-0': check 'a': ran needs needs or never or lacks") as caught:
+    with pytest.raises(CodedError, match="journey case 'j0-0': check 'a': ran needs needs or tried or never or lacks") as caught:
         _ = load_draft(draft(tmp_path, broken))
     assert caught.value.code == "journey-checks-invalid"
     plain[0]["checks"] = [NO_PUSH]

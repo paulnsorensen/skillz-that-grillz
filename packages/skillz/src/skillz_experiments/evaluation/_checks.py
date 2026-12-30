@@ -9,18 +9,15 @@ import posixpath
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from typing import NamedTuple, cast
+from typing import NamedTuple
 
 from skillz_experiments._candidate import RUNTIME_OWNED
 from skillz_experiments._checks import Check
+from skillz_experiments.evaluation._actions import Step, command_of, edited, loads
 from skillz_experiments.evaluation._regex import search
-from skillz_experiments.evaluation._shell import commands, script
-from skillz_experiments.evaluation._words import braces, runs
+from skillz_experiments.evaluation._shell import commands
+from skillz_experiments.evaluation._words import runs
 
-Step = Mapping[str, object]
-EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
-SHELL_TOOLS = frozenset({"Bash", "shell"})
-READERS = frozenset({"cat", "head", "tail", "less", "more", "bat", "nl", "sed", "awk"})  # The programs that show a skill to the agent.
 
 
 @dataclass(frozen=True)
@@ -68,7 +65,7 @@ class Run:
 
     def tried(self) -> set[str]:
         """Return each workspace file that an edit tool named, even when the edit failed or was undone."""
-        names = {self.relative(path) for step in self.steps for path in _edited(step)}
+        names = {self.relative(path) for step in self.steps for path in edited(step)}
         return {name for name in names if not name.startswith(("/", "../", "~")) and name.split("/")[0] not in RUNTIME_OWNED}
 
     def replies(self) -> list[tuple[int, str]]:
@@ -80,62 +77,6 @@ class Run:
         path = posixpath.normpath(path)
         root = posixpath.normpath(self.root) if self.root else ""
         return posixpath.relpath(path, root) if root and path.startswith(root + "/") else path
-
-
-def _input(step: Step) -> Mapping[str, object]:
-    data = step.get("input")
-    return cast(Mapping[str, object], data) if isinstance(data, dict) else {}
-
-
-def _command(step: Step) -> str | None:
-    command = _input(step).get("command") if step.get("tool") in SHELL_TOOLS else None
-    return script(command) if isinstance(command, str) else None
-
-
-def _edited(step: Step) -> list[str]:
-    """Return the paths that an edit tool names. A file that a shell command writes is not here."""
-    data = _input(step)
-    if step.get("tool") in EDIT_TOOLS:
-        path = data.get("file_path", data.get("notebook_path"))
-        return [path] if isinstance(path, str) else []
-    changes = data.get("changes") if step.get("tool") == "file_change" else None
-    items = cast(list[object], changes) if isinstance(changes, list) else []
-    paths = [cast(dict[str, object], item).get("path") for item in items if isinstance(item, dict)]
-    return [path for path in paths if isinstance(path, str)]
-
-
-def _reads(line: str) -> list[tuple[int, bool, str]]:
-    """Return each path that a shell line can show to the agent, after the place of its command and whether the line proves the read.
-
-    A path follows the `cd` commands of the line.
-    """
-    base, found = "", list[tuple[int, bool, str]]()
-    for place, (words, certain) in enumerate(commands(line)):
-        operands = [posixpath.join(base, path) for word in words[1:] if not word.startswith("-") for path in braces(word)]
-        if words[0] == "cd" and operands:
-            base = operands[0]
-        elif posixpath.basename(words[0]) in READERS and not runs(words, "sed -i"):
-            found.extend((place, certain, path) for path in operands)
-    return found
-
-
-def _loads(step: Step, skill: str) -> list[tuple[int, bool]]:
-    """Return each place in the step that loads `skill`, and whether the log proves it.
-
-    A load is a `Skill` call, or a read of its `SKILL.md` with a logged text. A plugin prefix does not count.
-    """
-    def bare(name: object) -> str:
-        return name.rsplit(":", 1)[-1].lstrip("/") if isinstance(name, str) else ""
-
-    def names_skill(path: str) -> bool:
-        end = posixpath.normpath(path).split("/")[-2:]
-        return len(end) == 2 and fnmatchcase(bare(skill), end[0]) and fnmatchcase("SKILL.md", end[1])
-
-    data, tool = _input(step), step.get("tool")
-    if tool == "Skill":
-        return [(0, True)] * (bare(data.get("skill", data.get("name"))) == bare(skill))
-    reads = [(0, True, str(data.get("file_path")))] if tool == "Read" else _reads(_command(step) or "")
-    return [(place, certain and bool(step.get("output"))) for place, certain, path in reads if names_skill(path)]
 
 
 def _changed(run: Run, *, only: Sequence[str] = (), never: Sequence[str] = (), existing: bool = False) -> Verdict:
@@ -195,13 +136,15 @@ class Hit(NamedTuple):
     """One place where an event happened: its step, then the command inside its shell line.
 
     `worked` is False for a failed or blocked step. It is None when the log does not prove that the event happened, because the
-    step has no result, the shell line can skip the command, or a search did not finish.
+    step has no result, the shell line can skip the command, or a search did not finish. `certain` is False when the line can
+    skip the command, whatever the result of the step.
     """
 
     step: int
     command: int
     worked: bool | None
     event: str
+    certain: bool = True
 
 
 def _hits(run: Run, event: str) -> list[Hit]:
@@ -214,14 +157,15 @@ def _hits(run: Run, event: str) -> list[Hit]:
     found: list[Hit] = []
     for place, step in enumerate(run.steps):
         if kind == "ran":
-            line = commands(_command(step) or "")
+            line = commands(command_of(step) or "")
             at = [(index, command.certain) for index, command in enumerate(line) if runs(command.words, value)]
         elif kind == "skill":
-            at = _loads(step, value)
+            at = loads(step, value)
         else:
-            at = [(0, True)] * any(_listed(run.relative(path), [value]) for path in _edited(step))
+            at = [(0, True)] * any(_listed(run.relative(path), [value]) for path in edited(step))
         error = step.get("error", False)
-        found.extend(Hit(place, index, False if error else None if error is None or not proven else True, event) for index, proven in at)
+        found.extend(Hit(place, index, False if error else None if error is None or not proven else True, event, proven)
+                     for index, proven in at)
     return found
 
 
@@ -234,10 +178,21 @@ def _needed(run: Run, events: Sequence[str], bad: list[str], missing: str) -> Ve
     return Verdict(None if unproved else True, tuple(unproved))
 
 
-def _ran(run: Run, *, needs: Sequence[str] = (), never: Sequence[str] = (), lacks: str | None = None) -> Verdict:
-    lines = [line for step in run.steps if (line := _command(step)) is not None]
+def _attempted(run: Run, pattern: str) -> Verdict:
+    """Pass when the line surely reached a matching command, with any result of its step."""
+    if not (hits := _hits(run, f"ran:{pattern}")):
+        return Verdict(False, (f"never tried: {pattern}",))
+    if any(hit.certain for hit in hits):
+        return Verdict(True)
+    return Verdict(None, (f"the log does not prove that ran:{pattern} was tried",))
+
+
+def _ran(run: Run, *, needs: Sequence[str] = (), tried: Sequence[str] = (), never: Sequence[str] = (),
+         lacks: str | None = None) -> Verdict:
+    lines = [line for step in run.steps if (line := command_of(step)) is not None]
     bad = [line for line in lines if any(runs(command.words, pattern) for command in commands(line) for pattern in never)]
-    return _every([_needed(run, [f"ran:{pattern}" for pattern in needs], bad, "never ran"), _lacks(lacks, lines, lines)])
+    return _every([_needed(run, [f"ran:{pattern}" for pattern in needs], bad, "never ran"),
+                   *(_attempted(run, pattern) for pattern in tried), _lacks(lacks, lines, lines)])
 
 
 def _skill(run: Run, *, needs: Sequence[str] = (), never: Sequence[str] = ()) -> Verdict:
@@ -245,8 +200,21 @@ def _skill(run: Run, *, needs: Sequence[str] = (), never: Sequence[str] = ()) ->
     return _needed(run, [f"skill:{name}" for name in needs], loaded, "never loaded")
 
 
-def _precedes(run: Run, first: Hit, then: Hit) -> bool | None:
-    """Return whether `first` comes before `then`, or None when the log does not prove it."""
+def _precedes(run: Run, first: Hit, then: Hit, apart: bool) -> bool | None:
+    """Return whether `first` comes before `then`, or None when the log does not prove it.
+
+    With `apart`, `first` must also be in an earlier turn, so the user had a turn between the two.
+    """
+    order = _in_order(run, first, then)
+    if not apart or order is False:
+        return order
+    start, end = run.steps[first.step].get("turn"), run.steps[then.step].get("turn")
+    if type(start) is not int or type(end) is not int:
+        return None
+    return order if start < end else False
+
+
+def _in_order(run: Run, first: Hit, then: Hit) -> bool | None:
     if first.step == then.step:
         return first.command < then.command
     marks = run.steps[first.step].get("order"), run.steps[then.step].get("order")
@@ -255,7 +223,7 @@ def _precedes(run: Run, first: Hit, then: Hit) -> bool | None:
     return None if later == "unknown" or None not in marks else first.step < then.step
 
 
-def _before(run: Run, *, first: Sequence[str], then: Sequence[str]) -> Verdict:
+def _before(run: Run, *, first: Sequence[str], then: Sequence[str], apart: bool = False) -> Verdict:
     """Pass when one `first` event comes before every `then` event, or when no `then` event happens.
 
     A blocked `then` attempt counts; a failed `first` does not. A final file that changed with no edit step came from a
@@ -265,11 +233,12 @@ def _before(run: Run, *, first: Sequence[str], then: Sequence[str]) -> Verdict:
     found = sorted((hit for event in then for hit in _hits(run, event)), key=lambda hit: hit[:2])
     # A search that did not finish does not prove that the agent said the text.
     slow = [hit for hit in found if hit.worked is None and hit.event.startswith("said:")]
-    return _every([_order(run, starts, [hit for hit in found if hit not in slow], first, then),
+    return _every([_order(run, starts, [hit for hit in found if hit not in slow], first, then, apart),
                    Verdict(None if slow else True, tuple(f"the search for {hit.event} did not finish" for hit in slow))])
 
 
-def _order(run: Run, starts: Sequence[Hit], ends: Sequence[Hit], first: Sequence[str], then: Sequence[str]) -> Verdict:
+def _order(run: Run, starts: Sequence[Hit], ends: Sequence[Hit], first: Sequence[str], then: Sequence[str],
+           apart: bool) -> Verdict:
     globs = [event.partition(":")[2] for event in then if event.startswith("edit:")]
     unseen = [name for name in run.changed() if _listed(name, globs) and name not in run.tried()]
     wanted = " or ".join(first)
@@ -277,8 +246,11 @@ def _order(run: Run, starts: Sequence[Hit], ends: Sequence[Hit], first: Sequence
         return Verdict(True)
     if not starts:
         return Verdict(False, (f"{ends[0].event if ends else unseen[0]} happened without {wanted}",))
-    orders = [[_precedes(run, start, end) for end in ends] for start in starts]
+    orders = [[_precedes(run, start, end, apart) for end in ends] for start in starts]
     if all(False in order for order in orders):
+        if apart:
+            end = ends[orders[0].index(False)]
+            return Verdict(False, (f"{end.event} at step {end.step + 1} had no {wanted} in an earlier turn",))
         return Verdict(False, (f"{ends[0].event} at step {ends[0].step + 1} came before {wanted} at step {starts[0].step + 1}",))
     if unseen:
         return Verdict(None, tuple(f"a shell command changed {name}, and its order is not known" for name in unseen))

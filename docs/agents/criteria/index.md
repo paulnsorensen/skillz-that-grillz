@@ -195,6 +195,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-819](./gh-819.md) — gh-819: compare a draft with the original development trials
 - [gh-820](./gh-820.md) — gh-820: Keep invocation arguments out of the Portability warning
 - [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
+- [gh-969](./gh-969.md) — gh-969: the journey checks accept a tried command and a turn between two events
 - [journey-checks](./journey-checks.md) — journey-checks: a journey declares rules that code decides before the judge
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
