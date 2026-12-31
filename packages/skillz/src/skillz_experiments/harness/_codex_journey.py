@@ -136,10 +136,13 @@ def _next(server: AppServer, tree: AgentTree, deadline: float) -> dict[str, obje
         return None
 
 
-def _turn(server: AppServer, tree: AgentTree, identifier: int, prompt: str, deadline: float) -> tuple[list[dict[str, object]], str]:
+def _turn(server: AppServer, tree: AgentTree, identifier: int, prompt: str, deadline: float, *,
+          skill_root: Path | None = None) -> tuple[list[dict[str, object]], str]:
     """Run one journey turn: the root turn, and every sub-agent turn that it leaves behind."""
-    server.send({"id": identifier, "method": "turn/start", "params": {
-        "threadId": tree.root, "input": [{"type": "text", "text": prompt}]}})
+    inputs = [{"type": "text", "text": prompt}]
+    if skill_root is not None:
+        inputs.append({"type": "skill", "name": skill_root.name, "path": str(skill_root / "SKILL.md")})
+    server.send({"id": identifier, "method": "turn/start", "params": {"threadId": tree.root, "input": inputs}})
     started = server.reply(identifier, deadline)
     turn = string(mapping(started.get("turn")).get("id"), "Codex turn id")
     tree.begin(turn)
@@ -221,6 +224,7 @@ def converse(request: str, candidate: Candidate | None, case: Case, holdout: boo
     with tempfile.TemporaryDirectory(prefix="skillz-journey-") as directory:
         workspace = make_workspace(Path(directory) / "workspace")
         stage_task(workspace, candidate, case)
+        skill_root = workspace.resolve() / ".agents/skills" / candidate.skill if candidate is not None else None
         if candidate is None and not discover(workspace, None):
             raise CodedError("isolation-failed", "Codex isolation fails: the control workspace lists a skill")
         started = time.monotonic()
@@ -250,7 +254,8 @@ def converse(request: str, candidate: Candidate | None, case: Case, holdout: boo
                     checkpoint()
                     with budget.timed(role):
                         fresh, answer = _turn(server, tree, turn + 2, message,
-                                              time.monotonic() + budget.call_timeout(len(message)))
+                                              time.monotonic() + budget.call_timeout(len(message)),
+                                              skill_root=skill_root if turn == 0 else None)
                     events.extend(fresh)
                     transcript.extend(({"role": "user", "text": shown}, {"role": "assistant", "text": answer}))
                     if turn == 0 and candidate is not None:
