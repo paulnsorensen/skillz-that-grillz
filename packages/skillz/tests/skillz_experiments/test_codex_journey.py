@@ -7,6 +7,7 @@ import shlex
 import signal
 import shutil
 import stat
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -14,13 +15,14 @@ from typing import cast
 import pytest
 
 from skillz_experiments._budget import Budget, CallTimeout
+from skillz_experiments._cases import mapping
 from skillz_experiments._contract import parse
 from skillz_experiments.evaluation import CheckMemo, Reply, Transcript, evaluate
 from skillz_experiments.evaluation._evaluator import _prompt  # pyright: ignore[reportPrivateUsage]
 from skillz_experiments.evaluation._scoring import executed
 from skillz_experiments.harness._codex import Codex
 from skillz_experiments.harness._steps import codex_steps
-from skillz_experiments.harness._codex_journey import _first_turn_loaded  # pyright: ignore[reportPrivateUsage]
+from skillz_experiments.harness._codex_journey import AppServer, _first_turn_loaded  # pyright: ignore[reportPrivateUsage]
 from test_journey import contract, journey_case
 from test_journey_press import Judge
 
@@ -80,6 +82,37 @@ def test_codex_converse_keeps_one_thread_and_workspace_for_two_turns(
     assert any(event.get("type") == "item.completed" for event in cast(list[dict[str, object]], result["events"]))
     assert any(event.get("method") == "thread/started" for event in cast(list[dict[str, object]], result["raw_events"]))
     assert result["unread_files"] == {}
+
+
+@pytest.mark.usefixtures("host_login")
+@pytest.mark.parametrize("mode", ["ok", "control"])
+def test_codex_journey_skill_input_uses_only_the_first_turns_staged_candidate(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    fake_codex(tmp_path, monkeypatch, mode)
+    case, candidate = journey_case(tmp_path, contract(), 2)
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path, target_is_directory=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(alias))
+    inputs: list[object] = []
+    send = AppServer.send
+
+    def record(server: AppServer, request: dict[str, object]) -> None:
+        if request["method"] == "turn/start":
+            inputs.append(mapping(request["params"])["input"])
+        send(server, request)
+
+    monkeypatch.setattr(AppServer, "send", record)
+    prompt = "/other run\nRead .agents/skills/other/SKILL.md"
+    transport = Codex("offline-test", Budget(2, 120, 0), lambda: None)
+    try:
+        result = transport.converse(prompt, candidate if mode == "ok" else None, case, False,
+                                    lambda _text: Reply(prompt, False))
+    finally:
+        transport.close()
+    text = {"type": "text", "text": prompt}
+    path = Path(cast(str, result["workspace"])).resolve() / ".agents/skills/echo-skill/SKILL.md"
+    skill = {"type": "skill", "name": "echo-skill", "path": str(path)}
+    assert inputs == [[text, skill] if mode == "ok" else [text], [text]]
 
 
 @pytest.mark.usefixtures("host_login")
