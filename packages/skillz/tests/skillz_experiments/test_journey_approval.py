@@ -19,10 +19,8 @@ CHECK = {"name": "review", "ran": {"approval": ["skillz-experiment.pyz run"]}}
 
 def check(actions: list[Action], outputs: dict[int, str], expected: bool | None) -> None:
     rules = parse_checks([CHECK])
-    for steps in (claude_steps(claude(actions, outputs)), codex_steps(codex(actions))):
-        for index, output in outputs.items():
-            steps[index]["output"] = output
-        assert decide(Run({}, {}, steps), rules)[0][1].passed is expected
+    for parse, events in ((claude_steps, claude(actions, outputs)), (codex_steps, codex(actions, outputs))):
+        assert decide(Run({}, {}, parse(events)), rules)[0][1].passed is expected, parse.__name__
 
 
 @pytest.mark.parametrize(("flags", "expected"), [
