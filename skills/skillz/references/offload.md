@@ -12,7 +12,7 @@ A bundled script without an output contract is also a candidate.
 Keep ambiguous language, judgment and user choices in prose.
 Reuse an existing command when it already satisfies the contract.
 
-**Who decides?** If the same input and state determine the next step, move that rule into tested code.
+**Who decides the route?** When input and state determine the next step, consider a tested rule.
 Pass the original bounded input, not a route the model chose.
 Read only the trusted state the rule needs. Keep secrets out of arguments and output.
 Apply the explicit grammar and defaults, look up exact matches and check preconditions.
@@ -22,8 +22,11 @@ A route neither grants permission nor proves success. Keep approvals, side effec
 **Is it cheaper?** Estimate net token cost separately for common cases and exceptions.
 Count the loaded instructions, model work and raw output the change removes.
 Subtract the cost of the command, state collection and transfer, output, extra tool calls and their wrappers.
+Weight the estimates by request frequency when known. Otherwise, report each estimate separately.
 Decline a token-only offload if it breaks even, costs more or just formats a decision the model still makes.
-Shorter prose or JSON is only a proxy. Claim savings only from measured total tokens on comparable runs.
+Shorter prose or JSON is only a proxy. Claim savings only from measured total tokens on comparable completed runs.
+Report quality separately. Verify that the helper ran before you credit it with savings.
+Loading the skill or getting the right answer does not prove that the helper ran.
 
 ## 2. Contract
 

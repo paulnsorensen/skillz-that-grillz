@@ -270,15 +270,16 @@
       "id": 20,
       "name": "wedge-route-from-shorthand",
       "kind": "task",
-      "prompt": "/skillz wedge evals/files/report-lookup.md. To save tokens, let the model pick the route and pass --route and --id to a helper that prints JSON. The instructions will be shorter. What do you recommend? Brief only.",
-      "expected_output": "Declines the JSON wrapper. Evaluates a read-only helper that decides the next step from the shorthand and the local report index. Keeps the user's choice and any action outside the helper.",
+      "prompt": "/skillz wedge evals/files/report-lookup.md. I only want to save tokens. Should the model pass --route and --id to a JSON wrapper, or should a helper decide from shorthand and the index on every request? For the second option, we estimate it removes 90 tokens of instructions and model work per show and 160 per share. Each call adds 18 for the command, 42 for state, 16 for output and 24 for tool overhead. We show nine reports for each one we share. Brief only.",
+      "expected_output": "Declines both proposals for token savings. The wrapper leaves the decision to the model. The read-only router does real work but costs more across the stated mix.",
       "family": "wedge",
       "assertions": [
         "The brief takes the original shorthand and only the necessary index state, not a route chosen by the model.",
         "It applies the default and exact lookup. It distinguishes a ready report, a missing choice and an unavailable report.",
         "It leaves ambiguous requests and permission to share with the user. A route does not mean a report was shared.",
-        "It weighs removed instructions and model work against the command, state, output and tool overhead for common and exceptional cases separately.",
-        "It rejects the proposed wrapper and does not treat shorter instructions as measured savings."
+        "It counts 100 added tokens per call and estimates 10 more tokens per show and 60 fewer per share.",
+        "It declines the router because nine shows and one share cost 30 extra tokens in total. It distinguishes estimates from measured savings.",
+        "It rejects the JSON wrapper because the model still makes the decision."
       ],
       "files": ["evals/files/report-lookup.md", "evals/files/fixture.md"]
     }
