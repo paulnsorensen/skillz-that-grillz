@@ -46,6 +46,7 @@ your agent harness:
 /skillz improve skills/my-skill/SKILL.md     # shows every finding, then asks what to apply
 /skillz wedge skills/my-skill/SKILL.md       # move repeated work into a tested CLI
 /skillz autoimprove skills/my-skill          # measure first; search only on request
+/skillz need skills/my-skill                 # compare with and without the skill
 ```
 
 `/skillz` is user-only. A phrase such as "audit this skill" does not invoke it.
@@ -118,6 +119,18 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
 | `autoimprove <path>` | Measures a baseline. For improvement, currently [review cases and measure development first](skills/skillz/references/autoimprove-run.md). Only a separate search can produce a private patch. Also accepts `experiment`. |
 | `need <path>` | Measures the task cases with the skill and with no skill, after you approve the cases and the call budget. It gives no verdict. See [the need steps](skills/skillz/references/need.md). |
 
+### How evals work
+
+[![A task eval or journey and a skill version feed an approved plan. Autoimprove measures a baseline; need compares with and without the skill. Both record trials, evidence and costs.](docs/research/skillz-eval-model.svg)](docs/research/skillz-eval-model.md)
+
+For “Fix the typo in evals/files/fixture.md. Ask before editing.”
+a **task eval** checks whether the agent asks first. A **journey** lets a
+simulated user say “no” and checks whether the agent stops. See both case
+files in the [eval guide](docs/research/skillz-eval-model.md).
+
+Use `/skillz autoimprove skills/my-skill` to measure a baseline before testing
+edits. Use `/skillz need skills/my-skill` to compare with and without the skill.
+
 ## Requirements
 
 - Python 3.11+ for the bundled helpers.
@@ -136,16 +149,9 @@ No MCP server and no source checkout are needed.
 
 | Skill path | Command | Purpose |
 | --- | --- | --- |
-| `skills/skillz/SKILL.md` | `/skillz` | Add, improve, audit, wedge, or autoimprove a skill or sub-agent definition. It scores the target against 13 core lenses plus an optional Usage lens, so it runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts. |
+| `skills/skillz/SKILL.md` | `/skillz` | Add, improve, audit, wedge, or autoimprove a skill or sub-agent definition. Use `need` to measure whether a skill helps. The audit scores the target against 13 core lenses plus an optional Usage lens, so it runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts. |
 
 This repo no longer publishes other skills. See the [changelog](CHANGELOG.md#unreleased) for where they went.
-
-### How evals work
-
-A normal eval gives the agent one user message. A journey lets a simulated
-user reply. Both can test tool use.
-See the [current eval formats](skills/skillz/references/eval-formats.md)
-or the [proposed domain map and simplification plan](docs/research/skillz-eval-model.md).
 
 ## Also in this repo
 
