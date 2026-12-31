@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from skillz_experiments._cases import (
-    JOURNEY_FIELDS, CodedError, Fixture, Journey, Split, case_criteria, journey_of, loads_untrusted, mapping, string, text_map,
+    JOURNEY_FIELDS, Case, CodedError, Fixture, Journey, Split, case_criteria, journey_of, loads_untrusted, mapping, string, text_map,
 )
 from skillz_experiments._contract import INVOCATION, LOCATION, RUBRIC_GRADERS, Contract, Grader, load_contract, parse
 from skillz_experiments._evals_format import EVAL_KINDS, SOURCES, TASK_FIXTURE, regression_of
@@ -125,7 +125,7 @@ def load_draft(path: Path, journeys: Collection[str] = ("journey",), scores_task
     return cases
 
 
-def check_helper_input(contract: Contract, cases: Sequence[DraftCase]) -> None:
+def check_helper_input(contract: Contract, cases: Sequence[DraftCase | Case]) -> None:
     """Raise `cases-invalid` when a task case omits the contract helper input from its `files`."""
     if contract.helper is None:
         return

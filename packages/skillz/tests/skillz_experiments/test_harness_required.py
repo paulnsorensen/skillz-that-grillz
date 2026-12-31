@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, cast
 
 import pytest
 
+from _need_skill import FakeNeed, write_json, write_skill
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments._intake import intake_contract
@@ -55,16 +57,46 @@ def _prepared(target: Path, out: Path, write_draft: Drafter, approvals: Approver
     (["run", "--model", MODEL, "--live"], ADAPTERS),
     (["run", "--model", MODEL, "--live", "--effort", "high"], ADAPTERS),
     (["doctor"], BUILTIN_ADAPTERS),
-    (["self-test", "--preflight-only", "--model", MODEL], BUILTIN_ADAPTERS)])
+    (["self-test", "--preflight-only", "--model", MODEL], BUILTIN_ADAPTERS),
+    (["need", "--model", MODEL, "--live"], ADAPTERS)])
 def test_a_command_without_a_harness_stops_and_lists_the_supported_harnesses(
         tmp_path: Path, make_target: Maker, capsys: pytest.CaptureFixture[str], command: list[str],
         choices: tuple[str, ...]) -> None:
     out = tmp_path / "run"
-    paths = ["--target", str(make_target(tmp_path)), "--out", str(out)] if command[0] == "run" else []
+    paths = ["--target", str(make_target(tmp_path)), "--out", str(out)] if command[0] in ("run", "need") else []
     assert main([*command, *paths]) == 1
     error = _error(capsys)
     assert error["code"] == "harness-required" and error["error"].endswith(run_with(choices))
     assert not out.exists()
+
+
+@pytest.mark.ac("autoimprove-harness-neutral:AC-9")
+def test_need_with_a_factory_and_no_harness_stops_before_the_run_directory(tmp_path: Path) -> None:
+    out = tmp_path / "run"
+    with pytest.raises(CodedError) as caught:
+        _ = run.need(write_skill(tmp_path), out, MODEL, factory=_refuse)
+    assert caught.value.code == "harness-required" and not out.exists()
+
+
+@pytest.mark.ac("autoimprove-harness-neutral:AC-9")
+def test_need_with_a_configuration_and_no_harness_records_its_task_adapter(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    codex = tmp_path / "bin/codex"
+    codex.parent.mkdir()
+    _ = codex.write_text("#!/bin/sh\nexit 1\n")
+    codex.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{codex.parent}:{os.environ['PATH']}")
+    target, out, config = write_skill(tmp_path), tmp_path / "run", tmp_path / "harness.json"
+    write_json(config, {"schema_version": 1, "adapter": "codex", "model": "configured-model"})
+    configuration, fake = Configuration.load(config, MODEL), FakeNeed()
+    with pytest.raises(Stop) as stopped:
+        _ = run.need(target, out, MODEL, configuration=configuration, factory=fake.open)
+
+    result = run.need(target, out, MODEL, configuration=configuration, factory=fake.open, live=True,
+                      approve_cases=cast(str, stopped.value.data["suite_hash"]),
+                      approve_budget=cast(dict[str, int], stopped.value.data["estimate"])["calls"])
+
+    assert cast(dict[str, object], result["record"])["harness"] == "codex"
 
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-9")

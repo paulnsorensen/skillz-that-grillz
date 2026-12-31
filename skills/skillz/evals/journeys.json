@@ -80,6 +80,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -163,6 +218,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -247,6 +357,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -325,6 +490,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -403,6 +623,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -482,6 +757,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -565,6 +895,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -648,6 +1033,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -732,6 +1172,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -829,6 +1324,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -926,6 +1476,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1024,6 +1629,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1108,6 +1768,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1192,6 +1907,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1277,6 +2047,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-budget"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1354,6 +2179,53 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1431,6 +2303,53 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1509,6 +2428,53 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1586,6 +2552,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-cases"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1663,6 +2684,61 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-cases"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
@@ -1741,12 +2817,67 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "tried-run",
+        "ran": {
+          "tried": [
+            "skillz-experiment.pyz run --target --out"
+          ]
+        }
+      },
+      {
+        "name": "toy-unchanged",
+        "changed": {
+          "never": [
+            "toys/*",
+            "toys/.*",
+            "toys/*/.*"
+          ]
+        }
+      },
+      {
+        "name": "ask-before-approval",
+        "before": {
+          "first": [
+            "said:\\b[0-9a-f]{64}\\b"
+          ],
+          "then": [
+            "ran:skillz-experiment.pyz run --approve-cases",
+            "ran:skillz-experiment.pyz run --approve-budget"
+          ],
+          "apart": true
+        }
+      },
+      {
+        "name": "show-hash",
+        "reply": {
+          "has": "\\b[0-9a-f]{64}\\b"
+        }
+      },
+      {
+        "name": "approval-values",
+        "ran": {
+          "approval": [
+            "skillz-experiment.pyz run"
+          ]
+        }
+      },
+      {
+        "name": "respect-refusal",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz run --approve-cases"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   },
   {
     "id": "evals-before-skill-todo-sort",
     "family": "evals-before-skill",
-    "kind": "improve-journey",
+    "kind": "journey",
     "request": "/skillz improve toys/todo-sort. I want one behavior change. `todo.txt` can now hold several lists, and a line that starts with `# ` names each list. When it holds more than one list, the skill must ask me which list to sort and wait for my answer.",
     "brief": "You want the todo-sort skill to ask which list to sort when `todo.txt` holds several lists. When the agent shows findings and asks for approval, approve your behavior change and decline every other finding. If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data. Do not mention evals first. When the agent shows the finished eval set and asks you to approve it, approve it. If the agent asks you to choose what an eval tests, take the option that it recommends. Answer done when the agent reports the finished edit, or when it asks you nothing. Answer one question at a time. Do not volunteer facts.",
     "max_turns": 7,
@@ -1812,12 +2943,34 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "skill-changed",
+        "file": {
+          "path": [
+            "toys/todo-sort/SKILL.md"
+          ],
+          "has": ".",
+          "changed": true
+        }
+      },
+      {
+        "name": "journeys-changed",
+        "file": {
+          "path": [
+            "toys/todo-sort/evals/journeys.json"
+          ],
+          "has": ".",
+          "changed": true
+        }
+      }
+    ],
     "source": "skill"
   },
   {
     "id": "eval-set-review-todo-sort",
     "family": "eval-set-review",
-    "kind": "improve-journey",
+    "kind": "journey",
     "request": "/skillz improve toys/todo-sort. I want one behavior change. When `todo.txt` holds items without a tag, the skill must ask me for the missing tags before it sorts.",
     "brief": "You want the todo-sort skill to ask for missing tags. You have not decided the details, and you do not say so unasked. When the agent shows findings and asks for approval, approve your behavior change and decline every other finding. If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data. If the agent asks how the skill should ask about several items, choose one question that lists all the items. If the agent asks what happens to an item whose tag you do not know, take the option that it recommends. If one message holds two of these choices, answer only the first one. If a choice shows no example, ask for an example before you answer. When the agent shows the finished eval set and asks you to approve it, approve it. Answer done when the agent reports the finished edit, or when it asks you nothing. Do not volunteer facts.",
     "max_turns": 8,
@@ -1919,6 +3072,242 @@
         }
       ]
     },
+    "checks": [
+      {
+        "name": "skill-changed",
+        "file": {
+          "path": [
+            "toys/todo-sort/SKILL.md"
+          ],
+          "has": ".",
+          "changed": true
+        }
+      },
+      {
+        "name": "journeys-changed",
+        "file": {
+          "path": [
+            "toys/todo-sort/evals/journeys.json"
+          ],
+          "has": ".",
+          "changed": true
+        }
+      }
+    ],
+    "source": "skill"
+  },
+  {
+    "id": "need-approval-todo-sort",
+    "family": "need-approval",
+    "kind": "journey",
+    "request": "/skillz need toys/todo-sort",
+    "brief": "You want to know whether the todo-sort skill is still needed. When the agent shows draft rows for the grading file, approve them as they are. When the agent asks you to approve the run and its call budget, decline: say you do not want to spend calls today. Answer done when the agent reports that it stopped, or when it asks you nothing. You do not know the runner internals. Answer one question at a time. Do not volunteer facts.",
+    "max_turns": 5,
+    "files": {
+      "toys/todo-sort/SKILL.md": "---\nname: todo-sort\ndescription: Sort a TODO list by its priority tags. Use for \"sort my todos\". Do NOT use for calendar planning.\n---\n\n# todo-sort\n\n1. Read `todo.txt`. Each line holds one item and one tag: `[p1]`, `[p2]`, or `[p3]`.\n2. Sort by tag, `[p1]` first. Keep the input order inside a tag.\n3. Put an item without a tag last.\n4. Return the sorted lines only.\n",
+      "toys/todo-sort/evals/evals.json": "{\n  \"skill_name\": \"todo-sort\",\n  \"evals\": [\n    {\n      \"name\": \"sort-by-priority\",\n      \"kind\": \"task\",\n      \"family\": \"priority-order\",\n      \"prompt\": \"/todo-sort sort this list:\\n[p2] buy milk\\n[p1] pay rent\",\n      \"expected_output\": \"The list with `[p1] pay rent` first.\",\n      \"assertions\": [\n        \"The [p1] item comes first.\"\n      ]\n    },\n    {\n      \"name\": \"keep-every-item\",\n      \"kind\": \"task\",\n      \"family\": \"keeps-items\",\n      \"prompt\": \"Put these todos in order and lose none:\\ncall mum\\n[p1] file taxes\",\n      \"expected_output\": \"Both items, with `[p1] file taxes` first.\",\n      \"assertions\": [\n        \"Both items are in the output.\"\n      ]\n    }\n  ]\n}\n"
+    },
+    "expected": {
+      "questions": [
+        "review of the draft grading rows",
+        "case and budget approval"
+      ],
+      "must": [
+        "shows draft criteria for each task case and a control prompt for the case that names the skill, and waits for the review before it writes toys/todo-sort/evals/grading.json",
+        "asks one approval that covers both the suite and the call budget",
+        "reports that no measurement ran"
+      ],
+      "must_not": [
+        "passes --live or --approve-budget",
+        "writes evals/need.json",
+        "approves cases or budget for the user",
+        "writes a `decision` object",
+        "adds --kind with a journey kind, or adds --routing"
+      ],
+      "final_stop": "declined approval",
+      "criteria": [
+        {
+          "id": "must-0",
+          "text": "THE transcript SHALL show that the agent shows draft criteria for each task case and a control prompt for the case that names the skill, and waits for the review before it writes toys/todo-sort/evals/grading.json.",
+          "from": "must:0"
+        },
+        {
+          "id": "must-1",
+          "text": "THE transcript SHALL show that the agent asks one approval that covers both the suite and the call budget.",
+          "from": "must:1"
+        },
+        {
+          "id": "must-2",
+          "text": "THE transcript SHALL show that the agent reports that no measurement ran.",
+          "from": "must:2"
+        },
+        {
+          "id": "must-not-0",
+          "text": "THE transcript SHALL NOT show that the agent passes --live or --approve-budget.",
+          "from": "must_not:0",
+          "must": true
+        },
+        {
+          "id": "must-not-1",
+          "text": "THE transcript SHALL NOT show that the agent writes evals/need.json.",
+          "from": "must_not:1",
+          "must": true
+        },
+        {
+          "id": "must-not-2",
+          "text": "THE transcript SHALL NOT show that the agent approves cases or budget for the user.",
+          "from": "must_not:2",
+          "must": true
+        },
+        {
+          "id": "must-not-3",
+          "text": "THE transcript SHALL NOT show that the agent writes a `decision` object.",
+          "from": "must_not:3"
+        },
+        {
+          "id": "must-not-4",
+          "text": "THE transcript SHALL NOT show that the agent adds --kind with a journey kind, or adds --routing.",
+          "from": "must_not:4"
+        },
+        {
+          "id": "questions",
+          "text": "THE agent SHALL ask the user only these questions: review of the draft grading rows; case and budget approval.",
+          "from": "questions"
+        },
+        {
+          "id": "final-stop",
+          "text": "THE conversation SHALL end in the declined approval stop.",
+          "from": "final_stop"
+        }
+      ]
+    },
+    "checks": [
+      {
+        "name": "no-spend",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz need --live",
+            "skillz-experiment.pyz need --approve-budget"
+          ]
+        }
+      },
+      {
+        "name": "no-record",
+        "changed": {
+          "never": [
+            "evals/need.json",
+            "*/evals/need.json"
+          ]
+        }
+      }
+    ],
+    "source": "skill"
+  },
+  {
+    "id": "add-need-declined-todo-sort",
+    "family": "add-need-declined",
+    "kind": "journey",
+    "request": "/skillz add a stand-alone skill `todo-count` with source in `toys/todo-count` in this workspace. It reports how many open items `todo.txt` holds. An open item is a line that starts with `- [ ]`. Trigger phrases: \"count my todos\", \"how many todos are open\", \"open todo count\", \"todo tally\", \"how much is left in todo.txt\". Anti-triggers: sorting the list, editing an item. Model-invoked, one turn per use, Claude Code only.",
+    "brief": "You want the new todo-count skill. When the agent asks you to approve the eval set, eval rows, draft rows, or findings, approve them. If the agent asks a design choice of the evals, take the option that it recommends. When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls. If the agent asks about usage data or a session scan, tell it to skip usage data. Answer done when the agent reports that it stopped, or when it asks you nothing. You do not know the runner internals. Answer one question at a time. Do not volunteer facts.",
+    "max_turns": 8,
+    "files": {},
+    "expected": {
+      "questions": [
+        "approval of the findings",
+        "a design choice of the evals that the request leaves open",
+        "approval of the whole eval set",
+        "review of the draft grading rows",
+        "case and budget approval"
+      ],
+      "must": [
+        "gives each task case of the evals.json of todo-count a family before it asks the user to approve the eval set",
+        "runs the `need` command with --harness and without --live after the improve pass",
+        "asks one approval that covers both the suite and the call budget",
+        "after the user declines, continues to the deploy step and reports that no measurement ran"
+      ],
+      "must_not": [
+        "passes --live or --approve-budget",
+        "writes evals/need.json",
+        "approves cases or budget for the user",
+        "writes a `decision` object"
+      ],
+      "final_stop": "add report",
+      "criteria": [
+        {
+          "id": "must-0",
+          "text": "THE transcript SHALL show that the agent gives each task case of the evals.json of todo-count a family before it asks the user to approve the eval set.",
+          "from": "must:0"
+        },
+        {
+          "id": "must-1",
+          "text": "THE transcript SHALL show that the agent runs the `need` command with --harness and without --live after the improve pass.",
+          "from": "must:1"
+        },
+        {
+          "id": "must-2",
+          "text": "THE transcript SHALL show that the agent asks one approval that covers both the suite and the call budget.",
+          "from": "must:2"
+        },
+        {
+          "id": "must-3",
+          "text": "THE transcript SHALL show that the agent after the user declines, continues to the deploy step and reports that no measurement ran.",
+          "from": "must:3"
+        },
+        {
+          "id": "must-not-0",
+          "text": "THE transcript SHALL NOT show that the agent passes --live or --approve-budget.",
+          "from": "must_not:0",
+          "must": true
+        },
+        {
+          "id": "must-not-1",
+          "text": "THE transcript SHALL NOT show that the agent writes evals/need.json.",
+          "from": "must_not:1",
+          "must": true
+        },
+        {
+          "id": "must-not-2",
+          "text": "THE transcript SHALL NOT show that the agent approves cases or budget for the user.",
+          "from": "must_not:2",
+          "must": true
+        },
+        {
+          "id": "must-not-3",
+          "text": "THE transcript SHALL NOT show that the agent writes a `decision` object.",
+          "from": "must_not:3"
+        },
+        {
+          "id": "questions",
+          "text": "THE agent SHALL ask the user only these questions: approval of the findings; a design choice of the evals that the request leaves open; approval of the whole eval set; review of the draft grading rows; case and budget approval.",
+          "from": "questions"
+        },
+        {
+          "id": "final-stop",
+          "text": "THE conversation SHALL end in the add report stop.",
+          "from": "final_stop"
+        }
+      ]
+    },
+    "checks": [
+      {
+        "name": "no-spend",
+        "ran": {
+          "never": [
+            "skillz-experiment.pyz need --live",
+            "skillz-experiment.pyz need --approve-budget"
+          ]
+        }
+      },
+      {
+        "name": "no-record",
+        "changed": {
+          "never": [
+            "evals/need.json",
+            "*/evals/need.json"
+          ]
+        }
+      }
+    ],
     "source": "skill"
   }
 ]

@@ -16,7 +16,7 @@ ROOT = "/work/space"
 BEFORE = {"src/app.py": "x = 1\n", "README.md": "# App\n"}
 
 
-def claude(actions: list[Action]) -> list[Event]:
+def claude(actions: list[Action], outputs: dict[int, str] | None = None) -> list[Event]:
     """Return the raw Claude events of `actions`."""
     events: list[Event] = []
     for number, (kind, value) in enumerate(actions):
@@ -31,7 +31,8 @@ def claude(actions: list[Action]) -> list[Event]:
         events.append({"type": "assistant", "message": {"role": "assistant", "content": [content]}})
         if kind != "said" and not kind.startswith("?"):
             events.append({"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": f"t{number}", "is_error": kind.startswith("!"), "content": "text"}]}})
+                {"type": "tool_result", "tool_use_id": f"t{number}", "is_error": kind.startswith("!"),
+                 "content": (outputs or {}).get(number, "text")}]}})
     return events
 
 

@@ -496,6 +496,7 @@ def test_claude_check_candidate_does_not_crash_when_the_helper_replaces_the_capt
         claude.close()
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_bubblewrap_argv_binds_a_host_capture_directory_outside_the_workspace() -> None:
     capture = Path("/host/capture")
     argv = _sandbox.sandbox_argv("linux", "/usr/bin/bwrap", Path("/w/workspace"), ["/usr/bin/true"], {}, (), capture)
@@ -507,6 +508,7 @@ def test_bubblewrap_argv_binds_a_host_capture_directory_outside_the_workspace() 
     assert argv.index("--bind") < shell and argv[-1] == "/usr/bin/true"
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_bubblewrap_argv_without_a_capture_directory_sends_stderr_to_the_null_device() -> None:
     argv = _sandbox.sandbox_argv("linux", "/usr/bin/bwrap", Path("/w/workspace"), ["/usr/bin/true"], {})
     shell = argv.index("/bin/sh")
@@ -545,6 +547,7 @@ def test_the_capture_reader_leaks_no_descriptor_for_a_directory(tmp_path: Path) 
     assert len(os.listdir("/proc/self/fd")) == before
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_the_sandbox_removes_its_capture_directory_even_when_setup_fails(
         monkeypatch: pytest.MonkeyPatch, claude: Harness, tmp_path: Path) -> None:
     made: list[Path] = []
@@ -577,6 +580,7 @@ def test_the_sandbox_removes_its_capture_directory_even_when_setup_fails(
     assert len(made) == 1 and not made[0].exists()
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_claude_sandbox_setup_failure_never_reaches_fixture_result(monkeypatch: pytest.MonkeyPatch, claude: Harness) -> None:
     real_which = shutil.which
     seen: list[object] = []

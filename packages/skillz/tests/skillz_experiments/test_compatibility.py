@@ -162,7 +162,7 @@ def test_an_export_carries_the_fingerprint_and_no_case_text(
 def test_the_scoring_files_are_pinned_and_exist() -> None:
     assert SCORING_FILES == ("evaluation/_evaluator.py", "evaluation/_memo.py", "evaluation/_scoring.py", "evaluation/_trace.py",
                              "evaluation/_checks.py", "evaluation/_actions.py", "evaluation/_gate_step.py", "evaluation/_regex.py", "evaluation/_shell.py",
-                             "evaluation/_words.py", "harness/_final_files.py", "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py",
+                             "evaluation/_words.py", "evaluation/_approval.py", "harness/_final_files.py", "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py",
                              "_contract.py", "_redact.py")
     assert [name for name in SCORING_FILES if not (PACKAGE / name).is_file()] == []
 

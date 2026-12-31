@@ -33,7 +33,7 @@ CLOCK_TOLERANCE = 5.0
 # Trace rendering, bounds, and redaction shape the evidence that the journey judge sees.
 SCORING_FILES = ("evaluation/_evaluator.py", "evaluation/_memo.py", "evaluation/_scoring.py", "evaluation/_trace.py",
                  "evaluation/_checks.py", "evaluation/_actions.py", "evaluation/_gate_step.py", "evaluation/_regex.py", "evaluation/_shell.py",
-                 "evaluation/_words.py", "harness/_final_files.py", "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py",
+                 "evaluation/_words.py", "evaluation/_approval.py", "harness/_final_files.py", "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py",
                  "_contract.py", "_redact.py")
 
 

@@ -31,8 +31,8 @@ EASY_CHEESE: dict[str, object] = {
     "source": "skill",
 }
 CRITERIA = [{"id": "c-0", "text": "WHEN the user asks, THE agent SHALL answer."}]
-# gh-756: the kit case hash covers the new approval turns and expected stops.
-KIT_HASH = "dfd5468bbf9ae6092eac71c9138109457005e736c7ae724d605b09461b4f8b19"
+# gh-969: the kit case hash covers the approval-value and refusal checks.
+KIT_HASH = "f31b487ff34e678dd03d49722facc1cfac968a2dd38b9dd1e2fb04215399ddbc"
 # gh-300: the seeded order gives train 1 of the 5 task families, so train takes 2 families and the pin moved.
 TASK_HASH = "be623b4e2092030d13056fcb7a6c9e40be3aa6d4879aaef31b4c668109cde72e"
 
@@ -216,7 +216,7 @@ def without_files(item: dict[str, object]) -> dict[str, object]:
 @pytest.mark.ac("gh-368:AC-10")
 def test_the_kit_cases_and_a_task_run_keep_their_case_hash(tmp_path: Path) -> None:
     cast(Callable[[Path, bool], None], getattr(kit(), "write"))(tmp_path / "kit", False)
-    kit_cases = split_cases(load_draft(tmp_path / "kit/cases.draft.json"), 7, None, ["journey"])
+    kit_cases = split_cases(load_draft(tmp_path / "kit/cases.draft.json", {"journey"}), 7, None, ["journey"])
     assert case_hash(kit_cases, 7) == KIT_HASH
     task_cases = split_cases(load_draft(write_draft(tmp_path, [task(index) for index in range(20)])), 3)
     assert case_hash(task_cases, 3) == TASK_HASH

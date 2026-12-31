@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "evals/need.json",
+  "type": "object",
+  "required": [
+    "version",
+    "records"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "harness",
+          "date",
+          "requested_model",
+          "suite_hash",
+          "skill_hash",
+          "engine_hash",
+          "kinds",
+          "case_ids",
+          "families"
+        ],
+        "properties": {
+          "harness": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "requested_model": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "suite_hash": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "skill_hash": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "engine_hash": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "observed_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cli_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "case_ids": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "families": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "family",
+                "finding"
+              ],
+              "properties": {
+                "family": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "finding": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            }
+          },
+          "routing": {
+            "type": "object",
+            "properties": {
+              "catalog_hash": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "prompt_hash": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "date": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          }
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": [
+        "choice",
+        "reason",
+        "revisit"
+      ],
+      "additionalProperties": false,
+      "description": "Only a person writes this object.",
+      "properties": {
+        "choice": {
+          "enum": [
+            "keep",
+            "shorten",
+            "retire"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "revisit": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    }
+  }
+}

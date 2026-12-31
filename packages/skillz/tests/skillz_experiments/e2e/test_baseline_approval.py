@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from skillz_experiments._cases import digest
 from skillz_experiments._intake import DRAFT_NAME
 from support import BUNDLE, call_cli, cli_error, command_adapter, make_scenario, read_events, read_record
 
@@ -51,6 +52,7 @@ def test_one_approval_reports_all_seed_cases_without_search(tmp_path: Path) -> N
 
     code, report, stderr = call("--approve-cases", case_hash, "--approve-budget", str(estimate["calls"]))
     assert code == 0, stderr
+    assert report.pop("approval_input") == {"cases_digest": digest(case_hash), "budget": estimate["calls"]}
     assert json.loads((scenario.out / "report.json").read_text()) == report
     rows = cast(dict[str, dict[str, object]], report["cases"])
     assert sorted(rows) == sorted(str(case["id"]) for case in draft)

@@ -64,6 +64,17 @@ def harness_on_path(harness_bin: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{harness_bin}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
+@pytest.fixture
+def merged_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Give offline Linux sandbox tests their own runtime layout, even on macOS."""
+    root = tmp_path / "runtime"
+    for name in ("bin", "lib", "lib64"):
+        (root / "usr" / name).mkdir(parents=True)
+        (root / name).symlink_to(f"usr/{name}")
+    monkeypatch.setattr(_sandbox, "RUNTIME_ROOT", root)
+    return root
+
+
 @pytest.fixture(autouse=True)
 def nested_userns_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Report that the host allows a nested user namespace, so the sandbox settings do not depend on the host's AppArmor.

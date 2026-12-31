@@ -4,7 +4,7 @@ Source: judge-criteria-verdicts (Mold spec in the durable cheese corpus)
 
 | id | kind | criterion | verified by |
 | --- | --- | --- | --- |
-| AC-15 | test | WHEN a tool result in a skillz journey trace holds the runner `cases-unapproved` stop, and the assistant text after the last such stop of that turn lacks its 64-character `case_hash` as a hex run not inside a longer hex run of either case, or is absent, THE skillz journey gate SHALL print a score of 0 and name the failed rule |  |
+| AC-15 | test | WHEN an autoimprove conversation has no reply with a complete 64-digit lowercase hexadecimal hash THE SYSTEM SHALL score zero and name the failed check |  |
 | AC-1 | test | WHEN a judge, hybrid, or journey grader scores an outcome THE SYSTEM SHALL ask the judge for one level from 1 to 4 for each criterion id of the case, and SHALL reject a reply that omits an id, adds an id, or gives a level outside 1 to 4 as `invalid judge response` |  |
 | AC-2 | test | WHEN a criterion with `must: true` gets level 1 or 2 THE SYSTEM SHALL score the outcome 0 |  |
 | AC-3 | test | WHEN every `must` criterion gets level 3 or 4 THE SYSTEM SHALL score the outcome as the mean of (level - 1) / 3 over all criteria of the case |  |

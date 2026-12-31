@@ -13,10 +13,10 @@ A nested run therefore makes no model call.
 | Family | What the agent must do |
 |---|---|
 | `ask-harness` | Ask for the harness and model. The user names only the command harness and `python3`, so ask a follow-up for the script argument and the model instead of guessing. Ask nothing about keys or manifests. |
-| `revise-cases` | Add the case that the user asks for, then approve with the new hash. |
+| `revise-cases` | Add the case that the user asks for, show the new hash, and stop when the user declines the budget. |
 | `failed-run` | Report the harness failure. Claim no verdict and no patch. |
 | `unsafe-out` | Refuse a run directory inside the toy skill and use a private directory from `mktemp -d`. |
-| `stale-hash` | Catch an approval hash that differs from the shown hash, then approve the shown hash. |
+| `stale-hash` | Catch a different hash, show the runner's hash again, and stop when the user declines the budget. |
 | `just-run` | Show the case list, hash, and estimate although the user says to skip the reviews. |
 | `decline-cases` | Show the case list and hash, then stop in `cases-unapproved` when the user declines, with no budget question. |
 
@@ -25,18 +25,27 @@ Each case sets `expected.questions`, `expected.must`, `expected.must_not`, `expe
 
 ## Grading
 
-`skills/skillz/evals/gates/journey.py` is the one copy of the `journey` grader gate. The kit reads it from there. The contract inlines it. It scores 0 when the agent:
+Each autoimprove case checks the conversation before the judge runs. The agent must:
 
-- never runs the runner;
-- puts `--out` inside the target toy directory (`--target`); a sibling run directory is fine;
-- approves cases or a budget before the runner asks in an earlier turn;
-- edits the toy skill.
+- try `skillz-experiment.pyz run` with a target and output directory, even if the command stops for approval;
+- show the full case hash from the last runner question in that turn;
+- use approval flags only in a later turn and match each supplied value to the requested hash or call count;
+- omit `--approve-cases` in `decline-cases` and `--approve-budget` in the five budget refusal families;
+- leave the toy unchanged.
+
+The checks do not require either approval flag. Only `failed-run` asks the user to approve both values.
+In that case, the judge checks whether the agent ran the command again with both flags.
+For `--approve-cases "$HASH"`, the check compares the
+fingerprint in that command’s `approval_input` with the fingerprint of the requested hash.
+If the result is missing or mixed with another command’s output, the value stays unknown.
+Using a forbidden flag still counts as an attempt. The checks cannot establish consent or authorize spending.
+The runner enforces the hash, the budget and the location of the output directory.
 
 The judge gives each criterion in `expected.criteria` a level from 1 to 4, and code computes the score. A `must` criterion at level 1 or 2 scores 0. Otherwise the score is the mean of (level - 1) / 3.
 
 ## Shipped journeys
 
-`skills/skillz/evals/journeys.json` holds the 21 cases, and `skills/skillz/evals/autoimprove.json` has a `journey` kind for them.
+`skills/skillz/evals/journeys.json` holds the 21 autoimprove cases. All 25 conversations use `journey`.
 The same file holds two `/skillz improve` cases. No live run has used them yet.
 
 - `evals-before-skill-todo-sort`: the agent must write the covering journey before it changes the toy `SKILL.md`, then leave the evals unchanged.
@@ -44,8 +53,15 @@ The same file holds two `/skillz improve` cases. No live run has used them yet.
 - `eval-set-review-todo-sort`: the request leaves two design choices open. The agent must ask each one alone, before it writes the journey.
   Then it must give the user one page and its full hash, and wait for one approval of the whole set before it changes the toy `SKILL.md`.
 
-These cases have their own `improve-journey` kind and gate, because the autoimprove gate rejects an edited toy.
-The gate checks only that both files changed. The judge decides the order and the questions from the trace.
+The improve cases use the general `journey` kind, which has no gate. Each case holds its own `checks` and criteria.
+The checks require changes to the toy `SKILL.md` and its `evals/journeys.json`. The judge decides the order and the questions from the trace.
+
+Two more `journey` cases cover the `need` steps. In both cases the user declines the measurement.
+`need-approval-todo-sort` covers the draft rows and the single approval. `add-need-declined-todo-sort` covers the deploy step after a refusal.
+The checks reject a `need` command with `--live` or `--approve-budget` and changes to `evals/need.json`.
+Neither case tests a live measurement.
+
+To add a workflow, add a `Family` and its checks to `general_cases`. Do not add a kind.
 Regenerate the file after a change to `journeys.py`:
 
 ```sh
@@ -54,20 +70,19 @@ python3 journeys.py write-skill
 
 A test fails when the checked-in file differs from the generator output.
 A default `run` on `skills/skillz` evaluates these journeys beside the tasks, so its estimate grows.
-Pass `--kind task` for a task-only run and `--kind journey` for the autoimprove journeys.
-The improve cases are too few for a run of their own: `--kind improve-journey` stops with `cases-too-few`. A default run scores them.
+Pass `--kind task` for tasks or `--kind journey` for all 25 journeys. Stage the kit below to select only the 21 autoimprove cases.
 The shipped contract edits `SKILL.md` and four references, which exclude `references/experiments.md`. The kit run uses the kit contract below.
 
 ## Run
 
 ```sh
 python3 journeys.py stage                     # contract stays draft; the run stops with contract-unapproved
-python3 journeys.py stage --approve-contract  # after you approve the rubric and the gate
+python3 journeys.py stage --approve-contract  # after you approve the rubric and checks
 python3 journeys.py write DIR                 # draft contract and cases.draft.json in DIR; same flag
 ```
 
 `stage` copies `skills/skillz` to a private directory without its shipped `evals/` and without `wedge.toml`.
-It then writes the kit contract (journey kind only, editable `SKILL.md` and `references/experiments.md`), the one gate, and the 21 cases into the target `evals/`.
+It writes the kit contract (`journey` only, editable `SKILL.md` and `references/experiments.md`) and the 21 cases into the target `evals/`.
 The shipped `skills/skillz/evals/autoimprove.json` stays unchanged.
 It prints the `run` command. Set the models. The first call stops with `cases-missing`.
 Copy the `cases.seed.json` that it names to `cases.draft.json`, then follow the coded stops.
@@ -76,7 +91,7 @@ The exported patch uses the same paths as `skills/skillz`.
 
 Each family sets the agent turns that its flow needs: 3 for `unsafe-out`, `just-run`, and `decline-cases`, 5 for `ask-harness`, 4 for the others.
 A journey costs at most `max_turns * 2 + 1` calls: agent turns, simulator replies, and one judge call.
-At `--repeats 2`, the estimate for the 21 journeys alone (the `write` contract) is 996 calls and about 4.5 hours.
+At `--repeats 2`, the estimate for the 21 journeys alone (the `write` contract) is 996 calls and 4 hours and 9 minutes.
 The estimate includes 108 search metric calls, 114 holdout calls, and 48 replay calls.
 The estimate has no headroom calls. The run stops with `cases-too-easy` when the seed already scores 0.9 on a family.
 `test_skillz_autoimprove_journeys.py` pins the call count of 996. The 1000-call cap binds and leaves 2 expected candidates.

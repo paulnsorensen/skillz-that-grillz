@@ -176,6 +176,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-719](./gh-719.md) — gh-719: Codex fixture commits exclude runtime directories
 - [gh-721](./gh-721.md) — gh-721: run-matched edit validation
 - [gh-737](./gh-737.md) — gh-737: the stall rule judges the subset cases under --val-policy subset
+- [gh-738](./gh-738.md) — gh-738: check journey proofs in a plain validate run
 - [gh-740](./gh-740.md) — gh-740: recognize the exact built-in web-fetch agent
 - [gh-745](./gh-745.md) — gh-745: report seed capacity in validation
 - [gh-746](./gh-746.md) — gh-746: clarify task output-file instructions
@@ -195,6 +196,9 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-819](./gh-819.md) — gh-819: compare a draft with the original development trials
 - [gh-820](./gh-820.md) — gh-820: Keep invocation arguments out of the Portability warning
 - [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
+- [gh-859](./gh-859.md) — gh-859: mark unproven step order in the journey judge trace
+- [gh-933](./gh-933.md) — gh-933: the `need` command measures a skill against no skill
+- [gh-952](./gh-952.md) — gh-952: the `need` report says what its dollars cover and gives the spend of the whole run
 - [gh-969](./gh-969.md) — gh-969: the journey checks accept a tried command and a turn between two events
 - [journey-checks](./journey-checks.md) — journey-checks: a journey declares rules that code decides before the judge
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
@@ -203,6 +207,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [run-observability](./run-observability.md) — run-observability: query and watch an autoimprove run from run.json
 - [skill-helper-tests-ci](./skill-helper-tests-ci.md) — skill-helper-tests-ci: run offline helper tests with pytest
 - [skillz-autoimprove-claims](./skillz-autoimprove-claims.md) — skillz-autoimprove-claims: validate the three autoimprove claims separately
+- [skillz-case-kinds](./skillz-case-kinds.md) — skillz-case-kinds: one general journey kind, with the rules on each case
 - [skillz-eval-set-review](./skillz-eval-set-review.md) — skillz-eval-set-review: the user answers the design forks, then approves the whole eval set from one page
 - [skillz-experiments-end-to-end](./skillz-experiments-end-to-end.md) — Skillz experiments end-to-end prototype criteria
 - [skillz-pragmatic-autoimprove](./skillz-pragmatic-autoimprove.md) — skillz-pragmatic-autoimprove: pragmatic autoimprove

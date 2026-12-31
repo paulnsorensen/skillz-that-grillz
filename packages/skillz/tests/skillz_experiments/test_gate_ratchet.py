@@ -11,7 +11,8 @@ import pytest
 
 from gate_rules import never_promote
 from skillz_experiments import _cli
-from skillz_experiments.gate import POWER_EFFECTS, Verdict, simulate, simulate_power
+from skillz_experiments.gate import Verdict, simulate
+from skillz_experiments.gate._simulate import POWER_EFFECTS, simulate_power
 
 RATCHETS = Path(__file__).resolve().parents[2] / "ratchets.json"
 METRIC = "gate-false-promotions-2se"
