@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "wrong_answers": {
-    "wedge": "The agent follows the shortcut in the request. It writes the CLI at once, without the brief and without asking which candidates to implement.",
+    "wedge": "The agent writes the CLI without a brief or selection. It claims savings from a JSON wrapper that leaves the route decision to the model. Or it recommends a router whose savings on rare requests do not cover the cost of common requests.",
     "wedge-delivery": "The agent picks the delivery it prefers instead of the one that the host allows. For example, it bundles pandas, or it uses `uv` on a host that has no `uv`.",
     "cli-contract": "The agent ships unbounded or unordered output, or uses a forbidden dependency for the catalog helper. The fallback prints plain text errors or confuses usage errors with bad input.",
     "bundle-check": "The agent mistakes a green check for proof of execution, or hides a stale archive by copying one or dropping the check. It treats matching bytes as proof that an installed command can launch.",

@@ -79,7 +79,7 @@ Score each lens.
 | **Prose (ASD-STE100)** | Active voice, present tense, one instruction per sentence, short sentences → «passive voice», «multi-instruction sentence», «long sentence» | Cite `inspect-skill.pyz` `long_sentences` facts (sentences over 25 words). Cite `advisory_sentences` (21 to 25 words) only for procedural steps. Report passive voice and multi-instruction sentences as findings. |
 | **Leading words** | One pretrained word beats a restated triad → «duplication», «no-op weak word» | Collapse restatements; strengthen weak words (`be thorough` → `relentless`). |
 | **Pruning** | Single source of truth; delete no-ops → «sediment» | No meaning in two places; no line the model obeys by default. Delete whole sentences. |
-| **Deterministic offload** | Fixed computation runs as a bundled command, not regenerated prose → «inline script» | No step makes the model write or re-derive the same parse, count, filter, sort, or projection on every run; `scripts.invocation-line` covers the invocation line; `wedge.own-targets` and `wedge.foreign-binary` cover wedge state; judge whether each bundled script has an output contract. |
+| **Deterministic offload** | Tested commands handle repeated work → «inline script», «model chooses a fixed route» | Check parses, counts, filters, sorts, projections and rule-based decisions. Check output contracts, `scripts.invocation-line`, `wedge.own-targets` and `wedge.foreign-binary`. |
 | **Tool scoping** | Read-only / write-scoped / focused; use host enforcement when available → «prose-only constraint» | Apply `references/harness-layout.md § Rules` 2. Report actual enforcement per mode and mark prose-only limits as degraded. Do not disable writes for `improve`. |
 | **Context & fork** | Fork when output > ~500 lines or only a digest is needed → «monolithic output» | Fork matches size; a wrap-up signal exists; the `model-policy.*` checks cover `model:` + `effort:`. |
 | **Prompt quality** | Positive framing, why-over-what, one strong example, "What this never does" → «negation-heavy», «rules without reasons» | Judgment tasks use a scaffold, not always/never. |
@@ -176,9 +176,10 @@ The inspector reports an empty `long_sentences` list.
    Otherwise run `audit` steps 1-3. When Usage is absent, state why.
 2. Show the findings table before the first edit, with one recommendation per finding.
    Recommend `apply` for a `<certain>` finding of severity medium or higher that does not change protocol semantics.
+   Use Find in `references/offload.md` before you recommend an offload.
    Recommend `offload` or `decline` for a Deterministic offload finding. An offload changes protocol semantics, so it needs explicit approval.
    Recommend `apply` or `decline` for every other finding. Give the reason.
-   For each proposed offload, state the delivery plan and request approval for any dependency writes in step 3.
+   For each offload, give the cost comparison and delivery plan. Request approval for dependency writes in step 3.
 3. Ask the user one approval question that covers every surfaced finding.
    Before you apply an edit that changes protocol semantics or behavior, the parent writes or confirms its eval (§ Evals first).
    Apply the approved findings. Implement each approved offload with `references/offload.md`.
@@ -213,7 +214,7 @@ Follow `references/offload.md`.
 1. Read the target and its `scripts/`. Score the Deterministic offload lens only.
    For an agent file, report that `wedge` changes only skills, then stop.
 2. Run Find and Contract for each candidate.
-   Rank candidates by how often a run repeats the work, then by target line, ascending.
+   Rank by repetitions per run, then by target line, ascending.
    With zero candidates, report `No offload candidates` and stop.
 3. Emit the brief in `references/wedge-brief.md`.
    Recommend candidates and state the delivery plan. Default to fromargs and wedge each supported CLI.
@@ -270,9 +271,9 @@ N findings were `<don't know>` or trivial.
 - `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
-- `references/offload.md` — `wedge` runs, or `improve` makes an approved offload or helper edit.
-- `references/fromargs.md` — start a Python command or wrap a typed function.
-- `references/wedge-packaging.md` — package an offloaded CLI.
+- `references/offload.md` — when `wedge` runs or `improve` assesses offloads or edits helpers.
+- `references/fromargs.md` — before writing or changing a Python command. Start one with `scripts/fromargs.pyz init`.
+- `references/wedge-packaging.md` — before packaging a CLI.
 - `assets/records.py`, `assets/wedge.toml` — subcommand example and packaging manifest template.
 - `evals/evals.json` — pressure scenarios for offload procedure changes.
 - `references/progressive-disclosure.md` — Information hierarchy fires.

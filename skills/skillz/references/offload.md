@@ -1,22 +1,32 @@
 # Offload fixed work to a CLI
 
-Read this when `wedge` runs, or when `improve` implements an approved offload.
+Use Find before recommending an offload in `improve` or `wedge`.
 For approved edits to existing helpers without an offload, use only [Verify helpers with pytest](#verify-helpers-with-pytest).
-Move repeatable computation into code. Keep interpretation and decisions in the skill.
 
 **Iron law:** no CLI without an explicit behavior contract and a verified invocation line.
 
-The benefit is less repeated code generation and less raw output in context.
-Do not claim measured token savings without a comparison.
-
 ## 1. Find
 
-A candidate is a fixed parse, validation, count, filter, sort, or projection that every run repeats.
+Look for repeated parses, validations, counts, filters, sorts, projections and decisions with fixed rules.
 A bundled script without an output contract is also a candidate.
-Classification, recommendations, and user decisions stay in prose.
+Keep ambiguous language, judgment and user choices in prose.
 Reuse an existing command when it already satisfies the contract.
 
-Input → Output: repeated reading and counting of text records → one `records counts PATH` command returning stable counts.
+**Who decides the route?** When input and state determine the next step, consider a tested rule.
+Pass the original bounded input, not a route the model chose.
+Read only the trusted state the rule needs. Keep secrets out of arguments and output.
+Apply the explicit grammar and defaults, look up exact matches and check preconditions.
+Return only the next action (`next`), a question (`ask`), or a reason to stop (`blocked`).
+A route neither grants permission nor proves success. Keep approvals, side effects and result verification separate.
+
+**Is it cheaper?** Estimate net token cost separately for common cases and exceptions.
+Count the loaded instructions, model work and raw output the change removes.
+Subtract the cost of the command, state collection and transfer, output, extra tool calls and their wrappers.
+Weight the estimates by request frequency when known. Otherwise, report each estimate separately.
+Decline a token-only offload if it breaks even, costs more or just formats a decision the model still makes.
+Shorter prose or JSON is only a proxy. Claim savings only from measured total tokens on comparable completed runs.
+Report quality separately. Verify that the helper ran before you credit it with savings.
+Loading the skill or getting the right answer does not prove that the helper ran.
 
 ## 2. Contract
 
@@ -122,6 +132,7 @@ These steps test helper behavior, not the skill's instructions.
    Otherwise two packages can load the same test module and hide a failure.
    Resolve the helper path from the test file. Run the documented command from a temporary directory outside the source checkout.
    Check output and exit status for valid, empty, and invalid input where applicable.
+   For routing, test defaults, exact matches, ambiguous input and failed preconditions. Check that planning causes no side effects.
    Use local inputs. Do not use models, credentials, or network access.
 3. Run pytest on only the new or changed test files in the approved scope.
    Report pass, fail, and skip counts separately from live eval results.
@@ -175,7 +186,7 @@ Replace the prose step with the invocation line and the output contract.
 Show the path relative to the target's `SKILL.md`.
 Add one sentence that tells the agent to resolve `scripts/` against the loaded skill directory, not the shell working directory.
 State when to run the command and the recovery action for each error status.
-Keep the interpretation in prose.
+Keep judgment in prose. Remove the rules that the helper now applies.
 Tell the agent to run the CLI, not to read its source on each use.
 
 ## Red flags

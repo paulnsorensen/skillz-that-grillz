@@ -89,7 +89,7 @@ uv run --locked --all-groups --all-packages pytest -q packages/skillz/tests/skil
 
 The tests use temporary workspaces. They check that the CLI asks for approval with a hash and an estimate.
 For `need`, they simulate the grading review on each toy and use the six reviewed tasks on `/skillz`.
-The other 12 tasks name the skill and lack neutral control prompts. They stay outside this comparison.
+The other 13 tasks name the skill and lack neutral control prompts. They stay outside this comparison.
 A separate private copy enables automatic invocation and stages the three toys as competitors.
 It sizes four trigger prompts and four near misses. A preview cannot show which skill a model will start.
 

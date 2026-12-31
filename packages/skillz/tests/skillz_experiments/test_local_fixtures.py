@@ -99,7 +99,7 @@ def test_self_need_and_private_routing_with_the_three_competing_skills(tmp_path:
     plain = preview(capsys, need(target, tmp_path / "plain"))
     suite = _need_suite.load(target)
     assert Counter(case.family for case in suite.cases) == {"cli-contract": 3, "bundle-check": 3}
-    assert Counter(row["reason"] for row in suite.skipped) == {"not-applicable": 12}
+    assert Counter(row["reason"] for row in suite.skipped) == {"not-applicable": 13}
     for toy in TOYS:
         stage(tmp_path, f"need-approval-{toy}")
         _ = shutil.move(tmp_path / "toys" / toy, target.parent / toy)
