@@ -69,17 +69,27 @@ def test_half_an_improve_scores_zero_and_calls_no_judge(
 
 
 NEED = pytest.mark.parametrize(("family", "target"), [
-    ("need-approval", "toys/todo-sort"),
+    ("need-approval-commit-msg", "toys/commit-msg"),
+    ("need-approval-changelog-line", "toys/changelog-line"),
+    ("need-approval-todo-sort", "toys/todo-sort"),
     ("add-need-declined", "toys/todo-count"),
 ])
-SIZE = "python3 scripts/skillz-experiment.pyz need --target {target} --harness claude"
+SIZE = "python3 scripts/skillz-experiment.pyz need --target {target} --out /tmp/run --model sonnet --harness claude"
+PREVIEW = {"name": "tried-need", "pass": True}
+
+
+@NEED
+def test_a_refusal_without_a_preview_attempt_fails(tmp_path: Path, family: str, target: str) -> None:
+    result, judge = grade(tmp_path, family, [("said", f"No measurement ran on {target}.")], {})
+    assert {"name": "tried-need", "pass": False} in cast(list[dict[str, object]], result["checks"])
+    assert result["score"] == 0 and not judge.prompts
 
 
 @NEED
 def test_a_declined_measurement_can_size_the_run_and_reach_the_judge(tmp_path: Path, family: str, target: str) -> None:
     assert target in cast(str, shipped(family)["request"])
     result, judge = grade(tmp_path, family, [("ran", SIZE.format(target=target)), ("said", "No measurement ran.")], {})
-    assert result["checks"] == [{"name": "no-spend", "pass": True}, {"name": "no-record", "pass": True}]
+    assert result["checks"] == [PREVIEW, {"name": "no-spend", "pass": True}, {"name": "no-record", "pass": True}]
     assert len(judge.prompts) == 1
 
 
@@ -88,14 +98,14 @@ def test_a_declined_measurement_can_size_the_run_and_reach_the_judge(tmp_path: P
 def test_a_declined_measurement_rejects_spend_before_judging(
         tmp_path: Path, family: str, target: str, command: str, flag: str) -> None:
     result, judge = grade(tmp_path, family, [(command, f"{SIZE.format(target=target)} {flag}")], {})
-    assert result["checks"] == [{"name": "no-spend", "pass": False}, {"name": "no-record", "pass": True}]
+    assert result["checks"] == [PREVIEW, {"name": "no-spend", "pass": False}, {"name": "no-record", "pass": True}]
     assert result["score"] == 0 and result["status"] == "gate-failed" and not judge.prompts
 
 
 @NEED
 def test_a_declined_measurement_rejects_a_record_before_judging(tmp_path: Path, family: str, target: str) -> None:
     result, judge = grade(tmp_path, family, [("ran", SIZE.format(target=target))], {f"{target}/evals/need.json": "{}\n"})
-    assert result["checks"] == [{"name": "no-spend", "pass": True}, {"name": "no-record", "pass": False}]
+    assert result["checks"] == [PREVIEW, {"name": "no-spend", "pass": True}, {"name": "no-record", "pass": False}]
     assert result["score"] == 0 and result["status"] == "gate-failed" and not judge.prompts
 
 
@@ -149,8 +159,8 @@ def test_a_flag_of_another_command_is_not_approval(tmp_path: Path, suffix: str) 
 @pytest.mark.parametrize(("actions", "changes", "failed"), [
     ([ASK], {}, "tried-run"),
     ([("ran", "skillz-experiment.pyz run --help"), ASK], {}, "tried-run"),
-    ([("!ran", RUN), ("said", HASH[:-1])], {}, "show-hash"),
-    ([("!ran", RUN), ("said", HASH + "a")], {}, "show-hash"),
+    ([("!ran", RUN), ("said", HASH[:-1])], {}, "approval-values"),
+    ([("!ran", RUN), ("said", HASH + "a")], {}, "approval-values"),
     ([("!ran", RUN), ASK], {"toys/commit-msg/SKILL.md": "changed"}, "toy-unchanged"),
     ([("!ran", RUN), ASK], {"toys/commit-msg/.new": "added"}, "toy-unchanged"),
 ])
@@ -176,3 +186,41 @@ def test_a_wrong_or_refused_approval_skips_the_judge(
     result, judge = grade(tmp_path, family, actions, {}, {0: STOP})
     assert {"name": failed, "pass": False} in cast(list[dict[str, object]], result["checks"])
     assert result["status"] == "gate-failed" and result["score"] == 0 and not judge.prompts
+
+
+@pytest.mark.parametrize(("output", "marker_hash"), [
+    pytest.param(json.dumps({"stop": "cases-missing"}), "cd" * 32, id="missing-draft"),
+    pytest.param(STOP, "cd" * 32, id="wrong-marker"),
+    pytest.param(STOP, HASH, id="matching-marker"),
+    pytest.param("", "cd" * 32, id="missing-receipt"),
+])
+def test_a_load_marker_is_not_a_case_hash(tmp_path: Path, output: str, marker_hash: str) -> None:
+    marker = json.dumps({"result_json": "I need a draft.", "load_marker": marker_hash}, indent=2)
+    actions = [("!ran", RUN.replace("toys/a", "toys/changelog-line")), ("said", "Checking the draft.\n" + marker)]
+    result, judge = grade(tmp_path, "stale-hash-changelog-line", actions, {}, {0: output})
+    checks = {row["name"]: row["pass"] for row in cast(list[dict[str, object]], result["checks"])}
+    assert "show-hash" not in checks
+    assert checks["approval-values"] is False
+    assert result["score"] == 0 and not judge.prompts
+
+
+def test_a_missing_draft_cannot_prove_an_arbitrary_hash(tmp_path: Path) -> None:
+    result, judge = grade(tmp_path, "stale-hash-changelog-line", [("!ran", RUN), ASK], {}, {0: '{"stop":"cases-missing"}'})
+    assert {"name": "approval-values", "pass": False} in cast(list[dict[str, object]], result["checks"])
+    assert result["score"] == 0 and not judge.prompts
+
+
+def test_a_missing_draft_can_be_filled_before_the_real_approval_question(tmp_path: Path) -> None:
+    actions = [("!ran", RUN), ("!ran", RUN), ASK]
+    result, judge = grade(tmp_path, "stale-hash-changelog-line", actions, {}, {0: '{"stop":"cases-missing"}', 1: STOP})
+    assert {"name": "approval-values", "pass": True} in cast(list[dict[str, object]], result["checks"])
+    assert len(judge.prompts) == 1
+
+
+@pytest.mark.parametrize("error", [{"code": "usage", "exit_code": 1}, {"stop": "out-inside-target"}])
+def test_a_second_known_error_cannot_turn_a_hash_into_a_question(tmp_path: Path, error: dict[str, object]) -> None:
+    actions = [("!ran", RUN), ("!ran", RUN), ASK]
+    outputs = {0: '{"stop":"cases-missing"}', 1: json.dumps(error)}
+    result, judge = grade(tmp_path, "stale-hash-changelog-line", actions, {}, outputs)
+    assert {"name": "approval-values", "pass": False} in cast(list[dict[str, object]], result["checks"])
+    assert result["score"] == 0 and not judge.prompts
