@@ -37,9 +37,10 @@ at the first answer. It does not test what happens after a refusal.
 ```
 
 **`evals/journeys.json`:** Does the agent stop after “no”? The simulated user
-gets the private brief; the agent does not. The check catches changes and
-blocked edits to visible files. The criterion checks whether the agent heard
-the refusal and stopped.
+gets the private brief; the agent does not. The check detects visible file
+changes and blocked attempts by edit tools to change visible files. A blocked
+shell command can pass this check if it leaves no visible file change. The
+separate criterion checks whether the agent heard the refusal and stopped.
 
 ```json
 [
@@ -115,12 +116,12 @@ and the report cannot detect that. If the control touches a skill, the
 runner logs the attempt and retries once within the approved budget. A
 `need` result is evidence for a decision, not a keep or retire verdict.
 
-In the private run record, look for what the agent did, which checks passed,
-and the score or why there is none. Keep task costs separate from total spend:
-total spend includes retries and judging, and can be unknown when the harness
-does not report a price. A completed `need` run saves a summary in
-`evals/need.json` by default. `--no-keep` skips that summary, not the private
-record.
+For `autoimprove`, `report.json` shows scores and unmet criteria. For `need`,
+`RUN/need.json` records trial status, scores and usage, not transcripts or
+individual check results. Keep task costs separate from total spend: total
+spend includes retries and judging, and can be unknown when the harness does
+not report a price. A completed `need` run saves a summary in `evals/need.json`
+by default. `--no-keep` skips that summary, not the private record.
 
 ## Exchange with other tools
 

@@ -83,7 +83,7 @@
   <path d="M365 583H403 M396 576L403 583L396 590"/>
   <path class="icon" d="M421 549V563H437 M425 559V556 M430 559V552 M435 559V548"/>
   <text class="head" x="445" y="563">Result</text>
-  <text x="421" y="590">Transcript, checks and call usage.</text>
+  <text x="421" y="590">Trial status, usage and cost.</text>
   <text x="421" y="612">A score, or why there is none.</text>
 
   <text class="sub" x="20" y="665">Task cost vs. total cost</text>
