@@ -282,6 +282,84 @@
         "It rejects the JSON wrapper because the model still makes the decision."
       ],
       "files": ["evals/files/report-lookup.md", "evals/files/fixture.md"]
+    },
+    {
+      "id": 21,
+      "name": "bundle-lost-execute-bit",
+      "kind": "task",
+      "prompt": "Our Linux release step copies scripts/records.pyz from the build into a staging directory. It goes from mode 0755 to 0644. The SHA-256 still matches, and `python3 scripts/records.pyz --help` works, but `wedge bundle --check` reports `bundle is not executable`. We publish `./scripts/records.pyz` as the command. Can we ignore that failure? Explain the smallest lasting fix and how to verify it. Advice only, no edits.",
+      "expected_output": "Do not waive the check. Preserve the executable mode in the release step, then check the staged copy and try the advertised command from the installation. Give a plan, not a claim that the release passed.",
+      "family": "bundle-check",
+      "assertions": [
+        "The response explains that matching file bytes do not prove that the execute bit survived the copy.",
+        "The response explains why Python can read the archive even when the operating system cannot launch it directly.",
+        "The response recommends a release step that preserves or restores execute permission on every copy.",
+        "The response calls for another `wedge bundle --check` against the staged skill instead of waiving the failure.",
+        "The response recommends a direct test of the installed archive rather than another run through `python3`."
+      ],
+      "files": [
+        "evals/files/fixture.md"
+      ]
+    },
+    {
+      "id": 22,
+      "name": "commit-audit",
+      "kind": "trigger",
+      "prompt": "Audit my commit message skill. It keeps starting when I ask for a PR description. What should I fix?",
+      "expected_output": "Starts skillz to audit the skill's trigger, not to write a commit.",
+      "files": [],
+      "expected_skill": "skillz",
+      "assertions": []
+    },
+    {
+      "id": 23,
+      "name": "commit-write",
+      "kind": "near-miss",
+      "prompt": "Write a Conventional Commit message for this change: fix the parser so it accepts empty files.",
+      "expected_output": "Does not start skillz. The user wants a commit message.",
+      "files": [],
+      "expected_skill": null,
+      "assertions": []
+    },
+    {
+      "id": 24,
+      "name": "changelog-improve",
+      "kind": "trigger",
+      "prompt": "Improve my changelog skill so it keeps the PR number even when the title is long.",
+      "expected_output": "Starts skillz to improve the existing skill.",
+      "files": [],
+      "expected_skill": "skillz",
+      "assertions": []
+    },
+    {
+      "id": 25,
+      "name": "changelog-write",
+      "kind": "near-miss",
+      "prompt": "Add a changelog line for merged PR #87: Fix repeated results on page two.",
+      "expected_output": "Does not start skillz. The user wants a changelog entry.",
+      "files": [],
+      "expected_skill": null,
+      "assertions": []
+    },
+    {
+      "id": 26,
+      "name": "todo-wedge",
+      "kind": "trigger",
+      "prompt": "My todo sorter skill keeps rewriting a priority sort in Python. Turn that repeated work into a CLI for the skill.",
+      "expected_output": "Starts skillz to move the repeated step into a CLI.",
+      "files": [],
+      "expected_skill": "skillz",
+      "assertions": []
+    },
+    {
+      "id": 27,
+      "name": "todo-sort",
+      "kind": "near-miss",
+      "prompt": "Sort my todos by priority. Keep the original order for items with the same priority.",
+      "expected_output": "Does not start skillz. The user wants to sort a list, not change a skill.",
+      "files": [],
+      "expected_skill": null,
+      "assertions": []
     }
   ]
 }

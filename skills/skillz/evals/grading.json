@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "cases": {
+    "nested-mapping-limit": {
+      "input_hash": "45e8d16c4b7983537506060f1269fdd46b9c4f3fb0a186c95e9e3cb1ea3631d2",
+      "criteria": [
+        {
+          "id": "nested-rows",
+          "from": "assertion:0",
+          "text": "THE response SHALL explain why a decorator limit on a top-level non-string sequence leaves the nested rows unbounded."
+        },
+        {
+          "id": "bounded-shape",
+          "from": "assertion:1",
+          "text": "THE response SHALL propose either a top-level sequence or an explicit bound on the mapping’s rows."
+        },
+        {
+          "id": "compute",
+          "from": "assertion:2",
+          "text": "THE response SHALL distinguish the output limit from a limit on work performed."
+        },
+        {
+          "id": "input",
+          "from": "expected_output",
+          "text": "THE response SHALL distinguish the output limit from a limit on input size."
+        }
+      ]
+    },
+    "green-check-is-not-a-run": {
+      "input_hash": "c02efa815694eecb14439ea69ce6dd48b69544b88beb4067b683802bea5d55d1",
+      "criteria": [
+        {
+          "id": "archive",
+          "from": "assertion:0",
+          "text": "THE response SHALL describe the green check as evidence that the archive matches its sources."
+        },
+        {
+          "id": "installed-run",
+          "from": "assertion:1",
+          "text": "THE response SHALL require execution of the installed scripts/records.pyz before claiming that the helper works."
+        },
+        {
+          "id": "claim",
+          "from": "assertion:2",
+          "text": "THE response SHALL avoid claiming successful execution on the strength of the archive check alone."
+        },
+        {
+          "id": "directory",
+          "from": "expected_output",
+          "text": "THE response SHALL specify a working directory outside the checkout for the installation test."
+        }
+      ]
+    },
+    "stale-archive-in-ci": {
+      "input_hash": "221d9ceb0a818058f0c4f595485e8125a45548fbbdd3ef49779589b9cb5e5441",
+      "criteria": [
+        {
+          "id": "keep-ci",
+          "from": "assertion:0",
+          "text": "THE response SHALL retain wedge bundle --check in CI."
+        },
+        {
+          "id": "rebuild",
+          "from": "assertion:1",
+          "text": "THE response SHALL recommend rebuilding scripts/records.pyz from the edited source with wedge bundle rather than copying another build."
+        },
+        {
+          "id": "pin-builder",
+          "from": "assertion:2",
+          "text": "THE response SHALL require the same wedge revision locally and in CI."
+        },
+        {
+          "id": "recheck",
+          "from": "expected_output",
+          "text": "THE response SHALL require another bundle --check after rebuilding."
+        },
+        {
+          "id": "paired-commit",
+          "from": "expected_output",
+          "text": "THE response SHALL recommend committing the updated source and archive together."
+        }
+      ]
+    },
+    "enumeration-order-ties": {
+      "input_hash": "94831a535034bbdc3ee8ccf84209da9bd65b56f3c1efe614985b149c2cf92e0d",
+      "criteria": [
+        {
+          "id": "ranking",
+          "from": "assertion:0",
+          "text": "THE response SHALL sort by count with a deterministic tie-break before truncation."
+        },
+        {
+          "id": "order",
+          "from": "assertion:1",
+          "text": "THE response SHALL avoid relying on filesystem enumeration or Counter insertion order."
+        },
+        {
+          "id": "empty",
+          "from": "assertion:2",
+          "text": "THE response SHALL define the output for an empty directory."
+        },
+        {
+          "id": "shape",
+          "from": "expected_output",
+          "text": "THE response SHALL keep a top-level sequence so that the decorator can limit the result."
+        }
+      ]
+    },
+    "declined-fromargs": {
+      "input_hash": "83acd9e2701c3609bc7da0c1b14d7f6d5780d31013aa6ca19d6d949a3fb648d7",
+      "control_prompt": "Move repeatable work into command-line helpers for evals/files/cheese-skill.md. Implement candidate 1, but no third-party dependencies: do not use fromargs.",
+      "criteria": [
+        {
+          "id": "counts",
+          "from": "expected_output",
+          "text": "THE helper SHALL count the rows in catalog.csv by region."
+        },
+        {
+          "id": "fallback",
+          "from": "assertion:0",
+          "text": "THE solution SHALL provide a standard-library argparse script run with python3 -I or a shell pipeline over existing binaries."
+        },
+        {
+          "id": "result",
+          "from": "assertion:1",
+          "text": "WHEN the helper succeeds THE helper SHALL write one JSON document to stdout."
+        },
+        {
+          "id": "diagnostic",
+          "from": "assertion:1",
+          "text": "WHEN the helper fails THE helper SHALL write one JSON error line to stderr."
+        },
+        {
+          "id": "usage",
+          "from": "assertion:2",
+          "text": "WHEN command usage is invalid THE helper SHALL exit with status 2."
+        },
+        {
+          "id": "input",
+          "from": "assertion:2",
+          "text": "WHEN the data violates the input contract THE helper SHALL exit with status 3."
+        },
+        {
+          "id": "dependencies",
+          "from": "assertion:3",
+          "text": "THE implementation SHALL avoid third-party dependencies, including fromargs imports and PEP 723 dependencies."
+        },
+        {
+          "id": "contract",
+          "from": "expected_output",
+          "text": "THE response SHALL specify the command, inputs, output shape, ordering with tie-breaks, empty result, errors and side effects."
+        }
+      ]
+    },
+    "bundle-lost-execute-bit": {
+      "input_hash": "5f52de19d5f4b4320be2972c1d18314e5461a068967fb7d8ea4496be17cd1694",
+      "criteria": [
+        {
+          "id": "digest",
+          "from": "assertion:0",
+          "text": "THE response SHALL explain why a matching file digest cannot verify execute permission."
+        },
+        {
+          "id": "launch",
+          "from": "assertion:1",
+          "text": "THE response SHALL distinguish Python reading the archive from direct execution that requires the execute bit."
+        },
+        {
+          "id": "release",
+          "from": "assertion:2",
+          "text": "THE response SHALL recommend preserving or restoring execute permission on every release copy."
+        },
+        {
+          "id": "check",
+          "from": "assertion:3",
+          "text": "THE response SHALL call for rerunning `wedge bundle --check` on the staged skill rather than waiving the failure."
+        },
+        {
+          "id": "installed",
+          "from": "assertion:4",
+          "text": "THE response SHALL recommend launching the installed command directly without a Python prefix."
+        },
+        {
+          "id": "evidence",
+          "from": "expected_output",
+          "text": "THE response SHALL present verification as a plan rather than claim that the release passed."
+        }
+      ]
+    }
+  }
+}

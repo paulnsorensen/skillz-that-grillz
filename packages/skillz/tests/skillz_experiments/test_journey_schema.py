@@ -31,8 +31,8 @@ EASY_CHEESE: dict[str, object] = {
     "source": "skill",
 }
 CRITERIA = [{"id": "c-0", "text": "WHEN the user asks, THE agent SHALL answer."}]
-# gh-969: the kit case hash covers the approval-value and refusal checks.
-KIT_HASH = "f31b487ff34e678dd03d49722facc1cfac968a2dd38b9dd1e2fb04215399ddbc"
+# The kit case hash covers the independent drafts, approval values and refusal checks.
+KIT_HASH = "73db0bd306bf0759333fb8a3fbb269c00bc344320960c4303e96f90eee5ffd05"
 # gh-300: the seeded order gives train 1 of the 5 task families, so train takes 2 families and the pin moved.
 TASK_HASH = "be623b4e2092030d13056fcb7a6c9e40be3aa6d4879aaef31b4c668109cde72e"
 
