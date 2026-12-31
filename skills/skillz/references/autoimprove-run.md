@@ -192,6 +192,8 @@ Use a new directory to change the selection or measure a full baseline.
 
 The run record and report mark this check as partial. It measures only the seed with the normal graders.
 It cannot be used for search, the holdout gate, promotion, or a reviewed baseline. It is not a suite baseline.
+To keep the private judge input of each journey attempt, add `--record-evidence` to the `--live` call. Ask for permission first.
+The experiments reference lists the attempts that get no file.
 
 ## 4. Decide on search
 
