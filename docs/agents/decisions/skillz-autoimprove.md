@@ -455,6 +455,7 @@ _Source: issue #245 and its controlled five-seed study; fresh review and resume 
 - **Selection:** The default two-standard-error comparison belongs to skillz. GEPA proposes candidates; it does not set this threshold. For full journey validation an author can predeclare a required criterion instead. Require repeated misses and full repairs in two different validation families, with no protected losses. Keep the normal comparison for inspection. Rank eligible edits by strict validation mean and keep the first tie.
 - **Consequences:** Treat a family as an independent scenario only after checking the suite design. The runner can check names, not semantic independence. A nomination spends confirmation budget, not approval to ship. The untouched holdout and replay rules still decide acceptance.
 - **Amendment 2026-12-27:** ADR-059 removed the command that recalculated a recorded grade. The recording option stays.
+- **Amendment 2026-12-31:** A named-case check (`run --case`, issue #871) records evidence on request, like a baseline. Both measure the unchanged seed on development cases, so the same eligibility, redaction and size rules apply. The first code kept evidence only for the `baseline` plan mode, which predates the `partial` mode. A search trial still gets no file.
 
 ### ADR-050: Review cases and defer confirmation for any skill  [status: experimental; example requirements superseded by ADR-056]
 

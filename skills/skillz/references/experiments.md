@@ -185,10 +185,14 @@ It gives no review hash. Resolve the change and repeat the plan before asking fo
 On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
 It writes the two scores of each training and validation case to `RUN/development.json`. On a resume, any review hash you pass must match the recorded hash.
 `--record-evidence` saves the judge input of each eligible training and validation journey in a private `RUN/observation-*.json` file.
+It records the seed trials of a baseline and of a named-case check (`run --case ID`). The input includes the redacted, bounded tool trace that the judge sees.
 It records only the trials that run after you add it. A resume cannot recover the input of a trial that already has a score.
+A search trial or a holdout trial gets no file. A case that is not a journey gets no file.
 An attempt gets no file when its gate fails, its kind declares `capture`, or one of its checks is open.
 A file holds only the grades when the input is longer than 65,536 characters, or contains a URL or a credential-like word.
-Ask permission before adding it to the baseline command. The input can include the user conversation, case files and instructions.
+A baseline lists the file keys of each case in `observations` in `RUN/development.json`. A named-case check writes no `development.json`.
+There, read `case_id` and `repeat` in each file, or `observation` in each `outcomes` row of `RUN/run.json`.
+Ask permission before adding it to the baseline command or the named-case command. The input can include the user conversation, case files and instructions.
 Do not upload it or include it in an issue. No command reads these files.
 `--search --objective journey-progress` uses required levels on training journeys to break score ties. It does not change validation or the final gate.
 `--search --nominate-on ID` can nominate a repair of one required journey criterion for confirmation.
