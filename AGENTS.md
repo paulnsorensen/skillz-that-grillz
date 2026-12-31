@@ -1,11 +1,47 @@
 # Agent Instructions for skillz-that-grillz
 
-This document is for LLMs, agents, and automation tools working in this repository.
+## Vision
+
+Help authors ship portable skills that make agents more reliable on real tasks.
+Let users type short commands instead of repeating instructions or learning helper flags.
+Make predictable steps deterministic. Reduce token use without sacrificing quality.
+As models change, help authors decide which skills to keep, shorten, or retire.
+
+## Product direction
+
+Design `/skillz` around five user goals. The README lists the commands available today.
+Change the command set only when asked. Extend an existing action before adding another.
+
+- `add`: Create a skill from a purpose and cases the author approves.
+- `audit`: Find problems and explain their impact without editing the target.
+- `improve`: Apply approved fixes. A request to move fixed work into tested code
+  needs no separate command, full audit, or session analysis.
+- `measure`: Report quality and token use without editing the skill.
+  Compare an edit with the previous version on the same cases.
+- `need`: Compare the same tasks with and without the skill. Leave the decision to the author.
+
+For an existing skill, accept a unique name, directory, or `SKILL.md` file.
+Ask when the target is ambiguous. Get approval for cases and a call budget before live runs.
+
+Run automated search only on request. Address quality first.
+Search for fixes only when the failure has no known solution.
+Then pursue token savings when usage is measurable and savings are plausible.
+Require a reviewed, eligible baseline from `measure`, never from `need`.
+Get separate approval for the search budget. Confirm the result on held-out
+cases and get approval before applying a patch.
 
 ## Principles
 
 - This repo is a toolbelt for skills, not an agent framework or an orchestrator. No published skill requires an MCP server or calls another skill.
 - Move fixed work into tested code. Use a model only for what code cannot decide.
+  Let code validate shorthand and apply defaults. Never infer consent.
+- Estimate the net token cost before moving work into code. If the only goal
+  is to save tokens, reject a change that breaks even or costs more.
+- Reuse an existing command when it fits. Otherwise, prefer `fromargs` for typed Python CLIs.
+- Prefer `wedge` to distribute a CLI and its dependencies with a skill.
+  Bundling is optional. A skill can use `fromargs` without `wedge`.
+- Vary one factor at a time in comparisons. Count tokens across the whole run,
+  including tool calls and results. Show which tasks improved and which got worse.
 - Only a live run tests a skill's instructions. Do not let the name of a check promise more than it proves.
 - Keep claims apart. An inconclusive result is not an improvement, and a cost saving is not a quality gain. Say what is unverified.
 - Fail closed. Stop with a named code and a fix; do not fall back to a weaker check.
