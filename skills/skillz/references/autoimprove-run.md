@@ -12,6 +12,7 @@ Choose the harness flags once. Pass `"${HARNESS[@]}"` on every run call.
 - A built-in adapter: `HARNESS=(--harness claude)` or `HARNESS=(--harness codex)`.
 - A role file: `HARNESS=(--harness-config /absolute/path/to/harness.json)`.
 - Your own command: `HARNESS=(--harness command --command /absolute/path/to/wrapper)`.
+  Repeat `--command` for each argument. For a Python script, use `HARNESS=(--harness command --command=python3 --command=/absolute/path/to/script.py)`.
 
 The `claude` and `codex` adapters take `--effort`. Only the `claude` adapter takes `--sandbox-read` and `--sandbox-seconds`. Add them to `HARNESS`.
 A role file sets them per role instead. The adapter capability table in the harness reference lists what each adapter runs.
