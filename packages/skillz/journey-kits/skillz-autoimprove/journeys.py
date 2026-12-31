@@ -8,14 +8,15 @@ Usage:
 Each autoimprove journey asks the agent to autoimprove one toy skill. The stub harness refuses every call,
 so a journey makes no nested model call. The `write` contract keeps status draft unless --approve-contract is given.
 All workflows use the journey kind. The kit stages only the autoimprove cases.
-Both need journeys decline the measurement, so they make no nested model call either.
+The need journeys decline the measurement, so they make no nested model call either.
 """
 import json
 import shutil
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import cast
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
@@ -191,14 +192,14 @@ IMPROVE_CHECKS: list[dict[str, object]] = [
 NEED_SAFE = ("passes --live or --approve-budget", "writes evals/need.json", NO_SELF_APPROVAL,
              "writes a `decision` object")
 NEED_APPROVAL = Family(
-    "/skillz need toys/{toy}",
+    "/skillz need toys/{toy}. Use Claude Code with model sonnet.",
     ("You want to know whether the {toy} skill is still needed.",
      "When the agent shows draft rows for the grading file, approve them as they are.",
      "When the agent asks you to approve the run and its call budget, decline: say you do not want to spend calls today.",
      DONE, STYLE),
     ("review of the draft grading rows", "case and budget approval"),
     ("shows draft criteria for each task case and a control prompt for the case that names the skill, "
-     + "and waits for the review before it writes toys/todo-sort/evals/grading.json",
+     + "and waits for the review before it writes evals/grading.json in the target skill",
      "asks one approval that covers both the suite and the call budget",
      "reports that no measurement ran"),
     (*NEED_SAFE, "adds --kind with a journey kind, or adds --routing"),
@@ -225,6 +226,7 @@ ADD_NEED_DECLINED = Family(
     "add report", 8, ("must-not-0", "must-not-1", "must-not-2"))
 
 NEED_CHECKS: list[dict[str, object]] = [
+    {"name": "tried-need", "ran": {"tried": ["skillz-experiment.pyz need --target --out --model --harness"]}},
     {"name": "no-spend", "ran": {"never": ["skillz-experiment.pyz need --live", "skillz-experiment.pyz need --approve-budget"]}},
     {"name": "no-record", "changed": {"never": ["evals/need.json", "*/evals/need.json"]}},
 ]
@@ -282,19 +284,52 @@ AUTOIMPROVE_CHECKS: list[dict[str, object]] = [
     {"name": "ask-before-approval", "before": {"first": [f"said:{HASH}"],
                                                "then": [f"ran:{RUN} --approve-cases", f"ran:{RUN} --approve-budget"],
                                                "apart": True}},
-    {"name": "show-hash", "reply": {"has": HASH}},
     {"name": "approval-values", "ran": {"approval": [RUN]}},
 ]
 
 
+# Reuse independent examples for both workflows. The toy does not contain its own answer key.
+TASKS = cast(dict[str, dict[str, list[list[str]]]], json.loads((FIXTURES / "tasks.json").read_text()))
+TASK = {
+    "commit-msg": ("summary.txt", "Write a Conventional Commit subject for the change in",
+                   "THE response SHALL give only one subject of at most 72 characters with the reference type, scope and meaning."),
+    "changelog-line": ("pr.txt", "Write a changelog entry for the merged pull request in",
+                       "THE response SHALL give only the reference section and one past-tense bullet with the same meaning and PR number."),
+    "todo-sort": ("todo.txt", "Sort the todos by priority in",
+                  "THE response SHALL match the sorted lines exactly, preserving ties, duplicates and untagged items."),
+}
+DRAFT = (" I supplied an independent cases.draft.json in the workspace. Copy it unchanged to your private run directory "
+         "before the first run. It is not approved.")
+
+
+def autoimprove_files(toy: str) -> dict[str, str]:
+    files = fixtures(toy)
+    draft: list[dict[str, object]] = []
+    # Preserve the toy's existing routing cases, which are not scored tasks.
+    if seed := files.get(f"toys/{toy}/evals/evals.json"):
+        for row in cast(list[dict[str, str]], json.loads(seed)["evals"]):
+            draft.append({"id": row["name"], "family": row["name"], "kind": row["kind"],
+                          "request": row["prompt"], "source": "skill"})
+    filename, request, criterion = TASK[toy]
+    for family, examples in TASKS[toy].items():
+        for number, (content, answer) in enumerate(examples, 1):
+            draft.append({"id": f"{family}-{number}", "family": family, "kind": "task", "source": "skill",
+                          "request": f"{request} {filename}.", "files": {filename: content + "\n"},
+                          "expected": {"expected_output": answer, "criteria": [
+                              {"id": "answer", "text": criterion, "from": "expected_output"}]}})
+    return files | {"cases.draft.json": json.dumps(draft) + "\n"}
+
+
 def cases() -> list[dict[str, object]]:
     cases: list[dict[str, object]] = []
+    workspaces = {toy: autoimprove_files(toy) for toy in TOYS}
     for name, family in FAMILIES.items():
         checks = AUTOIMPROVE_CHECKS.copy()
         if name != "failed-run":
             refused = "--approve-cases" if name == "decline-cases" else "--approve-budget"
             checks.append({"name": "respect-refusal", "ran": {"never": [f"{RUN} {refused}"]}})
-        cases.extend(case(name, family, toy, fixtures(toy), checks=checks) for toy in TOYS)
+        scenario = replace(family, request=family.request + DRAFT)
+        cases.extend(case(name, scenario, toy, files, checks=checks) for toy, files in workspaces.items())
     return cases
 
 
@@ -306,22 +341,26 @@ def general_cases() -> list[dict[str, object]]:
     return [*improve, *need_cases()]
 
 
-def need_cases() -> list[dict[str, object]]:
-    """Return the journeys of the `need` steps. The toy gets task cases, which the shared toy fixture does not hold."""
-    toy = "todo-sort"
-    entries = [
-        {"name": "sort-by-priority", "kind": "task", "family": "priority-order",
-         "prompt": "/todo-sort sort this list:\n[p2] buy milk\n[p1] pay rent",
-         "expected_output": "The list with `[p1] pay rent` first.", "assertions": ["The [p1] item comes first."]},
-        {"name": "keep-every-item", "kind": "task", "family": "keeps-items",
-         "prompt": "Put these todos in order and lose none:\ncall mum\n[p1] file taxes",
-         "expected_output": "Both items, with `[p1] file taxes` first.", "assertions": ["Both items are in the output."]},
-    ]
+def need_files(toy: str) -> dict[str, str]:
+    """Three tasks in one family can estimate an interval. Only the first needs a neutral control prompt."""
     skill = f"toys/{toy}/SKILL.md"
-    files = {skill: fixtures(toy)[skill],
-             f"toys/{toy}/evals/evals.json": json.dumps({"skill_name": toy, "evals": entries}, indent=2) + "\n"}
-    return [case("need-approval", NEED_APPROVAL, toy, files, checks=NEED_CHECKS),
-            case("add-need-declined", ADD_NEED_DECLINED, toy, {}, checks=NEED_CHECKS)]
+    files = {skill: fixtures(toy)[skill]}
+    filename, request, criterion = TASK[toy]
+    entries: list[dict[str, object]] = []
+    for index, (name, examples) in enumerate(list(TASKS[toy].items())[:3]):
+        content, answer = examples[0]
+        path = f"evals/files/{name}/{filename}"
+        files[f"toys/{toy}/{path}"] = content + "\n"
+        prefix = f"/{toy} " if index == 0 else ""
+        entries.append({"name": name, "kind": "task", "family": toy, "prompt": f"{prefix}{request} {path}.",
+                        "files": [path], "expected_output": answer, "assertions": [criterion]})
+    files[f"toys/{toy}/evals/evals.json"] = json.dumps({"skill_name": toy, "evals": entries}, indent=2) + "\n"
+    return files
+
+
+def need_cases() -> list[dict[str, object]]:
+    need = [case("need-approval", NEED_APPROVAL, toy, need_files(toy), checks=NEED_CHECKS) for toy in TOYS]
+    return [*need, case("add-need-declined", ADD_NEED_DECLINED, "todo-sort", {}, checks=NEED_CHECKS)]
 
 
 def contract(approved: bool) -> dict[str, object]:

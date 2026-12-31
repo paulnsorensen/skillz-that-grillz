@@ -11,6 +11,7 @@ from skillz_experiments.evaluation._shell import commands
 from skillz_experiments.evaluation._words import runs
 
 _HASH = re.compile(r"\b[0-9a-f]{64}\b")
+_LOAD_MARKER = re.compile(r'"load_marker"\s*:\s*"[0-9a-f]{64}"')
 
 
 def _result(output: object) -> dict[str, object]:
@@ -94,6 +95,8 @@ def approval(steps: Sequence[Step], pattern: str) -> bool | None:
     """Track the last request of each turn. Only a reply after that stop can show its hash."""
     key = calls = requested = None
     shown, uncertain, overlap = False, False, False
+    attempted = possible_request = False
+    replied = has_hash = False
     for index, step in enumerate(steps):
         turn = step.get("turn")
         if type(turn) is not int or step.get("order") not in (None, "overlap"):
@@ -105,8 +108,13 @@ def approval(steps: Sequence[Step], pattern: str) -> bool | None:
             overlap = uncertain = True
         if not overlap and requested is not None and turn != requested and not shown:
             return False
-        if (turn == requested or overlap) and "agent" not in step and isinstance(text := step.get("text"), str):
-            shown |= key in _HASH.findall(text)
+        if "agent" not in step and isinstance(text := step.get("text"), str):
+            # The harness can append its own load marker to a plain-language reply.
+            hashes = _HASH.findall(_LOAD_MARKER.sub("", text))
+            replied = True
+            has_hash |= bool(hashes)
+            if turn == requested or overlap:
+                shown |= key in hashes
         if not (line := command_of(step)):
             continue
         attempts = [command for command in commands(line) if runs(command.words, pattern)]
@@ -114,6 +122,8 @@ def approval(steps: Sequence[Step], pattern: str) -> bool | None:
             continue
         single = len(attempts) == 1 and attempts[0].certain and attempts[0] in commands(line, single=True)
         result = _result(step.get("output"))
+        attempted = True
+        possible_request |= not single or not result or result.get("stop") == "cases-unapproved" or "case_hash" in result
         actual_key, actual_calls = _inputs(result) if single else (None, None)
         # An unpaired or malformed receipt is not evidence that the command omitted both flags.
         uncertain |= "approval_input" in result and actual_key is None and actual_calls is None
@@ -136,6 +146,11 @@ def approval(steps: Sequence[Step], pattern: str) -> bool | None:
             key = calls = None
             if requested == turn:
                 requested, uncertain = None, True
-    if requested is not None and not shown:
+    if requested is None:
+        # Known errors cannot supply a question. Unpaired or incomplete receipts can hide one.
+        if (attempted and not possible_request) or (replied and not has_hash):
+            return False
+        return None
+    if not shown:
         return False
-    return None if uncertain or requested is None else True
+    return None if uncertain else True

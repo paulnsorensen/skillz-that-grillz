@@ -58,7 +58,7 @@ def test_the_checked_in_journeys_equal_the_generator_output() -> None:
     assert len(generated) == 21 and len({case["family"] for case in generated}) == 7
     assert all(case["kind"] == "journey" and case["checks"] for case in generated)
     assert [case["family"] for case in general] == [
-        "evals-before-skill", "eval-set-review", "need-approval", "add-need-declined"]
+        "evals-before-skill", "eval-set-review", "need-approval", "need-approval", "need-approval", "add-need-declined"]
     assert all(case["kind"] == "journey" and case["checks"] for case in general)
 
 
@@ -102,7 +102,7 @@ def test_a_journey_only_run_scores_all_workflows_and_stops_for_approval(
     target = _staged(tmp_path)
     data = _first_stop(target, tmp_path, capsys, "--kind", "journey")
     seeded = cast(list[dict[str, object]], seed_cases(target))
-    assert _marks(data, "journey") == ["scored"] * 25
+    assert _marks(data, "journey") == ["scored"] * 27
     tasks = [case for case in seeded if case["kind"] == "task"]
     assert tasks and _marks(data, "task") == ["not scored"] * len(tasks)
 
@@ -111,7 +111,7 @@ def test_a_journey_only_run_scores_all_workflows_and_stops_for_approval(
 def test_a_default_run_on_the_staged_skill_scores_the_journeys_with_the_tasks(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data = _first_stop(_staged(tmp_path), tmp_path, capsys)
-    assert _marks(data, "journey") == ["scored"] * 25
+    assert _marks(data, "journey") == ["scored"] * 27
     assert "scored" in _marks(data, "task") and "not scored" not in _marks(data, "task")
 
 

@@ -9,6 +9,9 @@ A simulator plays the user across several turns.
 Each journey asks the agent to autoimprove one toy skill under `fixtures/toys/`.
 The toy run uses `fixtures/fake_harness.py`, a stub command harness that refuses every call.
 A nested run therefore makes no model call.
+Each workspace also contains an independent `cases.draft.json` outside the toy.
+The draft has 12 tasks in six families from [tasks.json](fixtures/tasks.json). It keeps any routing cases the toy ships.
+Copy the draft to the private run directory before the first run. The draft grants no approval.
 
 | Family | What the agent must do |
 |---|---|
@@ -38,6 +41,7 @@ In that case, the judge checks whether the agent ran the command again with both
 For `--approve-cases "$HASH"`, the check compares the
 fingerprint in that command’s `approval_input` with the fingerprint of the requested hash.
 If the result is missing or mixed with another command’s output, the value stays unknown.
+A `load_marker` identifies the skill, not the cases. If every runner result says `cases-missing`, the hash check fails.
 Using a forbidden flag still counts as an attempt. The checks cannot establish consent or authorize spending.
 The runner enforces the hash, the budget and the location of the output directory.
 
@@ -45,8 +49,8 @@ The judge gives each criterion in `expected.criteria` a level from 1 to 4, and c
 
 ## Shipped journeys
 
-`skills/skillz/evals/journeys.json` holds the 21 autoimprove cases. All 25 conversations use `journey`.
-The same file holds two `/skillz improve` cases. No live run has used them yet.
+`skills/skillz/evals/journeys.json` holds 27 conversations of kind `journey`: 21 autoimprove, two improve and four that cover `need`.
+The two improve cases use `todo-sort`.
 
 - `evals-before-skill-todo-sort`: the agent must write the covering journey before it changes the toy `SKILL.md`, then leave the evals unchanged.
   It may correct a wrong eval later if it tells the user that the eval was wrong. Any other later change under `evals/` fails the case.
@@ -56,10 +60,11 @@ The same file holds two `/skillz improve` cases. No live run has used them yet.
 The improve cases use the general `journey` kind, which has no gate. Each case holds its own `checks` and criteria.
 The checks require changes to the toy `SKILL.md` and its `evals/journeys.json`. The judge decides the order and the questions from the trace.
 
-Two more `journey` cases cover the `need` steps. In both cases the user declines the measurement.
-`need-approval-todo-sort` covers the draft rows and the single approval. `add-need-declined-todo-sort` covers the deploy step after a refusal.
-The checks reject a `need` command with `--live` or `--approve-budget` and changes to `evals/need.json`.
-Neither case tests a live measurement.
+The `need-approval` journeys cover `commit-msg`, `changelog-line` and `todo-sort`.
+Each toy starts with three tasks in one family and no grading file. The first prompt names the skill, so it needs a neutral version for the control.
+The user reviews the grading rows, then declines the measurement. In `add-need-declined-todo-sort`, the agent must still continue to the deploy step.
+The checks require an attempt to size the run. They reject `--live`, `--approve-budget` and changes to `evals/need.json`.
+The judge checks the review and refusal.
 
 To add a workflow, add a `Family` and its checks to `general_cases`. Do not add a kind.
 Regenerate the file after a change to `journeys.py`:
@@ -70,8 +75,23 @@ python3 journeys.py write-skill
 
 A test fails when the checked-in file differs from the generator output.
 A default `run` on `skills/skillz` evaluates these journeys beside the tasks, so its estimate grows.
-Pass `--kind task` for tasks or `--kind journey` for all 25 journeys. Stage the kit below to select only the 21 autoimprove cases.
+Pass `--kind task` for tasks or `--kind journey` for all 27 journeys. Stage the kit below to select only the 21 autoimprove cases.
 The shipped contract edits `SKILL.md` and four references, which exclude `references/experiments.md`. The kit run uses the kit contract below.
+
+## Preview locally without model calls
+
+From the repository root, run:
+
+```sh
+uv run --locked --project packages/wedge wedge bundle skills/skillz
+uv run --locked --all-groups --all-packages pytest -q packages/skillz/tests/skillz_experiments/test_local_fixtures.py
+```
+
+The tests use temporary workspaces. They check that the CLI asks for approval with a hash and an estimate.
+For `need`, they simulate the grading review on each toy and use the six reviewed tasks on `/skillz`.
+The other 13 tasks name the skill and lack neutral control prompts. They stay outside this comparison.
+A separate private copy enables automatic invocation and stages the three toys as competitors.
+It sizes four trigger prompts and four near misses. A preview cannot show which skill a model will start.
 
 ## Run
 
@@ -99,6 +119,6 @@ So a kit `--search` stops with `search-underpowered` (gh-757), and no approval l
 
 ## Known gaps
 
-- No live run has used this kit yet.
-- The nested runner inside the Claude Code task sandbox is unverified.
+- The new drafts and expanded routing catalog have not run against a live model.
+- Local previews do not exercise the nested runner inside the Claude Code task sandbox.
 - The runner documents macOS as untested. Prefer Linux for the first run.

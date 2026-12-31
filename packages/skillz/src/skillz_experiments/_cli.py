@@ -91,7 +91,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     harness_config
         Per-role configuration. Cannot combine with --harness or --command.
     command
-        Command adapter argument array: --command EXECUTABLE ARG...
+        Repeat for each command argument: --command=EXECUTABLE --command=ARG.
     judge_model
         Judge model. Defaults to --model.
     edit
