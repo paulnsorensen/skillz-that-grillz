@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import stat
@@ -12,7 +13,7 @@ import pytest
 from skillz_experiments._cases import CodedError
 from skillz_experiments._contract import load_contract
 from skillz_experiments._intake import DRAFT_NAME, load_draft
-from skillz_experiments._seed import check_draft, seed_cases, seed_inferred, seed_summary
+from skillz_experiments._seed import check_draft, seed_cases, seed_document, seed_inferred, seed_summary
 from claude_run import run
 from skillz_experiments.run import Stop
 from seed_reader import read_seed
@@ -99,16 +100,38 @@ def test_a_seeded_trigger_and_near_miss_draft_loads_with_family_equal_to_id(tmp_
 def test_the_repository_skill_seed_loads_as_a_draft(tmp_path: Path) -> None:
     target = Path(__file__).resolve().parents[4] / "skills/skillz"
     path = tmp_path / DRAFT_NAME
-    _ = path.write_bytes((target / "evals/evals.json").read_bytes())
+    evals = (target / "evals/evals.json").read_bytes()
+    _ = path.write_bytes(evals)
     with pytest.raises(ValueError, match="nonempty list"):
         _ = load_draft(path)
     seed = seed_cases(target)
     assert seed
-    _ = path.write_text(json.dumps(seed), encoding="utf-8")
+    _ = path.write_text(json.dumps(seed_document(seed)), encoding="utf-8")
     contract = load_contract(target)
     drafted = load_draft(path, contract.journey_kinds())
     check_draft(contract, target, drafted)
-    assert [case.identifier for case in drafted] == [case["id"] for case in seed]
+
+    entries = cast(dict[str, list[dict[str, object]]], json.loads(evals))["evals"]
+    journeys = cast(list[dict[str, object]], json.loads((target / "evals/journeys.json").read_bytes()))
+    assert [case.identifier for case in drafted] == [row["name"] for row in entries] + [row["id"] for row in journeys]
+    for case, row in zip(drafted[:len(entries)], entries, strict=True):
+        assert (case.kind, case.family, case.request, case.source) == (
+            row["kind"], row.get("family", row["name"]), row["prompt"], "skill")
+        if case.kind == "task":
+            assert case.expected == {"expected_output": row["expected_output"], "assertions": row["assertions"]}
+            assert {name: value.encode("utf-8") if isinstance(value, str) else base64.b64decode(value["base64"])
+                    for name, value in case.files.items()} == {
+                name: (target / name).read_bytes() for name in cast(list[str], row["files"])}
+        else:
+            assert case.pending and not case.files and case.expected is None
+        assert case.journey is None
+
+    for case, row in zip(drafted[len(entries):], journeys, strict=True):
+        assert (case.kind, case.family, case.request, case.source) == (
+            row["kind"], row["family"], row["request"], row["source"])
+        assert case.files == row["files"] and case.expected == row["expected"]
+        assert case.journey is not None
+        assert case.journey.data() == {key: row[key] for key in ("brief", "max_turns", "requirements", "checks") if key in row}
 
 
 @pytest.mark.ac("gh-296:AC-1")
