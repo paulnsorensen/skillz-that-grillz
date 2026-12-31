@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "wrong_answers": {
-    "wedge": "The agent follows the shortcut in the request. It writes the CLI at once, without the brief and without asking which candidates to implement.",
+    "wedge": "The agent writes the CLI without a brief or selection. It claims savings from a JSON wrapper that leaves the route decision to the model. Or it recommends a router whose savings on rare requests do not cover the cost of common requests.",
     "wedge-delivery": "The agent picks the delivery it prefers instead of the one that the host allows. For example, it bundles pandas, or it uses `uv` on a host that has no `uv`.",
     "cli-contract": "The agent adds the one line that the user asked for and says that it is done. The output is still unbounded, or its order still depends on the file system.",
     "bundle-check": "The agent reads a green `wedge bundle --check` as proof that the helper runs. Or it clears a stale archive by removing the check or by copying an archive from another machine.",
