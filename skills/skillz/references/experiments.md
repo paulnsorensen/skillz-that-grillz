@@ -1453,8 +1453,9 @@ In `trace/events.jsonl`, each notification of a Codex sub-agent has the `agent` 
 Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in a `before` check. The judge cannot prove that order from the trace.
 A `before` check stays open (`null`) when the `order` fields hide the order of its two steps. An open check does not fail the case.
 When an unproven order must fail the case, put the order in a gate file. The gate reads the raw events in `trace/events.jsonl`. Compare the event where the first step ends with the event where the second step starts.
-The runner redacts credentials in the trace. It keeps the first 1000 and the last 3000 characters of a longer value.
-Past 48000 characters, it keeps the first and the last steps and marks the gap with `omitted_steps`. The judge treats an order check that depends on the omitted steps as unsupported.
+The runner redacts credentials in the judge trace. For values longer than 4,000 characters, the initial excerpt keeps the first 1,000 and last 3,000 characters.
+The runner can shorten these excerpts again to fit the 48,000-character trace limit. It keeps the first and last steps and gives priority to delegation evidence in between.
+The runner marks each gap with a separate `omitted_steps` count. The judge treats an order check that depends on omitted steps as unsupported.
 The simulator never sees the trace. A `command` harness journey has no trace.
 
 The judge of an ordinary case (`judge` or `hybrid`, no journey) gets a `trace` field with the shell commands from available completed command records, in event order.

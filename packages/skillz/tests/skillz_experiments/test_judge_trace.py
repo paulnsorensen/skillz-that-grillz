@@ -193,6 +193,40 @@ def test_only_matching_host_records_can_confirm_an_agent_start_or_completion() -
     assert step["error"] is None and "tool_result_status" not in step
 
 
+def test_patch_only_completion_overlaps_the_parent_call_in_progress() -> None:
+    start: dict[str, object] = {"type": "system", "subtype": "task_started", "task_id": "t", "tool_use_id": "a"}
+    done: dict[str, object] = {"type": "system", "subtype": "task_updated", "task_id": "t", "patch": {"status": "completed"}}
+    ack = answer("a") | {"tool_use_result": {"status": "async_launched", "agentId": "child"}}
+    agent, read, edit = claude_steps([use("a", "Agent"), start, ack, use("b", "Read"), done, answer("b"),
+                                      use("c", "Edit"), answer("c")])
+    assert agent["task_started"] is True and agent["task_status"] == "completed"
+    assert agent["order"] == read["order"] == "overlap" and "order" not in edit
+
+
+def test_killed_update_and_stopped_notification_describe_one_stop() -> None:
+    start: dict[str, object] = {"type": "system", "subtype": "task_started", "task_id": "t", "tool_use_id": "a"}
+    killed: dict[str, object] = {"type": "system", "subtype": "task_updated", "task_id": "t", "patch": {"status": "killed"}}
+    stopped: dict[str, object] = {"type": "system", "subtype": "task_notification", "task_id": "t", "status": "stopped"}
+    events = [use("a", "Task"), start, answer("a"), killed]
+    agent, = claude_steps(events)
+    assert agent["task_status"] == "stopped"
+    agent, read = claude_steps([*events, use("b", "Read"), stopped, answer("b")])
+    assert agent["task_status"] == "stopped" and "order" not in agent and "order" not in read
+
+
+def test_unmatched_updates_and_conflicting_terminals_do_not_prove_completion() -> None:
+    call = use("a", "Agent")
+    start: dict[str, object] = {"type": "system", "subtype": "task_started", "task_id": "t", "tool_use_id": "a"}
+    done: dict[str, object] = {"type": "system", "subtype": "task_updated", "task_id": "t", "patch": {"status": "completed"}}
+    failed: dict[str, object] = {"type": "system", "subtype": "task_notification", "task_id": "t", "status": "failed"}
+    request, = claude_steps([call, done])
+    assert "task_started" not in request and "task_status" not in request
+    agent, = claude_steps([call, done, start, done | {"tool_use_id": "other"}, done | {"patch": None, "status": "completed"}])
+    assert agent["task_started"] is True and "task_status" not in agent
+    agent, = claude_steps([call, start, done, failed])
+    assert agent["task_started"] is True and "task_status" not in agent
+
+
 def test_background_completion_does_not_change_the_order_of_parent_steps() -> None:
     start: dict[str, object] = {"type": "system", "subtype": "task_started", "task_id": "t", "tool_use_id": "a"}
     end: dict[str, object] = {"type": "system", "subtype": "task_notification", "task_id": "t", "status": "failed"}
@@ -229,6 +263,8 @@ def test_large_delegations_share_space_without_displacing_the_ends() -> None:
     assert trace[0]["text"] == "first" and trace[-1]["text"] == "last"
     assert len(json.dumps(trace)) <= TRACE_CHARS and "must-not-leak" not in json.dumps(trace)
     assert [step["turn"] for step in trace if step.get("task_started") and step.get("order") == "overlap"] == list(range(1, 9))
+    assert all("excerpt shortened" in str(step["output"]) for step in trace if step.get("task_started"))
+    assert sum("omitted_steps" in step for step in trace) == 2
     assert sum(cast(int, step.get("omitted_steps", 1)) for step in trace) == 50
 
 

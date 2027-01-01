@@ -10,6 +10,7 @@ The evaluator bounds and redacts the steps before the judge sees them.
 from __future__ import annotations
 
 import sys
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable
 from typing import cast
@@ -89,17 +90,29 @@ def _task_events(events: list[Step], agents: dict[str, int], steps: list[Step],
         if position <= request[0]:
             continue
         steps[index]["task_started"] = True
-        last = position
-        statuses: set[str] = set()
+        terminals: dict[str, int] = {}
         for at, end in ends.get(task, []):
-            status = end.get("status")
-            if at > position and end.get("tool_use_id") in (None, use) and isinstance(status, str):
-                if status in ("completed", "failed", "stopped", "killed"):
-                    statuses.add(status)
-                    last = at
-        if len(statuses) == 1:
-            steps[index]["task_status"] = statuses.pop()
-        # A later notification belongs to this call, not to intervening parent actions. Keep their spans unchanged.
+            if at <= position or end.get("tool_use_id") not in (None, use):
+                continue
+            match end:
+                case {"subtype": "task_updated", "patch": {"status": str(value)}}:
+                    status = "stopped" if value == "killed" else value
+                case {"subtype": "task_notification", "status": str(value)}:
+                    status = value
+                case _:
+                    continue
+            if status in ("completed", "failed", "stopped", "killed"):
+                # A second report of the same end must not extend the task.
+                _ = terminals.setdefault(status, at)
+        last = position
+        if len(terminals) == 1:
+            steps[index]["task_status"], last = terminals.popitem()
+            # Mark a parent call still open at completion, not calls that already finished.
+            # Earlier open calls already overlap this last step in _mark_order.
+            parent = bisect_left(spans, (last, 0), key=lambda span: span[0]) - 1
+            closed = spans[parent][1]
+            if parent > index and (closed is None or closed[0] > last):
+                steps[parent]["order"] = "overlap"
         if result is not None and index + 1 < len(spans) and spans[index + 1][0][0] < last:
             steps[index]["order"] = "overlap"
 
