@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 788 708" role="img" aria-labelledby="title desc">
-  <title id="title">Skillz evals: one case model, two workflows</title>
+  <title id="title">Skillz evals: one case model, two comparisons</title>
   <desc id="desc">A task eval sends one user message. A journey adds a private brief for simulated replies and a turn limit.
     A case and a skill version feed a plan. A person approves the cases and call budget before a live run.
-    Autoimprove measures a baseline before testing edits. Need compares with and without the skill.
+    Compare versions on the same cases to assess an edit. Compare with and without the skill to see if it helps.
     Both record trials, evidence and costs. Task cost is separate from total spend.</desc>
   <style>
     text { font: 16px system-ui, sans-serif; fill: #364854 }
@@ -10,8 +10,7 @@
     .head { font-size: 20px; font-weight: 700 }
     .sub { font-size: 17px; font-weight: 650 }
     .title, .head, .sub { fill: #172934 }
-    .cmd { font: bold 18px ui-monospace, monospace }
-    .cmd { fill: #006857 }
+    .question { font-size: 20px; font-weight: 700; fill: #006857 }
     rect { fill: #fff; stroke: #bccbd0 }
     .shared { fill: #ebf7f3; stroke: #8abeb3 }
     path { fill: none; stroke: #627d84; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
@@ -20,7 +19,7 @@
     @media (prefers-color-scheme: dark) {
       text { fill: #d0dce2 }
       .title, .head, .sub { fill: #f2f7f8 }
-      .cmd { fill: #89e0cc }
+      .question { fill: #89e0cc }
       rect { fill: #18232d; stroke: #47616b }
       .shared { fill: #122e2c; stroke: #397a6f }
       path { stroke: #96b1b8 }
@@ -29,7 +28,7 @@
     }
   </style>
 
-  <text class="title" x="1" y="29">One case model. Two workflows.</text>
+  <text class="title" x="1" y="29">One case model. Two comparisons.</text>
 
   <rect class="shared" x="1" y="49" width="528" height="166" rx="11"/>
   <text class="head" x="20" y="81">Case</text>
@@ -56,23 +55,23 @@
   <rect x="38" y="248" width="712" height="84" rx="11"/>
   <path class="icon" d="M59 268H73V284H59Z M62 273L64 275L67 272 M69 274H71 M62 279L64 281L67 278 M69 280H71"/>
   <text class="head" x="82" y="283">Plan</text>
-  <text x="145" y="281">Select cases, versions, graders, model, repeats and limits.</text>
+  <text x="145" y="281">Keep the cases, model, tools and grading rules fixed.</text>
   <text x="145" y="307">Approve the exact cases and call budget before a live run.</text>
 
   <path d="M394 333V347 M193 362V353Q193 347 199 347H589Q595 347 595 353V362 M188 357L193 362L198 357 M590 357L595 362L600 357"/>
   <rect x="1" y="365" width="385" height="135" rx="11"/>
-  <text class="sub" x="20" y="397"><tspan class="cmd">autoimprove</tspan> · Did it get better?</text>
-  <text x="20" y="425">Measure the current skill. Confirm an</text>
-  <text x="20" y="447">edit on held-out cases after search.</text>
+  <text class="question" x="20" y="397">Did my edit help?</text>
+  <text x="20" y="425">Compare the original and edited</text>
+  <text x="20" y="447">versions on the same cases.</text>
   <path class="rule" d="M20 461H367"/>
-  <text x="20" y="485">Can resume. Search needs approval.</text>
+  <text x="20" y="485">Search is optional. Approve it separately.</text>
 
   <rect x="402" y="365" width="385" height="135" rx="11"/>
-  <text class="sub" x="421" y="397"><tspan class="cmd">need</tspan> · Does the skill help?</text>
-  <text x="421" y="425">Try the same task twice with the skill</text>
+  <text class="question" x="421" y="397">Do I need the skill?</text>
+  <text x="421" y="425">Run each task twice with the skill</text>
   <text x="421" y="447">and twice without it.</text>
   <path class="rule" d="M421 461H768"/>
-  <text x="421" y="485">No search. Report routing separately.</text>
+  <text x="421" y="485">You decide whether to keep the skill.</text>
 
   <path d="M193 501V509Q193 515 199 515H589Q595 515 595 509V501 M394 515V530 M389 525L394 530L399 525"/>
   <rect class="shared" x="1" y="533" width="786" height="100" rx="11"/>
@@ -86,8 +85,8 @@
   <text x="421" y="590">Trial status, usage and cost.</text>
   <text x="421" y="612">A score, or why there is none.</text>
 
-  <text class="sub" x="20" y="665">Task cost vs. total cost</text>
-  <text x="20" y="690">Count retries and judges in total spend.</text>
-  <text class="sub" x="421" y="665">Private run + skill summary</text>
-  <text x="421" y="690"><tspan font-weight="650">need</tspan> saves a summary by default.</text>
+  <text class="sub" x="20" y="665">Compare quality first</text>
+  <text x="20" y="690">Which cases got better or worse?</text>
+  <text class="sub" x="421" y="665">Report token use separately</text>
+  <text x="421" y="690">Include retries and judges in total cost.</text>
 </svg>

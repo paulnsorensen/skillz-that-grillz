@@ -1,11 +1,12 @@
-# Skillz evals: one case model, two workflows
+# Skillz evals: one case model, two comparisons
 
-A task eval sends one user message. A journey starts the same way, then lets a
-simulated user reply. Both can check tool use and file changes.
+**Did my edit help?** Compare two versions on the same cases.
+**Do I need the skill?** Compare the same tasks with and without it.
+In both comparisons, keep the model, tools and grading rules the same.
 
-![A task eval or journey and a skill version feed an approved plan. Autoimprove measures a baseline; need compares with and without the skill. Both record trials, evidence and costs.](skillz-eval-model.svg)
+![A task has one user message. A journey adds simulated replies. Compare versions on the same cases to assess an edit, or compare with and without the skill to decide whether it helps.](skillz-eval-model.svg)
 
-## Test the same request two ways
+## Write a task and a journey
 
 Use the [eval file formats](../../skills/skillz/references/eval-formats.md)
 to write cases. To try these examples, create the files below in the skill’s
@@ -97,12 +98,21 @@ reads both files. It checks that the case IDs are unique across them.
 Use `family` for related cases. Keep routing probes (`trigger` and `near-miss`)
 separate: they ask whether a skill starts, not whether the work was good.
 
-## Choose a workflow
+## Choose what to compare
 
-| Command | Question | Comparison |
+| Question | What to run today | What to compare |
 | --- | --- | --- |
-| `/skillz autoimprove skills/my-skill` | Did a skill edit help? | Measure the current skill first. An approved search can test edits; use held-out cases to confirm a candidate. A baseline alone does not show improvement. |
-| `/skillz need skills/my-skill` | Does the skill help on these cases? | Run the same tasks twice with the skill and twice without it. Ask for journeys or routing separately. Routing does not affect the quality score. |
+| Did my edit help? | `/skillz autoimprove skills/my-skill` measures the current version. After a manual edit, start a fresh baseline in a new run directory with the same cases and settings. | Compare both reports case by case. One baseline alone cannot show improvement. |
+| Do I need the skill? | `/skillz need skills/my-skill` runs each task twice with the skill and twice without it. | Look for tasks where the skill helps or hurts. Ask for journeys or routing separately. Routing does not affect the quality score. |
+
+For example, both versions might ask before editing, but only the new one
+stops after “no”. The journey shows a gain that the task alone would miss.
+Check quality first. Report token use separately, including tool calls and
+results when available. Fewer tokens do not prove better quality.
+
+Automated search is optional. It requires your request, a reviewed, eligible
+baseline from `autoimprove` (not `need`) and a separate budget approval.
+Use held-out cases to confirm a candidate. Apply the patch only after you approve it.
 
 Review the selected cases, grading rules, model, skill snapshot and call
 budget before a live run. A preview does not approve spending. The case
