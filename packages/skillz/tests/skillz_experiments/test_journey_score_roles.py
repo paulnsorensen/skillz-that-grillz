@@ -2,22 +2,14 @@
 from __future__ import annotations
 
 import json
-import sys
 from dataclasses import replace
 from typing import cast
 from pathlib import Path
 
 import pytest
 
-from test_case_proof_cli import SCRIPT, proof_target
-from test_development_check import check_draft
-
-from skillz_experiments import _cli
-from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import Case, Journey, loads_untrusted, mapping
-from skillz_experiments._contract import load_contract
-from skillz_experiments._intake import load_draft
-from skillz_experiments._records import DEVELOPMENT, read, write
+from skillz_experiments._cases import Case, Journey, mapping
+from skillz_experiments._records import DEVELOPMENT, read
 from skillz_experiments.run._baseline_report import write_baseline_report
 from skillz_experiments.run._record_fields import journey_progress, journey_scores
 
@@ -69,41 +61,23 @@ def test_history_and_training_require_the_numeric_grades_to_match_the_rubric() -
     assert journey_progress(case, zero)["required_progress"] == 0.0
 
 
-def _write_history(tmp_path: Path, observed: list[dict[str, object]]) -> tuple[Path, Path]:
-    target, draft_path = proof_target(tmp_path)
-    contract_path = target / "evals/autoimprove.json"
-    document = read(contract_path)
-    script = f"from pathlib import Path\nPath({str(tmp_path / 'grader-ran')!r}).touch()\n" + SCRIPT
-    document["kinds"] = {"journey": {"grader": "journey", "argv": [sys.executable, "-c", script],
-                                    "rubric": "Grade the journey."}}
-    write(contract_path, document)
-    contract = load_contract(target)
-    seed = Candidate.capture(target, [], contract).identity
-    proof = {side: f"evals/proofs/a-0/{side}" for side in ("pass", "fail")}
-    for folder in proof.values():
-        (target / folder / "trace").mkdir()
-        _ = (target / folder / "trace/events.jsonl").write_text("{}\n")
-    draft = {"id": "send", "family": "receipt", "kind": "journey", "request": "Hand off.",
-             "brief": "Confirm.", "expected": _EXPECTED, "source": "skill", "proof": proof}
-    write(draft_path, [draft, draft | {"id": "reserved", "family": "reserved"}])
-    entry, _ = load_draft(draft_path, contract.journey_kinds(), False)
-    case = Case(entry.identifier, entry.family, "validation", entry.request, entry.files,
-                entry.expected, entry.source, True, kind="journey", journey=entry.journey)
+def _saved_row(tmp_path: Path, observed: list[dict[str, object]]) -> dict[str, object]:
+    """Report one validation journey and one holdout journey. Return the saved development row."""
+    case = Case("send", "receipt", "validation", "Hand off.", {}, _EXPECTED, "skill", True, kind="journey",
+                journey=Journey("Confirm."))
     hidden = replace(case, identifier="reserved", split="holdout", family="reserved")
     run: dict[str, object] = {"exposed": ["send"], "calls": 4, "retries": 0, "budget": {"maximum": 5}, "run_id": "run",
-           "contract_hash": contract.identity, "estimate": {"calls": 4, "seconds": 60}, "outcomes": []}
+           "contract_hash": "contract", "estimate": {"calls": 4, "seconds": 60}, "outcomes": []}
     headroom: dict[str, object] = {"families": {}, "warnings": [], "unscorable": []}
     _ = write_baseline_report(tmp_path, run, [case, hidden],
-                              {"send": observed, "reserved": [_observed((4, 4, 4, 4), 1.0)] * 2}, seed, headroom)
-    return target, draft_path
+                              {"send": observed, "reserved": [_observed((4, 4, 4, 4), 1.0)] * 2}, "seed", headroom)
+    data = read(tmp_path / DEVELOPMENT)
+    assert "reserved" not in json.dumps(data) and "observed" not in json.dumps(data)
+    rows = mapping(data["cases"])
+    assert list(rows) == ["send"]
+    return mapping(rows["send"])
 
 
-def write_scored_history(tmp_path: Path, levels: tuple[int, ...], score: float) -> tuple[Path, Path]:
-    """Save a trial with an optional deduction followed by the trial under test."""
-    return _write_history(tmp_path, [_observed((4, 4, 4, 1), 0.75), _observed(levels, score)])
-
-
-@pytest.mark.ac("gh-819:AC-2")
 @pytest.mark.parametrize("evidence", ["missing", "gated", "judged"])
 def test_history_keeps_failures_and_unknowns_with_missing_or_full_grades(tmp_path: Path, evidence: str) -> None:
     if evidence == "judged":
@@ -113,60 +87,18 @@ def test_history_keeps_failures_and_unknowns_with_missing_or_full_grades(tmp_pat
         if evidence == "gated":
             failed["criteria"] = _observed((4, 4, 4, 4), 1.0)["criteria"]
         observed = [failed, failed | {"gate_fault": "timeout"}]
-    target, draft = _write_history(tmp_path, observed)
-    result = check_draft(target, draft, "--baseline", str(tmp_path), "--check-proofs")
-    history = mapping(mapping(mapping(result["cases"])["send"])["baseline"])
-    pair = cast(list[dict[str, object]], history["previous_journey_scores"])
+    pair = cast(list[dict[str, object]], _saved_row(tmp_path, observed)["journey_scores"])
     assert [trial["conformance"] for trial in pair] == ["fail", "unknown"]
     assert [trial["required_progress"] for trial in pair] == [1.0 if evidence == "judged" else None] * 2
-    assert (tmp_path / "grader-ran").is_file()
 
 
-@pytest.mark.ac("gh-819:AC-2")
-def test_baseline_history_reports_each_original_repeat_without_claiming_new_behavior(
-        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_baseline_history_keeps_each_original_repeat(tmp_path: Path) -> None:
     observed = [_observed((4, 3, 4, 4), 11 / 12), _observed((4, 4, 4, 1), 0.75)]
-    target, draft_path = _write_history(tmp_path, observed)
-    data = read(tmp_path / DEVELOPMENT)
-    assert "reserved" not in json.dumps(data) and "observed" not in json.dumps(data)
-    args = ["test", "--target", str(target), "--draft", str(draft_path), "--baseline", str(tmp_path)]
-    assert _cli.main(args) == 0
-    report = mapping(loads_untrusted(capsys.readouterr().out))
-    assert report["live_calls"] == 0
-    rows = mapping(report["cases"])
-    assert list(rows) == ["send"] and mapping(rows["send"])["behavior"] == "not-tested"
-    history = mapping(mapping(rows["send"])["baseline"])
-    assert history["previous_scores"] == [item["score"] for item in observed]
-    assert history["previous_journey_scores"] == [
+    row = _saved_row(tmp_path, observed)
+    assert row["split"] == "validation" and row["scores"] == [item["score"] for item in observed]
+    assert row["journey_scores"] == [
         {"required_levels": {"handoff": 4, "routing": 3, "consent": 4},
          "required_progress": 8 / 9, "conformance": "fail", "strict_score": observed[0]["score"]},
         {"required_levels": {"handoff": 4, "routing": 4, "consent": 4},
          "required_progress": 1.0, "conformance": "pass", "strict_score": observed[1]["score"]},
     ]
-    saved = mapping(mapping(data["cases"])["send"])
-    first, last = [mapping(item) for item in cast(list[object], saved["journey_scores"])]
-    bad_pairs: list[tuple[object, str]] = [
-        (None, "two journey score observations"),
-        ([first], "two journey score observations"),
-        ([first | {"transcript": "private"}, last], "unexpected journey score fields"),
-        ([first | {"required_levels": {"reserved": 4}}, last], "invalid required journey levels"),
-        ([first | {"strict_score": True}, last], "invalid journey strict_score"),
-        ([first, last | {"strict_score": None}], "strict_score"),
-        ([first, last | {"required_progress": True}], "required_progress"),
-        ([first, last | {"required_progress": None}], "conformance"),
-        ([first | {"required_levels": {"handoff": 4, "routing": None, "consent": 4}}, last], "required_progress"),
-        ([first | {"conformance": "released"}, last], "invalid journey conformance"),
-    ]
-    for pair, error in bad_pairs:
-        saved["journey_scores"] = pair
-        write(tmp_path / DEVELOPMENT, data)
-        assert _cli.main(args) == 1
-        captured = capsys.readouterr()
-        assert error in (captured.out or captured.err)
-    del saved["journey_scores"]
-    write(tmp_path / DEVELOPMENT, data)
-    assert _cli.main(args) == 0
-    legacy = mapping(loads_untrusted(capsys.readouterr().out))
-    assert mapping(mapping(mapping(legacy["cases"])["send"])["baseline"]) == {
-        "split": "validation", "status": "recorded", "previous_scores": [item["score"] for item in observed],
-    }

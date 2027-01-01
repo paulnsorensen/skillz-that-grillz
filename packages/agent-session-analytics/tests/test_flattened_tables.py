@@ -88,8 +88,15 @@ def _seed(sandbox: Sandbox) -> None:
 
 
 @needs_duckdb
-def test_tool_uses_rows_keep_every_extracted_field(sandbox: Sandbox) -> None:
+def test_flattened_rows_from_shared_sessions(sandbox: Sandbox) -> None:
     _seed(sandbox)
+    _assert_tool_uses(sandbox)
+    _assert_tool_results(sandbox)
+    _assert_stop_events(sandbox)
+    _assert_model_turns(sandbox)
+
+
+def _assert_tool_uses(sandbox: Sandbox) -> None:
     rows = sandbox.query(
         "SELECT harness, tool_name, tool_use_id, CAST(input AS VARCHAR) AS input, bash_cmd, file_path, "
         + "timestamp, sessionId, cwd, gitBranch FROM tool_uses ORDER BY timestamp"
@@ -113,9 +120,7 @@ def test_tool_uses_rows_keep_every_extracted_field(sandbox: Sandbox) -> None:
     ]
 
 
-@needs_duckdb
-def test_tool_results_clip_content_and_backfill_a_missing_is_error(sandbox: Sandbox) -> None:
-    _seed(sandbox)
+def _assert_tool_results(sandbox: Sandbox) -> None:
     rows = sandbox.query(
         "SELECT tool_use_id, content, is_error, is_error_explicit FROM tool_results "
         + "WHERE harness = 'claude' ORDER BY timestamp, tool_use_id"
@@ -132,9 +137,7 @@ def test_tool_results_clip_content_and_backfill_a_missing_is_error(sandbox: Sand
     ]
 
 
-@needs_duckdb
-def test_stop_events_keep_only_listed_stop_reasons(sandbox: Sandbox) -> None:
-    _seed(sandbox)
+def _assert_stop_events(sandbox: Sandbox) -> None:
     rows = sandbox.query("SELECT harness, stop_reason, timestamp, sessionId, cwd, gitBranch FROM stop_events")
     assert rows == [
         {
@@ -144,9 +147,7 @@ def test_stop_events_keep_only_listed_stop_reasons(sandbox: Sandbox) -> None:
     ]
 
 
-@needs_duckdb
-def test_model_turns_group_split_messages_and_leave_codex_tool_calls_null(sandbox: Sandbox) -> None:
-    _seed(sandbox)
+def _assert_model_turns(sandbox: Sandbox) -> None:
     rows = sandbox.query(
         "SELECT harness, model, stop_reason, input_tokens, output_tokens, cache_read_tokens, "
         + "cache_creation_tokens, context_tokens, tool_calls, timestamp, sessionId, cwd "

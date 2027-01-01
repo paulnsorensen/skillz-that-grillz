@@ -24,7 +24,7 @@ from skillz_experiments._candidate import Candidate, make_workspace
 from skillz_experiments._cases import CodedError
 from skillz_experiments.harness._codex import Codex
 from skillz_experiments.harness._command import Command
-from skillz_experiments._contract import HELPER_FIXTURES, load_contract, resolve
+from skillz_experiments._contract import load_contract
 from skillz_experiments.evaluation._scoring import fixture_failure, helper_failure
 from skillz_experiments.evaluation import CheckResult
 from skillz_experiments._graders import Sandbox
@@ -32,6 +32,7 @@ from skillz_experiments.harness import Configuration, Harness
 from skillz_experiments._budget import Budget
 from skillz_experiments.harness._seatbelt import command_profile
 from skillz_experiments.run._wedge_targets import Rebuilder, plan_targets, reopen, seal, settle
+from skillz_contract import HELPER_FIXTURES
 
 ROOT = Path(__file__).resolve().parents[4]
 REAL_SKILL = ROOT / "skills/skillz"
@@ -495,6 +496,7 @@ def test_claude_check_candidate_does_not_crash_when_the_helper_replaces_the_capt
         claude.close()
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_bubblewrap_argv_binds_a_host_capture_directory_outside_the_workspace() -> None:
     capture = Path("/host/capture")
     argv = _sandbox.sandbox_argv("linux", "/usr/bin/bwrap", Path("/w/workspace"), ["/usr/bin/true"], {}, (), capture)
@@ -506,6 +508,7 @@ def test_bubblewrap_argv_binds_a_host_capture_directory_outside_the_workspace() 
     assert argv.index("--bind") < shell and argv[-1] == "/usr/bin/true"
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_bubblewrap_argv_without_a_capture_directory_sends_stderr_to_the_null_device() -> None:
     argv = _sandbox.sandbox_argv("linux", "/usr/bin/bwrap", Path("/w/workspace"), ["/usr/bin/true"], {})
     shell = argv.index("/bin/sh")
@@ -544,6 +547,7 @@ def test_the_capture_reader_leaks_no_descriptor_for_a_directory(tmp_path: Path) 
     assert len(os.listdir("/proc/self/fd")) == before
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_the_sandbox_removes_its_capture_directory_even_when_setup_fails(
         monkeypatch: pytest.MonkeyPatch, claude: Harness, tmp_path: Path) -> None:
     made: list[Path] = []
@@ -576,6 +580,7 @@ def test_the_sandbox_removes_its_capture_directory_even_when_setup_fails(
     assert len(made) == 1 and not made[0].exists()
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_claude_sandbox_setup_failure_never_reaches_fixture_result(monkeypatch: pytest.MonkeyPatch, claude: Harness) -> None:
     real_which = shutil.which
     seen: list[object] = []
@@ -632,7 +637,7 @@ class _ScriptedSandbox:
 ])
 def test_helper_failure_names_the_failing_fixture_and_stream(
         tmp_path: Path, answers: list[tuple[int, str, str]], detail: str | None) -> None:
-    rules = resolve(load_contract(REAL_SKILL))
+    rules = load_contract(REAL_SKILL)
     sandbox = cast(Sandbox, cast(object, _ScriptedSandbox(answers)))
     result = helper_failure(sandbox, make_workspace(tmp_path / "w"), rules)
     assert result == (CheckResult(True, None, "pass") if detail is None else CheckResult(False, detail, "fail"))

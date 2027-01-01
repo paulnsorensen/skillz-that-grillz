@@ -10,13 +10,15 @@ from typing import cast
 import pytest
 from test_journey_kinds import journeys, task_and_journey, tasks
 
+from skillz_experiments import _validate
 from skillz_experiments._cases import load_cases
 from skillz_experiments._cli import main
-from skillz_experiments._contract import load_contract
+from skillz_experiments._contract import load_contract, read_contract
 from skillz_experiments._intake import case_hash, freeze, load_draft, split_cases
 from skillz_experiments.harness import Configuration
 from skillz_experiments.harness._roles import parse_role_offline
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 
 Maker = Callable[..., Path]
 
@@ -40,6 +42,19 @@ def test_plan_adds_preview_but_validate_keeps_diagnostic_schema(
     code = main(["validate", "--target", str(target), "--edit", "prose"])
     validated = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert code == 0 and set(validated) == {"ok", "contract", "cases", "split", "findings"}
+
+
+def test_validate_reports_one_snapshot_of_the_contract(
+        tmp_path: Path, make_target: Maker, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A contract that changes between two reads must not mix the status of one version with the hash of the other."""
+    target, reads = make_target(tmp_path), list[Path]()
+
+    def read_once(path: Path) -> object:
+        reads.append(path)
+        return read_contract(path)
+
+    monkeypatch.setattr(_validate, "read_contract", read_once)
+    assert _validate.validate(target)["ok"] is True and reads == [target]
 
 
 @pytest.mark.ac("gh-297:AC-7")
@@ -69,7 +84,7 @@ def test_invalid_unused_role_retains_edit_and_split_without_estimate(
         capsys: pytest.CaptureFixture[str]) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
-    config = _config(tmp_path / "config.json", roles={"judge": {"adapter": "claude", "sandbox_seconds": 601}})
+    config = _config(tmp_path / "config.json", adapter="codex", roles={"judge": {"adapter": "claude", "sandbox_seconds": 601}})
     code, report = _plan(capsys, "--target", str(target), "--draft", str(out / "cases.draft.json"),
                          "--edit", "prose", "--harness-config", str(config))
     preview = cast(dict[str, object], report["preview"])
@@ -126,7 +141,7 @@ def test_runtime_configuration_still_requires_model_and_executable(tmp_path: Pat
     with pytest.raises(ValueError, match="executable"):
         _ = Configuration.load(config, "local")
     with pytest.raises(ValueError, match="model"):
-        _ = Configuration.load(_config(tmp_path / "codex.json"), None)
+        _ = Configuration.load(_config(tmp_path / "codex.json", adapter="codex"), None)
 
 
 @pytest.mark.ac("gh-297:AC-6")
@@ -164,8 +179,8 @@ def test_plan_export_only_raises_the_approved_run_surface_cap() -> None:
                    and any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets))
     assert set(cast(list[str], ast.literal_eval(exports))) == {
         "DEFAULT_SEED", "Stop", "audit_targets", "compare", "export", "frozen_targets", "plan",
-        "resolve_statistics", "run", "scored_kinds", "summary", "watch"}
-    assert cast(dict[str, object], cast(dict[str, object], caps["slices"])["run"])["M09.public_surface"] == 12
+        "resolve_statistics", "review", "run", "scored_kinds", "summary", "watch"}
+    assert cast(dict[str, object], cast(dict[str, object], caps["slices"])["run"])["M09.public_surface"] == 13
 
 
 @pytest.mark.ac("gh-297:AC-5")
@@ -217,8 +232,8 @@ def test_offline_adapter_rejects_selected_judge_capture(
     contract["kinds"] = {"task": {"grader": "judge", "rubric": "Grade each criterion.",
                                   "capture": ["/bin/true"]}}
     _ = contract_path.write_text(json.dumps(contract))
-    config = _config(tmp_path / "config.json", roles={"task": {"adapter": "claude",
-                                                                "command": ["absent-executable"]}})
+    config = _config(tmp_path / "config.json", adapter="codex",
+                     roles={"task": {"adapter": "claude", "command": ["absent-executable"]}})
     code, report = _plan(capsys, "--target", str(target), "--edit", "prose", "--harness-config", str(config))
     assert code == 1
     assert any(item["code"] == "contract-capture-unsupported"

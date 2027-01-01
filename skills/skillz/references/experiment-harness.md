@@ -3,8 +3,8 @@
 Read this reference when the user selects the `claude` adapter, runs their own command, or checks role files.
 `run --harness` accepts `claude`, `codex`, or `command`.
 `run --harness-config PATH` loads a role file. `run --harness command --command ARGV...` builds a one-role command configuration for all three roles.
-`self-test --preflight-only --harness-config` checks the same configuration without a run.
-There, `--model` is optional when each role in the file names its model. It sets the model of each role that names none.
+`self-test --preflight-only` checks the harness that `--harness` names (`claude` or `codex`), or the role file that `--harness-config` names, without a run.
+With a role file, `--model` is optional when each role in the file names its model. It sets the model of each role that names none.
 Under `run`, the judge uses `--judge-model`, else `--model`.
 `--judge-model` applies only to `--harness claude` or `codex`. A role file or a command sets the judge model itself.
 
@@ -14,27 +14,30 @@ Each adapter declares its capabilities in code. Each stop message names the adap
 A test fails when this table differs from the code.
 
 <!-- capabilities:start -->
-| adapter | contract surface | capture judge | journey conversation | journey steps | run options |
-| --- | --- | --- | --- | --- | --- |
-| `claude` | every part | yes | yes | yes | yes |
-| `codex` | tools `Edit`, `MultiEdit`, `Write` | no | yes | yes | no |
-| `command` | none | no | no | no | no |
+| adapter | contract surface | capture judge | journey conversation | journey steps | effort | sandbox options | control trial | routing probe |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `claude` | every part | yes | yes | yes | `low`, `medium`, `high`, `xhigh`, `max` | yes | yes | yes |
+| `codex` | tools `Agent`, `Edit`, `MultiEdit`, `Write` | no | yes | yes | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` | no | yes | no |
+| `command` | none | no | no | no | none | no | no | no |
 <!-- capabilities:end -->
 
 - Contract surface: the `surface` parts that a task role runs. A tool list runs no MCP config, agent, or companion.
 - Capture judge: as judge, the role shows capture files to the judge.
 - Journey conversation: as task, the role runs a journey case in one live conversation.
 - Journey steps: the judge sees the journey tool calls as harness-neutral steps.
-- Run options: the role takes `--effort`, `--sandbox-read`, and `--sandbox-seconds`.
+- Effort: the `--effort` values that the role takes. A Codex model supports a part of the list. The preflight reads the model catalog of the installed Codex (`codex debug models`) and stops with `effort-unsupported` before any model call.
+- Sandbox options: the role takes `--sandbox-read` and `--sandbox-seconds`.
+- Control trial: as task, the role runs a case with no skill, companion, or agent staged.
+- Routing probe: as task, the role reports which skill a prompt starts, and stops the model at the first tool use.
 
 Every adapter gets the candidate at `<workspace>/.agents/skills/<skill>`. The `claude` adapter also copies it to `.claude/skills/<skill>`.
 Claude Code invokes a skill as `/NAME`, and Codex as `$NAME`. A plain-language contract `invocation`, such as `Use the {skill} skill at {path}.`, names no host syntax.
 A run without a contract and the `scaffold` draft both use this invocation. It is syntax-neutral, not runnable everywhere: the `scaffold` draft has only a `journey` kind, and the `command` adapter cannot run a journey.
 
-Two defaults differ on purpose. Without `--harness`, `run` and `doctor` use `claude`.
-A role in a role file without `adapter` uses `codex`. Each default is a published contract.
-A changed role-file default changes the frozen identity of an existing role file, so its resume stops with `harness-changed`.
-Name the harness on every call, and name the adapter in every role file.
+The runner has no default harness. Pass `--harness NAME` or `--harness-config PATH` to each command that starts a harness: `run`, `doctor`, and `self-test --preflight-only`. `doctor` takes only `--harness`.
+In a role file, name an `adapter` for each role, or one at the top level for all roles.
+Without a selection, the command stops with `harness-required` before any harness work. The message lists the supported harnesses.
+`run` on a finished run directory shows its report without a selection.
 
 ## Select a command
 
@@ -66,11 +69,12 @@ Create a private configuration file outside the skill:
 
 Task, reflection, and judge roles inherit the top-level adapter, command, and CLI model.
 Each role can override inherited fields.
-The adapter is `codex`, `command`, or `claude`.
-A Codex role accepts only `adapter` and `model`, without inherited command or identity fields.
+The adapter is `codex`, `command`, or `claude`. It has no default.
+A Codex role accepts only `adapter`, `model`, and `effort`, without inherited command or identity fields.
+The runner ignores the user's `~/.codex/config.toml`. Without `effort`, a Codex role runs at the default effort of the model, not at the user's `model_reasoning_effort`.
 A `claude` role accepts `adapter`, `model`, `command`, `effort`, `sandbox_read`, and `sandbox_seconds`. The command names only the executable.
 `effort`, `sandbox_read`, and `sandbox_seconds` match the `run` options `--effort`, `--sandbox-read`, and `--sandbox-seconds`.
-The role fingerprint includes them.
+The role fingerprint includes them. `harness.ROLE.effort` in `run.json` and the report shows the effort of a role that sets one.
 A `command` role sends the contract skill name and path to the wrapper.
 For mixed adapters, omit the top-level adapter fields. Define each role completely:
 
@@ -109,7 +113,7 @@ Write an argument that starts with `-` as `--command=VALUE`. A bare `--command -
 The model comes from `--model`. The role identity is `command-` plus the executable name.
 These combinations stop with the code `usage` before any work:
 
-- `--harness-config` with `--harness` or `--command`.
+- `--harness-config` with `--harness` (also on `self-test --preflight-only`) or `--command`.
 - `--command` without `--harness command`.
 - `--harness command` without `--command`.
 - `self-test --preflight-only` without `--model`, when no role file is given or a role in the file names no model. The message names each such role.
@@ -137,6 +141,14 @@ They deny Bash writes to `.agents` and `.claude` in the workspace, so a task can
 The runner places only the staged candidate under the workspace skill directory.
 The runner does not use `--restricted`. On Claude Code 2.1.289 and later, `--restricted` drops project skills, so the candidate never loads.
 `--setting-sources project` drops user settings, user skills, and plugins, and keeps the project skill.
+
+On Linux, a sandbox can create `/tmp/.git` between calls, even when your private `TMPDIR` is a subdirectory of `/tmp`.
+For temporary directories under `/tmp`, Skillz prefers a private directory under `/var/tmp` for each Claude workspace.
+It uses that location only if the directory and its parents protect the workspace from replacement by other users.
+Otherwise it uses the normal temporary directory, and the same ancestor check applies.
+The runner checks the workspace ancestors for Git entries and Claude memory before each model call and each journey turn.
+The check runs again when the call holds its slot. A call that the check stops does not count against the budget.
+To choose another location, set `TMPDIR` outside `/tmp`.
 
 Before any model call, a free skill inventory runs. It sends Claude Code one `initialize` control request, which starts no model turn.
 The response lists every command. Claude Code marks its own commands with `builtin: true`.
@@ -262,6 +274,9 @@ A sandbox command stops after `sandbox_seconds`, 20 by default.
 A sandbox that cannot start stops the run before any task call, with the code `sandbox-unavailable`.
 The message names the cause and the fix.
 If `bwrap` is missing, install bubblewrap.
+On Linux, use a host where `/bin` links directly to `/usr/bin`.
+If `/lib` or `/lib64` exists, it must link directly to the matching directory under `/usr`.
+The sandbox stops rather than replace a separate directory with one from `/usr`.
 If `socat` is missing, install socat.
 If the runner starts inside another sandbox, such as Claude Code's sandboxed Bash, the outer sandbox blocks new user namespaces.
 The fix then says so when `/proc/self/uid_map` shows a nested user namespace or `/proc/sys/user/max_user_namespaces` is `0`.
@@ -291,7 +306,7 @@ The last recorded pass: macOS 26.5.1, Claude Code 2.1.309, `claude-sonnet-4-6`, 
 The full live preflight passed for all three roles, with `network: denied`, and the helper sandbox probe passed.
 Run this check again after a Claude Code or macOS upgrade:
 
-1. Run `python3 "$SKILLZ/scripts/skillz-experiment.pyz" self-test --preflight-only --model MODEL`. It makes one live call per role.
+1. Run `python3 "$SKILLZ/scripts/skillz-experiment.pyz" self-test --preflight-only --harness claude --model MODEL`. It makes one live call per role.
 2. Confirm that each role shows `isolation: passed` and `network: denied`, and that the command exits 0.
 3. Record the macOS version and the Claude Code version in the ADR.
 
@@ -315,14 +330,24 @@ The runner passes the declared MCP file with `--mcp-config` and grants the permi
 MCP stdio servers run as children of Claude Code, outside the Bash sandbox.
 They run unconfined on the host; only the seed-fixed MCP config limits them.
 
-Codex runs each journey in one ephemeral App Server thread and one isolated workspace.
+Codex runs each journey in one App Server thread and one isolated workspace. The isolated Codex home is deleted after the run.
+The thread is ephemeral unless the contract declares `Agent`: a sub-agent that forks its parent needs the saved thread.
 It sends each simulator reply as a new turn and applies the strict Codex permission profile throughout.
-The first turn must read `SKILL.md` and `EXPERIMENT_MARKER` successfully and show the marker output.
+The first turn must read `SKILL.md` and `EXPERIMENT_MARKER` successfully and show the marker output. A read by a sub-agent does not count.
 The trace gate receives raw App Server notifications. Scoring receives normalized command and usage events.
 The command transport still raises `journey-unsupported` at prepare time, before the surface check.
-Codex runs a surface that declares only the `Write`, `Edit`, and `MultiEdit` tools, because its native file edit grants them.
+Codex runs a surface that declares only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools. Its native file edit grants the last three.
 The runner refuses a Codex task role whose surface has another tool, an MCP config, an agent, or a companion.
 It raises `contract-surface-unsupported` when the session opens.
+
+The `Agent` tool lets the Codex task role start sub-agents in a journey:
+
+- A sub-agent runs under the same permission profile and in the same workspace as the main agent.
+- A journey turn ends when the main agent and every sub-agent are idle. The case time limit covers all of them.
+- The turn usage counts the tokens of every sub-agent. It is unknown when a finished sub-agent turn reports no count.
+- Each raw notification of a sub-agent gets two more fields: `agent` (its path, such as `/root/worker`) and `journey_turn`.
+- A thread that no known agent started stops the journey. Without the declaration, every other thread stops it.
+- A case of another kind stops before a call: `codex exec` stops running sub-agents when the main turn ends, and it does not report their tokens.
 
 ## Credential kind
 

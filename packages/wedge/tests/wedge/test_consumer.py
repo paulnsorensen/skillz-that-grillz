@@ -2,7 +2,7 @@
 
 The consumer example has its own ``pyproject.toml`` and ``uv.lock`` and a
 stdlib-only CLI. The test copies it outside this checkout and drives the
-``wedge`` CLI there, as the GitHub Action does in a consumer workflow.
+``wedge`` CLI there, as a consumer workflow does.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import pytest
 SKILL = Path("skills") / "hello"
 
 
-def _wedge(cwd: Path, *args: str) -> dict[str, object]:
+def _wedge(cwd: Path, *args: str) -> dict[str, str]:
     result = subprocess.run(
         [sys.executable, "-c", "import wedge; wedge.main()", *args],
         cwd=cwd,
@@ -26,34 +26,31 @@ def _wedge(cwd: Path, *args: str) -> dict[str, object]:
         text=True,
     )
     assert result.returncode == 0, result.stderr
-    return cast(dict[str, object], json.loads(result.stdout))
+    return cast(dict[str, dict[str, str]], json.loads(result.stdout))["hello"]
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W8")
-def test_consumer_checks_relocks_and_runs_outside_this_repo(
-    tmp_path: Path, consumer_dir: Path, copy_consumer: Callable[[Path], Path]
+def test_consumer_bundles_checks_and_runs_outside_this_repo(
+    tmp_path: Path, copy_consumer: Callable[[Path], Path]
 ) -> None:
     consumer = copy_consumer(tmp_path / "consumer")
-    committed = cast(dict[str, object], json.loads((consumer_dir / SKILL / "scripts" / "hello.wedge.json").read_text()))
 
-    checked = _wedge(consumer, "check", "--root", "skills")
-    assert checked == {"checked": [str(SKILL)], "ok": True}
+    bundled = _wedge(consumer, "bundle", "--root", "skills")
+    assert bundled["path"] == str(consumer / SKILL / "scripts" / "hello.pyz")
+    assert _wedge(consumer, "bundle", "--root", "skills", "--check") == bundled
+    assert _wedge(consumer, "bundle", str(SKILL)) == bundled
 
-    relocked = cast(dict[str, object], _wedge(consumer, "lock", "--root", "skills")["hello"])
-    assert relocked["key"] == committed["key"]
-    assert relocked["content_sha256"] == committed["content_sha256"]
+    built = _wedge(consumer, "build", "--root", "skills", "--out", "dist")
+    assert (built["key"], built["content_sha256"]) == (bundled["key"], bundled["content_sha256"])
+    assert built["path"] == str(consumer / "dist" / f"hello-{built['content_sha256'][:12]}.pyz")
 
-    positional_locked = cast(dict[str, object], _wedge(consumer, "lock", str(SKILL))["hello"])
-    assert positional_locked["key"] == committed["key"]
-
-    built = cast(dict[str, object], _wedge(consumer, "build", "--root", "skills", "--out", "dist")["hello"])
-    assert built["path"] == str(consumer / "dist" / str(committed["asset"]))
-    run = subprocess.run(
-        [sys.executable, "-I", str(built["path"]), "cave"],
-        capture_output=True,
-        text=True,
-        cwd="/",
-        env={"PATH": "/usr/bin:/bin"},
-    )
-    assert run.returncode == 0, run.stderr
-    assert json.loads(run.stdout) == {"greeting": "hello, cave"}
+    for archive in (bundled["path"], built["path"]):
+        run = subprocess.run(
+            [sys.executable, "-I", archive, "cave"],
+            capture_output=True,
+            text=True,
+            cwd="/",
+            env={"PATH": "/usr/bin:/bin"},
+        )
+        assert run.returncode == 0, run.stderr
+        assert json.loads(run.stdout) == {"greeting": "hello, cave"}

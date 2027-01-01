@@ -6,6 +6,7 @@ import statistics
 import subprocess
 import time
 from collections.abc import Callable
+from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -18,7 +19,8 @@ from skillz_experiments._cli import main
 from skillz_experiments._contract import Grader
 from skillz_experiments._graders import judge
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, _export, _patch, _replay_phase, _session, export, run, summary
+from claude_run import run
+from skillz_experiments.run import Stop, _export, _patch, _replay_phase, _session, export, summary
 from skillz_experiments.run._open import engine_hash
 from skillz_experiments.run._patch import Patch
 from skillz_experiments.run._plan import VALIDATION_REPEATS, _plan  # pyright: ignore[reportPrivateUsage]
@@ -350,32 +352,34 @@ def test_a_completed_run_reports_the_three_claims_separately_each_with_one_statu
     assert "claims" not in summary(unfinished, out)
 
 
-@pytest.mark.parametrize("verdict", ["inconclusive", "promote-cheaper"])
 @pytest.mark.ac("skillz-autoimprove-claims:AC-9")
-def test_an_inconclusive_or_cheaper_verdict_is_never_an_improvement_and_never_applies(
-        verdict: str, tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
-    _target, out, _state, _calls, record = _finished(tmp_path, make_target, write_draft, approvals)
+@pytest.mark.ac("skillz-autoimprove-claims:AC-10")
+def test_unsupported_improvement_or_runner_claims_prevent_application(
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
+    _target, out, _state, _calls, completed = _finished(tmp_path, make_target, write_draft, approvals)
+    for verdict in ("inconclusive", "promote-cheaper"):
+        _assert_improvement_verdict(deepcopy(completed), out, verdict)
+
+    assert _claims(completed, out)["runner"]["status"] == "supported"
+    for check in ("preflight", "holdout-isolated", "holdout-coverage", "calls-within-approval", "calls-within-bound"):
+        _assert_failed_runner_check(deepcopy(completed), out, check)
+
+
+def _assert_improvement_verdict(record: dict[str, object], out: Path, verdict: str) -> None:
     gate = cast(dict[str, object], record["gate"])
     gate["verdict"] = verdict
     claims = _claims(record, out)
-    assert claims["improvement"]["status"] == "inconclusive" and claims["improvement"]["verdict"] == verdict
-    assert ("cheaper-not-better" in claims["improvement"]["reasons"]) == (verdict == "promote-cheaper")
-    assert claims["runner"]["status"] == claims["export"]["status"] == "supported"
-    assert claims["apply"] is False
+    assert claims["improvement"]["status"] == "inconclusive" and claims["improvement"]["verdict"] == verdict, verdict
+    assert ("cheaper-not-better" in claims["improvement"]["reasons"]) == (verdict == "promote-cheaper"), verdict
+    assert claims["runner"]["status"] == claims["export"]["status"] == "supported", verdict
+    assert claims["apply"] is False, verdict
     gate["verdict"] = "reject"
     assert _claims(record, out)["improvement"]["status"] == "refuted"
 
 
-@pytest.mark.parametrize("check", ["preflight", "holdout-isolated", "holdout-coverage", "calls-within-approval",
-                                   "calls-within-bound"])
-@pytest.mark.ac("skillz-autoimprove-claims:AC-10")
-def test_any_failed_runner_check_refutes_the_runner_claim_and_no_other_claim(
-        check: str, tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
-    _target, out, _state, _calls, record = _finished(tmp_path, make_target, write_draft, approvals)
+def _assert_failed_runner_check(record: dict[str, object], out: Path, check: str) -> None:
     outcomes = cast(list[dict[str, object]], record["outcomes"])
     budget = cast(dict[str, int], record["budget"])
-    bound = cast(int, summary(record, out)["calls_upper_bound"])
-    assert _claims(record, out)["runner"]["status"] == "supported"
     if check == "preflight":
         del record["preflight"]
     elif check == "holdout-isolated":
@@ -389,12 +393,13 @@ def test_any_failed_runner_check_refutes_the_runner_claim_and_no_other_claim(
         assert _claims(record, out)["runner"]["checks"][check] == "pass"
         record["calls"] = maximum + 1
     else:
+        bound = cast(int, summary(record, out)["calls_upper_bound"])
         budget["maximum"] = bound + 10
         record["calls"] = bound + 1
     claims = _claims(record, out)
-    assert claims["runner"]["checks"][check] == "fail" and claims["runner"]["status"] == "refuted"
-    assert claims["export"]["status"] == "supported" and claims["improvement"]["status"] == "supported"
-    assert claims["apply"] is False
+    assert claims["runner"]["checks"][check] == "fail" and claims["runner"]["status"] == "refuted", check
+    assert claims["export"]["status"] == "supported" and claims["improvement"]["status"] == "supported", check
+    assert claims["apply"] is False, check
 
 
 @pytest.mark.ac("skillz-autoimprove-claims:AC-17")

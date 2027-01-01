@@ -12,7 +12,8 @@ import pytest
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments._intake import case_hash, load_draft, split_cases, too_few
-from skillz_experiments.run import Stop, frozen_targets, run
+from claude_run import run
+from skillz_experiments.run import Stop, frozen_targets
 
 Maker = Callable[..., Path]
 REPO = Path(__file__).resolve().parents[4]
@@ -125,16 +126,8 @@ def test_validate_accepts_the_shipped_skillz_skill_with_a_full_holdout(capsys: p
     code, report = _report(capsys, "--target", str(REPO / "skills/skillz"))
     split = cast(dict[str, int], report["split"])
     findings = cast(list[dict[str, object]], report["findings"])
-    cases = cast(dict[str, dict[str, int]], report["cases"])
     assert code == 0 and report["ok"] is True
-    # The tag counter has two local proofs without uv, plus a missing-helper proof with uv.
-    # A plain validate also checks the journey cases, which have no proof yet.
-    assert len(findings) == 2 * (cases["kinds"]["task"] + cases["kinds"]["journey"]) - 3
-    missing = [cast(dict[str, str], item["data"]) for item in findings]
-    assert not any(data["case_id"] == "no-uv-binary" for data in missing)
-    assert [data["side"] for data in missing if data["case_id"] == "no-uv-project"] == ["pass"]
-    assert all(item["code"] == "case-proof-missing" and item["severity"] == "warning"
-               and str(item["pointer"]).endswith(("/proof/pass", "/proof/fail")) for item in findings)
+    assert findings == []
     assert split["holdout"] >= 6 and split["seed"] == SEED
 
 
@@ -186,7 +179,7 @@ def test_run_with_a_two_family_draft_prints_the_cases_too_few_code(
               "files": {"fixture.md": "hello\n"}, "expected": {}, "source": "skill"}
              for family in "ab" for index in range(3)]
     _ = (out / "cases.draft.json").write_text(json.dumps(cases))
-    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]) == 1
+    assert main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]) == 1
     error = cast(dict[str, object], json.loads(capsys.readouterr().err))
     assert error["code"] == "cases-too-few"
     assert cast(dict[str, object], error["data"])["families"] == {"a": 3, "b": 3}
@@ -276,7 +269,7 @@ def test_validate_runs_offline_with_an_empty_home_and_no_agent_cli(
     home, tools = tmp_path / "home", tmp_path / "bin"
     home.mkdir()
     tools.mkdir()
-    # The shipped case proofs need a Python interpreter, but no agent CLI or uv.
+    # The built-in null trace check runs the journey gate.
     (tools / "python3").symlink_to(sys.executable)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", str(tools))
@@ -303,7 +296,7 @@ def test_run_on_a_seed_copy_with_a_fileless_task_case_stops_as_cases_invalid_wit
     """Keep the case ID and fixture repair guidance in the coded stop, without a traceback."""
     target, out = make_target(tmp_path), tmp_path / "run"
     _fileless(target)
-    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose"]
+    command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude", "--edit", "prose"]
     assert main(command) == 1
     assert json.loads(capsys.readouterr().err)["code"] == "cases-missing"
     _ = (out / "cases.draft.json").write_bytes((out / "cases.seed.json").read_bytes())

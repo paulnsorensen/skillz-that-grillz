@@ -8,6 +8,7 @@ import pytest
 
 from skillz_experiments._candidate import Candidate, snapshot_outputs
 from skillz_experiments._cases import load_cases
+from skillz_contract import KINDS, SKILLZ_CONTRACT
 
 def test_host_alias_directory_passes_but_package_symlinks_fail(tmp_path: Path) -> None:
     physical = tmp_path / "physical"
@@ -18,18 +19,18 @@ def test_host_alias_directory_passes_but_package_symlinks_fail(tmp_path: Path) -
     _ = manifest.write_text(json.dumps({"schema_version": 1, "cases": []}))
     alias = tmp_path / "alias"
     alias.symlink_to(physical, target_is_directory=True)
-    assert Candidate.capture(alias / "skill", ["SKILL.md"]).files == {"SKILL.md": "seed"}
-    assert load_cases(alias / "cases.json") == []
+    assert Candidate.capture(alias / "skill", ["SKILL.md"], SKILLZ_CONTRACT).files == {"SKILL.md": "seed"}
+    assert load_cases(alias / "cases.json", KINDS) == []
     (package / "linked.md").symlink_to(package / "SKILL.md")
     with pytest.raises(ValueError, match="symlinks"):
-        _ = Candidate.capture(alias / "skill", ["SKILL.md"])
+        _ = Candidate.capture(alias / "skill", ["SKILL.md"], SKILLZ_CONTRACT)
     (package / "linked.md").unlink()
     (tmp_path / "leaf").symlink_to(package, target_is_directory=True)
     with pytest.raises(ValueError, match="symlinks"):
-        _ = Candidate.capture(tmp_path / "leaf", ["SKILL.md"])
+        _ = Candidate.capture(tmp_path / "leaf", ["SKILL.md"], SKILLZ_CONTRACT)
     (tmp_path / "leaf.json").symlink_to(manifest)
     with pytest.raises(ValueError, match="symlink"):
-        _ = load_cases(tmp_path / "leaf.json")
+        _ = load_cases(tmp_path / "leaf.json", KINDS)
 
 
 def _git(path: Path, *args: str) -> None:
@@ -42,7 +43,7 @@ def test_capture_keeps_files_when_the_skill_root_sits_in_an_ignored_directory(tm
     skill = tmp_path / ".agents/skills/foo"
     skill.mkdir(parents=True)
     _ = (skill / "SKILL.md").write_text("seed")
-    assert Candidate.capture(skill, ["SKILL.md"]).files == {"SKILL.md": "seed"}
+    assert Candidate.capture(skill, ["SKILL.md"], SKILLZ_CONTRACT).files == {"SKILL.md": "seed"}
 
 
 def test_capture_skips_ignored_hidden_files_symlinks_and_nested_git(tmp_path: Path) -> None:
@@ -53,7 +54,7 @@ def test_capture_skips_ignored_hidden_files_symlinks_and_nested_git(tmp_path: Pa
     _ = (skill / "SKILL.md").write_text("seed")
     _ = (skill / ".DS_Store").write_bytes(b"\x00\x01")
     (skill / ".venv/bin/python").symlink_to("/usr/bin/env")
-    assert Candidate.capture(skill, ["SKILL.md"]).files == {"SKILL.md": "seed"}
+    assert Candidate.capture(skill, ["SKILL.md"], SKILLZ_CONTRACT).files == {"SKILL.md": "seed"}
 
 
 def test_capture_excludes_the_evals_directory_under_the_target(tmp_path: Path) -> None:
@@ -61,7 +62,7 @@ def test_capture_excludes_the_evals_directory_under_the_target(tmp_path: Path) -
     (target / "evals").mkdir(parents=True)
     _ = (target / "SKILL.md").write_text("seed")
     _ = (target / "evals/evals.json").write_text('{"answer": 1}')
-    assert Candidate.capture(target, []).files == {"SKILL.md": "seed"}
+    assert Candidate.capture(target, [], SKILLZ_CONTRACT).files == {"SKILL.md": "seed"}
 
 
 def test_snapshot_outputs_works_when_the_workspace_sits_below_a_symlinked_parent(tmp_path: Path) -> None:

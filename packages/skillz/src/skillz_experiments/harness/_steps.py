@@ -2,6 +2,7 @@
 
 A step is a message, `{"turn", "text"}`, or a tool call, `{"turn", "tool", "input", "output", "error"}`.
 A Codex command also has `exit_code`. `turn` counts the agent turns from 1, so a step lines up with the transcript.
+A step of a Codex sub-agent has `agent`, the path of that agent, and the turn of the journey that it ran in.
 A step whose order against the other steps the events do not prove has `order`, `"overlap"` or `"unknown"`.
 The evaluator bounds and redacts the steps before the judge sees them.
 """
@@ -59,7 +60,7 @@ def _mark_order(steps: list[Step], spans: list[tuple[Position, Position | None]]
 def claude_steps(events: list[dict[str, object]]) -> list[Step]:
     """Return the assistant messages and tool calls of a Claude stream. Each `result` event ends a turn.
 
-    A step keeps its request position. A step whose request or result overlaps another step has `order: overlap`.
+    List completed calls at their results. Keep the launch turn and mark calls that span a turn boundary or another step.
     A call with no result, or with an ambiguous one, stays open to the end of the stream.
     """
     steps: list[Step] = []
@@ -97,6 +98,8 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
                     calls[identifier] = len(steps) - 1
             elif kind == "tool_result" and isinstance(answered := block.get("tool_use_id"), str):
                 unique = role == "user" and answered in calls and answered not in results
+                if unique and steps[calls[answered]]["turn"] != turn:
+                    steps[calls[answered]]["order"] = "overlap"
                 results[answered] = block if unique else None
                 _ = answered_at.setdefault(answered, here)
     for identifier, index in calls.items():
@@ -110,7 +113,8 @@ def claude_steps(events: list[dict[str, object]]) -> list[Step]:
         if isinstance(error, bool) and output is not None:
             steps[index].update(output=output, error=error)
     _mark_order(steps, spans)
-    return steps
+    by_completion = sorted(range(len(steps)), key=lambda index: spans[index][1] or (sys.maxsize, 0))
+    return [steps[index] for index in by_completion]
 
 
 def _codex_item(item: dict[str, object]) -> Step | None:
@@ -119,8 +123,10 @@ def _codex_item(item: dict[str, object]) -> Step | None:
         return {"text": item.get("text")}
     if kind == "commandExecution":
         code = item.get("exitCode")
+        # A command that Codex declined or could not start has no exit code.
+        failed = code != 0 if isinstance(code, int) else True if item.get("status") in ("declined", "failed") else None
         return {"tool": "shell", "input": {"command": item.get("command")}, "output": item.get("aggregatedOutput"),
-                "error": code != 0 if isinstance(code, int) else None, "exit_code": code}
+                "error": failed, "exit_code": code}
     if kind == "fileChange":
         return {"tool": "file_change", "input": {"changes": item.get("changes")}, "output": None,
                 "error": item.get("status") not in (None, "completed")}
@@ -136,13 +142,13 @@ def _codex_item(item: dict[str, object]) -> Step | None:
 def codex_steps(events: list[dict[str, object]]) -> list[Step]:
     """Return the completed items of a Codex app-server stream. The turns follow the order of their first event.
 
-    A step with no matching `item/started` event in its turn keeps its completion position and has `order: unknown`.
+    A missing or duplicate start, or a call still open at completion in the same turn, leaves order unknown.
     A step whose started-to-completed span meets another step has `order: overlap`.
     """
     steps: list[Step] = []
     spans: list[tuple[Position, Position | None]] = []
-    started: dict[tuple[str, str], int] = {}
-    unproven: list[Step] = []
+    started: dict[tuple[str, str], int | None] = {}
+    completed: list[tuple[str, int, bool]] = []
     turns: dict[str, int] = {}
     for position, event in enumerate(events):
         params = mapping(event.get("params")) if isinstance(event.get("params"), dict) else {}
@@ -154,20 +160,26 @@ def codex_steps(events: list[dict[str, object]]) -> list[Step]:
         key = (turn, identifier) if isinstance(identifier, str) and identifier else None
         if method == "item/started":
             if key is not None:
-                started[key] = position
+                started[key] = position if key not in started else None
             continue
         opened = started.pop(key, None) if key is not None else None
         step = _codex_item(item) if item is not None else None
         if step is not None:
-            steps.append({"turn": turns.setdefault(turn, len(turns) + 1), **step})
+            # The journey marks each event of a sub-agent, whose own turn is not a turn of the journey.
+            agent = {"agent": event["agent"]} if "agent" in event else {}
+            steps.append({"turn": event["journey_turn"] if agent else turns.setdefault(turn, len(turns) + 1), **agent, **step})
             spans.append(((position if opened is None else opened, 0), (position, 0)))
-            if opened is None:
-                unproven.append(steps[-1])
-        else:
+            completed.append((turn, position, opened is None))
+        elif "agent" not in event:
             _ = turns.setdefault(turn, len(turns) + 1)
     _mark_order(steps, spans)
-    for step in unproven:
-        step["order"] = "unknown"
+    # Insertion order gives the first unfinished item in each raw turn, including sub-agent turns.
+    unfinished: dict[str, int] = {}
+    for (turn, _), opened in started.items():
+        _ = unfinished.setdefault(turn, opened or 0)
+    for step, (turn, position, missing) in zip(steps, completed, strict=True):
+        if missing or position >= unfinished.get(turn, sys.maxsize):
+            step["order"] = "unknown"
     return steps
 
 

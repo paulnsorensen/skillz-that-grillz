@@ -34,6 +34,8 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [autoimprove-observability](./autoimprove-observability.md) — autoimprove-observability: trace a run, and let the judge see the task's evidence
 - [autoimprove-seed-signals](./autoimprove-seed-signals.md) — autoimprove-seed-signals: a command gate keeps its output tails and records a gate fault
 - [autoimprove-useful-answer](./autoimprove-useful-answer.md) — autoimprove-useful-answer: a stopped baseline answers a diagnosis, and a missing fixture stops before a call
+- [codex-agents](./codex-agents.md) — codex-agents: a Codex journey runs sub-agents when the contract declares `Agent`
+- [codex-effort](./codex-effort.md) — codex-effort: a Codex role takes a reasoning effort
 - [creation-harness-neutral](./creation-harness-neutral.md) — creation-harness-neutral: skill creation names no host as the unstated default
 - [fromargs-benefit-smoke](./fromargs-benefit-smoke.md) — fromargs-benefit-smoke: autoimprove writes its own eval and ships a fromargs CLI
 - [fromargs-cli-library](./fromargs-cli-library.md) — fromargs-cli-library: fromargs public contract
@@ -72,6 +74,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-302](./gh-302.md) — gh-302: prose+cli proposals leak runner context into candidate code comments
 - [gh-303](./gh-303.md) — gh-303: give the judge the task command trace for ordinary cases
 - [gh-305](./gh-305.md) — gh-305: Codex task temp files stay outside Git discovery
+- [gh-306](./gh-306.md) — gh-306: inspect stored evidence for an ordinary case
 - [gh-311](./gh-311.md) — gh-311: assert where the journey press test creates its workspace
 - [gh-312](./gh-312.md) — gh-312: a contract check returns one typed result, and checks of different candidates run at the same time
 - [gh-316](./gh-316.md) — gh-316: a run that is mostly provider faults stops with a code and scores no fault as zero
@@ -117,8 +120,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-409](./gh-409.md) — gh-409: the skillz package content id covers file paths and fails closed
 - [gh-410](./gh-410.md) — gh-410: the protected train cases follow the recorded identity of the best validated candidate
 - [gh-411](./gh-411.md) — gh-411: fromargs bounds its traceback files in a per-user directory
-- [gh-412](./gh-412.md) — gh-412: wedge check reports a key failure as a per-skill issue
-- [gh-413](./gh-413.md) — gh-413: the wedge publish policy runs against a release store, not the gh CLI
+- [gh-412](./gh-412.md) — gh-412: wedge bundle --check reports a key failure as a per-skill issue
 - [gh-414](./gh-414.md) — gh-414: inline links with a title or an angle-bracketed destination are local link targets
 - [gh-415](./gh-415.md) — gh-415: a session that stops in its constructor leaves no provider open
 - [gh-416](./gh-416.md) — gh-416: the attempt history and the session share one fault rule and one validation-mean rule
@@ -174,6 +176,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-719](./gh-719.md) — gh-719: Codex fixture commits exclude runtime directories
 - [gh-721](./gh-721.md) — gh-721: run-matched edit validation
 - [gh-737](./gh-737.md) — gh-737: the stall rule judges the subset cases under --val-policy subset
+- [gh-738](./gh-738.md) — gh-738: check journey proofs in a plain validate run
 - [gh-740](./gh-740.md) — gh-740: recognize the exact built-in web-fetch agent
 - [gh-745](./gh-745.md) — gh-745: report seed capacity in validation
 - [gh-746](./gh-746.md) — gh-746: clarify task output-file instructions
@@ -185,6 +188,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-794](./gh-794.md) — Codex code-mode tool sites
 - [gh-798](./gh-798.md) — gh-798: raise the grader file-size limit to 64 MiB
 - [gh-808](./gh-808.md) — gh-808: use both baseline trials for search checks
+- [gh-810](./gh-810.md) — gh-810: compare a declared validation target in offline shadow
 - [gh-811](./gh-811.md) — gh-811: preview required journey criteria across development families
 - [gh-814](./gh-814.md) — gh-814: distinguish progress on required journey checks from acceptance
 - [gh-815](./gh-815.md) — gh-815: explain Claude login stops without retrying the run
@@ -192,11 +196,19 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-819](./gh-819.md) — gh-819: compare a draft with the original development trials
 - [gh-820](./gh-820.md) — gh-820: Keep invocation arguments out of the Portability warning
 - [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
+- [gh-859](./gh-859.md) — gh-859: mark unproven step order in the journey judge trace
+- [gh-933](./gh-933.md) — gh-933: the `need` command measures a skill against no skill
+- [gh-952](./gh-952.md) — gh-952: the `need` report says what its dollars cover and gives the spend of the whole run
+- [gh-969](./gh-969.md) — gh-969: the journey checks accept a tried command and a turn between two events
+- [journey-checks](./journey-checks.md) — journey-checks: a journey declares rules that code decides before the judge
 - [judge-criteria-verdicts](./judge-criteria-verdicts.md) — judge-criteria-verdicts: the judge grades typed case criteria, and code computes the score
 - [kit-harder-journeys](./kit-harder-journeys.md) — kit-harder-journeys: harder journeys for the self-autoimprove kit
 - [proposer-cli-early](./proposer-cli-early.md) — proposer-cli-early: the reflection prompt offers @new-cli early and keeps room for its two edits
 - [run-observability](./run-observability.md) — run-observability: query and watch an autoimprove run from run.json
+- [skill-helper-tests-ci](./skill-helper-tests-ci.md) — skill-helper-tests-ci: run offline helper tests with pytest
 - [skillz-autoimprove-claims](./skillz-autoimprove-claims.md) — skillz-autoimprove-claims: validate the three autoimprove claims separately
+- [skillz-case-kinds](./skillz-case-kinds.md) — skillz-case-kinds: one general journey kind, with the rules on each case
+- [skillz-eval-set-review](./skillz-eval-set-review.md) — skillz-eval-set-review: the user answers the design forks, then approves the whole eval set from one page
 - [skillz-experiments-end-to-end](./skillz-experiments-end-to-end.md) — Skillz experiments end-to-end prototype criteria
 - [skillz-pragmatic-autoimprove](./skillz-pragmatic-autoimprove.md) — skillz-pragmatic-autoimprove: pragmatic autoimprove
 - [skillz-quality-then-tokens](./skillz-quality-then-tokens.md) — skillz-quality-then-tokens: a search spends its first phase on quality and its second on tokens

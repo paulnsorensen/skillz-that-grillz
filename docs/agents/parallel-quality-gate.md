@@ -19,6 +19,8 @@ The format steps write only root Markdown and tracked YAML, and the sync reads n
 A failed format step stops the gate before the archive build.
 The packages share the root `.venv` and `uv.lock`.
 Concurrent uv readers use `--no-sync` after that preparation.
+Before launching the Skillz unit test lane, the full gate and the shard runner stage the pinned standalone CLI wheels and check their sizes and SHA-256 hashes.
+The pytest fixture reads only the staged wheels. For a cold offline run, set `SKILLZ_TEST_OFFLOAD_WHEELS` to a directory with the pinned wheels.[^19]
 With the default `GATE_JOBS` value, the first four lanes are the skillz-e2e, wedge, skillz, and fromargs pytest lanes.
 The smaller test lanes start as these lanes finish.
 Each failed lane prints its captured diagnostics.
@@ -64,15 +66,18 @@ Set `GATE_HOST_SLOTS=1` for a gate that an agent runs on a shared host.[^15]
 
 `GATE_SKIP` holds a comma list of lane names that the scheduler skips.
 An unknown name fails before any work.
-The CI `gate (just ci)` job skips `skillz-e2e-pytest` and `skillz-pytest`.
-Six parallel `skillz shard (<n>/6)` jobs run those two lanes through `just test-skillz`.
+The CI `gate (just ci)` job skips `skillz-e2e-pytest`, `skillz-pytest`, and `wedge-pytest`.
+Eight parallel `skillz shard (<n>/8)` jobs run those three lanes through `just test-skillz`.
 The required `skillz tests` check passes only when every shard passes.
-Before the split, these lanes set the full wait on all 12 sampled pull-request runs.
+Before the original split, the two skillz lanes set the full wait on all 12 sampled pull-request runs.
 The median full wait was 560.5 seconds.[^10]
 Local `just build` and `just ci` leave `GATE_SKIP` unset and run every lane.
 
 `GATE_SHARD=<index>/<count>` applies only to `run_gate.py skillz`; another mode or a malformed value exits 2.
-Each skillz lane then runs one pytest-split group: `--splits <count> --group <index> --splitting-algorithm least_duration`.
+Each shard runs its wedge group after both skillz lanes finish, so wedge does not compete with the timed tests.
+Wedge uses the same split without a durations file and contributes coverage but no skillz timing data.
+
+Each skillz lane runs one pytest-split group: `--splits <count> --group <index> --splitting-algorithm least_duration`.
 `least_duration` gives each test, longest first, to the group with the smallest sum of durations.
 The durations come from the committed `packages/skillz/.test_durations` file.
 A test without an entry gets the mean duration of the tests that have entries.
@@ -113,7 +118,8 @@ Until then, a human can open a PR from the pushed branch and merge it; otherwise
 One unsharded `skillz tests` job took 478 to 509 seconds on four runs.
 The 4-vCPU runner was CPU-bound: a tmpfs on `/tmp` saved about 3 percent.
 With four shards, the shards took 87 to 157 seconds and the full wait was 164 seconds.
-Six shards aim to keep each shard under the gate job's 115 seconds on that run.
+The [six-shard run with Wedge](https://github.com/paulnsorensen/skillz-that-grillz/actions/runs/52021924081) finished its last shard 108 seconds after the gate job.
+Eight shards spread those tests across two more standard runners.
 
 ## Merge queue title validation
 
@@ -159,6 +165,11 @@ Keep all gate lanes and ancestor checks enabled.
 Changing `TMPDIR` alone would not have moved the former fixed `/tmp` test base.
 Do not delete a shared Git entry without ownership evidence.
 
+A direct pytest run does not use the scheduler root, so its test directories can be below `/tmp`.
+The `host_login` fixture therefore hides the directories above `tmp_path` from the Claude workspace checks.
+This also covers a group-writable `TMPDIR`, which `mkdir` makes under umask 002.
+One test in `test_claude_git_ancestor.py` runs the unbounded walk of production.
+
 A private `/tmp` bubblewrap wrapper is not a verified workaround on this host.
 Its nested sandbox cannot create a namespace under the host security policy.
 Do not weaken that policy or replace the real boundary checks.
@@ -191,13 +202,13 @@ A still-live descendant fails after the observation deadline.[^9]
 
 ## References
 
-[^1]: .github/workflows/validate.yml:3-6,38-82. The workflow runs on pull requests or pushes to main.
+[^1]: .github/workflows/validate.yml:3-6,16-60. The workflow runs on pull requests or pushes to main.
 [^2]: .context/parallelism/run-plan.md; .context/parallelism/gate-failures.md:43-55. These local evidence files are gitignored.
 [^3]: justfile:1-34.
 [^4]: .github/scripts/run_gate.py:110-161; pyproject.toml:17-24.
 [^5]: .github/scripts/run_gate.py:164-172; CONTRIBUTING.md:60-65.
 [^6]: .github/scripts/run_gate.py:69-85,198-212,527-594; .github/scripts/test_run_gate.py:368-408; packages/skillz/tests/skillz_experiments/test_claude.py:2292-2315,2513-2529.
-[^7]: packages/wedge/pyproject.toml:37-38; packages/fromargs/pyproject.toml:28-29; uv.lock; packages/wedge/src/wedge/_key.py:134-152; packages/wedge/examples/skills/cheese-cave/scripts/cheese-cave.wedge.json.
+[^7]: packages/wedge/pyproject.toml:37-38; packages/fromargs/pyproject.toml:28-29; uv.lock; packages/wedge/src/wedge/_key.py:137-157.
 
 [^8]: [Linux CI run 38102417849](https://github.com/paulnsorensen/skillz-that-grillz/actions/runs/38102417849); .context/parallelism/linux-ci-failure.log. The local log is gitignored.
 [^9]: packages/skillz/tests/skillz_experiments/test_runtime.py:14-32; .context/parallelism/implementation-contract.md:55-64. The user approves the test-only correction and CI rerun.
@@ -213,5 +224,7 @@ A still-live descendant fails after the observation deadline.[^9]
 [^16]: [PR #780](https://github.com/paulnsorensen/skillz-that-grillz/pull/780). `test_budget_cap_run.py` took 43.90 s on main run 46322847672 (C tracer) and 6.19 s on PR #780 run 46345864928 (`sysmon`).
 [^17]: Workflow `refresh test durations`, runs 42633586060, 43881036994, and 45216877253.
 [^18]: [GitHub Docs: Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+
+[^19]: [PR #891](https://github.com/paulnsorensen/skillz-that-grillz/pull/891). See `.github/scripts/run_gate.py` and `packages/skillz/tests/skillz_experiments/offload_wheels.py`.
 
 _Source: Approved parallel-build contract, workspace rebase, local verification, Linux CI finding, approved queue-title exception, Linux sandbox-marker reproduction, 2026-11-13 gate-temp fixture regression, and the 2026-11-30 gate and refresh-workflow observations · Updated: 2026-11-30 · Supersedes: immediate descendant-state observation_

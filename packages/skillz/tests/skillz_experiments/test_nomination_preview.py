@@ -13,21 +13,20 @@ from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import write
 from test_journey_kinds import journeys, task_and_journey, tasks
 from test_journey_progress import journey_expected
-from test_multi_pass_proofs import Capture, plan_multi_pass
+from test_reviewed_plan import Capture, plan_multi_pass
 
 ARGS = ("--kind", "journey", "--seed", "20261006", "--edit", "prose")
 
 
 def _preview(target: Path, draft: Path, capsys: Capture, *args: str) -> dict[str, object]:
-    report = plan_multi_pass(target, draft, capsys, *ARGS, *args, success=False)
-    assert "case-proof-missing" in str(report)
+    report = plan_multi_pass(target, draft, capsys, *ARGS, *args)
     preview = mapping(report["preview"])
-    assert "review_hash" not in preview
+    assert "review_hash" in preview
     return preview
 
 
 @pytest.mark.ac("gh-811:AC-1")
-def test_count_families_not_siblings_before_proofs(
+def test_count_families_not_siblings(
     tmp_path: Path, make_target: Callable[..., Path], capsys: Capture,
 ) -> None:
     target = make_target(tmp_path)
@@ -108,6 +107,63 @@ def test_scored_validation_tasks_prevent_nomination(
     assert result["covered_ids"] == []
 
 
+@pytest.mark.ac("gh-811:AC-6")
+def test_nomination_plan_needs_a_draft(tmp_path: Path, capsys: Capture) -> None:
+    assert main(["plan", "--target", str(tmp_path), "--nominate-on", "handoff"]) == 1
+    assert "--nominate-on needs --draft" in capsys.readouterr().err
+
+
+@pytest.mark.ac("gh-811:AC-6")
+@pytest.mark.parametrize(("target_id", "error"), [
+    ("validation-only", "--nominate-on needs the named required criterion in training"),
+    ("one", "--nominate-on needs the same required criterion in at least two validation families"),
+    ("handoff", None),
+])
+def test_plan_checks_the_nominated_criterion_before_measurement(
+    tmp_path: Path, make_target: Callable[..., Path], capsys: Capture, target_id: str, error: str | None,
+) -> None:
+    target = make_target(tmp_path)
+    task_and_journey(target)
+    out = tmp_path / "run"
+    out.mkdir(mode=0o700)
+    draft = out / DRAFT_NAME
+    cases = journeys("journey", "j", families=7)
+    write(draft, cases + tasks(6))
+    rows = cast(list[dict[str, str]], _preview(target, draft, capsys)["assignments"])
+    splits = {row["family"]: row["split"] for row in rows if row["kind"] == "journey"}
+    first = min(family for family, split in splits.items() if split == "validation")
+    for case in cases:
+        family = str(case["family"])
+        names = ["handoff"]
+        if splits[family] == "validation":
+            names.append("validation-only")
+        if splits[family] == "train" or family == first:
+            names.append("one")
+        case["expected"] = {"must": ["preserve the handoff"], "criteria": [
+            {"id": name, "text": f"THE agent SHALL check {name}.", "must": True} for name in names]}
+    write(draft, cases + tasks(6))
+    args = ["plan", "--target", str(target), "--draft", str(draft), *ARGS]
+    assert main([*args, "--nominate-on", target_id]) == (0 if error is None else 1)
+    planned = capsys.readouterr()
+    report = mapping(loads_untrusted(planned.out))
+    assert report["ok"] is (error is None)
+    if error is not None:
+        findings = cast(list[dict[str, object]], report["findings"])
+        assert [finding["file"] for finding in findings if finding["message"] == error] == [str(draft)]
+    else:
+        assert mapping(report["preview"])["estimate"] is not None
+
+    run = ["run", "--target", str(target), "--out", str(out), "--harness", "claude", "--model", "offline", *ARGS]
+    if error is not None:
+        assert main([*run, "--search", "--nominate-on", target_id]) == 1
+        assert error in capsys.readouterr().err
+    assert main(run) == 1
+    measurement = capsys.readouterr()
+    assert mapping(loads_untrusted(measurement.err))["code"] == "cases-unapproved"
+    assert "case_hash" in mapping(loads_untrusted(measurement.out))
+    assert not (out / "run.json").exists()
+
+
 @pytest.mark.ac("gh-811:AC-4")
 def test_gaps_name_the_missing_side_and_stay_stable_across_runs(
     tmp_path: Path, make_target: Callable[..., Path], capsys: Capture,
@@ -159,11 +215,12 @@ def test_infeasible_design_reports_no_covered_ids(
 
 @pytest.mark.ac("gh-811:AC-3")
 def test_no_nomination_preview_for_task_only_or_plain_plans(
-    tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]], capsys: Capture,
+    tmp_path: Path, make_target: Callable[..., Path], capsys: Capture,
 ) -> None:
     target, out = make_target(tmp_path), tmp_path / "run"
-    _ = write_draft(out)
+    out.mkdir(mode=0o700)
     draft = out / DRAFT_NAME
+    write(draft, tasks(6))
     task_plan = plan_multi_pass(target, draft, capsys)
     assert "nomination" not in mapping(task_plan["preview"])
 

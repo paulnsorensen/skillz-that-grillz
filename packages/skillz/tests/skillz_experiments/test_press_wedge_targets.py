@@ -32,7 +32,8 @@ from skillz_experiments._records import read, write
 from skillz_experiments._budget import Budget
 from skillz_experiments.search import Edit
 from skillz_experiments.run._wedge_targets import Rebuilder, plan_targets
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider
 from wedge_setup import copy_setup_archives, empty_closure
 
@@ -46,7 +47,6 @@ BETA = "@wedge/proj/beta/__init__.py"
 ALPHA_SOURCE = 'def main() -> None:\n    print("alpha v1")\n'
 BETA_SOURCE = 'def main() -> None:\n    print("beta v1")\n'
 WEDGE_TOML = """project = "../proj"
-repo = "o/n"
 
 [[target]]
 name = "alpha"

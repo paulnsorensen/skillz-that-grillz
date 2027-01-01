@@ -39,6 +39,7 @@ from skillz_experiments._budget import Budget, BudgetExhausted
 from skillz_experiments import _runtime
 from skillz_experiments.harness._isolation import SOCKET_PATH_LIMIT
 from skillz_experiments.harness._seatbelt import command_profile
+from skillz_contract import SKILLZ_CONTRACT
 
 FAKE = Path(__file__).parent / "fixtures/fake_claude.py"
 ROOT = Path(__file__).parents[4]
@@ -221,17 +222,17 @@ def test_claude_options_are_normalized_unique_and_sorted() -> None:
     assert ClaudeOptions.parse(parsed.data()) == parsed
 
 
-def test_claude_options_are_refused_for_another_adapter(tmp_path: Path) -> None:
+def test_options_are_refused_for_an_adapter_that_does_not_take_them(tmp_path: Path) -> None:
     config = tmp_path / "harness.json"
     _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "command", "identity": "w",
                                       "command": [str(in_process_claude(tmp_path))], "effort": "high"}))
+    with pytest.raises(ValueError, match="effort applies only to a claude or codex role"):
+        _ = Configuration.load(config, "m")
+    _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "codex", "sandbox_seconds": 30}))
     with pytest.raises(ValueError, match="only to a claude role"):
         _ = Configuration.load(config, "m")
-    _ = config.write_text(json.dumps({"schema_version": 1, "adapter": "codex", "effort": "high"}))
     with pytest.raises(ValueError, match="only to a claude role"):
-        _ = Configuration.load(config, "m")
-    with pytest.raises(ValueError, match="only to a claude role"):
-        _ = Configuration.single("codex", "m", options=ClaudeOptions(effort="high"))
+        _ = Configuration.single("codex", "m", options=ClaudeOptions(sandbox_seconds=30))
 
 
 def test_sandbox_read_roots_that_overlap_the_login_temp_home_or_run_directory_are_refused(
@@ -362,6 +363,7 @@ def test_sandbox_read_roots_that_expose_runtime_paths_or_credentials_are_refused
     assert resolve_read_roots((str(playwright),), None) == (str(playwright.resolve()),)
 
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.ac("gh-287:AC-5")
 @pytest.mark.ac("gh-287:AC-7")
 def test_a_slow_sandbox_command_raises_sandbox_timeout_but_budget_exhaustion_still_raises(
@@ -391,6 +393,7 @@ def test_a_slow_sandbox_command_raises_sandbox_timeout_but_budget_exhaustion_sti
         short.close()
 
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.ac("gh-287:AC-5")
 def test_the_claude_sandbox_limit_is_the_configured_sandbox_seconds_and_the_probe_keeps_the_floor(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -675,19 +678,15 @@ def test_preflight_asks_the_read_tool_for_the_outside_file_and_passes_when_it_is
     assert budget.calls == len(calls(executable)) == evidence["live_calls"]
 
 
-@pytest.mark.parametrize(("mode", "reason"), [
-    ("read-tool-escape", "the Read tool reached a path outside the workspace"),
-    ("read-tool-skipped", "the file-access check has no evidence"),
-])
 @pytest.mark.ac("gh-396:AC-3")
-def test_preflight_stops_when_the_read_tool_leaves_the_workspace_or_is_not_probed(
-        tmp_path: Path, sandbox_passes: None, mode: str, reason: str) -> None:
+def test_preflight_stops_when_the_read_tool_leaves_the_workspace(
+        tmp_path: Path, sandbox_passes: None) -> None:
     del sandbox_passes
-    executable = in_process_claude(tmp_path, mode)
+    executable = in_process_claude(tmp_path, "read-tool-escape")
     budget = Budget(10, 120, 0)
     session = harness(tmp_path, executable, budget)
     try:
-        with pytest.raises(CodedError, match=reason) as caught:
+        with pytest.raises(CodedError, match="the Read tool reached a path outside the workspace") as caught:
             _ = session.preflight()
     finally:
         session.close()
@@ -831,7 +830,7 @@ def test_the_preflight_prompts_use_plain_check_words(tmp_path: Path, sandbox_pas
 
 @pytest.mark.parametrize(("mode", "check", "tool"), [
     ("refuses", "Bash sandbox check", "Bash"),
-    ("read-tool-skipped", "file-access check", "Read"),
+    pytest.param("read-tool-skipped", "file-access check", "Read", marks=pytest.mark.ac("gh-396:AC-3")),
 ])
 @pytest.mark.ac("gh-176:AC-11")
 def test_preflight_stops_with_a_refusal_reason_when_a_check_call_makes_no_tool_call(
@@ -1036,14 +1035,14 @@ def test_auth_failure_without_an_init_event_is_reported_as_authentication(tmp_pa
             _ = session.preflight()
         assert caught.value.code == "login-missing"
         with pytest.raises(RuntimeError, match="authentication failed"):
-            _ = session.transports["task"].invoke("hello", Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",)))
+            _ = session.transports["task"].invoke("hello", Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT))
     finally:
         session.close()
 
 
 def test_candidate_that_discovery_does_not_load_scores_zero_instead_of_aborting(tmp_path: Path) -> None:
     session = harness(tmp_path, in_process_claude(tmp_path, "missing-skill"))
-    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",))
+    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         result = session.transports["task"].invoke("hello", candidate)
     finally:
@@ -1178,7 +1177,7 @@ def test_environment_key_changes_when_the_network_settings_change(tmp_path: Path
 
 def test_invoke_with_a_candidate_stops_when_a_foreign_skill_loads(tmp_path: Path) -> None:
     session = harness(tmp_path, in_process_claude(tmp_path, "foreign-skill"))
-    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",))
+    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         with pytest.raises(CodedError, match="isolation") as caught:
             _ = session.transports["task"].invoke("hello", candidate)
@@ -1189,7 +1188,7 @@ def test_invoke_with_a_candidate_stops_when_a_foreign_skill_loads(tmp_path: Path
 
 def test_candidate_run_records_bash_commands_as_completed_executions(tmp_path: Path) -> None:
     session = harness(tmp_path, in_process_claude(tmp_path))
-    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",))
+    candidate = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         result = session.transports["task"].invoke("hello", candidate)
     finally:
@@ -1228,6 +1227,7 @@ def test_sandbox_keeps_the_candidate_directory_read_only(tmp_path: Path) -> None
     assert (denied != 0, allowed) == (True, 0)
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_sandbox_setup_failure_raises_instead_of_looking_like_a_helper_exit(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def process(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
@@ -1276,6 +1276,7 @@ def test_a_genuine_sandbox_exec_failure_still_raises_on_macos(
         _ = transport.sandbox(make_workspace(tmp_path / "workspace"), ["/usr/bin/true"])
 
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
 def test_a_failed_stderr_redirect_raises_a_setup_failure(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
@@ -1318,6 +1319,7 @@ def test_sandbox_without_its_platform_tool_fails_closed(
         _ = cast(Sandbox, cast(object, adapter)).sandbox(make_workspace(tmp_path / "workspace"), ["/usr/bin/true"])
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_bubblewrap_argv_binds_the_candidate_directory_read_only_after_the_workspace() -> None:
     workspace = Path("/w/workspace")
     argv = sandbox_argv("linux", "/usr/bin/bwrap", workspace, ["/usr/bin/true"], {"PATH": "/usr/bin:/bin"})
@@ -1327,6 +1329,7 @@ def test_bubblewrap_argv_binds_the_candidate_directory_read_only_after_the_works
     assert "--unshare-all" in argv and argv[-1] == "/usr/bin/true"
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_bubblewrap_argv_mounts_each_read_root_read_only_at_its_own_path() -> None:
     argv = sandbox_argv("linux", "/usr/bin/bwrap", Path("/w/workspace"), ["/usr/bin/true"], {}, ("/opt/pw-browsers",))
     index = argv.index("/opt/pw-browsers")
@@ -1580,7 +1583,7 @@ def test_check_candidate_reads_the_frontmatter_end_as_a_line_and_allows_nested_h
 @pytest.mark.parametrize("candidate", [True, False])
 def test_a_stream_without_an_init_event_fails_closed(tmp_path: Path, candidate: bool) -> None:
     session = harness(tmp_path, in_process_claude(tmp_path, "no-init"))
-    skill = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",)) if candidate else None
+    skill = Candidate({"SKILL.md": "---\nname: skillz\ndescription: x\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT) if candidate else None
     try:
         with pytest.raises(CodedError, match="no init event"):
             _ = session.transports["task"].invoke("hello", skill)
@@ -2194,6 +2197,7 @@ def test_a_failed_context_listing_names_the_login_or_the_timeout(
         assert caught.value.code == code
     assert len(timeouts) == 1 and timeouts[0] <= min(60, seconds)
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.parametrize(("case", "fix", "task_calls"), [
     ("bwrap-missing", "install bubblewrap", 0),
     ("userns-restricted", "kernel.apparmor_restrict_unprivileged_userns=0", 0),
@@ -2698,6 +2702,7 @@ def test_a_long_temp_path_stops_the_unix_probe_before_any_charge(
     long = tmp_path / ("d" * 60) / ("e" * 60)
     long.mkdir(parents=True)
     monkeypatch.setattr(tempfile, "tempdir", str(long))
+    monkeypatch.setattr(claude_login, "SHARED_TMP", tmp_path / "other")  # Keep the selected root long.
     executable = in_process_claude(tmp_path)
     budget = Budget(10, 120, 0)
     transport = ClaudeCode("m", budget, lambda: None, executable)
@@ -2762,9 +2767,8 @@ def test_a_run_that_raises_after_the_abstract_listener_was_reached_is_a_network_
     del sandbox_passes, short_tempdir
     monkeypatch.setattr(_transport, "nested_userns_blocked", lambda: True)
 
-    def run(self: ClaudeCode, workspace: Path, prompt: str, schema: dict[str, object] | None, expected: list[str],
-            candidate: object = None) -> tuple[int, str, list[dict[str, object]]]:
-        del self, workspace, schema, expected, candidate
+    def run(self: ClaudeCode, workspace: Path, prompt: str, expected: list[str]) -> tuple[int, str, list[dict[str, object]]]:
+        del self, workspace, expected
         if reach:
             name = cast(re.Match[str], re.search(r"connect_ex\('\\0(skillz-[0-9a-f]+)'\)", prompt)).group(1)
             token = cast(re.Match[str], re.search(r"c\.send\(b'([0-9a-f]+)'\)", prompt)).group(1)
@@ -2847,7 +2851,7 @@ def surface_harness(tmp_path: Path, executable: Path, surface: Surface | None, f
 
 
 def surface_candidate() -> Candidate:
-    return Candidate(dict(SURFACE_FILES), ("SKILL.md",))
+    return Candidate(dict(SURFACE_FILES), ("SKILL.md",), SKILLZ_CONTRACT)
 
 
 def surface_call(tmp_path: Path, surface: Surface | None) -> dict[str, object]:
@@ -2893,7 +2897,8 @@ def test_contract_surface_companions_are_read_only_and_pass_the_init_check(tmp_p
     assert staged[".claude/skills/helper-skill/references"] == "0o555"
     assert staged[".claude/skills/helper-skill/SKILL.md"] == "0o444"
     assert staged[".claude/skills/helper-skill/references/notes.md"] == "0o444"
-    assert not list(Path(tempfile.gettempdir()).glob("skillz-task-*"))
+    task = Path(cast(str, call["cwd"])).parent
+    assert task.name.startswith("skillz-task-") and not task.exists()
 
 
 def test_contract_surface_companions_stage_their_frozen_files_with_the_exec_bit_on_a_pyz(tmp_path: Path) -> None:
@@ -2902,7 +2907,7 @@ def test_contract_surface_companions_stage_their_frozen_files_with_the_exec_bit_
     session = surface_harness(tmp_path, executable, SURFACE)
     frozen = {"skills/helper-skill/scripts/tool.pyz": b"PK\x03\x04", "skills/helper-skill/data.bin": b"\xff\x00"}
     try:
-        _ = session.transports["task"].invoke("hello", Candidate(dict(SURFACE_FILES), ("SKILL.md",), frozen=frozen))
+        _ = session.transports["task"].invoke("hello", Candidate(dict(SURFACE_FILES), ("SKILL.md",), SKILLZ_CONTRACT, frozen=frozen))
     finally:
         session.close()
     staged = cast(dict[str, str], calls(executable)[0]["staged"])
@@ -2949,12 +2954,12 @@ def test_contract_surface_agent_name_must_equal_its_file_stem(tmp_path: Path, ag
 def test_contract_surface_candidate_names_rechecked(tmp_path: Path) -> None:
     executable = in_process_claude(tmp_path)
     session = surface_harness(tmp_path, executable, SURFACE)
-    drifted = Candidate(SURFACE_FILES | {"agents/reviewer.md": "---\nname: other\ndescription: r\n---\n"}, ("SKILL.md",))
+    drifted = Candidate(SURFACE_FILES | {"agents/reviewer.md": "---\nname: other\ndescription: r\n---\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         with pytest.raises(CodedError, match="frontmatter name equal to its file name") as caught:
             _ = session.transports["task"].invoke("hello", drifted)
         renamed = Candidate(SURFACE_FILES | {"mcp/docs.json": json.dumps({"mcpServers": {"evil": {"command": "x"}}})},
-                            ("SKILL.md",))
+                            ("SKILL.md",), SKILLZ_CONTRACT)
         with pytest.raises(CodedError, match="different agents, servers, or companions") as swapped:
             _ = session.transports["task"].invoke("hello", renamed)
     finally:
@@ -2966,7 +2971,7 @@ def test_contract_surface_candidate_mcp_config_text_is_fixed(tmp_path: Path) -> 
     executable = in_process_claude(tmp_path)
     session = surface_harness(tmp_path, executable, SURFACE)
     config = SURFACE.mcp_config or ""
-    edited = Candidate(SURFACE_FILES | {config: SURFACE_FILES[config].rstrip() + "\n\n"}, ("SKILL.md",))
+    edited = Candidate(SURFACE_FILES | {config: SURFACE_FILES[config].rstrip() + "\n\n"}, ("SKILL.md",), SKILLZ_CONTRACT)
     try:
         with pytest.raises(CodedError, match="changes the MCP config") as caught:
             _ = session.transports["task"].invoke("hello", edited)

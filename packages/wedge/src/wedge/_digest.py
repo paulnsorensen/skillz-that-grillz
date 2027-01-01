@@ -3,11 +3,8 @@
 Deflate output depends on the zlib build, so two hosts can compress the same
 build into different bytes. The digest covers only what Python reads back out
 of the archive: each member's name and uncompressed bytes, in archive order.
-Every host computes the same digest for the same build, so a local
-``wedge lock`` can pin it and a compressed asset from any runner verifies.
-
-The launcher template carries a byte-for-byte copy of this algorithm; a test
-keeps the two in step.
+Every host computes the same digest for the same build, so
+``wedge bundle --check`` can compare an archive from any host with a new build.
 """
 
 from __future__ import annotations

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Protocol, cast
+from typing import Callable, cast
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
@@ -17,17 +16,7 @@ from wedge._build import BuildResult, build
 from wedge._config import ConfigError
 import wedge._digest as wedge_digest
 from wedge._digest import content_sha256
-from wedge._lock import load_lock
 from wedge._resolve import export_requirements
-
-FIXTURE_NAME = "cheese-cave"
-
-
-class _HashLike(Protocol):
-    def update(self, data: bytes, /) -> None: ...
-
-    def hexdigest(self) -> str: ...
-
 
 @pytest.mark.parametrize("suffix", [".so", ".pyd"])
 def test_build_rejects_first_party_native_modules(
@@ -49,7 +38,6 @@ def test_build_rejects_first_party_native_modules(
 def test_build_is_byte_identical_across_checkouts(
     tmp_path: Path,
     copy_repo_subset: Callable[[Path], Path],
-    fixture_skill_dir: Path,
 ) -> None:
     skill_a = copy_repo_subset(tmp_path / "checkout-a")
     skill_b = copy_repo_subset(tmp_path / "checkout-b")
@@ -64,18 +52,13 @@ def test_build_is_byte_identical_across_checkouts(
         assert not any(name.startswith("site-packages/bin/") for name in archive.namelist())
         files = [info for info in archive.infolist() if not info.is_dir()]
         assert files and all(info.compress_type == ZIP_DEFLATED for info in files)
+        # The host umask, clock, and operating system must not reach the archive.
+        assert {(info.create_system, info.external_attr, info.date_time) for info in files} == {
+            (3, 0o100644 << 16, (1980, 1, 1, 0, 0, 0))
+        }
         assert "environment.json" in archive.namelist()
         assert "__main__.py" in archive.namelist()
         assert archive.namelist() == sorted(archive.namelist())
-
-    lock = load_lock(fixture_skill_dir, FIXTURE_NAME)
-    if result_a.content_sha256 != lock.content_sha256:
-        fingerprints = _archive_fingerprints(result_a.path)
-        detail = "\n".join(
-            f"{name}: content={content} metadata={metadata}"
-            for name, (content, metadata) in fingerprints.items()
-        )
-        pytest.fail(f"Archive contents differ from lock:\n{detail}", pytrace=False)
 
 
 @pytest.mark.ac("gh-581:AC-11")
@@ -136,20 +119,23 @@ def test_build_ignores_source_modes_and_umask(
 @pytest.mark.ac("wedge-skill-packaging:AC-W2")
 def test_build_ignores_an_edited_uv_cache(
     tmp_path: Path,
-    copy_repo_subset: Callable[[Path], Path],
+    copy_consumer: Callable[[Path], Path],
+    group_wheel_installs: Callable[[Path], list[set[str]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """uv checks a wheel's hash only when it downloads it and hardlinks cached
-    files into every install, so an edited cache entry reaches every later
-    build that reads the cache. The builder must not read it."""
-    skill = copy_repo_subset(tmp_path / "checkout")
+    project = copy_consumer(tmp_path / "consumer")
+    installed = group_wheel_installs(project)
+    skill = project / "skills" / "hello"
+    config = skill / "wedge.toml"
+    _ = config.write_text(config.read_text() + '\nbytecode = []\n')
     cache = tmp_path / "uv-cache"
     monkeypatch.setenv("UV_CACHE_DIR", str(cache))
+    monkeypatch.setenv("WEDGE_CACHE", str(tmp_path / "wedge-clean"))
     clean = build(skill, tmp_path / "out-clean")
+    assert len(installed) == 1
 
     # Warm the cache the way any other uv install on the host does, then
     # edit one cached dependency file in place.
-    project = skill.parents[4]
     requirements = tmp_path / "requirements.txt"
     _ = requirements.write_text(export_requirements(project))
     _ = subprocess.run(
@@ -160,41 +146,21 @@ def test_build_ignores_an_edited_uv_cache(
         ],
         check=True, capture_output=True, text=True,
     )
-    with ZipFile(clean.path) as archive:
-        member = next(
-            name for name in archive.namelist()
-            if name.startswith("site-packages/") and name.endswith(".py")
-            and not name.startswith(("site-packages/fromargs/", "site-packages/cheese_cave"))
-        )
-    relative = member.removeprefix("site-packages/")
+    relative = "base_dep/__init__.py"
     cached = list(cache.glob(f"archive-v0/*/{relative}"))
     assert cached, f"{relative} is not in the warmed uv cache"
     for path in cached:
         with path.open("a") as handle:
             _ = handle.write("\n# edited in the uv cache\n")
 
+    monkeypatch.setenv("WEDGE_CACHE", str(tmp_path / "wedge-after"))
     after = build(skill, tmp_path / "out-after")
 
+    assert installed == [{"base_dep"}, {"base_dep"}]
     assert after.content_sha256 == clean.content_sha256
 
 
-def _archive_fingerprints(path: Path) -> dict[str, tuple[str, str]]:
-    """Group archive content and ZIP metadata to diagnose cross-OS drift."""
-    groups: dict[str, tuple[_HashLike, _HashLike]] = {}
-    with ZipFile(path) as archive:
-        for info in sorted(archive.infolist(), key=lambda item: item.filename):
-            parts = info.filename.split("/")
-            group = parts[1] if parts[0] == "site-packages" and len(parts) > 1 else parts[0]
-            content, metadata = groups.setdefault(group, (hashlib.sha256(), hashlib.sha256()))
-            content.update(info.filename.encode())
-            content.update(archive.read(info))
-            metadata.update(
-                repr((info.filename, info.external_attr, info.create_system, info.date_time)).encode()
-            )
-    return {name: (content.hexdigest(), metadata.hexdigest()) for name, (content, metadata) in groups.items()}
-
-
-@pytest.mark.ac("wedge-skill-packaging:AC-W6")
+@pytest.mark.ac("wedge-skill-packaging:AC-W9")
 @pytest.mark.parametrize("collision", ["file", "directory"])
 def test_build_rejects_local_source_over_installed_dependency(
     tmp_path: Path,
@@ -225,7 +191,7 @@ def test_build_rejects_local_source_over_installed_dependency(
         _ = build(skill, tmp_path / "out")
 
 
-@pytest.mark.ac("wedge-skill-packaging:AC-W6")
+@pytest.mark.ac("wedge-skill-packaging:AC-W9")
 def test_copy_source_rejects_existing_file_without_overwriting(tmp_path: Path) -> None:
     source = tmp_path / "source.py"
     _ = source.write_text("new\n")
@@ -298,6 +264,7 @@ def test_cold_interpreter_roots_produce_identical_archives(
         install_root.mkdir()
         assert list(install_root.iterdir()) == []
         monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(install_root))
+        monkeypatch.setenv("WEDGE_CACHE", str(tmp_path / f"wedge-{label}"))
         monkeypatch.setenv("UV_PYTHON_INSTALL_BIN", "0")
         results.append(build(skill, tmp_path / f"out-{label}"))
     assert results[0].key == results[1].key

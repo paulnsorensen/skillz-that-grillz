@@ -7,68 +7,70 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Fixture, image_type, mapping, relative
+from skillz_experiments._cases import Case, CodedError, Fixture, digest, image_type, mapping, relative
 
 DEVELOPMENT = "development.json"
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
-def required_progress(levels: Collection[int]) -> float:
-    return sum(level - 1 for level in levels) / ((MET_LEVEL - 1) * len(levels))
-
-
-def conformance(levels: Collection[int], decisions: Mapping[str, object]) -> str:
-    """A high rubric grade cannot excuse a contradictory or unobserved explicit handoff."""
-    if not levels:
-        return "unknown"
-    if min(levels) < MET_LEVEL or decisions.get("fail"):
-        return "fail"
-    return "unknown" if decisions.get("unknown") else "pass"
-
-
-def proof_problem(value: object) -> tuple[str, str] | None:
-    """Return the first invalid proof field and reason without accessing a fixture."""
-    if not isinstance(value, dict) or not all(isinstance(key, str) for key in cast(dict[object, object], value)):
-        return "", "proof must be an object with pass and fail references"
-    proof = cast(dict[str, object], value)
-    for key in proof:
-        if key not in ("pass", "fail"):
-            return f"/{key.replace('~', '~0').replace('/', '~1')}", "unknown proof field"
-    for side in ("pass", "fail"):
-        if side not in proof:
+def stored_outcomes(record: Mapping[str, object], case: str, split: str,
+                    identity: str) -> Iterator[tuple[dict[str, object], int | None]]:
+    """Select validated development rows for one case and candidate."""
+    outcomes = record.get("outcomes")
+    if not isinstance(outcomes, list):
+        raise CodedError("outcome-list", "run record outcomes must be a list")
+    case_hash = digest(case)
+    seen: set[tuple[object, int]] = set()
+    for item in cast(list[object], outcomes):
+        row = mapping(item)
+        arm = row.get("arm")
+        if row.get("case_id") != case or not ((arm == "search" and row.get("search_candidate") == identity)
+                                             or (arm == "baseline" and record.get("seed_hash") == identity)):
             continue
-        path = proof[side]
-        if not isinstance(path, str):
-            return f"/{side}", "proof reference must be a path below evals/"
-        try:
-            _ = relative(path)
-        except ValueError:
-            return f"/{side}", "proof reference must be a plain path below evals/"
-        if not path.startswith("evals/") or path == "evals/":
-            return f"/{side}", "proof reference must be a path below evals/"
-    return None
+        if row.get("split") != split:
+            raise CodedError("outcome-split", "outcome split differs from the frozen case")
+        if row.get("status") == "evaluation-failed":
+            continue
+        if (row.get("case_hash"), row.get("candidate_hash")) != (case_hash, identity):
+            raise CodedError("outcome-identity", "outcome identity differs from the selected case or arm")
+        repeat = row.get("repeat")
+        if repeat is None and split == "validation":
+            raise CodedError("outcome-repeat-missing", "validation outcome requires a numbered repeat")
+        if repeat is not None:
+            if type(repeat) is not int or repeat < 0:
+                raise CodedError("outcome-repeat", "invalid stored repeat")
+            if (arm, repeat) in seen:
+                raise CodedError("outcome-repeat-duplicate", "ambiguous stored repeat for the selected case and arm")
+            seen.add((arm, repeat))
+        yield row, repeat
 
 
-def fixture_problem(path: str) -> bool:
-    try:
-        _ = relative(path)
-    except ValueError:
-        return True
-    return not path.startswith("evals/files/")
+def open_check(item: Mapping[str, object]) -> bool:
+    """Return whether a declared check of an outcome stayed open. The run does not prove that such an attempt passed."""
+    return any(mapping(check).get("pass") is None for check in cast(list[object], item.get("checks", [])))
+
+
+def warn_legacy_proof(rows: object, file: str, findings: list[dict[str, object]] | None) -> None:
+    """Report retired metadata once per input file, without interpreting any reference."""
+    if findings is not None and isinstance(rows, list) and any(
+            isinstance(row, dict) and "proof" in row for row in cast(list[object], rows)):
+        findings.append({"code": "ignored-proof", "severity": "warning", "file": file, "pointer": "",
+                         "message": "Skillz ignores the retired proof field.",
+                         "fix": "remove proof from the cases in this file"})
 
 
 def write_bytes(path: Path, data: bytes, *, mode: int = 0o600, guard: Callable[[], bool] | None = None) -> bool:
-    """Write `data` to `path` atomically: temporary file, `fsync`, `guard`, then replace and directory `fsync`.
+    """Write `data` atomically: fsync a temporary file, call `guard`, then replace `path`.
 
-    Return False and leave `path` alone when `guard` returns False just before the replace.
-    The directory `fsync` is best effort: after the replace, `path` holds `data`, so an `OSError` there returns True.
+    If `guard` returns False, leave `path` unchanged and return False. After replacement, return True even if directory fsync fails.
     """
     descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.skillz-", suffix=".tmp")
     temporary = Path(name)
@@ -101,49 +103,52 @@ def approval_digest(value: object) -> str:
 
 
 def _external_path(path: Path) -> Path | None:
-    if path.is_absolute():
-        return path
-    if Path(os.path.normpath(path)).parts[:1] == ("..",):
-        raise ValueError("relative grader path leaves the proof directory")
-    return None
+    if not path.is_absolute() and Path(os.path.normpath(path)).parts[:1] == ("..",):
+        raise ValueError("relative grader path leaves the workspace")
+    return path if path.is_absolute() else None
 
 
-def command_executable(word: str, path: str, workspace: Path | None = None) -> Path | None:
-    """Resolve like a proof command, without consulting the caller's working directory."""
+def _command_executable(word: str, path: str) -> Path | None:
     if "/" in word:
-        return _external_path(Path(word)) if workspace is None else workspace / word
-    for part in path.split(os.pathsep):
-        base = Path(part)
-        if not base.is_absolute():
-            if workspace is None:
-                _ = _external_path(base)
-                continue
-            base = workspace / base
-        candidate = base / word
-        if candidate.is_file() and os.access(candidate, os.X_OK):
+        return _external_path(Path(word))
+    for base in map(Path, path.split(os.pathsep)):
+        if _external_path(base) and (candidate := base / word).is_file() and os.access(candidate, os.X_OK):
             return candidate
     return None
 
 
-def _script_argument(executable: Path, args: Sequence[str]) -> Path | None:
-    names = (executable, executable.resolve()) if executable.is_absolute() else (executable,)
-    if not any(re.fullmatch(r"python(?:[0-9]+(?:\.[0-9]+)?t?)?", name.name) for name in names):
-        return None
+def _script_argument(executable: Path, args: Sequence[str], *, sandboxed: bool) -> Path | None:
+    names = {executable.name, executable.resolve().name} if executable.is_absolute() else {executable.name}
     words = iter(args)
+    if sandboxed and names & {"sh", "bash", "dash", "ksh", "zsh", "ash"}:
+        word = next(words, "")
+        return Path(next(words, "") if word == "--" else word)
+    if not any(re.fullmatch(r"python(?:[0-9]+(?:\.[0-9]+)?t?)?", name) for name in names):
+        if sandboxed and len(args) > 1:
+            raise ValueError("cannot identify the grader script")
+        return Path(args[0]) if sandboxed and args else None
     for word in words:
-        # In a short-option group, the first option that takes a value consumes the rest.
+        # The first short option that takes a value consumes the rest of its group.
         short = re.fullmatch(r"-(?!\Z)[bBdEiIOPqRsStuvx]*(?:([WXcm])(.*))?", word, re.DOTALL)
         if short and short[1] in ("c", "m"):
+            if sandboxed and (short[1] == "m" or not (short[2] or next(words, ""))):
+                raise ValueError("name the grader script or supply inline code")
             return None
         if word == "--check-hash-based-pycs" or (short and short[1] and not short[2]):
             _ = next(words, None)
         elif not (short or word.startswith("--check-hash-based-pycs=")):
-            return _external_path(Path(next(words, "") if word == "--" else word))
-    return None
+            return Path(next(words, "") if word == "--" else word)
+    return Path("-") if sandboxed else None  # An omitted Python script reads stdin.
 
 
-def _grader_file(path: Path) -> str:
+def _grader_file(path: Path, *, sandboxed: bool) -> str:
     resolved = path.resolve(strict=True)
+    # Bubblewrap maps /bin, /lib and /lib64 to their counterparts under /usr.
+    if sandboxed and sys.platform != "darwin" and any(
+        Path("/usr", *alias.parts[1:]).resolve(strict=True) != resolved
+        for alias in (path, resolved) if alias.parts[1:2] in (("bin",), ("lib",), ("lib64",))
+    ):
+        raise ValueError("grader input differs in the sandbox")
     if not resolved.is_file():
         raise ValueError("grader input must be a regular file")
     with os.fdopen(os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
@@ -152,27 +157,27 @@ def _grader_file(path: Path) -> str:
         return approval_digest((str(resolved), hashlib.file_digest(stream, "sha256").hexdigest()))
 
 
-def grader_fingerprint(commands: Mapping[str, tuple[str, ...]]) -> str | None:
-    """Bind only external files that a proof invocation names as executable or script."""
-    if not commands:
-        return None
-    path = os.environ.get("PATH", os.defpath)
+def grader_fingerprint(commands: Mapping[str, tuple[str, ...]], *, sandboxed: bool = False) -> str | None:
+    """Bind the executable and named script; for need, resolve them as the sandbox does."""
+    path = "/usr/bin:/bin" if sandboxed else os.environ.get("PATH", os.defpath)
     inputs: dict[str, tuple[str, ...]] = {}
     for kind, argv in commands.items():
         try:
-            executable = command_executable(argv[0], path)
-            if executable is not None and not os.access(executable, os.X_OK):
-                raise ValueError("grader executable cannot execute")
-            script = _script_argument(executable or Path(argv[0]), argv[1:])
-            if files := tuple(_grader_file(file) for file in (executable, script) if file is not None):
-                inputs[kind] = files
+            executable = _command_executable(argv[0], path)
+            if (executable is None and sandboxed) or (executable is not None and not os.access(executable, os.X_OK)):
+                raise ValueError("cannot execute grader")
+            script = _script_argument(executable or Path(argv[0]), argv[1:], sandboxed=sandboxed)
+            if script is not None and (script := _external_path(script)) is None and sandboxed:
+                raise ValueError("name an absolute grader script")
+            if executable is not None or script is not None:
+                inputs[kind] = tuple(_grader_file(file, sandboxed=sandboxed) for file in (executable, script) if file is not None)
         except (OSError, ValueError, RuntimeError):
             raise CodedError("review-changed", f"cannot verify command grader for {kind}; repeat plan --multi-pass") from None
-    return approval_digest(inputs)
+    return approval_digest(inputs) if commands else None
 
 
 def development_key(case: Case) -> str:
-    """Match a draft to the scored inputs, not to proof references or shared fixture names."""
+    """Match a draft to the scored inputs, not to shared fixture names."""
     return approval_digest({
         "id": case.identifier, "family": case.family, "split": case.split, "kind": case.kind,
         "source": case.provenance,
@@ -194,10 +199,8 @@ def write_cases(path: Path, value: object) -> None:
 
 
 def read_bytes(root: Path, name: str, limit: int) -> bytes:
-    """Return the bytes of a regular file of at most `limit` bytes at `name` under `root`.
-
-    Open each path part with `O_NOFOLLOW`, so a symlink anywhere in `name` fails. Raise `ValueError` that
-    names `name` and never an absolute path.
+    """Read a regular file of at most `limit` bytes at `name` under `root` without following symlinks in `name`.
+    Raise `ValueError` with `name`, never an absolute path.
     """
     parts = PurePosixPath(relative(name)).parts
     descriptors: list[int] = []
@@ -270,10 +273,7 @@ def open_record(path: Path) -> dict[str, object]:
 
 
 def fixture_from_bytes(data: bytes, name: str) -> Fixture:
-    """Return a fixture file's text when it decodes as UTF-8, else a base64 marker for a png, jpg, webp, or gif.
-
-    Valid UTF-8 always stays text, so a text file that starts with `GIF89a` does not become an image.
-    """
+    """Return UTF-8 text first, or a base64 marker for a png, jpg, webp, or gif."""
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:

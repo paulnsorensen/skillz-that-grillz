@@ -1,4 +1,4 @@
-"""skills/skillz ships its journeys: the contract kind, the one gate copy, the generated file, and a journey-only run."""
+"""Skillz ships two quality kinds. The separate kit stages the autoimprove subset."""
 from __future__ import annotations
 
 import importlib.util
@@ -35,22 +35,31 @@ def _kit() -> ModuleType:
 
 
 @pytest.mark.ac("gh-369:AC-6")
-def test_the_shipped_contract_has_a_journey_kind_that_runs_the_one_gate_copy() -> None:
+@pytest.mark.ac("skillz-case-kinds:AC-1")
+@pytest.mark.ac("gh-969:AC-7")
+def test_the_shipped_journeys_use_one_rubric_and_no_gate() -> None:
     rules = load_contract(SKILL)
-    assert sorted(rules.kinds) == ["inspection", "journey", "task"]
-    journey = rules.grader("journey")
-    assert journey.argv == ("python3", "-I", "-c", (SKILL / "evals/gates/journey.py").read_text(encoding="utf-8"))
-    assert journey.rubric == getattr(_kit(), "RUBRIC")
-    assert not (KIT.parent / "gate.py").exists()
+    assert sorted(rules.kinds) == ["journey", "task"]
+    grader = rules.grader("journey")
+    assert grader.type == "journey" and not grader.argv and not grader.checks
+    assert grader.rubric == getattr(_kit(), "RUBRIC")
+    assert not (SKILL / "evals/gates/journey.py").exists()
 
 
 @pytest.mark.ac("gh-369:AC-6")
 @pytest.mark.ac("gh-756:AC-20")
+@pytest.mark.ac("skillz-case-kinds:AC-2")
 def test_the_checked_in_journeys_equal_the_generator_output() -> None:
-    generated = cast(list[dict[str, object]], getattr(_kit(), "cases")())
-    expected = json.dumps(generated, indent=2) + "\n"
+    kit = _kit()
+    generated = cast(list[dict[str, object]], getattr(kit, "cases")())
+    general = cast(list[dict[str, object]], getattr(kit, "general_cases")())
+    expected = json.dumps([*generated, *general], indent=2) + "\n"
     assert (SKILL / "evals/journeys.json").read_text(encoding="utf-8") == expected
     assert len(generated) == 21 and len({case["family"] for case in generated}) == 7
+    assert all(case["kind"] == "journey" and case["checks"] for case in generated)
+    assert [case["family"] for case in general] == [
+        "evals-before-skill", "eval-set-review", "need-approval", "need-approval", "need-approval", "add-need-declined"]
+    assert all(case["kind"] == "journey" and case["checks"] for case in general)
 
 
 def _staged(tmp_path: Path) -> Path:
@@ -60,15 +69,22 @@ def _staged(tmp_path: Path) -> Path:
     return target
 
 
+def _draft_criteria(cases: list[dict[str, object]]) -> None:
+    """Add criteria to each case that has an expected value. A routing case has none."""
+    for case in cases:
+        if "expected" in case:
+            _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+
+
 def _first_stop(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> dict[str, object]:
     seeded = seed_cases(target)
     assert seeded is not None
-    for case in seeded:
-        _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+    _draft_criteria(seeded)
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
-    _ = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose", "--repeats", "1", *flags])
+    _ = main(["run", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude",
+              "--edit", "prose", "--repeats", "1", *flags])
     stopped = capsys.readouterr()
     assert cast(dict[str, object], json.loads(stopped.err))["code"] == "cases-unapproved", stopped.err
     return cast(dict[str, object], json.loads(stopped.out))
@@ -81,20 +97,21 @@ def _marks(data: dict[str, object], kind: str) -> list[str]:
 
 
 @pytest.mark.ac("gh-369:AC-7")
-def test_a_journey_only_run_on_the_staged_skill_scores_the_journeys_and_stops_for_approval(
+def test_a_journey_only_run_scores_all_workflows_and_stops_for_approval(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target = _staged(tmp_path)
     data = _first_stop(target, tmp_path, capsys, "--kind", "journey")
     seeded = cast(list[dict[str, object]], seed_cases(target))
-    assert _marks(data, "journey") == ["scored"] * 21
-    others = [case for case in seeded if case["kind"] != "journey"]
-    assert others and _marks(data, "task") == ["not scored"] * len(others)
+    assert _marks(data, "journey") == ["scored"] * 27
+    tasks = [case for case in seeded if case["kind"] == "task"]
+    assert tasks and _marks(data, "task") == ["not scored"] * len(tasks)
 
 
+@pytest.mark.ac("skillz-case-kinds:AC-5")
 def test_a_default_run_on_the_staged_skill_scores_the_journeys_with_the_tasks(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data = _first_stop(_staged(tmp_path), tmp_path, capsys)
-    assert _marks(data, "journey") == ["scored"] * 21
+    assert _marks(data, "journey") == ["scored"] * 27
     assert "scored" in _marks(data, "task") and "not scored" not in _marks(data, "task")
 
 
@@ -114,7 +131,7 @@ def _stop_errors(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
     command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", edit, "--repeats", "1",
-               "--kind", "journey"]
+               "--kind", "journey", "--harness", "claude"]
     _ = main(command)
     first = capsys.readouterr()
     error = _coded(first.err)
@@ -140,13 +157,12 @@ def test_the_shipped_journey_run_shows_the_plan_rate_and_no_reflection_time_warn
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     target = _staged(tmp_path)
     seeded = cast(list[dict[str, object]], seed_cases(target))
-    for case in seeded:
-        _ = cast(dict[str, object], case["expected"]).setdefault("criteria", DRAFTED)
+    _draft_criteria(seeded)
     out = tmp_path / "run"
     out.mkdir(mode=0o700)
     _ = (out / "cases.draft.json").write_text(json.dumps(seeded), encoding="utf-8")
     command = ["run", "--target", str(target), "--out", str(out), "--model", "offline", "--edit", "prose", "--repeats", "1",
-               "--kind", "journey"]
+               "--kind", "journey", "--harness", "claude"]
     _ = main(command)
     shown = cast(dict[str, object], json.loads(capsys.readouterr().out))["case_hash"]
     _ = main([*command, "--approve-cases", str(shown)])

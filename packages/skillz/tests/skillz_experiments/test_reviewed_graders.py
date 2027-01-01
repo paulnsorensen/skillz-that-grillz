@@ -1,4 +1,4 @@
-"""Exercise reviewed grader identity and its proof boundary."""
+"""Exercise reviewed grader identity without executing a grader."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ import pytest
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._cli import main
 from skillz_experiments._records import grader_fingerprint, read, write
-from test_case_proof_cli import SCRIPT, proof_target
+from test_command_cases import SCRIPT, command_target
 
 pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
 Capture = pytest.CaptureFixture[str]
@@ -28,23 +28,6 @@ def plan_review(target: Path, draft: Path, capsys: Capture, *, code: int = 0) ->
     return report
 
 
-def test_plan_rejects_grader_that_changes_during_proof_checks(tmp_path: Path, capsys: Capture) -> None:
-    target, draft = proof_target(tmp_path)
-    cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
-    for case in cases:
-        case["proof"] = cases[0]["proof"]
-    write(draft, cases)
-    script = tmp_path / "grader"
-    _ = script.write_text(SCRIPT + "with Path(__file__).open('a') as stream:\n    stream.write('# changed\\n')\n")
-    path = target / "evals/autoimprove.json"
-    contract = read(path)
-    mapping(contract["kinds"])["task"] = {"grader": "command", "argv": [sys.executable, str(script)]}
-    write(path, contract)
-    report = plan_review(target, draft, capsys, code=1)
-    assert "command grader changed during proof checks" in str(report["findings"])
-    assert "review_hash" not in mapping(report["preview"])
-
-
 @pytest.mark.parametrize(("mode", "small"), [
     ("executable", False), ("script", False), ("path", False), ("internal", False),
     ("warnings", False), ("xoption", False),
@@ -52,30 +35,28 @@ def test_plan_rejects_grader_that_changes_during_proof_checks(tmp_path: Path, ca
 ])
 def test_plan_confines_relative_grader_paths(
         tmp_path: Path, capsys: Capture, monkeypatch: pytest.MonkeyPatch, mode: str, small: bool) -> None:
-    target, draft = proof_target(tmp_path)
+    target, draft = command_target(tmp_path)
     cases = cast(list[dict[str, object]], json.loads(draft.read_text()))
     log = tmp_path / "grader-runs"
-    source = (f"#!{sys.executable}\n" + SCRIPT + f"with Path({str(log)!r}).open('a') as stream:\n"
-              + "    stream.write('scored\\n')\n")
-    script = tmp_path / "proof-grader"
+    source = f"#!{sys.executable}\nfrom pathlib import Path\nPath({str(log)!r}).touch()\n" + SCRIPT
+    script = tmp_path / "review-grader"
     _ = script.write_text(source)
     script.chmod(0o700)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     if small:
         cases = cases[:1]
-    for case in cases:
-        case["proof"] = cases[0]["proof"]
-        if mode == "internal":
+    if mode == "internal":
+        for case in cases:
             mapping(case["files"]).update({"grader.py": source, "sub/input.txt": "input"})
     write(draft, cases)
     if mode == "path":
         monkeypatch.setenv("PATH", "..", prepend=os.pathsep)
         argv = [script.name]
     elif mode == "executable":
-        argv = ["../proof-grader"]
+        argv = ["../review-grader"]
     elif mode in {"script", "warnings", "xoption"}:
         flags = {"script": ["-I"], "warnings": ["-IWignore"], "xoption": ["-IX", "utf8"]}[mode]
-        argv = [sys.executable, *flags, "../proof-grader"]
+        argv = [sys.executable, *flags, "../review-grader"]
     else:
         argv = [sys.executable, "-I", "sub/../grader.py"]
     path = target / "evals/autoimprove.json"
@@ -89,7 +70,7 @@ def test_plan_confines_relative_grader_paths(
         assert "cases-too-few" in findings
     assert ("review-changed" in findings) is not internal
     assert ("review_hash" in mapping(report["preview"])) is (internal and not small)
-    assert log.exists() is internal
+    assert not log.exists()
 
 
 def test_python_grader_fingerprint_does_not_read_unrelated_arguments(tmp_path: Path) -> None:

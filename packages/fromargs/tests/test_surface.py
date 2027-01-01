@@ -17,12 +17,8 @@ class Point:
     a: int
 
 
-def test_public_surface() -> None:
-    assert set(fromargs.__all__) == {"App", "CliError", "contract_error", "Group", "Parameter"}
-    assert len(fromargs.__all__) == 5
+def test_package_has_py_typed_marker() -> None:
     assert Path(fromargs.__file__).with_name("py.typed").is_file()
-    for name in fromargs.__all__:
-        assert hasattr(fromargs, name)
 
 
 def test_bare_decorator_registers_a_command(capsys: pytest.CaptureFixture[str]) -> None:

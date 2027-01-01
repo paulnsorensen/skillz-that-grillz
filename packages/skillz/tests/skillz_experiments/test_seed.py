@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import stat
@@ -10,9 +11,11 @@ from typing import cast
 import pytest
 
 from skillz_experiments._cases import CodedError
+from skillz_experiments._contract import load_contract
 from skillz_experiments._intake import DRAFT_NAME, load_draft
-from skillz_experiments._seed import seed_cases, seed_inferred, seed_summary
-from skillz_experiments.run import Stop, run
+from skillz_experiments._seed import check_draft, seed_cases, seed_document, seed_inferred, seed_summary
+from claude_run import run
+from skillz_experiments.run import Stop
 from seed_reader import read_seed
 
 pytestmark = pytest.mark.usefixtures("host_login")
@@ -95,11 +98,40 @@ def test_a_seeded_trigger_and_near_miss_draft_loads_with_family_equal_to_id(tmp_
 
 @pytest.mark.ac("gh-292:AC-1")
 def test_the_repository_skill_seed_loads_as_a_draft(tmp_path: Path) -> None:
-    seed = seed_cases(Path(__file__).resolve().parents[4] / "skills/skillz")
-    assert seed
+    target = Path(__file__).resolve().parents[4] / "skills/skillz"
     path = tmp_path / DRAFT_NAME
-    _ = path.write_text(json.dumps(seed), encoding="utf-8")
-    assert [case.identifier for case in load_draft(path)] == [case["id"] for case in seed]
+    evals = (target / "evals/evals.json").read_bytes()
+    _ = path.write_bytes(evals)
+    with pytest.raises(ValueError, match="nonempty list"):
+        _ = load_draft(path)
+    seed = seed_cases(target)
+    assert seed
+    _ = path.write_text(json.dumps(seed_document(seed)), encoding="utf-8")
+    contract = load_contract(target)
+    drafted = load_draft(path, contract.journey_kinds())
+    check_draft(contract, target, drafted)
+
+    entries = cast(dict[str, list[dict[str, object]]], json.loads(evals))["evals"]
+    journeys = cast(list[dict[str, object]], json.loads((target / "evals/journeys.json").read_bytes()))
+    assert [case.identifier for case in drafted] == [row["name"] for row in entries] + [row["id"] for row in journeys]
+    for case, row in zip(drafted[:len(entries)], entries, strict=True):
+        assert (case.kind, case.family, case.request, case.source) == (
+            row["kind"], row.get("family", row["name"]), row["prompt"], "skill")
+        if case.kind == "task":
+            assert case.expected == {"expected_output": row["expected_output"], "assertions": row["assertions"]}
+            assert {name: value.encode("utf-8") if isinstance(value, str) else base64.b64decode(value["base64"])
+                    for name, value in case.files.items()} == {
+                name: (target / name).read_bytes() for name in cast(list[str], row["files"])}
+        else:
+            assert case.pending and not case.files and case.expected is None
+        assert case.journey is None
+
+    for case, row in zip(drafted[len(entries):], journeys, strict=True):
+        assert (case.kind, case.family, case.request, case.source) == (
+            row["kind"], row["family"], row["request"], row["source"])
+        assert case.files == row["files"] and case.expected == row["expected"]
+        assert case.journey is not None
+        assert case.journey.data() == {key: row[key] for key in ("brief", "max_turns", "requirements", "checks") if key in row}
 
 
 @pytest.mark.ac("gh-296:AC-1")
@@ -305,14 +337,17 @@ def test_coverage_does_not_read_fixtures(tmp_path: Path, make_target: Maker, wri
 
 
 @pytest.mark.ac("gh-366:AC-1")
-def test_the_repository_skill_seeds_only_task_cases_in_three_families() -> None:
-    seed = seed_cases(Path(__file__).resolve().parents[4] / "skills/skillz")
+def test_the_repository_skill_seeds_task_cases_in_three_families_with_its_routing_cases() -> None:
+    target = Path(__file__).resolve().parents[4] / "skills/skillz"
+    seed = seed_cases(target)
     assert seed
-    evals_json = [case for case in seed if case["kind"] != "journey"]
-    summary = seed_summary(evals_json)
-    assert summary["kinds"] == {"task": 14}
-    assert len(cast(dict[str, int], summary["families"])) >= 3
-    assert seed_summary(seed)["kinds"] == {"task": 14, "journey": 21}
+    journeys = load_contract(target).journey_kinds()
+    evals_json = [case for case in seed if case["kind"] not in journeys]
+    tasks = seed_summary([case for case in evals_json if case["kind"] == "task"])
+    assert len(cast(dict[str, int], tasks["families"])) >= 3
+    assert seed_summary(evals_json)["kinds"] == {"task": 19, "trigger": 4, "near-miss": 4}
+    assert seed_summary(seed)["kinds"] == {
+        "task": 19, "trigger": 4, "near-miss": 4, "journey": 27}
 
 
 @pytest.mark.ac("gh-366:AC-2")

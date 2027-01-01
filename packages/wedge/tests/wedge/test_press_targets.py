@@ -1,8 +1,4 @@
-"""Adversarial tests for multi-target ``wedge.toml`` and the reusable site layer.
-
-The builds run offline: a fake closure and a fake third-party install replace
-the network step, while the real archive writer runs.
-"""
+"""Adversarial tests for multi-target ``wedge.toml`` and the reusable site layer."""
 
 from __future__ import annotations
 
@@ -43,7 +39,6 @@ ENTRY = "cheese_cave:main"
 HEAD = (
     'project = "../../../../.."\n'
     'include = ["../../../../fromargs/src/fromargs"]\n'
-    'repo = "paulnsorensen/skillz-that-grillz"\n'
 )
 CopySubset = Callable[[Path], Path]
 
@@ -108,7 +103,7 @@ def _hand_layer(root: Path, groups: tuple[str, ...] = (), *, dangling: bool = Fa
 
 
 def _target(name: str = "app", groups: tuple[str, ...] = ()) -> WedgeConfig:
-    return WedgeConfig(name=name, entry="app:main", source="app.py", repo="o/n", groups=groups)
+    return WedgeConfig(name=name, entry="app:main", source="app.py", groups=groups)
 
 
 def _sources(root: Path) -> Path:
@@ -214,7 +209,7 @@ def test_load_targets_unknown_top_level_key_next_to_tables_is_a_config_error(
 
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-3")
-@pytest.mark.parametrize("key", ["project", "repo", "target", "bogus"])
+@pytest.mark.parametrize("key", ["project", "target", "bogus"])
 def test_load_targets_per_table_keys_outside_the_allowed_set_are_rejected(
     tmp_path: Path, copy_repo_subset: CopySubset, key: str
 ) -> None:
@@ -464,15 +459,28 @@ def test_build_many_target_order_does_not_change_any_target_output(
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-3")
 def test_build_many_targets_with_one_site_install_once_and_other_groups_install_again(
-    tmp_path: Path, copy_repo_subset: CopySubset, installs: list[tuple[str, ...]]
+    tmp_path: Path, copy_consumer: CopySubset, group_wheel_installs: Callable[[Path], list[set[str]]],
 ) -> None:
-    skill = copy_repo_subset(tmp_path / "checkout")
-    _write(skill, _table("a"), _table("b"), _table("c", extra='groups = ["extra"]\n'))
+    project = copy_consumer(tmp_path / "consumer")
+    installed = group_wheel_installs(project)
+    skill = project / "skills" / "hello"
+    _write(
+        skill,
+        _table("a", entry="hello:main", source="hello.py"),
+        _table("b", entry="hello:main", source="hello.py"),
+        _table("c", entry="hello:main", source="hello.py", extra='groups = ["extra"]\n'),
+        head='project = "../.."\nbytecode = []\n',
+    )
 
     outcomes = build_many([skill], tmp_path / "out", jobs=1)
 
-    assert [o.error for o in outcomes] == [None, None, None]
-    assert sorted(installs) == [(), ("extra",)]
+    assert [(o.item, o.error) for o in outcomes] == [(skill, None)] * 3
+    assert installed == [{"base_dep"}, {"base_dep", "extra_dep"}]
+    for outcome, name in zip(outcomes, ("a", "b", "c"), strict=True):
+        assert outcome.value is not None and outcome.value.name == name
+        with ZipFile(outcome.value.path) as archive:
+            assert archive.read("site-packages/base_dep/__init__.py") == b"VALUE = 1\n"
+            assert ("site-packages/extra_dep/__init__.py" in archive.namelist()) == (name == "c")
 
 
 @pytest.mark.ac("skillz-wedge-first-class:AC-3")
@@ -835,7 +843,7 @@ def test_build_from_layer_output_has_no_bytecode_or_install_metadata_and_keeps_l
     _ = (sources / "__pycache__" / "app.cpython-311.pyc").write_bytes(b"\0")
     before = _tree_digest(layer.path)
 
-    target = WedgeConfig(name="app", entry="app:main", source="app.py", repo="o/n", bytecode=("3.11",))
+    target = WedgeConfig(name="app", entry="app:main", source="app.py", bytecode=("3.11",))
     out = build_from_layer(layer, sources, target, tmp_path / "out")
 
     members = _pyz_members(out)
@@ -1393,6 +1401,4 @@ def test_config_errors_name_the_target_table(tmp_path: Path, copy_repo_subset: C
 def test_a_config_made_in_memory_gets_the_checks_of_a_parsed_one() -> None:
     for bad_name in ("../escape", "", "a/b"):
         with pytest.raises(ConfigError, match="safe filename component"):
-            _ = WedgeConfig(name=bad_name, entry="app:main", source="app.py", repo="o/n")
-    with pytest.raises(ConfigError, match="owner/name"):
-        _ = WedgeConfig(name="app", entry="app:main", source="app.py", repo="nope")
+            _ = WedgeConfig(name=bad_name, entry="app:main", source="app.py")

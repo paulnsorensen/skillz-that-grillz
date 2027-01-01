@@ -39,6 +39,7 @@ ROOT_MODULES: dict[str, str] = {
     "_budget": ADR_011,
     "_candidate": ADR_011,
     "_cases": ADR_011,
+    "_checks": "skillz-autoimprove:ADR-057",
     "_cli": "harness-module-interface:ADR-004",
     "_contract": ADR_011,
     "_evals_format": ADR_011,
@@ -47,7 +48,6 @@ ROOT_MODULES: dict[str, str] = {
     "_gate_files": ADR_011,
     "_graders": ADR_011,
     "_intake": ADR_011,
-    "_journey_gate": ADR_011,
     "_new_cli": ADR_011,
     "_protocol": "harness-module-interface:ADR-002",
     "_records": ADR_011,
@@ -64,6 +64,7 @@ KERNEL: dict[str, str] = {
     "_budget": ADR_011,
     "_candidate": ADR_011,
     "_cases": ADR_011,
+    "_checks": "skillz-autoimprove:ADR-057",
     "_contract": ADR_011,
     "_frontmatter": ADR_011,
     "_graders": ADR_011,
@@ -86,10 +87,10 @@ def _slice_of(path: Path) -> str | None:
     return parts[0] if len(parts) > 1 else None
 
 
-def _imported(path: Path) -> set[str]:
-    """Return each absolute dotted module path that `path` imports, including `from package import module` forms."""
+def _imported(path: Path, tree: ast.AST) -> set[str]:
+    """Return absolute dotted import paths, including `from package import module` forms."""
     found: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text())):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -116,11 +117,11 @@ def test_each_slice_has_a_facade_and_the_flat_modules_are_gone() -> None:
 
 @pytest.mark.ac("gh-223:AC-3")
 def test_search_and_gate_import_neither_run_nor_harness() -> None:
-    checked = [path for path in _modules() if _slice_of(path) in LEAF_SLICES]
+    checked = {path: _imported(path, ast.parse(path.read_text())) for path in _modules() if _slice_of(path) in LEAF_SLICES}
     assert checked
     broken = [f"{path.relative_to(PACKAGE)} imports {name}"
-              for path in checked for forbidden in FORBIDDEN_FROM_LEAVES
-              for name in sorted(_slice_modules(_imported(path), forbidden))]
+              for path, imported in checked.items() for forbidden in FORBIDDEN_FROM_LEAVES
+              for name in sorted(_slice_modules(imported, forbidden))]
     assert broken == []
 
 
@@ -163,14 +164,15 @@ def test_modules_outside_a_slice_import_it_only_through_its_facade() -> None:
     broken: list[str] = []
     for path in _modules():
         home = _slice_of(path)
+        tree = ast.parse(path.read_text())
+        imported = _imported(path, tree)
         for slice_name in SLICES:
             if home == slice_name:
                 continue
-            for name in sorted(_slice_modules(_imported(path), slice_name)):
+            for name in sorted(_slice_modules(imported, slice_name)):
                 if name != f"{PREFIX}.{slice_name}" and not _is_facade_member(name, slice_name):
                     broken.append(f"{path.relative_to(PACKAGE)} imports {name}")
-        broken.extend(f"{path.relative_to(PACKAGE)} reaches {name}"
-                      for name in _private_chains(ast.parse(path.read_text()), home))
+        broken.extend(f"{path.relative_to(PACKAGE)} reaches {name}" for name in _private_chains(tree, home))
     assert broken == []
 
 
@@ -226,8 +228,10 @@ def test_a_test_file_with_a_private_chain_is_caught(tmp_path: Path) -> None:
 
 
 def test_the_cli_names_no_gemini_and_imports_only_the_wrapper_barrel() -> None:
-    assert "gemini" not in (PACKAGE / "_cli.py").read_text().lower()
-    wrapper = _slice_modules(_imported(PACKAGE / "_cli.py"), "wrapper")
+    path = PACKAGE / "_cli.py"
+    source = path.read_text()
+    assert "gemini" not in source.lower()
+    wrapper = _slice_modules(_imported(path, ast.parse(source)), "wrapper")
     assert wrapper <= {f"{PREFIX}.wrapper", f"{PREFIX}.wrapper.register"}
 
 

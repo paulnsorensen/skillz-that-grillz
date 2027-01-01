@@ -27,6 +27,8 @@ TRACE_INSTRUCTION = (" The `trace` field lists the task's messages and tool call
                      "do not count a rule about which step came first as met from the position of that step.")
 OMISSION_INSTRUCTION = (" The trace has an `omitted_steps` entry: those steps may hold loads or actions, "
                         "so an order check that depends on them is unsupported.")
+AGENT_INSTRUCTION = (" A step with an `agent` field ran in the sub-agent that the field names. The user did not see the "
+                     "messages of a sub-agent. Count its tool calls as work of the run, and do not count its messages as replies.")
 TASK_TRACE_INSTRUCTION = (
     " The `trace` field lists shell commands from available completed command records, in event order. "
     "Each entry has an exit code. A non-zero code reports an error, which may include a refusal. "
@@ -39,12 +41,13 @@ TASK_TRACE_INSTRUCTION = (
 
 
 def trace_instruction(journey: bool, trace: object) -> str:
-    """Return the instruction for the case, including any journey omission warning."""
+    """Return the instruction for the case, with the notes on omitted steps and on sub-agent steps that the trace needs."""
     if not journey:
         return TASK_TRACE_INSTRUCTION
-    omitted = isinstance(trace, list) and any(isinstance(step, dict) and "omitted_steps" in step
-                                              for step in cast(list[object], trace))
-    return TRACE_INSTRUCTION + (OMISSION_INSTRUCTION if omitted else "")
+    keys = {key for step in cast(list[object], trace) if isinstance(step, dict)
+            for key in cast(dict[object, object], step)} if isinstance(trace, list) else set[object]()
+    return (TRACE_INSTRUCTION + (OMISSION_INSTRUCTION if "omitted_steps" in keys else "")
+            + (AGENT_INSTRUCTION if "agent" in keys else ""))
 
 
 def _object(properties: dict[str, object]) -> dict[str, object]:

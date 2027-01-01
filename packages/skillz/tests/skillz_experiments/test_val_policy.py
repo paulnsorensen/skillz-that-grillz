@@ -15,7 +15,8 @@ import pytest
 from skillz_experiments._cases import CodedError
 from skillz_experiments._cli import main
 from skillz_experiments._records import read
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._plan import VALIDATION_REPEATS
 from skillz_experiments.search._policy import FixedSubset
 from test_run_search import MODEL, _allowance, _start, _validation, run_search  # pyright: ignore[reportPrivateUsage]

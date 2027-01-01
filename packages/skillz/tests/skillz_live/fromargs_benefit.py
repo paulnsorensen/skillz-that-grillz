@@ -49,7 +49,7 @@ AUTHOR_TOOLS = ("Read", "Write", "Edit", "Glob", "Grep", "Bash(python3:*)", "Bas
 """The drafting agent runs the bundled runner, reads the target, and writes the draft. It gets no other shell command."""
 PYPROJECT = ('[project]\nname = "semver-next"\nversion = "0"\nrequires-python = ">=3.11"\n'
              'dependencies = ["cyclopts>=5,<6"]\n')
-WEDGE_TOML = ('project = "."\nrepo = "local/semver-next"\nname = "version-parse"\nentry = "version_parse:main"\n'
+WEDGE_TOML = ('project = "."\nname = "version-parse"\nentry = "version_parse:main"\n'
               'source = "src/version_parse"\ninclude = ["lib/fromargs"]\n')
 """One fromargs target, so the run offers `@new-cli` (experiments.md `New target`)."""
 PROMPT = """/skillz autoimprove {target}

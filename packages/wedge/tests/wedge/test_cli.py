@@ -1,4 +1,4 @@
-"""AC-W9: the CLI's directory resolution rejects a contradictory or bad command."""
+"""AC-W9: the CLI lists its commands and rejects a contradictory or bad command."""
 
 from __future__ import annotations
 
@@ -6,15 +6,42 @@ from pathlib import Path
 from typing import Callable
 
 import fromargs
+import json
+import re
 import shutil
 import subprocess
 import sys
 
 import pytest
 
-from wedge._cli import check_cmd, lock_cmd
+from wedge._cli import build_cmd, bundle_cmd
 
 SKILLS = Path("skills")
+
+
+def _wedge(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-c", "import wedge; wedge.main()", *args], capture_output=True, text=True, check=False
+    )
+
+
+@pytest.mark.ac("wedge-skill-packaging:AC-W9")
+def test_help_lists_only_build_and_bundle() -> None:
+    completed = _wedge("--help")
+
+    assert completed.returncode == 0, completed.stderr
+    assert re.findall(r"^│ ([a-z]\S*)", completed.stdout, re.MULTILINE) == ["build", "bundle"]
+
+
+@pytest.mark.ac("wedge-skill-packaging:AC-W9")
+@pytest.mark.parametrize("command", ["lock", "check", "publish"])
+def test_a_download_mode_command_is_unknown(command: str) -> None:
+    completed = _wedge(command)
+
+    assert completed.returncode == 2
+    assert json.loads(completed.stderr) == {
+        "error": f'Unknown command "{command}". Available commands: build, bundle.', "exit_code": 2,
+    }
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
@@ -25,7 +52,7 @@ def test_positional_dirs_and_root_are_exclusive(
     monkeypatch.chdir(consumer)
 
     with pytest.raises(fromargs.CliError, match="exclusive"):
-        _ = check_cmd(skill_dir=[str(SKILLS / "hello")], root=[str(SKILLS)])
+        _ = bundle_cmd(skill_dir=[str(SKILLS / "hello")], root=[str(SKILLS)])
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
@@ -36,7 +63,7 @@ def test_a_missing_root_is_an_error_even_when_another_root_finds_skills(
     monkeypatch.chdir(consumer)
 
     with pytest.raises(fromargs.CliError, match="skills-typo is not a directory"):
-        _ = check_cmd(root=[str(SKILLS), "skills-typo"])
+        _ = bundle_cmd(root=[str(SKILLS), "skills-typo"])
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
@@ -47,9 +74,9 @@ def test_duplicate_skill_directories_collapse_to_one(
     monkeypatch.chdir(consumer)
     hello = SKILLS / "hello"
 
-    checked = check_cmd(skill_dir=[str(hello), str(consumer / hello)])
+    built = build_cmd(skill_dir=[str(hello), str(consumer / hello)], out="dist")
 
-    assert checked["checked"] == [str(hello)]
+    assert list(built) == ["hello"]
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
@@ -61,21 +88,7 @@ def test_jobs_below_one_is_an_error(
     monkeypatch.chdir(consumer)
 
     with pytest.raises(fromargs.CliError, match="--jobs must be at least 1"):
-        _ = lock_cmd(root=[str(SKILLS)], jobs=jobs)
-
-
-@pytest.mark.ac("wedge-skill-packaging:AC-W9")
-def test_bundle_writes_skill_named_executable_archive(
-    tmp_path: Path, copy_consumer: Callable[[Path], Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    consumer = copy_consumer(tmp_path / "consumer")
-    monkeypatch.chdir(consumer)
-    from wedge._cli import bundle_cmd
-    result = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
-    path = Path(result["hello"]["path"])
-    assert path.name == "hello.pyz"
-    assert path.parent.name == "scripts"
-    assert path.stat().st_mode & 0o111
+        _ = bundle_cmd(root=[str(SKILLS)], jobs=jobs)
 
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
@@ -84,10 +97,6 @@ def test_bundle_check_rejects_corrupt_bundle_without_mutation(
 ) -> None:
     consumer = copy_consumer(tmp_path / "consumer")
     monkeypatch.chdir(consumer)
-    scripts = consumer / SKILLS / "hello" / "scripts"
-    for child in scripts.iterdir():
-        _ = child.unlink()
-    from wedge._cli import bundle_cmd
     result = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
     path = Path(result["hello"]["path"])
     original = path.read_bytes()
@@ -113,13 +122,7 @@ def test_bundle_check_rejects_missing_bundle_without_mutation(
 ) -> None:
     consumer = copy_consumer(tmp_path / "consumer")
     monkeypatch.chdir(consumer)
-    scripts = consumer / SKILLS / "hello" / "scripts"
-    for child in scripts.iterdir():
-        _ = child.unlink()
-    from wedge._cli import bundle_cmd
-    _ = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
-    path = scripts / "hello.pyz"
-    _ = path.unlink()
+    path = consumer / SKILLS / "hello" / "scripts" / "hello.pyz"
     with pytest.raises(fromargs.CliError, match="missing bundle"):
         _ = bundle_cmd(skill_dir=[str(SKILLS / "hello")], check=True)
     assert not path.exists()
@@ -132,10 +135,6 @@ def test_bundle_emits_clean_archive_that_runs_outside_checkout(
     consumer = copy_consumer(tmp_path / "consumer")
     monkeypatch.chdir(consumer)
     scripts = consumer / SKILLS / "hello" / "scripts"
-    for child in scripts.iterdir():
-        _ = child.unlink()
-
-    from wedge._cli import bundle_cmd
 
     result = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
     assert sorted(child.name for child in scripts.iterdir()) == ["hello.pyz"]
@@ -163,7 +162,6 @@ def test_bundle_check_returns_committed_path_without_mutation(
 ) -> None:
     consumer = copy_consumer(tmp_path / "consumer")
     monkeypatch.chdir(consumer)
-    from wedge._cli import bundle_cmd
 
     result = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
     path = Path(result["hello"]["path"])
@@ -184,8 +182,6 @@ def test_bundle_check_rejects_stale_readable_bundle_without_mutation(
     monkeypatch.chdir(consumer)
     from zipfile import ZipFile
 
-    from wedge._cli import bundle_cmd
-
     result = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
     path = Path(result["hello"]["path"])
     with ZipFile(path) as archive:
@@ -205,14 +201,11 @@ def test_bundle_rejects_symlinked_scripts_directory_without_touching_victim(
     consumer = copy_consumer(tmp_path / "consumer")
     monkeypatch.chdir(consumer)
     scripts = consumer / SKILLS / "hello" / "scripts"
-    _ = scripts.rename(tmp_path / "original-scripts")
     victim_dir = tmp_path / "victim-scripts"
     victim_dir.mkdir()
     victim = victim_dir / "hello.pyz"
     _ = victim.write_bytes(b"keep me")
     scripts.symlink_to(victim_dir, target_is_directory=True)
-
-    from wedge._cli import bundle_cmd
 
     with pytest.raises(fromargs.CliError, match="scripts directory must not be symlink"):
         _ = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
@@ -226,13 +219,10 @@ def test_bundle_rejects_symlinked_target_without_touching_victim(
     consumer = copy_consumer(tmp_path / "consumer")
     monkeypatch.chdir(consumer)
     scripts = consumer / SKILLS / "hello" / "scripts"
-    for child in scripts.iterdir():
-        _ = child.unlink()
+    scripts.mkdir()
     victim = tmp_path / "victim.pyz"
     _ = victim.write_bytes(b"keep me")
     (scripts / "hello.pyz").symlink_to(victim)
-
-    from wedge._cli import bundle_cmd
 
     with pytest.raises(fromargs.CliError, match="bundle target must not be symlink"):
         _ = bundle_cmd(skill_dir=[str(SKILLS / "hello")])
@@ -252,16 +242,55 @@ def test_bundle_isolates_scripts_file_error_and_continues_other_skills(
         (world / "wedge.toml").read_text().replace('name = "hello"', 'name = "world"')
     )
     scripts = hello / "scripts"
-    _ = scripts.rename(tmp_path / "original-scripts")
     _ = scripts.write_text("not a directory")
-
-    from wedge._cli import bundle_cmd
 
     with pytest.raises(fromargs.CliError, match="File exists"):
         _ = bundle_cmd(skill_dir=[str(hello), str(world)])
     world_scripts = world / "scripts"
     assert (world_scripts / "world.pyz").is_file()
     assert not list(world_scripts.glob(".*.pyz.*"))
+
+
+@pytest.mark.ac("wedge-skill-packaging:AC-W9")
+def test_bundle_check_rejects_an_archive_that_python_cannot_import(
+    tmp_path: Path, copy_consumer: Callable[[Path], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bzip2 archive holds the same members, so a digest over contents alone would accept it."""
+    from zipfile import ZIP_BZIP2, ZipFile
+
+    monkeypatch.chdir(copy_consumer(tmp_path / "consumer"))
+    path = Path(bundle_cmd(skill_dir=[str(SKILLS / "hello")])["hello"]["path"])
+    bzip2 = tmp_path / "bzip2.pyz"
+    with ZipFile(path) as archive, ZipFile(bzip2, "w", ZIP_BZIP2) as target:
+        for name in archive.namelist():
+            target.writestr(name, archive.read(name))
+    _ = path.write_bytes(bzip2.read_bytes())
+
+    with pytest.raises(fromargs.CliError, match="invalid bundle .*zipimport cannot read"):
+        _ = bundle_cmd(skill_dir=[str(SKILLS / "hello")], check=True)
+
+
+@pytest.mark.ac("gh-412:AC-1")
+def test_bundle_check_names_a_symlinked_source_and_checks_the_other_skills(
+    tmp_path: Path, copy_consumer: Callable[[Path], Path]
+) -> None:
+    linked = copy_consumer(tmp_path / "linked") / SKILLS / "hello"
+    stale = copy_consumer(tmp_path / "stale") / SKILLS / "hello"
+    _ = (stale / "wedge.toml").write_text(
+        (stale / "wedge.toml").read_text().replace('name = "hello"', 'name = "world"')
+    )
+    _ = bundle_cmd(skill_dir=[str(linked), str(stale)])
+    real = (linked / "hello.py").rename(linked / "real.py")
+    (linked / "hello.py").symlink_to(real)
+    _ = (stale / "hello.py").write_text((stale / "hello.py").read_text() + "\n# touched\n")
+
+    with pytest.raises(fromargs.CliError) as raised:
+        _ = bundle_cmd(skill_dir=[str(linked), str(stale)], check=True)
+
+    linked_error, stale_error = str(raised.value).split("; ")
+    assert str(linked) in linked_error and "symlink" in linked_error
+    assert str(stale) in stale_error and "stale bundle" in stale_error
+
 
 @pytest.mark.ac("wedge-skill-packaging:AC-W9")
 def test_bundle_check_rejects_corrupt_deflate_for_every_skill_without_mutation(
@@ -277,7 +306,6 @@ def test_bundle_check_rejects_corrupt_deflate_for_every_skill_without_mutation(
     )
 
     import zlib
-    from wedge._cli import bundle_cmd
     from wedge._digest import content_sha256
     from zipfile import ZIP_DEFLATED, ZipFile
 

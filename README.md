@@ -45,7 +45,6 @@ your agent harness:
 /skillz audit skills/my-skill/SKILL.md       # report only; never edits the target
 /skillz improve skills/my-skill/SKILL.md     # shows every finding, then asks what to apply
 /skillz wedge skills/my-skill/SKILL.md       # move repeated work into a tested CLI
-/skillz test skills/my-skill                 # check a draft case without a model call
 /skillz autoimprove skills/my-skill          # measure first; search only on request
 ```
 
@@ -72,7 +71,7 @@ Each helper starts about 0.25 s slower than in a terminal install. The
    this skill".
 
 Chat runs in a sandbox, not on your computer, so only `audit` and `improve`
-apply there. `wedge` and `autoimprove` need a coding app. The chat app does not
+apply there. `wedge`, `autoimprove`, and `need` need a coding app. The chat app does not
 document user-only skills such as `skillz`, so Claude can ignore it.
 
 **Coding apps.** Unzip `skillz-desktop.zip`. Copy the `skillz` folder into the
@@ -116,8 +115,8 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
 | `improve <path>` | Reuses or runs an audit, shows every finding, and applies only the ones that you approve. Also accepts `optimize` and `tighten`. |
 | `audit <path>` | Scores a skill or sub-agent file against the rubric and reports calibrated findings. It never modifies the target. |
 | `wedge <path>` | Finds fixed computation, writes a behavior contract for each candidate, and builds the ones that you select as `fromargs` CLIs. |
-| `test <path>` | [Checks a development case](skills/skillz/references/development-test.md) or compares it with recorded trials. No model call or search. |
 | `autoimprove <path>` | Measures a baseline. For improvement, currently [review cases and measure development first](skills/skillz/references/autoimprove-run.md). Only a separate search can produce a private patch. Also accepts `experiment`. |
+| `need <path>` | Measures the task cases with the skill and with no skill, after you approve the cases and the call budget. It gives no verdict. See [the need steps](skills/skillz/references/need.md). |
 
 ## Requirements
 
@@ -129,7 +128,7 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
   The session cache comes from
   [`agent-session-analytics`](packages/agent-session-analytics/README.md).
 - Optional: Codex, Claude Code, or a configured trusted harness wrapper for
-  `autoimprove`. See [the autoimprove workflow](skills/skillz/references/experiments.md).
+  `autoimprove` and `need`. See [the autoimprove workflow](skills/skillz/references/experiments.md).
 
 No MCP server and no source checkout are needed.
 
@@ -137,7 +136,7 @@ No MCP server and no source checkout are needed.
 
 | Skill path | Command | Purpose |
 | --- | --- | --- |
-| `skills/skillz/SKILL.md` | `/skillz` | Add, improve, audit, test, wedge, or autoimprove a skill or sub-agent definition. It scores the target against 13 core lenses plus an optional Usage lens, so it runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts. |
+| `skills/skillz/SKILL.md` | `/skillz` | Add, improve, audit, wedge, or autoimprove a skill or sub-agent definition. It scores the target against 13 core lenses plus an optional Usage lens, so it runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts. |
 
 This repo no longer publishes other skills. See the [changelog](CHANGELOG.md#unreleased) for where they went.
 
@@ -147,18 +146,6 @@ This repo no longer publishes other skills. See the [changelog](CHANGELOG.md#unr
   skill. It is not on PyPI. Run it from git, for example
   `uvx --from 'git+https://github.com/paulnsorensen/skillz-that-grillz#subdirectory=packages/wedge' wedge bundle --root skills`.
   See [`packages/wedge/README.md`](packages/wedge/README.md).
-- **[`actions/wedge`](actions/wedge/README.md)** runs `wedge` in your repository.
-  It checks locks on pull requests and merge groups, then publishes assets
-  after a merge. See the
-  [merge-queue setup](actions/wedge/README.md#check-pull-requests-and-merge-groups).
-
-  ```yaml
-  - uses: paulnsorensen/skillz-that-grillz/actions/wedge@<full-commit-sha>
-    with:
-      command: publish # or: check
-      roots: skills
-  ```
-
 - **[`fromargs`](https://pypi.org/project/fromargs/)** is the self-healing
   Cyclopts CLI library that `wedge` builds on. Install it with
   `pip install fromargs`. See [`packages/fromargs/README.md`](packages/fromargs/README.md).

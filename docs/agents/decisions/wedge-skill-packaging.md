@@ -1,6 +1,6 @@
 # wedge skill packaging decisions
 
-These records explain the design of `wedge`, a packaging tool at `packages/wedge/src/wedge/`, inside the `skillz-that-grillz` package at `packages/wedge/`. `wedge` packages a `fromargs` CLI as a content-addressed ZIP executable. Archives run directly from the ZIP without extraction or runtime cache writes (ADR-013). It supports legacy release assets and opt-in direct archives (ADR-010). Other repositories use it through the `actions/wedge` GitHub Action (ADR-007). The design brief was a session spec, not a durable spec; these records are the durable source of the design.
+These records explain the design of `wedge`, a packaging tool at `packages/wedge/src/wedge/`, inside the `skillz-that-grillz` package at `packages/wedge/`. `wedge` packages a `fromargs` CLI as a content-addressed ZIP executable. Archives run directly from the ZIP without extraction or runtime cache writes (ADR-013). `wedge bundle` writes each archive into its skill, and no other delivery mode exists (ADR-015). ADR-002, ADR-004, and parts of ADR-001 and ADR-007 to ADR-011 describe the download mode that ADR-015 removed. The design brief was a session spec, not a durable spec; these records are the durable source of the design.
 
 ## Records
 
@@ -10,14 +10,16 @@ These records explain the design of `wedge`, a packaging tool at `packages/wedge
 - **Decision:** The key is a sha256 hash over a canonical JSON document: a `FORMAT_VERSION` constant, the target Python version, the sha256 of the skill's `wedge.toml`, the sha256 of the project's `uv.lock`, and a sorted list of (`project-relative posix path`, `sha256(file bytes)`) pairs for every file in `source` and each `include` entry.[^1] `__pycache__` and `*.pyc` are excluded. Paths are relative to the configured project directory, not the checkout, so the key is portable (ADR-007).
 - **Alternatives:** Key on the git commit sha of `HEAD`. Rejected: it changes on every commit, even a commit that does not touch the skill, and it gives two racing runs no way to converge on one asset.
 - **Consequences:** Two runs that race after a merge each compute the same key from the same bytes and publish the same asset name; the later run finds the asset already there and skips its upload.[^2] Git's linear history still decides which key the committed lock on `main` points at. No mutable "latest" pointer exists. Every asset is immutable and append-only; nothing ever deletes or overwrites a published asset.
+- **Amendment 2026-12-28:** ADR-015 removed publication, so no published asset and no committed lock hold the key. The key still names the build inputs in the output of `build` and `bundle`.
 
-### ADR-002: Release assets, never a committed .pyz  [status: accepted]
+### ADR-002: Release assets, never a committed .pyz  [status: superseded by ADR-015]
 
 - **Context:** A `.pyz` bundles third-party wheels and can reach megabytes. Committing it would bloat every clone and every diff, and two builds of the same commit could still disagree byte-for-byte without a reproducibility guarantee.
 - **Decision:** The `.pyz` is a GitHub release asset only. The skill directory commits only a small launcher script and a lock file (`name`, `key`, `content_sha256`, `release`, `asset`, `repo`, `format`).[^3] `wedge publish` builds the asset once and uploads it to one rolling prerelease tagged `wedge`, with `--latest=false` so the repository's "Latest release" badge stays on real version tags. Asset names embed the content digest (`<name>-<content12>.pyz`, ADR-008), so publishing is append-only.
 - **Alternatives:** Commit the `.pyz` directly. Rejected: it bloats the git history with binary blobs that never compress well and turns every skill change into a large diff.
 - **Consequences:** A skill needs network access on first run to fetch its `.pyz`; the launcher caches it after that. The repository stays small. CI must run `wedge publish` after every merge that changes a wedged skill's inputs, or the committed lock can reference an asset that does not exist yet.
 - **Scoped supersession:** ADR-010 permits an opt-in committed archive for direct execution. This ADR still governs the lock, launcher, and release-asset workflow.
+- **Amendment 2026-12-28:** ADR-015 supersedes this record in full.
 
 ### ADR-003: Reproducible builds, verified by hash  [status: accepted]
 
@@ -29,12 +31,13 @@ These records explain the design of `wedge`, a packaging tool at `packages/wedge
 
 - **Amendment 2026-11-01 (gh-581):** Format 9 replaces Shiv with a standard-library ZIP writer. The writer sorts members and fixes timestamps, creator system, modes, and shebang. It deflates files and stores directory entries. Exact interpreter patches compile unchecked-hash legacy bytecode with normalized `site-packages/...` filenames. The pin table and configured bytecode subset enter the content key. Format 10 then separates re-execution changes from intermediate format-9 artifacts. Format-8 and format-9 locks become stale. The normalized-content digest remains unchanged.[^zip-build]
 
-### ADR-004: The launcher trusts only the sha256 in its committed lock  [status: accepted]
+### ADR-004: The launcher trusts only the sha256 in its committed lock  [status: superseded by ADR-015]
 
 - **Context:** The launcher downloads a binary over the network before it runs it. A compromised release, a stale cache entry, or a truncated download must never lead to code execution the lock did not authorize.
 - **Decision:** The committed launcher is a stdlib-only Python script that reads the `.wedge.json` lock beside it, resolves a cache path under `${WEDGE_CACHE:-${XDG_CACHE_HOME:-~/.cache}/wedge}/<asset>`, and downloads the asset only when the cached file is missing or its content digest does not match the lock. It writes the download to a temp file in the cache directory, hashes it, and only then renames it into place atomically. Any hash mismatch, including a `WEDGE_PYZ` override pointing at a local file, refuses to run: it prints one JSON line on stderr and exits 3, and never calls `execv`. `WEDGE_BASE_URL` must be `https://…` unless the host is `127.0.0.1` or `localhost`, which keeps a plain-`http` override usable in tests without opening the default path to a downgrade.
 - **Alternatives:** Trust the downloaded bytes once the HTTPS connection succeeds. Rejected: TLS authenticates the server, not the asset; a compromised or mismatched release asset would still run.
 - **Consequences:** The lock's content digest is the entire trust boundary. Regenerating the lock after any source change is required, and `wedge check` fails the build when the lock's key goes stale or the launcher text drifts from the template, so a stale lock cannot silently ship. Publication rejects duplicate configured skill names and CLI/config/lock repository disagreement before side effects. The post-merge workflow has no shared concurrency group because cancelling pending runs can lose append-only assets.
+- **Amendment 2026-12-28:** ADR-015 supersedes this record in full. No launcher downloads an archive.
 
 ### ADR-005: Known limits  [status: accepted]
 
@@ -53,14 +56,15 @@ These records explain the design of `wedge`, a packaging tool at `packages/wedge
 - **Decision:** Keep `fromargs` independent. A skill vendors local source through `include` and exports only the configured project's dependency closure, avoiding shiv's own transitive dependencies (`pip`, `setuptools`, `click`) in each `.pyz`.
 - **Consequences:** The fromargs release lane remains independent. Only the post-merge Wedge workflow publishes assets; a tag points at a commit on `main` that workflow already published.
 
-### ADR-007: Portable projects and a public composite action  [status: accepted]
+### ADR-007: Portable projects and a public composite action  [status: accepted; the composite action and the `repo` key superseded by ADR-015]
 
 - **Context:** Other repositories want to ship wedged skills. The first version assumed this repository's `packages/fromargs` layout, so it could not run in a consumer repository.
 - **Decision:** `wedge.toml` names its layout. `project` (default `.`) contains `pyproject.toml` and `uv.lock`; `include` lists local package trees to vendor; `repo` is required and must be `owner/name`. `source` and each `include` entry must resolve inside `project`, reject symlinks, and have unique top-level names. Configured local inputs cannot overwrite installed dependencies. `uv export` omits local path packages, so consumers vendor them through `include`; unsupported URL or path requirements fail with guidance. Publication validates lock field types, names, digests, format, repository agreement, and duplicate skill names before side effects. `FORMAT_VERSION = 8` marks this integrated key layout and normalized-content digest.[^8] The public `actions/wedge/action.yml` composite action supports `command: check|publish`, runs Wedge with `uv run --locked` against its own `lib/` project, verifies the pinned gh digest, installs gh under runner temp without sudo, and exports its path.
 - **Alternatives:** A separate Wedge repository with a root `action.yml`, or publishing Wedge and fromargs to PyPI. Deferred: the action needs no index because it runs from its own checkout.
 - **Consequences:** Consumers reference `paulnsorensen/skillz-that-grillz/actions/wedge@<sha>`. Validation covers a standalone consumer project with its own `uv.lock`. The former exact Shiv pin becomes unnecessary under ADR-013; Wedge no longer depends on Shiv. The Action preserves a failed Wedge result and exits nonzero so callers can diagnose publication failures.
+- **Amendment 2026-12-28:** ADR-015 removed the composite action, the required `repo` key, and the publication checks. The portable project layout stays.
 
-### ADR-008: Pin the uncompressed contents, ship compressed assets  [status: accepted]
+### ADR-008: Pin the uncompressed contents, ship compressed assets  [status: accepted; the lock, launcher, and publication superseded by ADR-015]
 
 - **Context:** ADR-003 disabled ZIP compression because macOS and Linux zlib builds emitted different deflate bytes for identical contents, and the lock pinned the file's sha256. Uncompressed assets were about 3.7 times larger (8.5 MB against 2.3 MB for `cheese-cave`).
 - **Decision:** The lock pins `content_sha256`: a sha256 over a domain tag and each member's length-prefixed name, size, and uncompressed bytes, in archive order.[^9] The builder sorts and normalizes members, computes that digest, then deflates them. The asset name embeds the first 12 hex characters of the digest. The launcher recomputes the digest before `execv` and refuses any archive that fails to parse or expands past 512 MiB. `wedge publish` builds on every run and treats an existing asset as published only when both its own build and the downloaded asset match the lock's content digest, so an asset uploaded from a developer machine is verified by the post-merge runner. The launcher template carries a copy of the digest function, and a test keeps the two equal.
@@ -70,20 +74,23 @@ These records explain the design of `wedge`, a packaging tool at `packages/wedge
 - **Maintenance note:** On 2026-09-26 a lock built from a shared uv cache differed from CI's build in one member, `markdown_it/port.yaml`. The cached copy carried 366 hardlinks and a reflowed YAML block; a tool had edited a hardlinked install in place. `--require-hashes` did not catch it and `UV_REFRESH` did not clear it. `--no-cache` in the builder removes this class of drift; the tool that edited the file is not identified.
 
 - **Amendment 2026-11-01 (gh-581):** The canonical writer deflates every file member directly and stores directory entries. Runtime import uses stock `zipimport`. Neither the digest algorithm nor the verified-download cache contract changes.[^zip-build]
+- **Amendment 2026-12-28:** ADR-015 removed the lock, the launcher, and publication. The content digest stays: `wedge bundle --check` compares it, and `wedge build` puts its first 12 characters in the file name.
 
-### ADR-009: Wedge fans out across skills; consumers keep no build loop  [status: accepted]
+### ADR-009: Wedge fans out across skills; consumers keep no build loop  [status: accepted; `lock`, `check`, and `publish` superseded by ADR-015]
 
 - **Context:** `build` and `lock` took one skill directory while `check` and `publish` discovered skills under `--root`. A repository with 13 skills over one package wrote its own thread pool and `xargs -P` loop around `wedge`, renamed the outputs, and paid 13 `uv export` and 13 `--no-cache` wheel downloads per run. It also pinned the wedge commit in a wrapper script and in the workflow, with a test to keep the two equal.
 - **Decision:** Every command resolves skills the same way: positional directories, else `*/wedge.toml` under each `--root`, and an empty discovery is an error. Positional directories and `--root` are exclusive, and every `--root` must be a directory. Resolved duplicate directories collapse to one, in first-seen order. `build`, `lock`, and `publish` run skills through one `fan_out` helper (`--jobs` threads, one outcome per skill, one skill's failure never stops the others). `fan_out` catches every exception per item on purpose, so one skill's crash never stops the rest. `build_many` groups skills by resolved project, source, includes, and groups. It populates one site directory per group and packages each skill from it; `lock` and `publish` build through it. `build` and `lock` print `{name: {...}}`. `wedge.toml` gains `groups`, a list of uv dependency groups exported into the closure. A project whose CLI dependencies must stay out of its published library uses this. `groups` may not name `dev`: uv drops a `--group dev` export, so the CLI ships without its dependencies. An unknown key in `wedge.toml` fails, naming the file that set it. Legacy `wedge check` rejects a `.pyz` committed beside a launcher (ADR-002) and reports duplicate skill names. Direct bundles use `wedge bundle --check` (ADR-010). A `wedge.toml` in a discovery root supplies defaults for every skill beside it (any key but `name` and `entry`; the skill's file wins). It joins the key only when present, so existing keys stand. A parent directory that holds a `SKILL.md` is a skill, not a discovery root, so a CLI directory nested in a skill reads no defaults (2026-10-05, #151). With `--branch`, `publish` refuses unless `--target` resolves to the checked-out HEAD of every skill directory. It then compares that commit against the branch through the compare API. A shallow checkout still passes, and a branch name alone no longer suffices. A uv-managed consumer pins wedge once, as the sole dependency of a small uv project of its own (`tools/wedge/`). It runs `uv run --locked --project tools/wedge wedge …` locally and in CI; the composite action remains for repositories without uv. The pin cannot live in the skill project's own lock: uv carries the `fromargs` path source from `packages/wedge/pyproject.toml` into any lock that depends on wedge. That replaces the `fromargs` wheel in the `.pyz` closure with a git checkout. The post-merge workflow skips `publish` when no `skills/**/*.wedge.json` lock exists, so a repository with no legacy wedged skills stays green. It does not key on `wedge.toml`: a direct-bundle skill has one, and `publish` rejects its `[[target]]` tables once `main` no longer tracks the archive (ADR-012).
 - **Alternatives:** Per-skill files only. Rejected: 13 skills repeated the same five lines, and a skill directory is copied for use, not for building. A wedge dependency group in the consumer's own project. Rejected: uv carries wedge's `fromargs` path source into that lock. Skipping the publish build when the asset already matches the lock. Rejected: the rebuild is what proves a developer-machine lock reproducible (ADR-008). Verifying only the compressed bytes at launch. Rejected: the launcher's contract is the content digest (ADR-004).
 - **Consequences:** A consumer's glue shrinks to one pinned tool project and one command per recipe; the manifest gives tests each archive's path. Site sharing makes a stale skill build before its key mismatch is reported, since keys come from the same pass that resolves the site. The action's `uses:` pin and the consumer's `uv.lock` pin remain two pins only for consumers that use both.
+- **Amendment 2026-12-28:** ADR-015 removed `lock`, `check`, `publish`, the composite action, and the post-merge workflow. The discovery rules, the fan-out, the shared site directory, `groups`, the shared defaults, and the pinned `tools/wedge` project stay. They apply to `build` and `bundle`.
 
-### ADR-010: Direct archives are an opt-in delivery mode  [status: accepted]
+### ADR-010: Direct archives are an opt-in delivery mode  [status: accepted; the opt-in rule superseded by ADR-015]
 
 - **Context:** Some consumers copy a self-contained skill archive and cannot depend on a first-run download. They accept a committed binary in exchange for direct execution.
 - **Decision:** `wedge bundle` writes an executable `scripts/<name>.pyz` without a lock or launcher. It builds each skill, writes through a temporary file, and atomically replaces the target. `wedge bundle --check` rebuilds and compares the uncompressed-content digest, the canonical shebang, and executable permission without changing the committed archive.[^10] A corrupt DEFLATE stream is an invalid-bundle outcome for its skill; checking continues for later skills. Optional `source_paths` selects paths below `source`, preserves their archive paths, and joins the selection to the content key. An absent selection retains the full source tree.[^11]
 - **Alternatives:** Keep the release-asset launcher as the only delivery mode. Rejected for consumers that need a copied skill to run without a network fetch.
 - **Consequences:** Direct consumers commit the larger `.pyz` and run `wedge bundle --check` in CI. The legacy lock, launcher, and release-asset workflow remain available. The `wedge check` restriction on a `.pyz` beside a launcher still applies only to that legacy mode. `wedge publish` reports a skill with `scripts/<name>.pyz` and no lock as `skipped`, because no release asset exists for it; a missing lock without a bundle still fails. The repository's own `skillz` skill ships five direct bundles: `scripts/skillz-experiment.pyz`, `scripts/inspect-skill.pyz`, `scripts/fromargs.pyz`, `scripts/agent-session-analytics.pyz`, and the builder at `scripts/wedge.pyz`. Since ADR-012, `main` does not commit them: the gate builds them, and `dist` ships them.
+- **Amendment 2026-12-28:** The direct archive is the only delivery mode (ADR-015). The rules of `wedge bundle` and `wedge bundle --check` do not change.
 
 _Source: PR #103, `packages/wedge/src/wedge/`, `packages/wedge/tests/wedge/test_cli.py`, and `packages/wedge/README.md` · Updated: 2026-09-27 · Supersedes: ADR-002's blanket ban on committed `.pyz` files for opt-in direct bundles_
 
@@ -100,6 +107,8 @@ _Source: PR #103, `packages/wedge/src/wedge/`, `packages/wedge/tests/wedge/test_
 - **Amendment 2026-10-24 (wedge-site-layer-cache):** `build_from_layer` no longer copies the layer. Each top-level layer entry that holds only regular files and directories, and nothing that the strip removes, becomes a symlink in the temporary site directory. shiv follows these links, so the archive gets the same paths and bytes. Any other entry is copied and stripped as before, so a symlink or special file in the layer still fails the build. The build never writes through a link. In the rebuilt `skillz` bundles, every third-party member kept its bytes; only `wedge/_build.py`, the new `wedge/_layer_cache.py`, and `environment.json` differ.
 
 - **Amendment 2026-11-01 (gh-581):** `bytecode` is also a target key and a shared default. `build_from_layer` copies its site view into a private snapshot. It checks that snapshot against the cached-layer manifest before analysis and compilation. Compilation and archive writing use the same verified snapshot. The final archive-member check remains. The source layer stays unchanged. Cold compiler resolution can use the network; the earlier no-network promise no longer applies. The public facade remains the only cross-package import seam.[^zip-build]
+
+- **Amendment 2026-12-28:** ADR-015 removed `lock`, `check`, and `publish`, so their rules for `[[target]]` tables do not apply. `build` and `bundle` accept the tables as before. No lock shape for several targets is necessary.
 
 _Source: `packages/wedge/src/wedge/` and its tests · Updated: 2026-11-01 · Supersedes: Shiv writer and network-free compilation claims · 2026-10-24_
 
@@ -141,6 +150,7 @@ _Source: `.mergify.yml`, `.github/workflows/dependabot-automerge.yml`, `.github/
 - **Configuration:** `bytecode = ["3.11", "3.15"]` selects those trees. `bytecode = []` produces source only. An unpinned minor produces a configuration error. A missing runtime cache tag uses source. Lazy command imports stay lazy: provenance checks cover third-party modules that `--help` actually loads, while static-set checks cover the complete selected bytecode set.[^zip-tests]
 - **Consequences:** Interpreter patches and the subset enter the key. A cold build can download compilers; a warm build can use a read-only installation root. Five trees make `skillz-experiment.pyz` exceed the former 16 MiB capture limit. The user approves 24 MiB per file, with the 64 MiB total unchanged. This limit change does not permit a full third-party mirror.[^zip-guard]
 - **Selection isolation:** Wedge runs `ModuleFinder` and literal import traversal under managed CPython 3.11.18 with `-I -S`. Ambient builder packages cannot extend the selected closure. A nonempty subset uses this analyzer; an empty subset skips selection. Relative literal imports resolve their declared package before traversal. Private copied directories become owner-writable before compilation. Source and cached-layer directory modes remain unchanged.[^zip-selector]
+- **Amendment 2026-12-29 (site-only traversal):** The selector records a module from outside the site directory by name and does not read it. Only modules in the site directory extend the closure, in each interpreter and not only under `-I -S`. The scan of the standard library was most of the selection time: 1.14 s became 0.48 s for the automatic `fromargs` project. `modulefinder` skips an import whose bare name failed earlier. The standard library imports a top-level `__main__` that the finder cannot load, so the old scan also dropped the relative import `from .__main__ import ...`. Each rebuilt `skillz` archive gains `rich/__main__.pyc` in each tree, about 30 kB per archive, and loses no member. The selector parses a file for literal imports only when its bytes hold the text `import_module`, are not ASCII, or declare an encoding in the first two lines.[^zip-selector]
 - **Compiler catalog:** Archive producers pin uv 0.13.6, whose catalog resolves all five compiler patches. Cold-build tests use isolated installation roots and `UV_PYTHON_INSTALL_BIN=0`.[^zip-producers]
 - **Amendment 2026-11-11 (desktop zip):** The Claude desktop app and claude.ai accept a skill ZIP of 30 MB or less. With five trees, the `skillz` folder unpacks to about 51 MB. The release workflow therefore builds a second copy with `bytecode = []` and attaches it as `skillz-desktop.zip`. That copy unpacks to about 11 MB. A helper starts about 0.25 s slower without bytecode. The job fails above 30,000,000 bytes unpacked. The `dist` branch keeps the five trees.[^zip-producers]
 
@@ -152,17 +162,27 @@ _Source: gh-581 implementation, stack 620 review regressions, real ZIP acceptanc
 
 [^zip-offline312]: `packages/wedge/src/wedge/_bytecode.py:91-123`; `packages/wedge/tests/wedge/test_bytecode.py`; PR #617 Python 3.12.16 full build, session 97767.
 
+### ADR-015: The direct bundle is the only delivery mode  [status: accepted]
+
+- **Context:** Wedge had two delivery modes. In the download mode, a skill committed a launcher and a `.wedge.json` lock, `wedge publish` uploaded the archive to a rolling `wedge` release, and the launcher fetched the archive on first use. The `actions/wedge` GitHub Action ran `wedge check` and `wedge publish` for other repositories. In the direct mode, the skill ships the archive (ADR-010). This repository ships only direct archives (ADR-012), and its two example skills were the only skills here with a lock. The only known consumer of the download mode, hallouminate, moves to direct archives in its own pull request.
+- **Decision (owner ruling, 2026-12-28):** Remove the download mode. `wedge` keeps two commands, `build` and `bundle`. The commands `lock`, `check`, and `publish`, the launcher template, the release store, `actions/wedge/`, and `.github/workflows/wedge.yml` are gone. So are the gate lane `wedge-check` and the CI job `wedge action (check)`. The `repo` key of `wedge.toml` is gone too, because only the lock and `publish` read it. Wedge rejects it as an unknown key. No alias, deprecation path, or migration helper exists. `FORMAT_VERSION` stays 10, because the archive layout does not change.
+- **Supersedes:** ADR-002 and ADR-004 in full. ADR-007: the composite action, the `repo` key, and the publication checks. ADR-008: the lock pin, the launcher check, and publication. ADR-009: `lock`, `check`, `publish`, `--branch`, and the post-merge workflow. ADR-010: the opt-in rule and the `skipped` status of `publish`. ADR-011: the rules for `lock`, `check`, and `publish`. The records keep their original text and footnotes. Their footnotes cite some files that this decision deleted; read those files at commit `a612bea8`.
+- **Alternatives:** Keep the download mode as a legacy mode. Rejected: it doubles the commands, the tests, and the instructions of the published skill for one consumer that leaves. Print a migration error for the old commands. Rejected: each release is the new baseline.
+- **Consequences:** A wedged skill needs no network access on first run. A consumer commits the archive, or builds it in the workflow that publishes the skill. Existing `wedge` release assets stay, and a consumer that pins an old Action commit keeps the old behavior. No committed digest pins the `cheese-cave` contents now. The build tests compare two builds on one host, so a difference between two operating systems has no test here. The criteria rows `wedge-skill-packaging:AC-W4` to `AC-W6` and the file `gh-413.md` are gone with their tests. The rows `gh-412:AC-1` and `gh-581:AC-13` now state the behavior that remains.[^bundle-only]
+
+_Source: owner ruling on 2026-12-28 · Updated: 2026-12-28 · Supersedes: the download mode in ADR-002, ADR-004, and ADR-007 to ADR-011_
+
+[^bundle-only]: `packages/wedge/src/wedge/_cli.py`; `packages/wedge/src/wedge/_bundle.py`; `packages/wedge/src/wedge/_config.py`; `packages/wedge/tests/wedge/test_cli.py`; `packages/wedge/tests/wedge/test_consumer.py`
+
 ## Consumer CI guidance
 
-The action guide is the canonical consumer guide for merge-group validation and post-merge publication.[^17]
-The package guide lists the check command for each packaging mode and links to the action guide.
-Append-only release publication must preserve each commit's run, as ADR-004 requires.
+The package guide is the canonical consumer guide for setup and for merge-group validation.[^17]
 A complete distribution snapshot can replace pending work only when later runs cover missed source changes.
 This guidance changes no runtime behavior, workflow, or repository guard.
 
-_Source: consumer documentation · Updated: 2026-10-22_
+_Source: consumer documentation · Updated: 2026-12-28 · Supersedes: the action guide as the canonical consumer guide_
 
-[^17]: `actions/wedge/README.md` § Workflows; `packages/wedge/README.md` § Merge queues and publication races.
+[^17]: `packages/wedge/README.md` § Set up a skill in another repository; `packages/wedge/README.md` § Check archives in CI.
 
 ## Teaching the packaging workflow
 
@@ -174,21 +194,20 @@ Its bundled references and templates remain available after skill installation.
 The skill states no runtime facts of its own.
 The records above own them:
 
-- Project layout, `include`, and the action: ADR-007 and ADR-009.
+- Project layout and `include`: ADR-007 and ADR-009.
 - Pure-Python wheels and Python 3.11 or later: ADR-005.
-- Lock and launcher mode, and the opt-in direct mode: ADR-004 and ADR-010.
+- The direct bundle and its check: ADR-010 and ADR-015.
 - Output limits and the reserved `--full` flag: the fromargs record, `fromargs-cli-library.md`.
 
-By default, `/skillz wedge` uses fromargs and generates a launcher and lock for supported helpers.
+By default, `/skillz wedge` uses fromargs and packages supported helpers with `wedge bundle`.
 It asks for candidate selection and approval of specific dependency changes, not parser or packaging preferences.
 An existing selection does not authorize changes to `pyproject.toml` or `uv.lock`.
-The build host needs uv; the installed launcher does not.
-“Do not bundle” excludes both direct archives and launchers that fetch an archive, not only the `wedge bundle` command.
+The build host needs uv; the installed archive does not.
+“Do not bundle” means an unpackaged helper. It does not rule out fromargs.
 If packaging is blocked or explicitly declined, keep fromargs via PEP 723 and `uv run --script` when the deployment host supports it.
 Use stdlib `argparse` with `python3 -I` or a shell pipeline when fromargs is unavailable or ruled out.
 The run states the reason for unpackaged delivery and never silently copies libraries or changes shared dependencies.[^12]
-It verifies source behavior and a relocated launcher with a hash-checked local archive.
-That local verification does not prove remote asset availability.[^13]
+It verifies source behavior, runs `wedge bundle --check`, and runs the installed archive from another directory.[^13]
 
 The skill ships `skills/skillz/scripts/wedge.pyz` as its direct builder bundle. It vendors `packages/wedge/src/wedge` and `packages/fromargs/src/fromargs` without a `wedge` dependency group.[^15]
 The builder is one of four `[[target]]` in `skills/skillz/wedge.toml`, beside `skillz-experiment` and `inspect-skill`. It earlier sat in a nested `wedge/` directory, because wedge reads one `wedge.toml` per directory and predated `[[target]]` tables.
@@ -206,8 +225,16 @@ A prompt such as "wedge this" no longer invokes it on its own; the user types `/
 `improve` now proposes each offload in its approval question instead of recording it as a residual.
 The autoimprove wedge arm (`skillz-autoimprove.md`, ADR-005) is unchanged; its alignment is deferred.
 
-_Source: the published teaching skill and the records above · Updated: 2026-12-12 · Supersedes: prompting for parser and packaging opt-outs_
+_Source: the published teaching skill and the records above · Updated: 2026-12-28 · Supersedes: the launcher and lock as the default delivery, and prompting for parser and packaging opt-outs_
 
+### ADR-016: Save offline helper checks with each skill  [status: accepted]
+
+- **Context:** A one-time check of a delivered helper gives the next contributor nothing to run in CI.[^12]
+- **Decision:** During approved helper work, save pytest tests under the target skill's `tests/` directory. Check the documented invocation. Trace CI jobs to the tests they select. Report coverage as covered, missing, or unverified. Give the user one pytest command for the trusted skills root. Propose a minimal fix for missing coverage, but require separate approval to change CI.[^12]
+- **Alternatives:** A Skillz runner would add a dependency to CI. A list of test paths would need an edit for each new skill.
+- **Consequences:** Pytest's importlib mode lets plain test directories reuse filenames. In Python packages, use unique test filenames to avoid loading the same module twice. The job needs pytest and the prepared helper runtime, not Skillz. Only a live run tests instructions.[^helper-tests]
+
+[^helper-tests]: `skills/skillz/references/offload.md`; `skills/skillz/evals/evals.json`, cases 15–17; `skillz-autoimprove.md`, ADR-059.
 [^12]: `skills/skillz/SKILL.md`; `skills/skillz/references/offload.md`
 [^13]: `skills/skillz/references/wedge-packaging.md`; `packages/wedge/tests/wedge/test_skill_template.py`
 [^15]: `skills/skillz/wedge.toml`; `pyproject.toml`; `packages/wedge/src/wedge/_build.py`; `packages/wedge/tests/wedge/test_bundled_cli.py`
@@ -224,10 +251,10 @@ _Source: the published teaching skill and the records above · Updated: 2026-12-
 [^8]: `packages/wedge/src/wedge/_config.py`; `packages/wedge/src/wedge/_key.py`; `packages/wedge/src/wedge/_resolve.py`; `packages/wedge/src/wedge/_publish.py`; `actions/wedge/action.yml`; `packages/wedge/tests/wedge/test_consumer.py`
 [^9]: `packages/wedge/src/wedge/_digest.py`; `packages/wedge/src/wedge/_launcher.py`; `packages/wedge/tests/wedge/test_launcher.py`
 
-[^zip-build]: `packages/wedge/src/wedge/_zipapp.py`; `packages/wedge/src/wedge/_bytecode.py`; `packages/wedge/src/wedge/_config.py:23-30`; `packages/wedge/src/wedge/_key.py`; `packages/wedge/src/wedge/_build.py:341-385`
+[^zip-build]: `packages/wedge/src/wedge/_zipapp.py`; `packages/wedge/src/wedge/_bytecode.py`; `packages/wedge/src/wedge/_config.py:22-29`; `packages/wedge/src/wedge/_key.py`; `packages/wedge/src/wedge/_build.py:341-385`
 [^zip-runtime]: `packages/wedge/src/wedge/_main.py`; `packages/wedge/tests/wedge/test_reexec.py`
 [^zip-safety]: `packages/skillz/src/skillz_experiments/run/_open.py`; `packages/skillz/src/skillz_experiments/harness/_isolation.py`; `packages/skillz/tests/skillz_experiments/test_entrypoints_and_engine_hash.py`
 [^zip-tests]: `packages/wedge/tests/wedge/test_bytecode.py`; `packages/wedge/tests/wedge/test_build.py`; `docs/agents/criteria/gh-581.md`
 [^zip-guard]: `packages/skillz/src/skillz_experiments/_candidate.py:20-21`; `packages/skillz/tests/skillz_experiments/test_press_wedge_targets.py:299`; user approval on 2026-11-01
 [^zip-selector]: `packages/wedge/src/wedge/_bytecode.py:35-89,155-195`; `packages/wedge/tests/wedge/test_bytecode.py:251-296`
-[^zip-producers]: `.github/workflows/validate.yml:57,132`; `.github/workflows/publish-dist.yml:66`; `.github/workflows/release.yml:78,161`; `actions/wedge/action.yml:71`; `packages/wedge/tests/wedge/test_bytecode.py`
+[^zip-producers]: `.github/workflows/validate.yml:35,107`; `.github/workflows/publish-dist.yml:66`; `.github/workflows/release.yml:78,161`; `packages/wedge/tests/wedge/test_bytecode.py`

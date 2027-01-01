@@ -21,7 +21,7 @@ PACKAGE = Path(skillz_experiments.__file__).parent
 
 
 def _run(base: Path, make_target: Callable[..., Path], approved_run: Callable[..., dict[str, object]],
-         *, judged: bool) -> tuple[Path, Configuration, dict[str, object]]:
+         *, judged: bool, search: bool) -> tuple[Path, Configuration, dict[str, object]]:
     """Run once under the command harness. A judged run drops the contract file, so the intake contract judges."""
     base.mkdir()
     wrapper, settings, config = base / "wrapper.py", base / "settings.json", base / "harness.json"
@@ -34,7 +34,7 @@ def _run(base: Path, make_target: Callable[..., Path], approved_run: Callable[..
     if judged:
         (target / "evals/autoimprove.json").unlink()
     configuration = Configuration.load(config, "task-model")
-    _ = approved_run(target, out, model="task-model", configuration=configuration)
+    _ = approved_run(target, out, model="task-model", configuration=configuration, search=search)
     return out, configuration, read(out / "run.json")
 
 
@@ -48,7 +48,7 @@ def _frozen(record: dict[str, object]) -> dict[str, object]:
 
 def test_a_frozen_fingerprint_survives_a_reopen_unchanged(
         tmp_path: Path, make_target: Callable[..., Path], approved_run: Callable[..., dict[str, object]]) -> None:
-    out, configuration, record = _run(tmp_path / "a", make_target, approved_run, judged=True)
+    out, configuration, record = _run(tmp_path / "a", make_target, approved_run, judged=True, search=True)
     frozen = {"fingerprint": "kept", "fields": {"edit": "kept"}}
     record["compatibility"] = frozen
     write(out / "run.json", record)
@@ -59,10 +59,10 @@ def test_a_frozen_fingerprint_survives_a_reopen_unchanged(
 
 def test_an_unjudged_contract_freezes_a_null_judge_model_and_the_claude_defaults(
         tmp_path: Path, make_target: Callable[..., Path], approved_run: Callable[..., dict[str, object]]) -> None:
-    _, _, record = _run(tmp_path / "a", make_target, approved_run, judged=False)
+    _, _, record = _run(tmp_path / "a", make_target, approved_run, judged=False, search=False)
     fields = cast(dict[str, object], _frozen(record)["fields"])
     assert "judge_model" in fields and fields["judge_model"] is None
-    assert fields["claude_options"] == {}
+    assert fields["harness_options"] == {}
 
 
 def test_a_scoring_file_that_goes_missing_stops_the_digest_instead_of_keeping_history(tmp_path: Path) -> None:

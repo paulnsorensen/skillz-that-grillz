@@ -4,7 +4,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -25,7 +25,8 @@ from skillz_experiments._records import read, write
 from skillz_experiments.harness import _codex
 from skillz_experiments.harness._codex import Codex
 from skillz_experiments.harness._command import Command
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._export import summary
 from fake_provider import search_approval
 from test_codex_retry import _fake  # pyright: ignore[reportPrivateUsage]
@@ -36,10 +37,7 @@ Drafter = Callable[..., list[str]]
 Approver = Callable[..., tuple[str, int]]
 
 
-@pytest.fixture(autouse=True)
-def _restore_call_slots() -> Iterator[None]:
-    yield
-    _runtime.reset_call_slots()
+pytestmark = pytest.mark.usefixtures("restore_call_slots")
 
 
 @pytest.fixture

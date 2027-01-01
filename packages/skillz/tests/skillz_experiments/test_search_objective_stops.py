@@ -8,7 +8,7 @@ import pytest
 
 from skillz_experiments._cases import CodedError
 from skillz_experiments._records import read, write
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._continuation import PROSE_TOKENS_WARNING
 
 from _budget_cap_runs import start

@@ -1,17 +1,20 @@
 """JSON Schemas (draft 2020-12) for the author files, generated from the Python constants.
 
 The Python readers stay the source of truth. A schema gives an editor completion and a first check.
-Rules that a schema cannot express (a duplicate id, a family count, a missing file) need
-`skillz-experiment.pyz validate`. The committed copies live in `skills/skillz/references/schemas/`.
+Rules that a schema cannot express need `skillz-experiment.pyz validate`: a duplicate id or check name, a family count, a
+missing file, a check pattern that does not compile, or a hidden character. The committed copies live in
+`skills/skillz/references/schemas/`.
 """
 from __future__ import annotations
 
 import json
 from collections.abc import Sequence
 from dataclasses import fields
+from functools import partial
 from typing import Literal, cast
 
 from skillz_experiments._cases import CRITERION_ID, CRITERION_TEXT_LIMIT, JOURNEY_EXPECTED_FIELDS
+from skillz_experiments._checks import EVENTS, KINDS, NAME, Shape
 from skillz_experiments._contract import (
     ARGV_GRADERS, CONTRACT_FIELDS, GRADER_FIELDS, GRADERS, HARNESS_PHRASE_PATTERN, HELPER_FIELDS, RUBRIC_GRADERS, SCHEMA_KEY,
     SKILL_PATTERN, SURFACE_FIELDS, TOOL_PATTERN,
@@ -20,10 +23,11 @@ from skillz_experiments._evals_format import EVAL_FIELDS, EVAL_KINDS, FIXTURES, 
 from skillz_experiments._intake import DRAFT_FIELDS, DRAFT_REQUIRED
 from skillz_experiments.gate import Statistics
 
-SchemaName = Literal["evals", "journeys", "contract", "draft"]
-NAMES: tuple[SchemaName, ...] = ("evals", "journeys", "contract", "draft")
+SchemaName = Literal["evals", "journeys", "contract", "draft", "grading", "need"]
+NAMES: tuple[SchemaName, ...] = ("evals", "journeys", "contract", "draft", "grading", "need")
 FILES: dict[SchemaName, str] = {"evals": "evals.schema.json", "journeys": "journeys.schema.json",
-                                "contract": "autoimprove.schema.json", "draft": "draft-case.schema.json"}
+                                "contract": "autoimprove.schema.json", "draft": "draft-case.schema.json",
+                                "grading": "grading.schema.json", "need": "need.schema.json"}
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 REGENERATE = "skillz-experiment.pyz schema {name} > skills/skillz/references/schemas/{file}"
 
@@ -34,9 +38,6 @@ FIXTURE: Json = {"anyOf": [{"type": "string"}, {
     "type": "object", "required": ["base64", "type"], "additionalProperties": False,
     "properties": {"base64": {"type": "string"}, "type": {"enum": ["png", "jpg", "webp", "gif"]}}}]}
 TEXT_MAP: Json = {"type": "object", "additionalProperties": FIXTURE}
-PROOF_PATH: Json = {"type": "string", "pattern": r"^evals/(?!\.|[\s\S]*/\.)(?![\s\S]*\\)(?![\s\S]*\x00)[^/]+(?:/[^/]+)*$"}
-PROOF: Json = {"type": "object", "additionalProperties": False,
-               "properties": {"pass": PROOF_PATH, "fail": PROOF_PATH}}
 
 
 def regenerate_command(name: SchemaName) -> str:
@@ -72,7 +73,6 @@ def _eval_entry() -> Json:
             "kind": {"enum": kinds, "description": "trigger: the skill must start. near-miss: it must not. task: it does work."},
             "family": NONEMPTY | {"description": "Group of related cases. Needed for the split."},
             "expected_skill": {"type": ["string", "null"], "description": "The skill that must start, or null for a near-miss."},
-            "proof": PROOF,
         }, EVAL_FIELDS),
         "allOf": [
             {"if": {"properties": {"kind": {"const": "task"}}}, "else": {"properties": {"assertions": {"maxItems": 0}}}},
@@ -110,6 +110,24 @@ def _expected() -> Json:
             "anyOf": [{"required": [name], "properties": {name: {"minItems": 1}}} for name in ("must", "must_not")]}
 
 
+def _checks(description: str) -> Json:
+    """Describe a list of checks from `KINDS`. Each check has a name and one kind."""
+    shapes: dict[Shape, Json] = {"list": NONEMPTY_LIST | {"minItems": 1}, "regex": {"type": "string", "minLength": 1, "format": "regex"},
+                                 "flag": {"type": "boolean"}}
+    events: Json = {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": f"^(?:{'|'.join(EVENTS)}):[\\s\\S]*\\S"}}
+    kinds: Json = {name: {
+        "type": "object", "description": kind.meaning, "required": list(kind.required), "additionalProperties": False,
+        "properties": {option: events if (name, shape) == ("before", "list") else shapes[shape]
+                       for option, shape in kind.options.items()},
+    } | _any_of(*kind.decides) for name, kind in KINDS.items()}
+    # In Python, `$` also matches before a final line break. The lookahead refuses it in every regex dialect.
+    named: Json = {"type": "string", "pattern": "^" + NAME.pattern + "$(?![\\s\\S])", "description": "Unique name. A failed check shows it."}
+    only_reader = " The runner also refuses a repeated name, a hidden character, and a regex that does not compile."
+    return {"type": "array", "description": description + only_reader, "items": {
+        "type": "object", "required": ["name"], "minProperties": 2, "maxProperties": 2, "additionalProperties": False,
+        "properties": {"name": named, **kinds}}}
+
+
 def _journey_properties() -> Json:
     properties: Json = {
         "id": NONEMPTY | {"description": "Unique case id."},
@@ -119,10 +137,10 @@ def _journey_properties() -> Json:
         "brief": NONEMPTY | {"description": "What the simulated user wants and knows."},
         "max_turns": {"type": "integer", "minimum": 1, "default": 8},
         "requirements": {"type": "array", "items": NONEMPTY, "uniqueItems": True},
+        "checks": _checks("The checks of this case. They run after the checks of the kind."),
         "files": TEXT_MAP | {"description": "Inline files: path to text."},
         "expected": _expected(),
         "source": {"enum": list(SOURCES)},
-        "proof": PROOF,
         "regression": {"type": "boolean", "description": "A case drafted from a field failure. Needs source: session. "
                        + "The headroom pass records whether the seed fails it."},
     }
@@ -149,8 +167,9 @@ def draft() -> Json:
     properties["expected"] = {"description": "The reference. A journey case takes the typed object. A judged task case "
                               + "takes an object with criteria, next to its expected_output and assertions.",
                               "properties": {"criteria": _criteria()}}
+    no_checks: Json = {"if": {"properties": {"kind": {"enum": list(EVAL_KINDS)}}, "required": ["kind"]}, "then": {"not": {"required": ["checks"]}}}
     cases: Json = {"type": "array", "minItems": 1, "items": {"type": "object", "required": sorted(DRAFT_REQUIRED),
-                                                              "properties": properties, "additionalProperties": False}}
+                                                              "properties": properties, "additionalProperties": False} | no_checks}
     shared: Json = {"type": "object", "required": ["cases"], "additionalProperties": False, "properties": {
         "fixtures": TEXT_MAP | {"description": "Shared files: path to text or an image marker, stored once."}, "cases": {"$ref": "#/$defs/cases"}}}
     legacy: Json = {"$ref": "#/$defs/cases", "items": {"properties": {
@@ -174,6 +193,9 @@ def _statistics() -> Json:
 
 
 def _kind() -> Json:
+    def when(graders: Sequence[str], then: Json, otherwise: Json) -> Json:
+        return {"if": {"properties": {"grader": {"enum": list(graders)}}, "required": ["grader"]}, "then": then, "else": otherwise}
+
     has_gate: Json = _any_of("argv", "gate")
     return {
         "type": "object",
@@ -182,16 +204,16 @@ def _kind() -> Json:
             "grader": {"enum": list(GRADERS)},
             "argv": {"type": "array", "minItems": 1, "items": NONEMPTY},
             "gate": NONEMPTY | {"description": "A gate file under evals/gates/, as a relative path. It stands for argv."},
+            "checks": _checks("The checks of every case of this journey kind. The list can be empty when each case brings its own."),
             "rubric": NONEMPTY,
             "capture": {"type": "array", "minItems": 1, "items": NONEMPTY},
         }, GRADER_FIELDS),
         "additionalProperties": False,
         "not": {"required": ["argv", "gate"]},
         "allOf": [
-            {"if": {"properties": {"grader": {"enum": list(ARGV_GRADERS)}}, "required": ["grader"]},
-             "then": has_gate, "else": {"not": has_gate}},
-            {"if": {"properties": {"grader": {"enum": list(RUBRIC_GRADERS)}}, "required": ["grader"]},
-             "then": {"required": ["rubric"]}, "else": {"not": _any_of("rubric", "capture")}},
+            when(ARGV_GRADERS, _any_of("argv", "gate", "checks"), {"not": has_gate}),
+            when(("journey",), {}, {"not": _any_of("checks")}),
+            when(RUBRIC_GRADERS, {"required": ["rubric"]}, {"not": _any_of("rubric", "capture")}),
         ],
     }
 
@@ -244,7 +266,14 @@ def contract() -> Json:
     })
 
 
-_BUILDERS = {"evals": evals, "journeys": journeys, "contract": contract, "draft": draft}
+def _need_file(name: Literal["grading", "need"]) -> Json:
+    """Wrap the schema of a file of `need`. The `run` slice owns its body, beside its reader."""
+    from skillz_experiments.run import run
+    return _top(f"evals/{name}.json", run.file_schema(name, NONEMPTY, _criteria()))
+
+
+_BUILDERS = {"evals": evals, "journeys": journeys, "contract": contract, "draft": draft,
+             "grading": partial(_need_file, "grading"), "need": partial(_need_file, "need")}
 
 
 def schema(name: SchemaName) -> Json:

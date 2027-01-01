@@ -13,7 +13,7 @@ from skillz_experiments._cases import mapping
 from skillz_experiments._cli import main
 from skillz_experiments._records import read
 from skillz_experiments.harness import Configuration
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._plan import PREFLIGHT_CALLS, preflight_calls
 from test_run_search import MODEL, Provider, Search
 

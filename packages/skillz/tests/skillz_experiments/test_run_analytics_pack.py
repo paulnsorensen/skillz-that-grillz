@@ -46,12 +46,16 @@ def _running() -> dict[str, object]:
     press_worse = {"press-inline": _verdict(2, "still no Press round"), "slug-intact": _verdict(4, "intact")}
     fault = _outcome("scope-1", "train", "search", "c1" * 32, None, None) | {
         "status": "provider-fault", "judge_usage": None, "judge_latency_seconds": None}
-    reflection = {"split": "reflection", "arm": "search", "latency_seconds": 30.0, "usage": _usage(300, 0, 60),
-                  "hypothesis": "Run Press inline", "notes": "Keep slugify", "parent": "c0" * 32,
-                  "proposed": "c1" * 32, "changed": ["SKILL.md"], "over_budget": False, "rejected": None}
+    first = {"split": "reflection", "arm": "search", "latency_seconds": 30.0, "usage": _usage(300, 0, 60),
+             "hypothesis": "Run Press inline", "notes": "Keep slugify", "parent": "c0" * 32,
+             "proposed": "c1" * 32, "changed": ["SKILL.md"], "over_budget": False, "rejected": None}
+    second = {"split": "reflection", "arm": "search", "latency_seconds": 20.0, "usage": _usage(200, 0, 40),
+              "hypothesis": "Allow checks after Press", "notes": "Keep the checks local", "parent": "c1" * 32,
+              "proposed": "a1" * 32, "changed": ["SKILL.md", "check.py"], "over_budget": True,
+              "rejected": "edit exceeds token cap"}
     return {
-        "phase": "searched", "run_id": "run-a", "calls": 9, "calls_by_role": {"task": 5, "judge": 3, "reflection": 1},
-        "seconds_by_role": {"task": 40.0, "judge": 8.0, "reflection": 30.0},
+        "phase": "searched", "run_id": "run-a", "calls": 10, "calls_by_role": {"task": 5, "judge": 3, "reflection": 2},
+        "seconds_by_role": {"task": 40.0, "judge": 8.0, "reflection": 50.0},
         "budget": {"maximum": 20, "reserve": 5, "seconds": 600},
         "search": {"stop_trigger": "call-share", "reason": "validation-mean", "scored": 4},
         "outcomes": [
@@ -59,9 +63,10 @@ def _running() -> dict[str, object]:
             _outcome("press-1", "train", "search", "c0" * 32, 0.0, press_worse, repeat=2),
             _outcome("scope-1", "train", "search", "c0" * 32, 1.0, {"scoped": _verdict(4, "only spec files")}),
             _outcome("scope-1", "holdout", "baseline", "c0" * 32, 0.5, {"scoped": _verdict(2, "touched README")}),
-            reflection,
+            first,
             _outcome("press-1", "train", "search", "c1" * 32, 1.0, {"press-inline": _verdict(4, "inline round")}),
             fault,
+            second,
         ],
     }
 
@@ -92,12 +97,12 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return root
 
 
-def _queries() -> dict[str, str]:
-    return {match.group(1): match.group(2) for match in QUERY.finditer(PACK.read_text())}
+def _queries() -> list[tuple[str, str]]:
+    return [(match.group(1), match.group(2)) for match in QUERY.finditer(PACK.read_text())]
 
 
 def _query(name: str, run_json: Path | str, cases_json: Path | None = None) -> list[Row]:
-    sql = _queries()[name].replace("{RUN_JSON}", str(run_json)).replace("{CASES_JSON}", str(cases_json))
+    sql = dict(_queries())[name].replace("{RUN_JSON}", str(run_json)).replace("{CASES_JSON}", str(cases_json))
     # Without AI_AGENT, DuckDB 2 prints plain JSON as DuckDB 1 does. The pack's command skips ~/.duckdbrc.
     env = {key: value for key, value in os.environ.items() if key != "AI_AGENT"}
     result = subprocess.run(["duckdb", "-init", "/dev/null", "-json", "-c", sql], capture_output=True, text=True,
@@ -113,11 +118,11 @@ def _short(row: Row, key: str = "run_file") -> str:
 @pytest.mark.ac("run-observability:AC-5")
 def test_pack_names_each_query_once_and_only_reads() -> None:
     queries = _queries()
-    assert tuple(queries) == NAMES
-    for name, sql in queries.items():
+    assert tuple(name for name, _ in queries) == NAMES
+    for name, sql in queries:
         assert "{RUN_JSON}" in sql, name
         assert WRITES.search(sql) is None, name
-    assert "{CASES_JSON}" in queries["dealbreakers"]
+    assert "{CASES_JSON}" in dict(queries)["dealbreakers"]
 
 
 @needs_duckdb
@@ -126,11 +131,11 @@ def test_run_status_reads_a_glob_of_runs_and_shows_budget_spent_against_the_cap(
     rows = {_short(row): row for row in _query("run-status", runs / "*" / "run.json")}
     assert set(rows) == {"a", "b"}
     running, complete = rows["a"], rows["b"]
-    assert (running["phase"], running["calls"], running["call_cap"], running["calls_pct"]) == ("searched", 9, 20, 45.0)
-    assert (running["seconds"], running["seconds_cap"]) == (78.0, 600)
+    assert (running["phase"], running["calls"], running["call_cap"], running["calls_pct"]) == ("searched", 10, 20, 50.0)
+    assert (running["seconds"], running["seconds_cap"]) == (98.0, 600)
     assert (running["stop_trigger"], running["search_reason"], running["gate_verdict"]) == (
         "call-share", "validation-mean", None)
-    assert (running["outcomes"], running["reflections"]) == (6, 1)
+    assert (running["outcomes"], running["reflections"]) == (6, 2)
     assert (complete["phase"], complete["gate_verdict"], complete["gate_delta"]) == ("complete", "promote", 0.25)
 
 
@@ -144,7 +149,7 @@ def test_role_usage_sums_tokens_and_latency_per_role(runs: Path) -> None:
         5, 40.0, 6, 600, 300)
     assert (task["output_tokens"], task["mean_latency_s"], task["max_latency_s"]) == (60, 11.7, 20.0)
     assert (judge["calls"], judge["usage_rows"], judge["input_tokens"], judge["mean_latency_s"]) == (3, 5, 100, 2.0)
-    assert (reflection["calls"], reflection["input_tokens"], reflection["output_tokens"]) == (1, 300, 60)
+    assert (reflection["calls"], reflection["input_tokens"], reflection["output_tokens"]) == (2, 500, 100)
 
 
 @needs_duckdb
@@ -191,9 +196,14 @@ def test_dealbreakers_join_the_case_text_and_explain_a_zero_score(runs: Path) ->
 @pytest.mark.ac("run-observability:AC-4")
 def test_reflections_show_each_hypothesis_in_order(runs: Path) -> None:
     rows = _query("reflections", runs / "*" / "run.json")
-    assert [(_short(row), row["step"], row["hypothesis"], row["notes"], row["parent"], row["proposed"],
-             row["changed"], row["over_budget"]) for row in rows] == [
-        ("a", 1, "Run Press inline", "Keep slugify", "c0c0c0c0c0c0", "c1c1c1c1c1c1", 1, False)]
+    assert [(_short(row), {key: value for key, value in row.items() if key != "run_file"}) for row in rows] == [
+        ("a", {"step": 1, "hypothesis": "Run Press inline", "notes": "Keep slugify", "parent": "c0" * 6,
+               "proposed": "c1" * 6, "changed": 1, "over_budget": False, "rejected": None,
+               "latency_s": 30.0, "output_tokens": 60}),
+        ("a", {"step": 2, "hypothesis": "Allow checks after Press", "notes": "Keep the checks local", "parent": "c1" * 6,
+               "proposed": "a1" * 6, "changed": 2, "over_budget": True, "rejected": "edit exceeds token cap",
+               "latency_s": 20.0, "output_tokens": 40}),
+    ]
 
 
 @needs_duckdb

@@ -14,7 +14,8 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._records import read
 from skillz_experiments.harness import EnvironmentDiffers
-from skillz_experiments.run import Stop, _session, run
+from claude_run import run
+from skillz_experiments.run import Stop, _session
 from skillz_experiments.run._plan import (
     HOLDOUT_RETRIES_PER_ARM, MINIMUM_SEARCH_MARGIN, PREFLIGHT_CALLS, VALIDATION_REPEATS,
 )
@@ -83,6 +84,7 @@ def _grants(monkeypatch: pytest.MonkeyPatch, out: Path) -> list[tuple[int, bool]
 
 
 @pytest.mark.ac("autoimprove-authoring-headroom:AC-1")
+@pytest.mark.ac("autoimprove-authoring-headroom:AC-3")
 @pytest.mark.ac("gh-500:AC-10")
 def test_the_measurement_scores_the_seed_twice_on_each_case_and_gepa_adds_no_seed_call(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
@@ -102,11 +104,13 @@ def test_the_measurement_scores_the_seed_twice_on_each_case_and_gepa_adds_no_see
     assert {entry[0] for entry in log[:len(scored)]} == {seed}
     assert len(grants) == 1 and grants[0][1]
     assert any(entry[0] != seed for entry in log[len(scored):])
-    # The engine counts the recorded seed outcomes as spent calls, so its grant keeps the full search ceiling.
-    # Without the reuse queue the grant drops by the recorded count and the engine scores the seed again as new work.
+    assert _headroom(out)["verdict"] == "ok"
+    assert all(mean < 0.9 for mean in _means(out).values())
     estimate = cast(dict[str, Any], _record(out)["estimate"])  # pyright: ignore[reportExplicitAny]
     train, validation = len(_cases(out, "train")), len(_cases(out, "validation"))
-    assert grants[0][0] == estimate["metric_calls"] + train - overshoot(VALIDATION_REPEATS * validation)
+    assert train != validation
+    # The grant adds the train outcomes. Reused validation outcomes replace the seed pass inside metric_calls.
+    assert grants == [(estimate["metric_calls"] + train - overshoot(VALIDATION_REPEATS * validation), True)]
 
 
 @pytest.mark.ac("autoimprove-authoring-headroom:AC-2")
@@ -120,7 +124,8 @@ def test_a_saturated_train_family_stops_with_cases_too_easy_and_makes_no_search_
         _ = _go(state, target, out, case_hash, calls)
     assert caught.value.code == "cases-too-easy"
     message = str(caught.value)
-    assert "(train) mean 1.00" in message and "(validation)" not in message and "new run directory" in message
+    assert "Passing families:" in message and "(train) mean 1.00" in message and "new run directory" in message
+    assert "Failing families:" in message and "(validation)" in message
     headroom = _headroom(out)
     assert headroom["verdict"] == "too-easy" and headroom["ceiling"] == 0.9
     train = {str(case["family"]) for case in _cases(out, "train")}
@@ -131,24 +136,6 @@ def test_a_saturated_train_family_stops_with_cases_too_easy_and_makes_no_search_
     assert grants == [] and state.proposals == 0 and state.invokes == 0
     assert {entry[0] for entry in state.search_log} == {_seed_identity(state)}
     assert _record(out)["phase"] == "prepared"
-
-
-@pytest.mark.ac("autoimprove-authoring-headroom:AC-3")
-def test_a_run_with_headroom_continues_to_the_search_with_the_planned_metric_calls_and_the_train_outcomes(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals, families=12)
-    grants = _grants(monkeypatch, out)
-    _ = _go(state, target, out, case_hash, calls)
-    headroom = _headroom(out)
-    assert headroom["verdict"] == "ok"
-    assert all(mean < 0.9 for mean in _means(out).values())
-    planned = cast(dict[str, Any], _record(out)["estimate"])  # pyright: ignore[reportExplicitAny]
-    train = len(_cases(out, "train"))
-    validation = len(_cases(out, "validation"))
-    # The ceiling adds the train outcomes only: the validation outcomes replace the seed pass inside `metric_calls`.
-    assert train != validation
-    assert grants == [(planned["metric_calls"] + train - overshoot(VALIDATION_REPEATS * validation), True)]
 
 
 @pytest.mark.ac("autoimprove-authoring-headroom:AC-4")
@@ -260,12 +247,15 @@ def test_a_resume_after_a_cut_headroom_pass_scores_only_the_cases_that_the_recor
 
 @pytest.mark.ac("autoimprove-authoring-headroom:AC-12")
 def test_a_resume_of_a_too_easy_run_returns_the_same_stop_with_no_session_and_no_model_call(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
+        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver,
+        capsys: pytest.CaptureFixture[str]) -> None:
     target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals)
     _saturate_train(state)
     with pytest.raises(CodedError) as first:
         _ = _go(state, target, out, case_hash, calls)
     assert first.value.code == "cases-too-easy"
+    record = _record(out)
+    assert "headroom" in record and "failure" not in record and "failure_code" not in record
     searched = len(state.search_log)
     built: list[object] = []
 
@@ -277,20 +267,7 @@ def test_a_resume_of_a_too_easy_run_returns_the_same_stop_with_no_session_and_no
         _ = run(target, out, MODEL, search=True, live=True, factory=factory)
     assert (again.value.code, str(again.value)) == (first.value.code, str(first.value))
     assert built == [] and len(state.search_log) == searched and state.invokes == 0
-
-
-@pytest.mark.ac("autoimprove-authoring-headroom:AC-12")
-def test_a_resume_of_a_too_easy_run_that_died_before_it_recorded_the_failure_returns_the_same_stop(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
-    target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals)
-    _saturate_train(state)
-    with pytest.raises(CodedError) as first:
-        _ = _go(state, target, out, case_hash, calls)
-    record = _record(out)
-    assert "headroom" in record and "failure" not in record and "failure_code" not in record
-    with pytest.raises(CodedError) as again:
-        _ = run(target, out, MODEL, search=True, live=True, factory=state.factory)
-    assert (again.value.code, str(again.value)) == ("cases-too-easy", str(first.value))
+    assert "no criterion is nominated" not in capsys.readouterr().err
 
 
 @pytest.mark.ac("autoimprove-authoring-headroom:AC-12")
