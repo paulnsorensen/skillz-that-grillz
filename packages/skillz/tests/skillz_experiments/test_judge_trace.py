@@ -98,9 +98,12 @@ def _long_trace(events: list[dict[str, object]], render: Renderer) -> list[dict[
     data = cast(dict[str, object], json.loads(prompt.split("UNTRUSTED DATA (JSON):\n")[1]))
     trace = cast(list[dict[str, object]], data["trace"])
     assert len(json.dumps(trace)) <= TRACE_CHARS
-    assert trace[0]["text"] == "first" and trace[-1]["text"] == "last"
-    # Walk the blinded stream. Each marker must cover exactly one missing run, not the steps we saved.
     original = cast(list[dict[str, object]], journey["judge_steps"])
+    assert trace[0] == original[0] and trace[-1] == original[-1]
+    assert trace[0]["text"] == "first"
+    # In completion order, an unfinished call can follow the final message.
+    assert next(step["text"] for step in reversed(trace) if "text" in step) == "last"
+    # Walk the blinded stream. Each marker must cover exactly one missing run, not the steps we saved.
     position = 0
     for step in trace:
         if "omitted_steps" in step:
