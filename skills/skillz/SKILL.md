@@ -190,6 +190,7 @@ The inspector reports an empty `long_sentences` list.
 4. Keep the target's voice and protocol semantics. Change them only for an approved item.
 5. Run the prose check on the target file and each changed reference before you report completion.
 6. Re-measure the body. Report before/after tokens and the residual findings.
+   After an approved behavior fix, offer to [check named cases](references/autoimprove-run.md#check-named-cases). Get case and call approval before running them.
 7. Run the repo's deploy step for distributed `skills/` or `agents/` targets. Confirm the copy matches source. A same-name vendored skill overwrites a local one (`harness-layout.md § Layout`).
 
 Done means: the report names the reused audit or states that the audit is fresh.

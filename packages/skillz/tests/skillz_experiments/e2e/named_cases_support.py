@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 
 from case_rerun_support import CaseCli
+from skillz_experiments._cases import mapping
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import read, write
-from support import Scenario, call_cli, cli_error, command_adapter, make_scenario
+from support import FIXTURES, Scenario, call_cli, cli_error, command_adapter, make_scenario
 
 
 NAMED = ("--case", "t10", "--case", "t4", "--case", "t10")
@@ -32,3 +33,20 @@ def stopped(base: Path, args: list[str], expected: str, cli: CaseCli = call_cli)
     assert status == 1, (data, error)
     assert cli_error(error)["code"] == expected, error
     return data
+
+
+def plan_review(scenario: Scenario, cli: CaseCli) -> str:
+    args = ["plan", "--multi-pass", "--target", str(scenario.target), "--draft", str(scenario.out / DRAFT_NAME)]
+    status, result, error = cli(args, scenario.out.parent)
+    assert status == 0, (error, result)
+    return str(mapping(result["preview"])["review_hash"])
+
+
+def set_probes(scenario: Scenario, task: str, grader: str) -> None:
+    path = scenario.target / "evals/autoimprove.json"
+    contract = read(path)
+    kind = mapping(mapping(contract["kinds"])["task"])
+    kind.update(grader="hybrid", argv=["/usr/bin/python3", "-I", str(FIXTURES / "grade.py")])
+    for name, source in (("task_probe", task), ("grader_probe", grader)):
+        kind[name] = ["/usr/bin/python3", "-I", "-c", source]
+    write(path, contract)
