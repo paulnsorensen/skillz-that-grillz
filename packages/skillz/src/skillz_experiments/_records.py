@@ -291,8 +291,6 @@ def sibling_trees(root: Path, companions: Sequence[str]) -> list[tuple[Path, str
     for companion in companions:
         name = companion[3:]
         path = base.parent / name
-        if not companion.startswith("../"):
-            continue
         if name == base.name or path.is_symlink() or not path.is_dir() or path.resolve().parent != base.parent:
             raise CodedError("contract-surface", f"companion {companion} must name an existing directory beside the skill: "
                              + "not the skill, a symlink, or a path that leaves the parent directory")

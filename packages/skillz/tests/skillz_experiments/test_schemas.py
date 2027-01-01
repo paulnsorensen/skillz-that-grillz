@@ -146,6 +146,16 @@ def schema_accepts(name: SchemaName, document: object) -> bool:
     return Draft202012Validator(schema(name)).is_valid(document)  # pyright: ignore[reportArgumentType]
 
 
+def test_schema_and_reader_only_accept_sibling_companion_paths(tmp_path: Path) -> None:
+    for companions, expected in [
+        (["../helper"], True), (["helper"], False), (["skills/helper"], False),
+        (["../helper", "skills/helper"], False), (["../a/b"], False),
+        (["../.hidden"], False), (["../a\x00b"], False), (["../helper", "../helper"], False),
+    ]:
+        document = _with(CONTRACT, surface={"companions": companions})
+        assert schema_accepts("contract", document) is python_accepts("contract", document, tmp_path) is expected, companions
+
+
 @pytest.mark.parametrize("name", NAMES)
 def test_every_generated_schema_is_a_valid_draft_2020_12_schema(name: SchemaName) -> None:
     Draft202012Validator.check_schema(schema(name))

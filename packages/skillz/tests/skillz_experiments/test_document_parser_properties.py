@@ -150,7 +150,7 @@ def _surface(draw: st.DrawFn) -> tuple[dict[str, object], Surface]:
     tools = draw(st.lists(TOOLS, max_size=2, unique=True))
     config = draw(st.none() | SEGMENTS.map(lambda part: f"mcp/{part}.json"))
     agents = [f"agents/{part}.md" for part in draw(st.lists(SEGMENTS, max_size=2, unique=True))]
-    companions = [f"companions/{part}" for part in draw(st.lists(SEGMENTS, max_size=2, unique=True))]
+    companions = [f"../{part}" for part in draw(st.lists(SEGMENTS, max_size=2, unique=True))]
     if not (tools or config or agents or companions):
         tools = [draw(TOOLS)]
     document: dict[str, object] = {"tools": tools, "agents": agents, "companions": companions}
