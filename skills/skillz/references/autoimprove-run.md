@@ -171,6 +171,45 @@ These counts describe training and validation only. They do not confirm an impro
 Search reuses one saved training result per case and both validation results. If the seed wins, no reviewed holdout runs.
 Otherwise both versions run on the reserved cases before replay. Never reuse exposed results as independent confirmation.
 
+### Compare two reviewed baselines privately
+
+Use this offline comparison only on two finished, separately approved baselines of the same skill, before search or confirmation.
+Use the same reviewed cases, split seed and development attempts for both versions. Never use a named-case recheck, a `need` result or a search run.
+Before you pay for either run, set a fault policy. One attempt without a provider response leaves that run incomplete. For example, if a run plans 12 attempts, 11 answers are not enough. Attempt counts vary.
+The whole comparison is then unavailable. Check provider charges. Do not retry the attempt or combine results from different runs.
+Report the pair as unavailable, or get approval for a fresh pair: new runs of both versions in new directories. Never replace a pair because of its scores.
+
+Before the second run, verify that the runner archive, harness executable, options, model, effort, tools, grader and approved cases match the first run.
+The review hash alone does not bind the model, harness or effort. An update to the harness executable alone can make two paid runs impossible to compare.
+
+Keep both original private run directories intact. Use the first authorized measurement of each version, or both runs of an approved fresh pair. Never pick a better retry.
+For each measurement, record its `seed_hash` from `run.json` privately with the intended version.
+Set `BASE_SEED` and `CANDIDATE_SEED` from those independent notes, not from the directories you are about to compare.
+If you cannot verify which skill ran, report **comparison unavailable**.
+
+Set `SKILLZ` to the installed skill directory from step 1. Use Python 3.11 or newer. Set `BASE` and `CANDIDATE` to the two absolute run directory paths.
+
+```bash
+PYTHONPATH="$SKILLZ/scripts/skillz-experiment.pyz/site-packages" python3 -P -S -m skillz_experiments.run._compare_development \
+  "$BASE" "$CANDIDATE" --base-seed "$BASE_SEED" --candidate-seed "$CANDIDATE_SEED"
+```
+
+Keep the JSON local. The tool checks each development index against its run, frozen skill, contract and cases.
+It compares the frozen dataset and the case approval separately. It also compares the recorded engine, role fingerprints, models, options, grader and preflight evidence.
+It does not run the grader or contact a provider. Report any unrecorded tool versions or provider defaults as unverified. Matching records cannot prove they stayed the same.
+It rejects incompatible, duplicate or reserved observations with **comparison unavailable**. The message does not name the cause. Keep any diagnosis private.
+Never substitute a report, export or score history.
+
+- Match `key` to `development.json`. Read both slots: training uses search without a repeat and baseline repeat 1. Validation uses search repeats 0 and 1.
+- Read `loaded`, `helper_executed` and handoff `decision_counts` separately from graded `delivery`. False means not confirmed. Null means no evidence, not a skipped step or a success.
+- Count a fix or regression only for opposite known verdicts. Report each change by development key, even when the mean stays the same. Equal verdicts count as both passed or both failed. An unresolved pair counts once as unknown.
+- A row missing from a finished record counts once as missing. This count is a defensive check. It does not make a partial run usable.
+- Read `pairs` separately for uncached task tokens and task latency in seconds. Each total uses only pairs with valid values on both sides. `delta` is candidate minus base. No pairs means unknown totals.
+  Never report a task token delta as whole-run savings. It excludes cached input, judging, preflight and coordination. Do not infer dollars.
+- For a journey, latency is elapsed conversation time, including the simulated user's response time. Do not report it as agent work time.
+
+This is development evidence only. It does not change `/skillz test` history checks or confirm an improvement.
+
 ### Check a structured handoff
 
 A simulated user can give a decision as one complete turn, for example:
