@@ -238,6 +238,37 @@ Read `journey_scores` in `$OUT/development.json` for each attempt.
 `conformance` is `pass` only with a passing command, every required level at 4, no `null` check and no failed or unresolved decision.
 A strict score can be positive without conformance. Neither measure is a release verdict.
 
+## Compare one instruction cut
+
+Use this check for a new skill with exactly three original, approved task cases. Do not copy cases from a study.
+Ask the author to confirm that no task was reserved for a holdout and that the proposed cut keeps every safeguard.
+Stop if either answer is uncertain. The runner can reject split metadata. It cannot establish past use or judge what is safe to remove.
+
+Keep the last accepted skill in `TARGET`. Stage only a shorter `SKILL.md` at `CUT`, outside the skill and the fresh private `OUT`.
+Remove one block of whole instruction lines. Keep the frontmatter and a nonempty body.
+The runner checks the recorded `review` approval, task kinds, families, fixtures, assertions and grading.
+Use a judge, hybrid or command grader. Keep judged criteria in `evals/grading.json` and probes in the contract.
+Use the same trusted archive and harness settings throughout. For a built-in harness, include `--judge-model "$JUDGE"` in `HARNESS`.
+
+```bash
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --compare-cut "$CUT" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
+```
+
+Show the deletion, the three IDs and graders in `trial_plan`, and the combined `estimate.calls` from `cases-unapproved`.
+Both versions run twice per task: 12 task calls, up to 12 judge calls and the listed preflight allowance. Routing and journeys are not scored.
+Ask once for the cases and the total cap. If `reviewed_graders` is not null, get separate trust for the exact commands and probes.
+Only then repeat the command with `--live --approve-cases "$HASH" --approve-budget "$CALLS"`, using this preview's `case_hash` and exact cap.
+Add `--reviewed-plan "$REVIEWED_GRADERS"` only for those trusted executables.
+
+Keep `comparison.json` private. Read each pair in before/cut order. Report lower criteria and regressions even if the means match.
+Missing usage is unknown, not zero. These task and judge counts do not establish whole-run savings.
+Keep the accepted version if evidence is incomplete or inconclusive. All three tasks are exposed.
+This check cannot resume, start search, promote a change or confirm an improvement.
+
+For another cut, first apply only the change the author accepted. Stage the next deletion from that version.
+Keep the original cases and grading, use a new `OUT`, and obtain fresh approval. Measure both versions again.
+Neither a `need` result nor a previous comparison is a baseline.
+
 ## Check named cases
 
 After an approved behavior fix, offer a focused rerun on the affected training or validation IDs. Use `run`, not `rerun`, to measure the edited skill.
