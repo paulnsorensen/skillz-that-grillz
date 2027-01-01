@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from fnmatch import fnmatchcase
 from typing import cast
 
+from skillz_experiments._checks import bare_skill_name
 from skillz_experiments.evaluation._shell import commands, script
 from skillz_experiments.evaluation._words import braces, runs
 
@@ -57,15 +58,12 @@ def loads(step: Step, skill: str) -> list[tuple[int, bool]]:
 
     A load is a `Skill` call, or a read of its `SKILL.md` with a logged text. A plugin prefix does not count.
     """
-    def bare(name: object) -> str:
-        return name.rsplit(":", 1)[-1].lstrip("/") if isinstance(name, str) else ""
-
     def names_skill(path: str) -> bool:
         end = posixpath.normpath(path).split("/")[-2:]
-        return len(end) == 2 and fnmatchcase(bare(skill), end[0]) and fnmatchcase("SKILL.md", end[1])
+        return len(end) == 2 and fnmatchcase(bare_skill_name(skill), end[0]) and fnmatchcase("SKILL.md", end[1])
 
     data, tool = _input(step), step.get("tool")
     if tool == "Skill":
-        return [(0, True)] * (bare(data.get("skill", data.get("name"))) == bare(skill))
+        return [(0, True)] * (bare_skill_name(data.get("skill", data.get("name"))) == bare_skill_name(skill))
     reads = [(0, True, str(data.get("file_path")))] if tool == "Read" else _reads(command_of(step) or "")
     return [(place, certain and bool(step.get("output"))) for place, certain, path in reads if names_skill(path)]
