@@ -6,7 +6,8 @@ The user needs no contract or case manifest.
 ## 1. Check the cases
 
 Ask for the harness and model only when the user did not name them. Do not ask for keys or tokens.
-Use the installed archive. Put the run directory outside the target and keep it private.
+For two reviewed baselines, [pin the runner](#compare-two-reviewed-baselines-privately) before the first preview. Otherwise use the installed archive.
+Put the run directory outside the target and keep it private.
 Choose the harness flags once. Pass `"${HARNESS[@]}"` on every run call.
 
 - A built-in adapter: `HARNESS=(--harness claude)` or `HARNESS=(--harness codex)`.
@@ -23,7 +24,7 @@ Set any other variables the command needs in that call too. A fresh shell does n
 Keep the archive name visible and the JSON output intact so the journey check can match the result to the command.
 
 ```bash
-SKILLZ=/absolute/path/to/installed/skillz
+SKILLZ=/absolute/path/to/skillz  # For two reviewed baselines, use the pinned directory.
 TARGET=/absolute/path/to/target-skill
 MODEL=your-selected-model
 HARNESS=(--harness claude)  # Replace with the flags of the selected harness.
@@ -179,7 +180,34 @@ Before you pay for either run, set a fault policy. One attempt without a provide
 The whole comparison is then unavailable. Check provider charges. Do not retry the attempt or combine results from different runs.
 Report the pair as unavailable, or get approval for a fresh pair: new runs of both versions in new directories. Never replace a pair because of its scores.
 
-Before the second run, verify that the runner archive, harness executable, options, model, effort, tools, grader and approved cases match the first run.
+**Pin the runner before either preview.** An installation update can invalidate the second plan.
+At the root of a trusted `paulnsorensen/skillz-that-grillz` clone, `git rev-parse origin/dist` shows the last fetched publication.
+Set `DIST` to the full ID of a trusted `dist` commit, not a branch name or a `main` commit.
+Set `PIN` to a new absolute path outside installations, targets and run directories.
+
+```bash
+set -eo pipefail
+mkdir -m 700 "$PIN"
+git archive "$DIST" skills/skillz/scripts/skillz-experiment.pyz | tar -x -C "$PIN"
+SKILLZ="$PIN/skills/skillz"
+sha256sum "$SKILLZ/scripts/skillz-experiment.pyz"
+```
+
+Save `DIST`, the absolute `SKILLZ` path and the SHA-256 digest (`SHA256`) in separate private notes.
+The digest covers the archive bytes. The `engine_hash` in `run.json` identifies runner sources, not a published build.
+Use that same `SKILLZ` for both versions, even after an update.
+Before each plan, preview, run and offline comparison, restore `SKILLZ` and `SHA256` from your notes and check:
+
+```bash
+printf '%s  %s\n' "$SHA256" "$SKILLZ/scripts/skillz-experiment.pyz" | sha256sum -c --quiet - || exit 1
+```
+
+If the check fails, do not run the file. Extract the recorded commit into a fresh directory.
+Verify the original digest before using the new path. Never substitute the latest build or a new review hash.
+If recovery fails or either the review hash or the case hash changes, stop.
+For a fresh pair, repeat the review and get separate case and budget approval for each version.
+
+Before the second run, compare both setups. The runner, harness executable, options, model, effort, tools, grader and approved cases must match.
 The review hash alone does not bind the model, harness or effort. An update to the harness executable alone can make two paid runs impossible to compare.
 
 Keep both original private run directories intact. Use the first authorized measurement of each version, or both runs of an approved fresh pair. Never pick a better retry.
@@ -187,7 +215,7 @@ For each measurement, record its `seed_hash` from `run.json` privately with the 
 Set `BASE_SEED` and `CANDIDATE_SEED` from those independent notes, not from the directories you are about to compare.
 If you cannot verify which skill ran, report **comparison unavailable**.
 
-Set `SKILLZ` to the installed skill directory from step 1. Use Python 3.11 or newer. Set `BASE` and `CANDIDATE` to the two absolute run directory paths.
+Use the verified `SKILLZ` path and Python 3.11 or newer. Set `BASE` and `CANDIDATE` to the two absolute run directory paths.
 
 ```bash
 PYTHONPATH="$SKILLZ/scripts/skillz-experiment.pyz/site-packages" python3 -P -S -m skillz_experiments.run._compare_development \
