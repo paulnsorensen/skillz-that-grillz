@@ -212,8 +212,7 @@ Use a judge, hybrid or command grader. Keep judged criteria in `evals/grading.js
 Use the same trusted archive and harness settings throughout. For a built-in harness, include `--judge-model "$JUDGE"` in `HARNESS`.
 
 ```bash
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --compare-cut "$CUT" \
-  --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --compare-cut "$CUT" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
 ```
 
 Show the deletion, the three IDs and graders in `trial_plan`, and the combined `estimate.calls` from `cases-unapproved`.

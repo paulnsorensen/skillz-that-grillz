@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import TypeVar, cast
 
 from skillz_experiments._cases import Case, CodedError, Fixture, Journey, journey_of, loads_untrusted, mapping, relative, text_map
 from skillz_experiments._contract import Contract
@@ -21,6 +21,7 @@ FIXTURES = "evals/files/"
 SEED_NAME = "cases.seed.json"
 SEED_LIMIT = DRAFT_LIMIT // 2
 READ_LIMIT = SEED_LIMIT
+_FixtureCase = TypeVar("_FixtureCase", bound=DraftCase | Case)
 
 
 def _case(entry: EvalEntry) -> dict[str, object]:
@@ -257,12 +258,11 @@ def _named(request: str) -> list[str]:
     return list(named)
 
 
-def fixture_misses(target: Path, draft: Sequence[DraftCase | Case]) -> list[tuple[DraftCase | Case, str]]:
+def fixture_misses(target: Path, draft: Sequence[_FixtureCase]) -> list[tuple[_FixtureCase, str]]:
     """Return each case and known fixture that its request names and its own `files` do not stage.
 
-    A known fixture is a file that a draft case stages or a file under the skill's `evals/files/`. The runner does not
-    list the case files to the task, so the task cannot read a named fixture that its case does not stage, while the
-    judge sees the case files. A name that is not a known fixture passes: an output, a rename target, or an absent file.
+    Known fixtures are files staged by a case or shipped under `evals/files/`. The judge sees case files, but the task
+    cannot read an unstaged fixture. Other names can be outputs, rename targets or absent files.
     """
     root = target / FIXTURES
     shipped = ({path.relative_to(target).as_posix() for path in root.rglob("*") if path.is_file()}
