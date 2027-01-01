@@ -6,7 +6,7 @@ import os
 import shutil
 import stat
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast, final
 
@@ -137,7 +137,8 @@ def test_first_run_needs_only_run_and_export_without_contract_or_manifest(tmp_pa
                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     """Approve the baseline and search separately. Only the harness creation step is faked."""
     def create(_self: Configuration, _model: str, budget: Budget, checkpoint: Callable[[], None],
-               _out: Path | None = None, *_surface: object) -> _Provider:
+               _out: Path | None = None, *_surface: object, graders: Mapping[str, object]) -> _Provider:
+        assert set(graders) == {"task"}
         return _Provider(budget, checkpoint)
 
     monkeypatch.setattr(Configuration, "create", create)

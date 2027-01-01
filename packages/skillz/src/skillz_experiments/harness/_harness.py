@@ -10,7 +10,7 @@ from typing import cast, final
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, digest, mapping, string
-from skillz_experiments._contract import Contract, Surface
+from skillz_experiments._contract import Contract, Grader, Surface
 from skillz_experiments.evaluation import CheckMemo, CheckResult, evaluate
 from skillz_experiments._budget import Budget
 from skillz_experiments.harness._claude import ClaudeLogin, ClaudeOptions, resolve_read_roots
@@ -18,6 +18,7 @@ from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
 from skillz_experiments.harness._capabilities import run_with
 from skillz_experiments.harness._control import control_trial
 from skillz_experiments.harness._executable import installed_cli
+from skillz_experiments.harness._prerequisites import prerequisites
 from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, CAPTURE_UNSUPPORTED, JOURNEY_UNSUPPORTED, ROLES,
                                                Role, capabilities, check_case, command_paths, file_digest, parse_role,
                                                parse_role_offline, require_harness, role_values,
@@ -174,20 +175,23 @@ class Configuration:
         return capabilities(self.roles["judge"].adapter).capture
 
     def create(self, model: str, budget: Budget, checkpoint: Callable[[], None], out: Path | None = None,
-               surface: Surface | None = None, files: Mapping[str, str] | None = None) -> Harness:
+               surface: Surface | None = None, files: Mapping[str, str] | None = None, *,
+               graders: Mapping[str, Grader] | None = None) -> Harness:
         _ = model
-        return Harness(self, budget, checkpoint, out, surface, files)
+        return Harness(self, budget, checkpoint, out, surface, files, graders=graders)
 
 
 @final
 class Harness:
     def __init__(self, configuration: Configuration, budget: Budget, checkpoint: Callable[[], None],
-                 out: Path | None = None, surface: Surface | None = None, files: Mapping[str, str] | None = None) -> None:
+                 out: Path | None = None, surface: Surface | None = None, files: Mapping[str, str] | None = None, *,
+                 graders: Mapping[str, Grader] | None = None) -> None:
         """`surface` and `files` (the seed candidate files) reach the task role only. The task adapter must run each surface part."""
         task = configuration.roles["task"].adapter
         if surface is not None and (parts := unsupported_surface(task, surface)):
             raise CodedError("contract-surface-unsupported", f"the {task} task role cannot run the contract surface "
                              + f"part(s) {', '.join(parts)}; {surface_hint(surface)}")
+        self._graders = {kind: g for kind, g in (graders or {}).items() if g.commands()}
         self.configuration = configuration
         self.identity = configuration.identity()
         self.transports: dict[str, Transport] = {}
@@ -210,15 +214,8 @@ class Harness:
             raise CodedError("harness-changed", "harness executable or script differs from the frozen record")
 
     def preflight(self, recorded: dict[str, object] | None = None) -> dict[str, object]:
-        """Run each role preflight. A Claude role reuses its recorded live pass when its reuse key is unchanged.
-
-        The reuse key joins the role fingerprint and the Claude environment key. A changed key means that the
-        runtime environment differs from the frozen record. It fails before any live call, so it costs nothing.
-        A reused role still runs the free sandbox probe. Codex and Command roles always run, and they run first:
-        a Codex effort that the model lacks then stops before a Claude role makes a live call.
-        The observed Codex version sits in the evidence, so another version changes the environment hash.
-        The caller compares that hash and stops with `environment-differs`. `run_facts` holds the facts that the
-        adapters add to the run record, such as the observed Codex version.
+        """Run free checks before paid preflight. Only a matching Claude fingerprint and environment
+        can reuse a live pass. Isolation and prerequisite probes always run, including on resume.
         """
         self._unchanged()
         keys = mapping(recorded.get("reuse_keys", {})) if recorded else {}
@@ -234,7 +231,10 @@ class Harness:
                 + "A runner upgrade that changes the sandbox settings or the network probe also causes this; "
                 + "restoring the environment cannot fix that case, so start a new run")
         evidence: dict[str, object] = {}
+        checks = prerequisites(self.transports["task"], self._graders, evidence)
         for name, adapter in sorted(self.transports.items(), key=lambda item: self.configuration.roles[item[0]].adapter == "claude"):
+            if name in evidence:
+                continue
             kept = passes.get(name)
             if name in reuse_keys and keys.get(name) == reuse_keys[name] and adapter.resume(kept):
                 evidence[name] = kept
@@ -243,7 +243,7 @@ class Harness:
         self.run_facts = {key: value for name, adapter in self.transports.items()
                           for key, value in adapter.run_facts(mapping(evidence[name])).items()}
         live = sum(cast(int, mapping(item).get("live_calls", 0)) for item in evidence.values())
-        return {"roles": evidence, "environment_hash": digest(evidence), "live_calls": live, "reuse_keys": reuse_keys}
+        return {"roles": evidence, "environment_hash": digest(evidence), "live_calls": live, "reuse_keys": reuse_keys, **checks}
 
     def close(self) -> None:
         """Close every transport, then the shared Claude login once. Raise the most severe error.

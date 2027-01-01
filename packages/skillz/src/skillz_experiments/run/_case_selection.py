@@ -49,13 +49,15 @@ def select_cases(cases: Sequence[IntakeCase], case_ids: Sequence[str]) -> list[I
 
 
 def check_selection_mode(record: dict[str, object] | None, case_ids: Sequence[str],
-                         continuation: bool, repeats: int | None, approve_budget: int | None) -> None:
+                         search: bool, review: str | None, repeats: int | None, approve_budget: int | None) -> None:
     """Check the frozen selection before returning a saved report or opening a provider."""
     partial = record is not None and record.get("partial") is True
-    if continuation and (partial or case_ids):
+    if search and (partial or case_ids):
         raise partial_run()
     if record is None:
         return
+    if partial and review is not None and "case_review" not in record:
+        raise partial_run()
     if case_ids and sorted(set(case_ids)) != record.get("selected_cases"):
         raise CodedError("run-config-differs", "--case differs from this run; use a new output directory")
     if partial and repeats is not None and repeats != record.get("repeats"):

@@ -19,7 +19,7 @@ from skillz_experiments.run._fault import FaultLatch
 from skillz_experiments.run._finalists import Finalists
 from skillz_experiments.run._holdout import run_gate
 from skillz_experiments.run._leaderboard import Leaderboard
-from skillz_experiments.run._open import freeze_compatibility, freeze_identities, frozen_inputs, open_budget
+from skillz_experiments.run._open import freeze_compatibility, freeze_identities, frozen_inputs, open_budget, trial_graders
 from skillz_experiments.run._outcomes import failed_outcome, is_failed, search_counts
 from skillz_experiments.run._record_fields import (PHASES, POST_GATE_PHASES, differences, field, judge_flag,
                                                   number_field, phase, record_outcomes, text_field)
@@ -74,8 +74,8 @@ class Session:
         self.telemetry = Telemetry.from_environment(self.record)
         self.provider: Provider = self.telemetry.wrap(
             factory(model, self.budget, self.checkpoint) if factory is not None else
-            cast(Configuration, configuration).create(model, self.budget, self.checkpoint, out, self.contract.surface,
-                                                      self.seed.files))
+            cast(Configuration, configuration).create(model, self.budget, self.checkpoint, out, self.contract.surface, self.seed.files,
+                                                      graders=trial_graders(self.record, self.contract, self.cases)))
 
     def _seed_frozen(self) -> dict[str, bytes]:
         """Load the frozen seed files from the run directory. A missing or changed file is tampering."""
