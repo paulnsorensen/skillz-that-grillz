@@ -173,6 +173,7 @@ The inspector reports an empty `long_sentences` list.
 
 For a specific change, skip the audit and session analysis. For a general request, start with the audit.
 Follow `references/improve.md` for both paths, including a prompt shortcut after `need`.
+Before changing a skill's behavior or protocol, follow § Evals first.
 
 - For fixed work, use [Offload](references/offload.md). Get approval before dependency writes.
 - For a cut, use the [autoimprove run guide](references/autoimprove-run.md) for measurement only.
