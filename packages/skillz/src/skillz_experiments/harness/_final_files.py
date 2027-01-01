@@ -51,22 +51,26 @@ def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> Out
     """
     files = OutputFiles()
     frozen = {} if candidate is None else dict(candidate.frozen)
-    total = 0
+    total = pyz_count = 0
     for path in sorted(workspace.rglob("*")):
         parts = path.relative_to(workspace).parts
-        if parts[0] in RUNTIME_OWNED or any(part.startswith(".") for part in parts):
+        name = "/".join(parts)
+        if parts[0] in RUNTIME_OWNED or name.startswith(_STAGED) or ".git" in parts:
             continue
-        if path.is_symlink() or not path.is_file() or any(
+        # Count archive names even after the snapshot fills. Never replay omitted names or bytes.
+        pyz = name.endswith(".pyz")
+        if pyz and (path.is_symlink() or not path.is_dir()):
+            pyz_count += 1
+        if len(files) + len(files.archives) >= OUTPUT_FILE_LIMIT or total > OUTPUT_TOTAL_LIMIT:
+            continue
+        if any(part.startswith(".") for part in parts) or path.is_symlink() or not path.is_file() or any(
                 workspace.joinpath(*parts[:depth]).is_symlink() for depth in range(1, len(parts))):
             continue
-        if len(files) + len(files.archives) >= OUTPUT_FILE_LIMIT:
-            break
-        name = "/".join(parts)
         try:
             size = path.stat().st_size
-            if path.suffix == ".pyz" and path.parent.name == "scripts":
+            if pyz:
                 source = "scripts/" + path.name
-                archive = frozen.get(source)
+                archive = frozen.get(source) if path.parent.name == "scripts" else None
                 if archive is not None and size == len(archive) and path.read_bytes() == archive:
                     files.archives[name] = frozen.pop(source)
                 continue
@@ -76,9 +80,9 @@ def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> Out
         except (OSError, UnicodeDecodeError):
             continue
         total += len(text)
-        if total > OUTPUT_TOTAL_LIMIT:
-            break
-        files[name] = text
+        if total <= OUTPUT_TOTAL_LIMIT:
+            files[name] = text
+    files.omitted_pyz = pyz_count > len(files.archives)
     return files
 
 

@@ -270,11 +270,12 @@ def stage_task(workspace: Path, candidate: Candidate | None, case: Case | None) 
 
 
 class OutputFiles(dict[str, str]):
-    """The judge sees text only. The command grader also gets exact copies of frozen archives."""
+    """The judge sees text only. Graders also get verified archives and notice of omitted ones."""
 
     def __init__(self) -> None:
         super().__init__()
         self.archives: dict[str, bytes] = {}
+        self.omitted_pyz: bool = False
 
 
 def write_outputs(root: Path, files: dict[str, str]) -> None:

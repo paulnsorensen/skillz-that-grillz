@@ -113,7 +113,7 @@ def check() -> str | None:
         return check_catalog(catalog)
     stdlib = Path("evals/files/stdlib-only.txt").exists()
     runtime = SKILL_DIR / RUNTIME
-    if stdlib and any(Path("output").rglob("*.pyz")):
+    if stdlib and (Path(".skillz-omitted-pyz").exists() or any(Path("output").rglob("*.pyz"))):
         return "unexpected archive in a standard-library-only skill"
     if not stdlib and not runtime.is_file():
         return "missing or changed scripts/fromargs.pyz"

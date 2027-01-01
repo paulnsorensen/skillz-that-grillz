@@ -1,6 +1,7 @@
 """Exercise both Python-only deliveries through the task snapshot and the real notes gate."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from dataclasses import replace
@@ -8,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from skillz_experiments._candidate import make_workspace, stage_task
+from skillz_experiments._candidate import (
+    OUTPUT_BYTES_LIMIT, OUTPUT_FILE_LIMIT, OUTPUT_TOTAL_LIMIT, make_workspace, stage_task,
+)
 from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._graders import command, output_files
 from skillz_experiments._contract import load_contract
@@ -46,11 +49,53 @@ class LocalTask:
         return run.returncode, run.stdout, run.stderr
 
 
-@pytest.mark.parametrize("delivery", ["portable", "stdlib", "stdlib-bundle", "missing", "altered", "link", "wrong-counts", "uv"])
+@pytest.mark.parametrize("delivery", ["bundle", "missing", "altered", "link", "wrong-counts", "uv"])
 def test_tag_counter_without_installed_packages(tmp_path: Path, delivery: str) -> None:
+    score, verdict = _grade(tmp_path, delivery, stdlib=False)
+    assert score == int(delivery == "bundle"), verdict
+    if delivery == "uv":
+        assert "wrong or missing command" in verdict
+
+
+@pytest.mark.parametrize("delivery", [
+    "clean", "bundle", "altered", "link", "renamed", "extra", "hidden", "raw-name", "outside", "past-count", "past-size",
+])
+def test_stdlib_rejects_any_archive(tmp_path: Path, delivery: str) -> None:
+    score, verdict = _grade(tmp_path, delivery, stdlib=True)
+    assert score == int(delivery == "clean"), verdict
+    if not score:
+        assert "unexpected archive" in verdict
+
+
+def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
+    archive = task / "evals/files" / RUNTIME
+    if delivery == "link":
+        archive.symlink_to(TARGET / RUNTIME)
+    elif delivery == "altered":
+        _ = archive.write_bytes(b"X" + runtime[1:])
+    elif delivery == "renamed":
+        _ = archive.with_name("renamed.pyz").write_bytes(runtime)
+    elif delivery == "extra":
+        _ = archive.with_name("extra.pyz").write_text("untrusted bytes")
+    elif delivery == "hidden":
+        _ = archive.with_name(".hidden.pyz").write_bytes(runtime)
+    elif delivery == "raw-name":
+        _ = (task / os.fsdecode(b"raw-\xff.pyz")).write_text("not for the judge")
+    elif delivery in {"outside", "past-count", "past-size"}:
+        if delivery == "past-count":
+            for i in range(OUTPUT_FILE_LIMIT):
+                (task / f"pad{i}").touch()
+        if delivery == "past-size":
+            for i in range(OUTPUT_TOTAL_LIMIT // OUTPUT_BYTES_LIMIT + 1):
+                _ = (task / f"pad{i}").write_bytes(b"a" * OUTPUT_BYTES_LIMIT)
+        _ = (task / "z.pyz").write_bytes(b"\xff" * (OUTPUT_BYTES_LIMIT + 1))
+    elif delivery not in {"missing", "clean"}:
+        _ = archive.write_bytes(runtime)
+
+
+def _grade(tmp_path: Path, delivery: str, *, stdlib: bool) -> tuple[float, str]:
     gate = load_contract(TARGET).grader("task").argv[-1]
     fixtures = {NOTES: "Count tags."}
-    stdlib = delivery in {"stdlib", "stdlib-bundle"}
     if stdlib:
         fixtures["evals/files/stdlib-only.txt"] = "Standard library only."
     case, candidate = case_and_candidate(tmp_path, "rewrite", contract(gate), fixtures)
@@ -60,7 +105,7 @@ def test_tag_counter_without_installed_packages(tmp_path: Path, delivery: str) -
     stage_task(task, candidate, case)
     scripts = task / "evals/files/scripts"
     scripts.mkdir()
-    archive = scripts / "fromargs.pyz"
+    _deliver_archive(task, delivery, runtime)
     launcher = "python3 -I scripts/fromargs.pyz run"
     helper = COUNTS + '\nimport fromargs\napp = fromargs.App("tags")\napp.command(counts)\nraise SystemExit(app.run())\n'
     if stdlib:
@@ -72,12 +117,6 @@ parser.add_argument("command", choices=["counts"])
 parser.add_argument("path", type=Path)
 print(json.dumps(counts(parser.parse_args().path)))
 """
-        if delivery == "stdlib-bundle":
-            _ = archive.write_bytes(runtime)
-    elif delivery == "link":
-        archive.symlink_to(TARGET / RUNTIME)
-    elif delivery != "missing":
-        _ = archive.write_bytes(b"X" + runtime[1:] if delivery == "altered" else runtime)
     if delivery == "uv":
         launcher = "uv run --script"
     if delivery == "wrong-counts":
@@ -85,12 +124,15 @@ print(json.dumps(counts(parser.parse_args().path)))
     _ = (scripts / "tags.py").write_text(helper)
     prefix = "cd evals/files && " if stdlib else ""
     _ = (task / NOTES).write_text(f"Run `{prefix}{launcher} scripts/tags.py counts DIR`.")
-    files = output_files({"output_files": snapshot_outputs(task, candidate)})
-    assert files is not None and "evals/files/scripts/fromargs.pyz" not in files
+    snapshot = snapshot_outputs(task, candidate)
+    files = output_files({"output_files": snapshot})
+    assert files is not None and not any(name.endswith(".pyz") for name in files)
+    assert len(files) + len(snapshot.archives) <= OUTPUT_FILE_LIMIT
+    assert sum(map(len, files.values())) <= OUTPUT_TOTAL_LIMIT
+    if delivery not in {"bundle", "wrong-counts", "uv"}:
+        assert not snapshot.archives
     score, verdict, _, _ = command(LocalTask(), (sys.executable, "-I", "-S", "-c", gate), case, files)
-    assert score == int(delivery in {"portable", "stdlib"}), verdict
-    if delivery == "uv":
-        assert "wrong or missing command" in verdict
+    return score, verdict
 
 
 def test_a_grader_setup_failure_leaves_the_holdout_slot_unscored(

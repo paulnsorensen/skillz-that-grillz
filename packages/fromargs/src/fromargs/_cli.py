@@ -155,9 +155,8 @@ def init(out: Path = _DEFAULT_OUT, *, handler: Path | None = None, limit: int | 
         raise CliError(f"{out} already exists; choose a new output path") from exc
     except (OSError, ValueError, SyntaxError, RecursionError) as exc:
         raise contract_error(exc, context="cannot create command") from exc
-    launcher = [sys.executable, "-I"]
-    if archive := _archive():
-        launcher.extend([str(archive), "run"])
+    archive = _archive()
+    launcher = [sys.executable, "-I", str(archive), "run"] if archive else [sys.executable, "-P"]
     return {"source": str(out), "entry": f"{stem}:main", "name": name,
             "try": [*launcher, str(out), "--help"]}
 

@@ -90,7 +90,8 @@ Then run `wedge bundle`, and verify the installed path.
 
 If a custom build is blocked, ship the reviewed Python source and one shared runtime per skill.
 Use this path for helpers that import only fromargs and the standard library.
-Name the runtime in the delivery plan. In an existing `scripts/` directory, run:
+Name the runtime and every external binary the helper calls in the delivery plan.
+Check that each binary runs on the target host. In an existing `scripts/` directory, run:
 `python3 -I "$SKILLZ/scripts/fromargs.pyz" runtime "$SKILL_DIR/scripts"`.
 Record the SHA-256. The command reuses identical bytes and refuses a different file.
 Verify that the delivered skill includes both files, even if Git ignores archives.
@@ -104,7 +105,7 @@ The wired step tells the agent to resolve that path against the loaded skill dir
 
 | CLI | Invocation line | Host needs |
 | --- | --- | --- |
-| Shared runtime | `python3 -I scripts/fromargs.pyz run scripts/<name>.py` | Python 3.11 or later |
+| Shared runtime | `python3 -I scripts/fromargs.pyz run scripts/<name>.py` | Python 3.11 or later and any binaries the helper calls |
 | Unpackaged fromargs | `uv run --script scripts/<name>.py` | `uv`; network or prepared cache |
 | `argparse` | `python3 -I scripts/<name>.py` | Python 3.11 or later |
 | Shell | `bash scripts/<name>.sh` | the binaries it runs |

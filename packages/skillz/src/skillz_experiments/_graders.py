@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Protocol, cast, runtime_checkable
 
 from skillz_experiments import _audit
-from skillz_experiments._candidate import make_workspace, stage_task, write_outputs
+from skillz_experiments._candidate import OutputFiles, make_workspace, stage_task, write_outputs
 from skillz_experiments._cases import (
     JOURNEY_EXPECTED_FIELDS, Audit, Case, Criterion, case_criteria, image_type, loads_untrusted, mapping, relative, text_files,
 )
@@ -176,8 +176,8 @@ def _grading_workspace(case: Case, files: dict[str, str] | None, name: str,
         output = workspace / OUTPUT_DIRECTORY
         output.mkdir()
         write_outputs(output, files)
-
-        # The trace is separate from both original fixtures and task output.
+        if isinstance(files, OutputFiles) and files.omitted_pyz:
+            (workspace / ".skillz-omitted-pyz").touch()
         if trace is not None:
             (workspace / TRACE_FILE).parent.mkdir(exist_ok=True)
             _ = (workspace / TRACE_FILE).write_text("".join(json.dumps(event) + "\n" for event in trace), encoding="utf-8")

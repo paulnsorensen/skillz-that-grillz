@@ -5,8 +5,11 @@ import json
 import re
 import subprocess
 import sys
+import sysconfig
+import venv
 from importlib.metadata import packages_distributions, requires, version
 from pathlib import Path
+from typing import cast
 from zipfile import ZipFile
 from zipimport import zipimporter
 
@@ -49,7 +52,7 @@ def test_init_is_ready_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     assert main(["init"]) == 0
     report = capsys.readouterr()
     assert json.loads(report.out) == {"source": "helper.py", "entry": "helper:main", "name": "helper",
-                                      "try": [sys.executable, "-I", "helper.py", "--help"]}
+                                      "try": [sys.executable, "-P", "helper.py", "--help"]}
     assert not report.err
     path = tmp_path / "helper.py"
     original = path.read_bytes()
@@ -66,6 +69,25 @@ def test_init_is_ready_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
         assert json.loads(result.stderr)["exit_code"] == status
     assert main(["init"]) == 2 and path.read_bytes() == original
     assert "exist" in capsys.readouterr().err
+
+
+def test_init_try_uses_the_user_site_not_the_script_directory(tmp_path: Path) -> None:
+    # A venv with system packages enabled also honors a private PYTHONUSERBASE.
+    venv.EnvBuilder(system_site_packages=True).create(tmp_path / "venv")
+    python = tmp_path / "venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    env = {"PYTHONUSERBASE": str(tmp_path / "user")}
+    site = Path(subprocess.check_output([python, "-m", "site", "--user-site"], env=env, text=True, timeout=15).strip())
+    site.mkdir(parents=True)
+    source = Path(__file__).resolve().parents[1] / "src"
+    _ = (site / "fromargs.pth").write_text(f"{source}\n{sysconfig.get_path('purelib')}\n")
+    cli = tmp_path / "fromargs"
+    _ = cli.write_text("from fromargs._cli import main\nraise SystemExit(main())\n")
+    report = subprocess.check_output([python, cli, "init"], cwd=tmp_path, env=env, text=True, timeout=15)
+    _ = (tmp_path / "fromargs.py").write_text("raise AssertionError('imported from the script directory')")
+    argv = cast(list[str], json.loads(report)["try"])
+    run = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15)
+    assert run.returncode == 0, run.stderr
+    assert "minimum" in run.stdout
 
 
 def test_run_preserves_helper_argv_and_restores_the_callers(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
