@@ -11,7 +11,7 @@ The non-dev dependencies in that lock form the archive's closure.
 A dependency group named in `groups` joins that closure.
 A local package that is not on an index, such as fromargs, enters through `include`.
 
-Run the builder from `scripts/wedge.pyz` under the loaded `/skillz` `SKILL.md` directory.
+Unless CI pins wedge, run the builder from `scripts/wedge.pyz` under the loaded `/skillz` `SKILL.md` directory.
 It carries Wedge without Shiv.
 The builder also invokes `uv`, so `uv` must be on `PATH`.
 Every dependency must be a pure-Python `py3-none-any` wheel without a platform marker.
@@ -21,7 +21,7 @@ The runtime requires Python 3.11 or later.
 On POSIX, an older Python re-executes the newest pinned minor available on `PATH`.
 Without that interpreter, it exits 3 with a JSON version error on stderr.
 Other platforms return that error without a PATH search.
-An installed launcher does not require uv or a project environment.
+An installed archive does not require uv or a project environment.
 
 ### ZIP execution and bytecode
 
@@ -53,8 +53,6 @@ Installing the wedge command alone does not create the required project.
 
 Copy the bundled manifest. Use the generated source and its `entry`, or copy the Python subcommand template.
 Match the target name, source and entry to the actual file. Do not overwrite an existing helper.
-Set `repo` explicitly to the release repository as `owner/name`.
-The template's placeholder fails validation until you replace it.
 
 ```text
 packaged-skill/
@@ -62,13 +60,12 @@ packaged-skill/
   wedge.toml
   records.py
   scripts/
-    records
-    records.wedge.json
+    records.pyz
 ```
 
-The manifest accepts nine keys: `name`, `entry`, `source`, `source_paths`, `project`, `repo`, `include`, `groups`, and `bytecode`.
+The manifest accepts eight keys: `name`, `entry`, `source`, `source_paths`, `project`, `include`, `groups`, and `bytecode`.
 It also accepts `[[target]]` tables, described below.
-The template sets `name`, `entry`, `source`, `project`, and `repo`.
+The template sets `name`, `entry`, `source`, and `project`.
 `entry = "records:main"` names the callable in `records.py`.
 Every path resolves relative to the packaged skill, not the working directory.
 `project` names the directory with `pyproject.toml` and `uv.lock`.
@@ -95,18 +92,16 @@ Place each manifest at `<skill>/<cli>/wedge.toml`, with its source beside it.
 Add one `../` to `project` and to each `source` and `include` path.
 A nested CLI reads no shared defaults.
 
-A direct-mode manifest can instead hold several CLIs through `[[target]]` tables.
+One manifest can instead hold several CLIs through `[[target]]` tables.
 Use either one directory per CLI or `[[target]]` tables; both layouts work.
 The root `skills/skillz/wedge.toml` in this repository shows the `[[target]]` layout.
 Each table sets `name`, `entry`, `source` or `source_paths`, `include`, `groups`, and optionally `bytecode`.
-Keys outside the tables, such as `project` and `repo`, act as defaults for every table.
+Keys outside the tables, such as `project`, act as defaults for every table.
 A table value replaces the default.
 Do not set top-level `name` or `entry` beside a `[[target]]` table; wedge rejects that mix.
 Target names must differ.
 `wedge bundle` writes `scripts/<name>.pyz` for each target, and `bundle --check` checks each one.
 `wedge build` also builds every target.
-`lock`, `publish` (release mode), and `check` reject `[[target]]` tables.
-`publish` skips each target that is a direct bundle.
 
 Code can also reuse one third-party install across builds through the public `wedge` facade.
 `populate_site_layer` installs the locked closure once and may use the network.
@@ -123,83 +118,61 @@ The generated table sets `groups = []` and builds from the site layer of the pro
 The experiments reference describes the component.
 
 Keep reusable source inside the packaged skill when possible.
-Ship source and manifest with the generated launcher and lock.
-In this default mode, the archive belongs in release assets, not version control.
-A `.pyz` beside a launcher fails `wedge check`, so never hand-copy one into a launcher skill.
-For consumers that cannot fetch at first run, `wedge bundle` and `wedge bundle --check` offer an opt-in direct mode.
-That mode commits `scripts/NAME.pyz` and uses no lock or launcher.
+Ship source, manifest, and archive together.
+Never hand-copy an archive into a skill. Build it with `wedge bundle`, so `bundle --check` can compare it with its source.
 
 ## Local verification
 
 Set `WEDGE` to `scripts/wedge.pyz` under the loaded `/skillz` `SKILL.md` directory.
 Set `SKILL_DIR` to the absolute packaged skill directory.
-Set `OUT_DIR` to a temporary build-output directory.
 
 ```bash
-python3 "$WEDGE" lock "$SKILL_DIR"
-python3 "$WEDGE" build "$SKILL_DIR" --out "$OUT_DIR"
-python3 "$WEDGE" check "$SKILL_DIR"
+python3 "$WEDGE" bundle "$SKILL_DIR"
+python3 "$WEDGE" bundle "$SKILL_DIR" --check
 ```
 
-For CI, pin wedge in a locked tool project, for example `tools/wedge`, and run `uv run --locked --project tools/wedge wedge …`.
-The [wedge action README](https://github.com/paulnsorensen/skillz-that-grillz/blob/main/actions/wedge/README.md) explains that pin.
-Run `lock` with the same wedge revision that CI pins.
-A different builder can change the archive bytes, and `publish` then rejects the lock digest.
+Local builds and CI must use the same wedge revision.
+A different builder can change the archive contents, and `bundle --check` then reports a stale archive.
+When CI pins wedge, build with that pinned revision instead of `$WEDGE`.
+Run `bundle --check` with the same pinned revision. Replace `tools/wedge` with the tool project that CI uses:
 
-`lock` builds and writes `scripts/NAME` and `scripts/NAME.wedge.json`.
-Regenerate both after a manifest, source, fromargs, or dependency-lock change.
-Do not edit generated files by hand.
+```bash
+uv run --locked --project tools/wedge wedge bundle "$SKILL_DIR"
+uv run --locked --project tools/wedge wedge bundle "$SKILL_DIR" --check
+```
 
-`build` prints JSON keyed by skill name: `{name: {key, content_sha256, path}}`.
-It does not update the lock.
-Compare `.<name>.content_sha256` with the lock's `content_sha256`.
-`check` checks input freshness and generated metadata without building.
-It does not prove that the remote archive exists or that the command works.
+`bundle` builds each CLI and writes the executable `scripts/NAME.pyz`.
+It prints JSON keyed by CLI name: `{name: {key, content_sha256, path}}`.
+Run it again after a manifest, source, fromargs, or dependency-lock change.
+
+`bundle --check` builds again and compares the content digest, the shebang, and the executable permission.
+It changes no file, and it fails on a missing, stale, or invalid archive.
+The check does not prove that the command works.
+Do not tell users that the command works until the installed run below passes.
+If the user skips that run, report only the check result and name the missing run.
+Bytes outside the archive members, such as trailing data, do not change the content digest.
 
 Copy or install the packaged skill into a separate directory.
-Read `.<name>.path` from the `build` output and use it as `BUILT_PYZ`.
 Resolve `INSTALLED_SKILL_DIR` from that installation's loaded `SKILL.md`, never the caller's working directory.
 
-From an unrelated working directory, run:
+For the installed run, use an unrelated working directory:
 
 ```bash
-WEDGE_PYZ="$BUILT_PYZ" python3 "$INSTALLED_SKILL_DIR/scripts/records" counts "$INPUT"
-WEDGE_PYZ="$BUILT_PYZ" python3 "$INSTALLED_SKILL_DIR/scripts/records" counts "$INPUT" --full
+python3 "$INSTALLED_SKILL_DIR/scripts/records.pyz" counts "$INPUT"
+python3 "$INSTALLED_SKILL_DIR/scripts/records.pyz" counts "$INPUT" --full
 ```
 
-The launcher verifies the local archive against its adjacent committed lock.
-An archive with a changed member fails with status 3.
-Bytes outside the archive members, such as trailing data, do not change the content digest.
-To test rejection, change the content of one member, not the file's tail.
-A successful override verifies local packaging, not network publication.
+## Distribution
 
-## Distribution and first run
+The archive ships inside the skill, so the first run needs no network access.
+Commit `scripts/NAME.pyz`, or build it in the workflow that publishes the skill.
+When the repository commits the archive, run `wedge bundle --root <skills directory> --check` in CI.
 
-Without `WEDGE_PYZ`, the launcher fetches its content-addressed asset from the repository's rolling `wedge` release.
-First use needs network access and a published asset.
-Later runs use a verified cache under `WEDGE_CACHE`, or `XDG_CACHE_HOME/wedge`, or `~/.cache/wedge`.
-The launcher rejects mismatched archive hashes before execution.
-This download cache belongs to the legacy distribution launcher.
-Archive execution itself does not extract files or create a runtime cache.
-
-Publication changes remote release state.
-Only run it when authorized, using the actual release repository and the merged commit:
-
-```bash
-python3 "$WEDGE" publish --root "$SKILLS_ROOT" --repo "$RELEASE_REPO" --target "$COMMIT" --branch "$DEFAULT_BRANCH"
-```
-
-`--target` must be the checked-out, merged `HEAD`, which the default branch contains.
-`--branch` makes wedge refuse any other commit before it changes release state.
-Without `--branch`, that check does not run.
-
-This command discovers skills under the supplied root.
-Check its scope before publication.
-If the repository has a post-merge publication workflow, use that workflow instead of duplicating it.
-The skillz-that-grillz repository already has that workflow.
+For CI, pin wedge in a locked tool project, for example `tools/wedge`, and run `uv run --locked --project tools/wedge wedge …`.
+The [wedge README](https://github.com/paulnsorensen/skillz-that-grillz/blob/main/packages/wedge/README.md) explains that pin.
 
 ## Sources
 
-The [wedge implementation](https://github.com/paulnsorensen/skillz-that-grillz/tree/main/packages/wedge/src/wedge) defines the supported builder and launcher.
+The [wedge implementation](https://github.com/paulnsorensen/skillz-that-grillz/tree/main/packages/wedge/src/wedge) defines the supported builder.
 The [Agent Skills specification](https://agentskills.io/specification) defines portable skill resources and progressive loading.
 The [Anthropic engineering guide](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills) explains bundled executable code for repeatable work.

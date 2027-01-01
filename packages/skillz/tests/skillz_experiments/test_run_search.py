@@ -26,7 +26,8 @@ from skillz_experiments._redact import redact
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS, Budget, BudgetExhausted
 from skillz_experiments.search import overshoot
 from skillz_experiments.run import _outcomes, _session
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from skillz_experiments.run._plan import PREFLIGHT_CALLS, VALIDATION_REPEATS
 from typing_extensions import override
 from skillz_experiments.search._history import DIFFERENT, EARLIER_INTRO, NOTES_INTRO, REJECTED_INTRO
@@ -341,23 +342,6 @@ def _allowance(out: Path) -> int:
     return planned + _headroom(out) - overshoot(_validation_runs(out))
 
 
-@pytest.mark.ac("gh-239:AC-1")
-@pytest.mark.ac("gh-239:AC-3")
-def test_each_reflection_prompt_states_a_shrinking_budget_and_its_progress_and_a_small_edit_is_not_counted(
-        tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
-        approvals: Callable[..., tuple[str, int]]) -> None:
-    target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals, families=12)
-    result = run_search(target, out, state, case_hash, calls)
-    heads = [prompt.split("\n", 1)[0] for prompt in state.prompts]
-    allowance = _allowance(out)
-    assert len(heads) == state.proposals >= 3
-    assert all(f"this is proposal {number}." in head for number, head in enumerate(heads, 1))
-    assert all(f"of {allowance} (" in head for head in heads)
-    budgets = _budgets(state.prompts)
-    assert budgets[0] in (5, 6) and budgets == sorted(budgets, reverse=True) and budgets[-1] < budgets[0]
-    assert cast(dict[str, object], result["search"])["proposal_over_budget"] == 0
-
-
 @pytest.mark.ac("gh-239:AC-4")
 def test_the_last_proposal_of_a_normal_run_states_the_last_proposal_sentence_and_the_smallest_budget(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
@@ -428,34 +412,6 @@ def test_one_failed_evaluation_scores_zero_and_does_not_abort_the_search(
     assert len(failed) == 1 and failed[0]["score"] == 0.0 and failed[0]["failure"] == "provider fell over"
 
 
-def test_a_resumed_search_spends_at_most_the_remaining_share(
-        tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
-        approvals: Callable[..., tuple[str, int]], monkeypatch: pytest.MonkeyPatch) -> None:
-    allowances: list[int] = []
-    real = _session.pareto_search  # pyright: ignore[reportPrivateLocalImportUsage]
-
-    def spy(*args: Any, **kwargs: Any) -> Any:  # pyright: ignore[reportAny, reportExplicitAny]
-        allowances.append(cast(int, kwargs["metric_calls"]))
-        return real(*args, **kwargs)  # pyright: ignore[reportAny]
-
-    monkeypatch.setattr(_session, "pareto_search", spy)
-    target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals)
-    fault_at = 3
-    state.evaluate_fault = lambda number: (
-        EnvironmentDiffers("runtime environment differs from the frozen record") if number == fault_at else None)
-    with pytest.raises(EnvironmentDiffers):
-        _ = run_search(target, out, state, case_hash, calls)
-    record = read(out / "run.json")
-    assert record["phase"] == "prepared"
-    spent = sum(item.get("arm") == "search" and item.get("split") in ("train", "validation")
-                for item in cast(list[dict[str, object]], record["outcomes"]))
-    assert _seed_pass(out) < spent < _allowance(out)
-    result = run(target, out, MODEL, live=True, factory=state.factory)
-    assert result["phase"] == "complete"
-    # GEPA counts each reused outcome as a metric call, so the grant adds the `spent` reused outcomes back.
-    assert allowances == [_allowance(out), _allowance(out)]
-
-
 def _search_pairs(record: dict[str, object]) -> list[tuple[str, str, str]]:
     """Return the (candidate identity, split, case) of each recorded search evaluation that scored."""
     return [(cast(str, item["search_candidate"]), cast(str, item["split"]), cast(str, item["case_id"]))
@@ -481,22 +437,8 @@ def _interrupt(tmp_path: Path, make_target: Callable[..., Path], write_draft: Ca
 
 
 @pytest.mark.ac("gh-279:AC-1")
-def test_a_resumed_search_makes_no_call_for_a_candidate_and_case_that_the_record_holds(
-        tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
-        approvals: Callable[..., tuple[str, int]]) -> None:
-    target, out, state, _ = _interrupt(tmp_path, make_target, write_draft, approvals)
-    recorded = _search_pairs(read(out / "run.json"))
-    assert recorded
-    state.search_log.clear()
-    result = run(target, out, MODEL, live=True, factory=state.factory)
-    assert result["phase"] == "complete"
-    assert not set(recorded) & set(state.search_log)
-    # The record keeps each reused outcome once.
-    assert Counter(_search_pairs(read(out / "run.json")))[recorded[0]] == 1
-
-
 @pytest.mark.ac("gh-279:AC-2")
-def test_a_resumed_search_gets_the_metric_calls_that_the_record_left_plus_the_outcomes_it_reuses(
+def test_a_resumed_search_reuses_recorded_outcomes_within_its_remaining_share(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
         approvals: Callable[..., tuple[str, int]], monkeypatch: pytest.MonkeyPatch) -> None:
     grants: list[int] = []
@@ -509,19 +451,28 @@ def test_a_resumed_search_gets_the_metric_calls_that_the_record_left_plus_the_ou
     monkeypatch.setattr(_session, "pareto_search", spy)
     target, out, state, planned = _interrupt(tmp_path, make_target, write_draft, approvals)
     record = read(out / "run.json")
+    assert record["phase"] == "prepared"
     spent = sum(item.get("arm") == "search" and item.get("split") in ("train", "validation")
                 for item in cast(list[dict[str, object]], record["outcomes"]))
-    reusable = len(_search_pairs(record))
+    assert _seed_pass(out) < spent < _allowance(out)
+    recorded = _search_pairs(record)
+    assert recorded
     margin = overshoot(_validation_runs(out))
     state.search_log.clear()
-    _ = run(target, out, MODEL, live=True, factory=state.factory)
-    # GEPA counts a reused outcome as a metric call, so the engine bound adds each reusable outcome to the share that the record left.
-    assert grants == [planned - margin, planned - margin - spent + reusable]
+    result = run(target, out, MODEL, live=True, factory=state.factory)
+    assert result["phase"] == "complete"
+    assert not set(recorded) & set(state.search_log)
+    assert Counter(_search_pairs(read(out / "run.json")))[recorded[0]] == 1
+    # The engine grant counts each reused outcome, but only new calls draw from the remaining share.
+    assert grants == [planned - margin, planned - margin - spent + len(recorded)] == [_allowance(out)] * 2
     assert len(state.search_log) <= planned - spent
 
 
+@pytest.mark.ac("gh-239:AC-1")
+@pytest.mark.ac("gh-239:AC-3")
 @pytest.mark.ac("gh-279:AC-3")
-def test_a_run_without_an_interrupt_calls_the_model_once_for_each_recorded_search_outcome(
+@pytest.mark.ac("gh-500:AC-1")
+def test_an_uninterrupted_search_reports_progress_and_scores_each_planned_repeat_once(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
         approvals: Callable[..., tuple[str, int]], monkeypatch: pytest.MonkeyPatch) -> None:
     grants: list[int] = []
@@ -533,23 +484,21 @@ def test_a_run_without_an_interrupt_calls_the_model_once_for_each_recorded_searc
 
     monkeypatch.setattr(_session, "pareto_search", spy)
     target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals, families=12)
-    _ = run_search(target, out, state, case_hash, calls)
-    assert grants == [_allowance(out)]
-    assert Counter(state.search_log) == _new_search_pairs(out)
-    assert state.search_log
+    result = run_search(target, out, state, case_hash, calls)
+    heads = [prompt.split("\n", 1)[0] for prompt in state.prompts]
+    allowance = _allowance(out)
+    assert grants == [allowance]
+    assert len(heads) == state.proposals >= 3
+    assert all(f"this is proposal {number}." in head for number, head in enumerate(heads, 1))
+    assert all(f"of {allowance} (" in head for head in heads)
+    budgets = _budgets(state.prompts)
+    assert budgets[0] in (5, 6) and budgets == sorted(budgets, reverse=True) and budgets[-1] < budgets[0]
+    assert cast(dict[str, object], result["search"])["proposal_over_budget"] == 0
 
-
-@pytest.mark.ac("gh-500:AC-1")
-def test_one_search_scores_each_train_pair_once_and_each_validation_pair_once_per_repeat(
-        tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
-        approvals: Callable[..., tuple[str, int]]) -> None:
-    """GEPA scores the parent again on each minibatch. The session serves the repeat from the recorded outcome."""
-    target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals, families=12)
-    _ = run_search(target, out, state, case_hash, calls)
     expected = {"train": 1, "validation": VALIDATION_REPEATS}
-    assert {pair: count for pair, count in Counter(state.search_log).items() if count != expected[pair[1]]} == {}
-    assert _new_search_pairs(out) == Counter(state.search_log)
-    assert state.search_log
+    actual = Counter(state.search_log)
+    assert actual and actual == _new_search_pairs(out)
+    assert all(count == expected[pair[1]] for pair, count in actual.items())
     outcomes = cast(list[dict[str, object]], read(out / "run.json")["outcomes"])
     repeats: dict[tuple[str, str], list[object]] = {}
     for item in outcomes:
@@ -1596,14 +1545,6 @@ def test_a_search_that_stalls_for_eight_proposals_stops_converged_stalled_and_st
     assert cast(dict[str, object], read(out / "run.json")["search"])["stop_trigger"] == "stall"
     assert result["phase"] == "complete" and state.holdout_calls > 0
     assert "improved 1 " in cast(dict[str, str], read(out / "run.json")["winner"])["SKILL.md"]
-
-
-def test_each_reflection_prompt_states_the_stall_count_and_gives_advice_from_warn_on(
-        tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
-        approvals: Callable[..., tuple[str, int]]) -> None:
-    target, out, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals, families=12)
-    state.score_of = _stalls
-    _ = run_search(target, out, state, case_hash, calls)
     heads = [prompt.split("\n", 1)[0] for prompt in state.prompts]
     assert _stall_counts(heads) == [0, 0, 1, 2, 3, 4, 5, 6, 7]
     assert [WARN in head for head in heads] == [False] * 4 + [True] * 2 + [False] * 3
@@ -2307,7 +2248,7 @@ def test_no_history_neither_reads_nor_writes_the_store(
     target, first, state, case_hash, calls = _start(tmp_path, make_target, write_draft, approvals, families=12)
     result = run_search(target, first, state, case_hash, calls, history=False)
     assert _history(result) == {"enabled": False} and read(first / "run.json")["history"] is False
-    assert not any(history_state.iterdir()), "a run with --no-history creates no store"
+    assert not history_state.exists() or not any(history_state.iterdir()), "a run with --no-history creates no store"
     second, again, case_hash, calls = _again(tmp_path, target, first, approvals)
     _ = run_search(target, second, again, case_hash, calls)
     before = _store(first).read_bytes()

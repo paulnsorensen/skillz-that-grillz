@@ -275,6 +275,9 @@ def test_tool_uses_input_keeps_an_explicit_json_null_like_the_old_sql(sandbox: S
     # The old SQL kept the JSON value null; SQL NULL changes `input IS NULL` filters.
     block = {"type": "tool_use", "id": "n1", "name": "Bash", "input": None}
     _seed(sandbox, [_entry(1, "assistant", {"content": [block]})])
+    assert sandbox.query(
+        "SELECT count(*) AS n FROM tool_uses WHERE harness = 'claude' AND sessionId = 'eq' AND tool_use_id = 'n1'"
+    ) == [{"n": 1}]
     assert _difference(sandbox, "tool_uses") == []
 
 
@@ -283,4 +286,7 @@ def test_tool_results_content_prints_exponent_floats_like_the_old_sql(sandbox: S
     # Python writes 1e-05 and 1e+16; DuckDB wrote 0.00001 and 10000000000000000.0.
     values: list[object] = [1e-05, 1e16, 1.5e300, 1e-7, 1.25e-6, 1e20, 1e21, -0.0, 0.0, 123.0, 1.2345678901234568e20]
     _seed(sandbox, [_entry(1, "user", {"content": [_result(values)]})])
+    assert sandbox.query(
+        "SELECT count(*) AS n FROM tool_results WHERE harness = 'claude' AND sessionId = 'eq' AND tool_use_id = 'r'"
+    ) == [{"n": 1}]
     assert _difference(sandbox, "tool_results") == []

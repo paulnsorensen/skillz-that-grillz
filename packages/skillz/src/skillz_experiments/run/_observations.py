@@ -25,11 +25,16 @@ def recording_identity(record: Mapping[str, object]) -> dict[str, object]:
 @contextmanager
 def recording(out: Path, record: Mapping[str, object], case: Case, repeat: int | None,
               enabled: bool) -> Generator[dict[str, object]]:
-    """Check development handoffs without saving private evidence unless approved."""
-    baseline = record.get("plan_mode") == "baseline"
-    retain = enabled and baseline
+    """Check development handoffs without saving private evidence unless approved.
+
+    A named-case check measures the unchanged seed as a baseline does, so approved evidence is saved for both.
+    Search trials are never saved.
+    """
+    mode = record.get("plan_mode")
+    baseline = mode == "baseline"
+    retain = enabled and mode in ("baseline", "partial")
     inspect = "reviewed_plan" in record or (case.split == "validation" and isinstance(record.get("nominate_on"), str))
-    if case.journey is None or case.split == "holdout" or not (baseline or inspect):
+    if case.journey is None or case.split == "holdout" or not (baseline or inspect or retain):
         yield {}
         return
     attachment: dict[str, object] = {"observation": None} if retain else {}

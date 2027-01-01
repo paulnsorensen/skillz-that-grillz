@@ -22,7 +22,8 @@ from skillz_experiments._contract import parse
 from skillz_experiments.evaluation._evaluator import task_tokens
 from skillz_experiments.gate import DEFAULT_STATISTICS, Statistics, simulate, verdict
 from skillz_experiments._records import read, write
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._holdout import holdout_tokens
 from skillz_experiments.run._leaderboard import Leaderboard
 from skillz_experiments.run._outcomes import mean_tokens
@@ -530,7 +531,7 @@ def test_a_bad_max_token_increase_per_gain_is_refused_at_the_cli(
         value: str, tmp_path: Path, make_target: Callable[..., Path], capsys: pytest.CaptureFixture[str]) -> None:
     target = make_target(tmp_path)
     code = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", MODEL,
-                 f"--max-token-increase-per-gain={value}"])
+                 "--harness", "claude", f"--max-token-increase-per-gain={value}"])
     captured = capsys.readouterr()
     assert code != 0
     assert "max-token-increase-per-gain" in captured.out + captured.err
@@ -541,7 +542,7 @@ def test_a_bad_min_token_saving_is_refused_at_the_cli(
         value: str, tmp_path: Path, make_target: Callable[..., Path], capsys: pytest.CaptureFixture[str]) -> None:
     target = make_target(tmp_path)
     code = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", MODEL,
-                 f"--min-token-saving={value}"])
+                 "--harness", "claude", f"--min-token-saving={value}"])
     captured = capsys.readouterr()
     assert code != 0
     assert "min-token-saving" in captured.out + captured.err
@@ -552,7 +553,7 @@ def test_a_good_min_token_saving_is_not_refused_at_the_cli(
         tmp_path: Path, make_target: Callable[..., Path], capsys: pytest.CaptureFixture[str]) -> None:
     target = make_target(tmp_path)
     _ = main(["run", "--target", str(target), "--out", str(tmp_path / "run"), "--model", MODEL,
-              "--min-token-saving=0.5"])
+              "--harness", "claude", "--min-token-saving=0.5"])
     captured = capsys.readouterr()
     assert "above 0 and below 1" not in captured.out + captured.err
 
@@ -638,6 +639,7 @@ SENTENCE = " Prefer fewer tokens when correctness is equal."
 class _Probe(FakeRunProvider):
     """A fake provider whose improved candidate always scores 1.0 and costs `IMPROVED` task tokens."""
 
+    BASE: int = 100
     IMPROVED: int = 101
     prompts: list[str] = []
 
@@ -648,7 +650,7 @@ class _Probe(FakeRunProvider):
                  checks: object = None) -> dict[str, object]:
         del holdout, checks
         improved = "improved" in candidate.files["SKILL.md"]
-        low = self.IMPROVED if improved else 100
+        low = self.IMPROVED if improved else self.BASE
         usage = {"input_tokens": low, "cached_input_tokens": 0, "output_tokens": 0}
         return {"score": 1.0 if improved else 0.0, "candidate_hash": candidate.identity, "case_hash": case.identifier,
                 "usage": usage, "task_usage": usage, "judge_usage": None}
@@ -661,8 +663,8 @@ class _Probe(FakeRunProvider):
         return {"answer": {name: "improved" for name in cast(list[str], schema["required"])}}
 
 
-def _probe(improved: int) -> type[_Probe]:
-    return cast(type[_Probe], type("Probe", (_Probe,), {"IMPROVED": improved, "prompts": []}))
+def _probe(improved: int, *, base: int = 100) -> type[_Probe]:
+    return cast(type[_Probe], type("Probe", (_Probe,), {"BASE": base, "IMPROVED": improved, "prompts": []}))
 
 
 def _gate_of(tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
@@ -698,7 +700,7 @@ def test_a_zero_cap_run_promotes_an_equal_cost_winner(
 def test_a_run_without_flags_keeps_the_prompt_free_of_the_token_sentence(
         tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
         approvals: Callable[..., tuple[str, int]]) -> None:
-    provider = _probe(101)
+    provider = _probe(50_001, base=50_000)
     gate = _gate_of(tmp_path, make_target, write_draft, approvals, provider, None)
     assert gate["verdict"] == "promote" and gate["token_delta"] is None and gate["token_se"] is None
     assert provider.prompts and all("tokens" not in prompt.split("\n", 1)[0] for prompt in provider.prompts)

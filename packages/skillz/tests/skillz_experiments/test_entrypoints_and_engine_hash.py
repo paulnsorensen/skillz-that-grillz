@@ -116,7 +116,7 @@ result = {
     'engine': engine_hash(),
     'scoring': scoring_digest(package),
     'leakage': leakage_digest(package),
-    'source': package.joinpath('_journey_gate.py').read_bytes().hex(),
+    'source': package.joinpath('_scaffold.py').read_bytes().hex(),
 }
 scaffold(Path(sys.argv[1]))
 print(json.dumps(result))
@@ -143,10 +143,9 @@ def test_archive_source_digests_and_scaffold_match_checkout(source_archive: Path
     package = files("skillz_experiments")
     assert json.loads(result.stdout) == {
         "engine": engine_hash(), "scoring": scoring_digest(PACKAGE), "leakage": leakage_digest(PACKAGE),
-        "source": package.joinpath("_journey_gate.py").read_bytes().hex(),
+        "source": package.joinpath("_scaffold.py").read_bytes().hex(),
     }
     assert (archived / "evals/autoimprove.json").read_bytes() == (checkout / "evals/autoimprove.json").read_bytes()
-    assert (archived / "evals/gates/journey.py").read_bytes() == (checkout / "evals/gates/journey.py").read_bytes()
 
 
 @pytest.mark.ac("gh-581:AC-9")

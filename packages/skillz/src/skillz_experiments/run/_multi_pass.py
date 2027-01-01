@@ -1,36 +1,44 @@
 """Keep review, development, optional search and independent confirmation separate."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from pathlib import Path
+from collections.abc import Iterable, Mapping, Sequence
 
 from skillz_experiments._cases import Case, CodedError, case_criteria, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase
-from skillz_experiments._records import conformance
+from skillz_experiments._records import open_check
+from skillz_experiments._seed import review_hash, reviewed_graders
 from skillz_experiments.evaluation import task_tokens
-from skillz_experiments.run._record_fields import judged_levels
+from skillz_experiments.run._record_fields import judged_levels, required_result
 from skillz_experiments.run._stop import Stop
 
-# The app supplies the proof reader. The runner never invokes an author command to verify a review.
-Review = tuple[str, Callable[[Path, Contract, Sequence[IntakeCase]], tuple[str, str | None]]]
+
+def check_unreviewed(contract: Contract, kinds: Iterable[str]) -> None:
+    """Never run a probe without pinning its executable, even when resuming a prepared run."""
+    rules = (contract.grader(kind) for kind in kinds)
+    if any(grader.task_probe or grader.grader_probe for grader in rules):
+        raise CodedError("review-changed", "review the sandbox probes and pass the hash from plan --multi-pass as --reviewed-plan")
 
 
-def reviewed_inputs(review: Review | None, target: Path, contract: Contract,
-                    cases: Sequence[IntakeCase]) -> dict[str, object]:
+def reviewed_inputs(review: str | None, contract: Contract, draft: Sequence[IntakeCase],
+                    selected: Sequence[IntakeCase] | None = None) -> dict[str, object]:
+    """Check the complete split first. A focused check pins only its own graders on resume."""
     if review is None:
+        check_unreviewed(contract, (case.kind for case in selected or draft if case.scored))
         return {}
-    expected, fingerprint = review
-    actual, graders = fingerprint(target, contract, cases)
-    if actual != expected:
-        raise CodedError("review-changed", "the cases, split, contract, graders or examples differ from the reviewed plan; "
-                         + "repeat plan --multi-pass and review the controls again")
-    return {"reviewed_plan": expected, **({"reviewed_graders": graders} if graders is not None else {})}
+    actual, graders = review_hash(contract, draft)
+    if actual != review:
+        raise CodedError("review-changed", "the cases, split, contract or graders differ from the reviewed plan; "
+                         + "repeat plan --multi-pass and review the new plan")
+    if selected is not None:
+        graders = reviewed_graders(contract, (case.kind for case in selected))
+    key = "reviewed_plan" if selected is None else "case_review"
+    return {key: review, **({"reviewed_graders": graders} if graders is not None else {})}
 
 
-def objective_for(record: Mapping[str, object], review: Review | None, given: str | None, search: bool) -> str | None:
+def objective_for(record: Mapping[str, object], review: str | None, given: str | None, search: bool) -> str | None:
     """Never silently pool the quality and token budgets of a reviewed run."""
-    if record and review is not None and record.get("reviewed_plan") != review[0]:
+    if record and review is not None and record.get("reviewed_plan", record.get("case_review")) != review:
         raise CodedError("run-config-differs", "--reviewed-plan differs from this run")
     if review is None and "reviewed_plan" not in record:
         return given
@@ -61,7 +69,7 @@ def development_grade(case: Case, item: dict[str, object], contract: Contract) -
     if levels is None:
         return "unknown"
     required = [levels[check.id] for check in criteria if check.must]
-    return conformance(required or list(levels.values()), mapping(item.get("decision_counts", {})))
+    return required_result(required or list(levels.values()), mapping(item.get("decision_counts", {})))
 
 
 def development_pass(contract: Contract, cases: Sequence[Case], measured: Mapping[str, list[dict[str, object]]],
@@ -71,7 +79,8 @@ def development_pass(contract: Contract, cases: Sequence[Case], measured: Mappin
     tokens: dict[str, list[int | None]] = {}
     for case in cases:
         pair = measured[case.identifier]
-        trials[case.identifier] = [development_grade(case, item, contract) for item in pair]
+        grades = [development_grade(case, item, contract) for item in pair]
+        trials[case.identifier] = ["unknown" if grade == "pass" and open_check(item) else grade for grade, item in zip(grades, pair)]
         tokens[case.identifier] = [task_tokens(item) for item in pair]
     unknown = sorted(name for name, pair in trials.items() if "unknown" in pair)
     failed = sorted(name for name, pair in trials.items() if "fail" in pair)

@@ -32,9 +32,11 @@ from skillz_experiments.search import Edit
 from skillz_experiments.search import Progress
 from skillz_experiments.search import request as reflection_request
 from skillz_experiments.run._wedge_targets import Rebuilder
-from skillz_experiments.run import Stop, export, run
+from claude_run import run
+from skillz_experiments.run import Stop, export
 from fake_provider import FakeRunProvider
 from wedge_setup import copy_setup_archives
+from skillz_contract import SKILLZ_CONTRACT
 
 pytestmark = pytest.mark.usefixtures("host_login")
 
@@ -59,7 +61,7 @@ class World:
         return (self.skill / "wedge.toml").read_text()
 
     def files(self) -> dict[str, str]:
-        return Candidate.capture(self.skill, []).files
+        return Candidate.capture(self.skill, [], SKILLZ_CONTRACT).files
 
 
 def make_world(tmp_path: Path, make_target: Callable[..., Path], setup_archives: Path) -> World:
@@ -73,7 +75,7 @@ def make_world(tmp_path: Path, make_target: Callable[..., Path], setup_archives:
         path.parent.mkdir(parents=True, exist_ok=True)
         _ = path.write_text(text)
     _ = (skill / "wedge.toml").write_text(
-        'project = ".."\nrepo = "o/n"\nname = "alpha"\nentry = "alpha:main"\nsource = "../alpha"\ninclude = ["../lib/fromargs"]\n')
+        'project = ".."\nname = "alpha"\nentry = "alpha:main"\nsource = "../alpha"\ninclude = ["../lib/fromargs"]\n')
     copy_setup_archives(skill, setup_archives)
     return World(repo, repo, skill)
 
@@ -223,7 +225,7 @@ def test_expand_files_hostile_module_text_keeps_the_generated_wedge_toml_valid(w
     added = expand_files(world.skill, world.files(), module_value("hello-cli", module))
     assert added["src/hello_cli/__init__.py"] == module
     assert [config.name for config in parse_targets(world.skill, added["wedge.toml"])] == ["alpha", "hello-cli"]
-    assert tomllib.loads(added["wedge.toml"]).keys() >= {"project", "repo", "target"}
+    assert tomllib.loads(added["wedge.toml"]).keys() >= {"project", "target"}
 
 
 def test_expand_files_module_with_a_nul_byte_is_a_syntax_rejection_with_the_layer_check(world: World) -> None:
@@ -235,14 +237,9 @@ def test_expand_files_module_with_a_nul_byte_is_a_syntax_rejection_with_the_laye
 
 def test_expand_files_name_equal_to_a_target_of_a_multi_target_file_is_a_name_collision(world: World) -> None:
     seed = world.files() | expand_files(world.skill, world.files(), VALUE)
+    assert "src/hello_cli/__init__.py" in seed
     assert code_of(world, VALUE, seed=seed) == "new-cli-name-collision"
     assert code_of(world, module_value("alpha", HELLO), seed=seed) == "new-cli-name-collision"
-
-
-def test_expand_files_package_of_an_earlier_new_target_collides_by_path(world: World) -> None:
-    seed = world.files() | expand_files(world.skill, world.files(), VALUE)
-    assert "src/hello_cli/__init__.py" in seed
-    assert code_of(world, module_value("hello-cli", HELLO), seed=seed) == "new-cli-name-collision"
 
 
 @pytest.mark.parametrize("path", ["src/hello_cli.py", "src/hello_cli/x.py", "src/hello_cli"])
@@ -332,7 +329,7 @@ def test_generated_toml_single_target_keeps_every_shared_key_and_the_top_level_g
     seed["wedge.toml"] += 'groups = ["extra"]\n'
     added = expand_files(world.skill, seed, VALUE)["wedge.toml"]
     top = tomllib.loads(added)
-    assert top["groups"] == ["extra"] and top["project"] == ".." and top["repo"] == "o/n"
+    assert top["groups"] == ["extra"] and top["project"] == ".."
     tables = cast(list[dict[str, object]], top["target"])
     assert tables[1]["groups"] == []
     old, new = parse_targets(world.skill, added)
@@ -675,7 +672,7 @@ def make_skill(tmp_path: Path, files: dict[str, int] | None = None, toml: str | 
         _ = (repo / "alpha" / name).write_text("#" * size)
     _ = (skill / "SKILL.md").write_text(SKILL)
     _ = (skill / "wedge.toml").write_text(toml if toml is not None else
-                                          'project = "../.."\nrepo = "o/n"\nname = "alpha"\nentry = "alpha:main"\nsource = "../../alpha"\n')
+                                          'project = "../.."\nname = "alpha"\nentry = "alpha:main"\nsource = "../../alpha"\n')
     return skill
 
 
@@ -779,6 +776,6 @@ def test_audit_facts_wedge_toml_with_unknown_key_or_mixed_forms_is_one_failed_ch
 
 
 def test_audit_facts_a_missing_source_directory_is_one_failed_own_targets_check(tmp_path: Path) -> None:
-    toml = 'project = "../.."\nrepo = "o/n"\nname = "alpha"\nentry = "alpha:main"\nsource = "../../nope"\n'
+    toml = 'project = "../.."\nname = "alpha"\nentry = "alpha:main"\nsource = "../../nope"\n'
     skill = make_skill(tmp_path, toml=toml)
     assert ids(skill) == [("wedge.own-targets", "fail")]

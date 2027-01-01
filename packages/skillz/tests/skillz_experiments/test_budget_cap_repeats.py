@@ -10,7 +10,8 @@ from _budget_cap_runs import Drafter, Maker, refused, start
 from skillz_experiments._budget import APPROVED_CALLS
 from skillz_experiments._cases import CodedError
 from skillz_experiments._records import read
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from test_run_search import MODEL
 
 pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")

@@ -96,8 +96,16 @@ def test_git_add_all_skips_the_sandbox_placeholders(tmp_path: Path) -> None:
 def test_a_fixture_commits_with_the_global_identity_after_the_repository_config_is_locked(tmp_path: Path) -> None:
     workspace, environment = _launch(tmp_path)
     assert _sandboxed(workspace, environment, "git init -q -b main").returncode == 0
+    config = workspace / ".git/config"
+    before = config.read_bytes()
     local = _sandboxed(workspace, environment, "git config user.email a@b")
-    assert local.returncode != 0 and "Device or resource busy" in local.stderr
+    assert local.returncode != 0
+    assert config.read_bytes() == before
+    # Git can reject the read-only file up front or fail when replacing the bind mount.
+    assert local.stderr.strip() in {
+        "error: file .git/config unwritable: Read-only file system",
+        "error: could not write config file .git/config: Device or resource busy",
+    }
     ran = _sandboxed(workspace, environment, "git config --global user.email a@b && git config --global user.name n "
                      + "&& echo x > f && git add -A && git commit -qm init && git log --format=%ae%n%an%n%s && git ls-files")
     assert (ran.returncode, ran.stdout.split(), ran.stderr) == (0, ["a@b", "n", "init", "f"], "")

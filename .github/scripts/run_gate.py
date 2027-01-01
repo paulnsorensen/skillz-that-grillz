@@ -24,7 +24,7 @@ _cancelled = False
 PACKAGE_MODES = frozenset({"fromargs", "agent-session-analytics"})
 LIVE_FLAG = "SKILLZ_LIVE"
 SKIP_VARIABLE = "GATE_SKIP"
-# `skillz` mode only: run one pytest-split group of each skillz lane.
+# In `skillz` mode when GATE_SHARD is set, run one group of each skillz lane, then one group of wedge tests.
 SHARD_VARIABLE = "GATE_SHARD"
 # The committed per-test durations that pytest-split balances the shards by (quality-ratchets ADR-004).
 DURATIONS_FILE = ROOT / "packages/skillz/.test_durations"
@@ -52,6 +52,7 @@ DEFAULT_STEP_SECONDS = 3600
 # Without `TEST_WORKERS`, it gets half of the host CPUs and never fewer than the base count;
 # a 4-vCPU CI runner keeps the base count.
 SKILLZ_UNIT_LANE = "skillz-pytest"
+_OFFLOAD_DIR = "offload-wheels"
 
 
 def timeout_args(seconds: int) -> list[str]:
@@ -93,18 +94,20 @@ def parse_shard(value: str) -> tuple[int, int]:
     raise ValueError(f"{SHARD_VARIABLE} must be <index>/<count> with 1 <= index <= count: {value!r}")
 
 
-def split_arguments(index: int, count: int, durations: Path) -> list[str]:
-    """Return the pytest-split arguments that run group `index` of `count` and store its durations to `durations`.
+def split_arguments(index: int, count: int, durations: Path | None = None) -> list[str]:
+    """Run group `index` of `count`. Only the skillz lanes read and store durations.
 
     pytest-split reads the split data from the file that it then writes. `--clean-durations` makes it write
     only the tests of this run, so the stored file holds this shard's durations alone.
     """
-    return ["--splits", str(count), "--group", str(index), "--splitting-algorithm", "least_duration",
-            "--durations-path", str(durations), "--store-durations", "--clean-durations"]
+    group = ["--splits", str(count), "--group", str(index), "--splitting-algorithm", "least_duration"]
+    if durations is None:
+        return group
+    return group + ["--durations-path", str(durations), "--store-durations", "--clean-durations"]
 
 
-def _sharded(jobs: list[Job], shard: str, directory: Path) -> list[Job]:
-    """Run one group of each lane; each lane stores its durations to `<directory>/<lane>.<i>of<n>.json`.
+def _sharded(jobs: list[Job], shard: tuple[int, int], directory: Path) -> list[Job]:
+    """Run one group of each skillz lane and store its durations to `<directory>/<lane>.<i>of<n>.json`.
 
     Each lane starts from a copy of the committed durations file, so the split reads the committed data.
     Each lane also writes a JUnit report to `<lane>.<i>of<n>.xml`: its `tests` count is the count of tests that
@@ -112,7 +115,7 @@ def _sharded(jobs: list[Job], shard: str, directory: Path) -> list[Job]:
     Remove the files of an earlier run first: a retry that skips a lane must not leave that lane's stale copy,
     because the merge rejects a test id that two files hold.
     """
-    index, count = parse_shard(shard)
+    index, count = shard
     directory.mkdir(parents=True, exist_ok=True)
     for stale in [*directory.glob("*.json"), *directory.glob("*.xml")]:
         stale.unlink()
@@ -374,6 +377,8 @@ def _test_jobs(test_workers: int, cache_root: Path, data_dir: Path | None = None
 
     def pytest(lane: str, runner: list[str], paths: list[str], key: str, timeout: int = UNIT_TIMEOUT) -> Job:
         prefix, measured = _covered(lane, data_dir)
+        if lane == SKILLZ_UNIT_LANE:
+            prefix.append(f"SKILLZ_TEST_OFFLOAD_WHEELS={cache_root / _OFFLOAD_DIR}")
         workers = unit if unit and lane == SKILLZ_UNIT_LANE else test_workers
         return lane, eat + prefix + runner + [*measured, *paths, "-q", "-n", str(workers), "--dist", "worksteal",
                                               *timeout_args(timeout), "--basetemp", str(cache_root / key),
@@ -416,8 +421,6 @@ def _test_jobs(test_workers: int, cache_root: Path, data_dir: Path | None = None
         ("durations-refresh-tests", root + ["python", ".github/scripts/test_refresh_durations.py"]),
         pytest("agent-session-analytics-pytest", analytics, ["packages/agent-session-analytics/tests"], "a"),
         ("fromargs-typecheck", fromargs + ["basedpyright", "--project", "packages/fromargs"]),
-        ("wedge-check", wedge + ["wedge", "check", "--root", "packages/wedge/examples/skills",
-                              "--root", "packages/wedge/examples/consumer/skills"]),
     ]
 
 
@@ -492,6 +495,24 @@ def _prepare(formatters: list[Job] | None = None) -> bool:
                                      "wedge", "bundle", "skills/skillz"])
 
 
+def _run_test_jobs(jobs: list[Job], workers: int, temp_root: Path, slots: int, wedge: list[str] | None = None) -> bool:
+    if any(name == SKILLZ_UNIT_LANE for name, _ in jobs):
+        command = [
+            "uv", "run", "--locked", "--no-sync", "--project", "packages/skillz", "python",
+            "packages/skillz/tests/skillz_experiments/offload_wheels.py",
+            "packages/skillz/src/skillz_experiments/run/offload-uv.lock",
+            str(temp_root / _OFFLOAD_DIR),
+        ]
+        if not run_step("stage-offload-wheels", command):
+            return False
+    with host_slot(slots):
+        passed = run_jobs(jobs, workers)
+        # Keep wedge off the CPUs while the skillz lanes record test times.
+        if wedge is not None:
+            passed = run_step("wedge-pytest", wedge) and passed
+        return passed
+
+
 def run_gate(mode: str, workers: int, test_workers: int, temp_root: Path, skip: frozenset[str], slots: int,
              unit: int | None = None) -> int:
     formatters: list[Job] = (
@@ -503,8 +524,7 @@ def run_gate(mode: str, workers: int, test_workers: int, temp_root: Path, skip: 
         return 1
     data_dir = coverage_dir(temp_root)
     jobs = _without(_test_jobs(test_workers, temp_root, data_dir, unit) + _check_jobs(), skip)
-    with host_slot(slots):
-        passed = run_jobs(jobs, workers)
+    passed = _run_test_jobs(jobs, workers, temp_root, slots)
     _time_report()
     return _coverage(data_dir, skip) if passed else 1
 
@@ -538,11 +558,10 @@ def main(argv: list[str] | None = None) -> int:
         slots = _host_slots()
         _ = _step_seconds()
         skip = _skipped()
-        shard = os.environ.get(SHARD_VARIABLE, "")
-        if shard and args[0] != "skillz":
+        value = os.environ.get(SHARD_VARIABLE, "")
+        if value and args[0] != "skillz":
             raise ValueError(f"{SHARD_VARIABLE} applies only to `run_gate.py skillz`")
-        if shard:
-            _ = parse_shard(shard)
+        shard = parse_shard(value) if value else None
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -570,17 +589,18 @@ def main(argv: list[str] | None = None) -> int:
                 if args[0] in {"test", "skillz"}:
                     # These modes write the lane data but do not check it: CI's coverage job combines the shards.
                     data_dir = coverage_dir(temp_root)
-                    jobs = _test_jobs(test_workers, temp_root, data_dir, unit)
-                    if args[0] == "skillz":
-                        jobs = [job for job in jobs if job[0] in SKILLZ_LANES]
+                    all_jobs = _test_jobs(test_workers, temp_root, data_dir, unit)
+                    jobs = [job for job in all_jobs if job[0] in SKILLZ_LANES] if args[0] == "skillz" else all_jobs
                     jobs = _without(jobs, skip)
                     if shard:
                         # The shard durations sit below the coverage directory, apart from the lane data.
                         jobs = _sharded(jobs, shard, data_dir / "durations")
                     if not _prepare():
                         return 1
-                    with host_slot(slots):
-                        return 0 if run_jobs(jobs, workers) else 1
+                    wedge = None
+                    if shard and "wedge-pytest" not in skip:
+                        wedge = dict(all_jobs)["wedge-pytest"] + split_arguments(*shard)
+                    return 0 if _run_test_jobs(jobs, workers, temp_root, slots, wedge) else 1
                 return run_gate(args[0], workers, test_workers, temp_root, skip, slots, unit)
             except KeyboardInterrupt:
                 _stop_children()

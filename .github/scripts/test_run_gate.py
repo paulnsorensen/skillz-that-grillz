@@ -33,6 +33,17 @@ with open(os.environ['EVENT_LOG'], 'a') as log:
         log.write('live-flag-leaked\\n')
     if 'COVERAGE_FILE' in os.environ:
         log.write('coverage-file ' + os.environ['COVERAGE_FILE'] + '\\n')
+if os.environ.get('PROBE_OFFLOAD_WHEELS') and 'pytest' in args:
+    wheels = os.environ.get('SKILLZ_TEST_OFFLOAD_WHEELS', '')
+    with open(os.environ['EVENT_LOG'], 'a') as log:
+        log.write('offload pytest ' + str('--ignore' in args) + ' ' + wheels + '\\n')
+    if '--ignore' in args and (not wheels or not (pathlib.Path(wheels) / 'staged').is_file()):
+        print('skillz unit lane did not receive staged wheels', file=sys.stderr)
+        sys.exit(1)
+if any(arg.endswith('/offload_wheels.py') for arg in args):
+    house = pathlib.Path(args[-1])
+    house.mkdir()
+    (house / 'staged').touch()
 if os.environ.get('TEMP_PROBE_LOG'):
     with tempfile.TemporaryDirectory() as child:
         with open(os.environ['TEMP_PROBE_LOG'], 'a') as log:
@@ -67,8 +78,6 @@ if os.environ.get('HANG_JUST') and pathlib.Path(sys.argv[0]).name == 'just':
 if pathlib.Path(sys.argv[0]).name == 'just' and args == os.environ.get('FAIL_JUST', '').split():
     print('format failure')
     sys.exit(1)
-if args and args[0] == 'run':
-    time.sleep(.03)
 """
 FAKE_EATMYDATA = """#!/usr/bin/env python3
 import os, sys
@@ -93,7 +102,7 @@ class GateRunnerTest(unittest.TestCase):
             tool.chmod(0o755)
         # CI jobs set GATE_SKIP, GATE_SHARD, or GATE_COVERAGE_DIR; drop them so each test sets its own lane selection.
         # An inherited GATE_COVERAGE_DIR would let a fake gate remove the live coverage data of the outer gate.
-        dropped = {"GATE_SKIP", "GATE_SHARD", "GATE_COVERAGE_DIR"}
+        dropped = {"GATE_SKIP", "GATE_SHARD", "GATE_COVERAGE_DIR", "SKILLZ_TEST_OFFLOAD_WHEELS"}
         inherited = {name: value for name, value in os.environ.items() if name not in dropped}
         # A private lock directory keeps the fake gates out of the real host slots that the outer gate holds.
         return {**inherited, "PATH": str(root) + os.pathsep + os.environ["PATH"],
@@ -113,6 +122,11 @@ class GateRunnerTest(unittest.TestCase):
                     root = Path(directory)
                     env = {**self._fake_env(root), "HOME": str(root / "original-home"),
                            "UV_PYTHON_INSTALL_BIN": "1", "COMPILER_ENV_LOG": str(root / "compiler-env")}
+                    if configured == "caller-python":
+                        caller_tmp = root / "caller-tmp"
+                        caller_tmp.mkdir()
+                        (caller_tmp / ".git").mkdir()
+                        env.update(TMPDIR=str(caller_tmp), TEMP_PROBE_LOG=str(root / "temp-probes"))
                     _ = env.pop("UV_PYTHON_INSTALL_DIR")
                     expected = root / "original-home" / "managed-python"
                     if configured is not None:
@@ -137,6 +151,8 @@ class GateRunnerTest(unittest.TestCase):
                     self.assertEqual(len(children), sum(" pytest " in event for event in events))
                     self.assertGreater(len(children), 0)
                     self.assertFalse(any(event.startswith("uv python install") for event in events))
+                    if configured == "caller-python":
+                        self._assert_owned_temp_root(root, events)
 
     def test_compiler_discovery_failure_stops_before_preparation(self) -> None:
         cases = (("7", "/unused", "compiler discovery failed"),
@@ -177,7 +193,7 @@ class GateRunnerTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             events = (root / "events").read_text().splitlines()
             # Each pytest lane runs as `eatmydata env COVERAGE_FILE=<lane data> uv run ...`.
-            wrapped = [event.removeprefix("eatmydata env ").split(" ", 1)[1] for event in events
+            wrapped = ["uv " + event.split(" uv ", 1)[1] for event in events
                        if event.startswith("eatmydata ")]
             self.assertTrue(all(event.startswith("eatmydata env COVERAGE_FILE=") for event in events
                                 if event.startswith("eatmydata ")))
@@ -188,6 +204,29 @@ class GateRunnerTest(unittest.TestCase):
             self.assertIn("uv sync --locked --all-packages --all-groups --all-extras", events[:3])
             self.assertIn("→ skillz-e2e-pytest (eatmydata)", result.stdout)
             self.assertIn("→ fromargs-typecheck\n", result.stdout)
+
+    def test_offload_wheels_are_staged_once_for_the_selected_unit_lane(self) -> None:
+        scenarios = (("fix", "", ""), ("skillz", "2/6", ""), ("check", "", "skillz-pytest"))
+        for mode, shard, skip in scenarios:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                env = {**self._fake_env(root), "GATE_SHARD": shard, "GATE_SKIP": skip, "PROBE_OFFLOAD_WHEELS": "1"}
+                result = subprocess.run([sys.executable, str(RUNNER), mode], env=env,
+                                        capture_output=True, text=True, check=False, timeout=HANG_GUARD)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                events = (root / "events").read_text().splitlines()
+                stage = [event for event in events if "/offload_wheels.py " in event]
+                self.assertEqual(len(stage), 0 if skip else 1)
+                inputs = [event for event in events if event.startswith("offload pytest ")]
+                unit_inputs = [event for event in inputs if event != "offload pytest False "]
+                self.assertGreater(len(inputs), len(unit_inputs))
+                if skip:
+                    self.assertEqual(unit_inputs, [])
+                else:
+                    house = stage[0].split()[-1]
+                    self.assertEqual(unit_inputs, [f"offload pytest True {house}"])
+                    self.assertLess(events.index(stage[0]), events.index(unit_inputs[0]))
+                    self.assertFalse(Path(house).exists())
 
     def test_gate_eatmydata_zero_keeps_fsync(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -377,34 +416,24 @@ class GateRunnerTest(unittest.TestCase):
             self.assertLess(len(os.fsencode(socket)), 104)
             self.assertTrue(all(not path.exists() for path in caches + bases))
 
-    def test_cli_owns_child_tmpdir_for_every_mode(self) -> None:
-        for mode in ("fix", "check", "test", "skillz", *sorted(run_gate.PACKAGE_MODES)):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                caller_tmp = root / "caller-tmp"
-                caller_tmp.mkdir()
-                (caller_tmp / ".git").mkdir()
-                env = {**self._fake_env(root), "TMPDIR": str(caller_tmp),
-                       "TEMP_PROBE_LOG": str(root / "temp-probes")}
-                result = subprocess.run([sys.executable, str(RUNNER), mode], env=env,
-                                        capture_output=True, text=True, check=False, timeout=HANG_GUARD)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                observations = [line.split("|") for line in (root / "temp-probes").read_text().splitlines()]
-                self.assertGreater(len(observations), 0)
-                owned_roots = {observation[0] for observation in observations}
-                self.assertEqual(len(owned_roots), 1)
-                owned_root = Path(owned_roots.pop())
-                self.assertEqual(owned_root.parent.resolve(), Path("/var/tmp").resolve())
-                self.assertNotEqual(owned_root, caller_tmp)
-                pytest_events = [line for line in (root / "events").read_text().splitlines() if " pytest " in line]
-                self.assertGreater(len(pytest_events), 0)
-                self.assertTrue(all(Path(line.split("--basetemp ")[1].split()[0]).parent == owned_root
-                                    and Path(line.split("cache_dir=")[1]).parent == owned_root
-                                    for line in pytest_events))
-                self.assertTrue(all(Path(child).parent == owned_root and mode == "0o700"
-                                    for _, child, mode in observations))
-                self.assertFalse(owned_root.exists())
-                self.assertTrue((caller_tmp / ".git").exists())
+    def _assert_owned_temp_root(self, root: Path, events: list[str]) -> None:
+        caller_tmp = root / "caller-tmp"
+        observations = [line.split("|") for line in (root / "temp-probes").read_text().splitlines()]
+        self.assertGreater(len(observations), 0)
+        owned_roots = {observation[0] for observation in observations}
+        self.assertEqual(len(owned_roots), 1)
+        owned_root = Path(owned_roots.pop())
+        self.assertEqual(owned_root.parent.resolve(), Path("/var/tmp").resolve())
+        self.assertNotEqual(owned_root, caller_tmp)
+        pytest_events = [line for line in events if " pytest " in line]
+        self.assertGreater(len(pytest_events), 0)
+        self.assertTrue(all(Path(line.split("--basetemp ")[1].split()[0]).parent == owned_root
+                            and Path(line.split("cache_dir=")[1]).parent == owned_root
+                            for line in pytest_events))
+        self.assertTrue(all(Path(child).parent == owned_root and mode == "0o700"
+                            for _, child, mode in observations))
+        self.assertFalse(owned_root.exists())
+        self.assertTrue((caller_tmp / ".git").exists())
 
     def test_a_failed_format_step_stops_the_gate_before_the_archive_build(self) -> None:
         for mode, failing, step in (("fix", "lint-md-fix", "markdown"), ("check", "lint-yaml-fmt", "yaml-fmt")):
@@ -521,13 +550,14 @@ class GateRunnerTest(unittest.TestCase):
             # Each CI shard builds the archives that its tests run (ADR-012).
             self.assertEqual(events[1], "uv run --locked --no-sync --project packages/wedge wedge bundle skills/skillz")
             e2e = "packages/skillz/tests/skillz_experiments/e2e"
-            self.assertEqual(len(events), 4)
-            self.assertTrue(any(f"pytest {e2e} " in event for event in events[2:]))
-            self.assertTrue(any(f"pytest packages/skillz/tests --ignore {e2e} " in event for event in events[2:]))
+            self.assertEqual(len(events), 5)
+            self.assertIn("/offload_wheels.py ", events[2])
+            self.assertTrue(any(f"pytest {e2e} " in event for event in events[3:]))
+            self.assertTrue(any(f"pytest packages/skillz/tests --ignore {e2e} " in event for event in events[3:]))
             # Without GATE_SHARD, both lanes run whole, as in local `just build` and `just ci`.
             self.assertFalse(any("--splits" in event or "--durations-path" in event for event in events))
 
-    def test_skillz_shard_runs_one_split_group_of_both_skillz_lanes_and_stores_its_durations(self) -> None:
+    def test_a_shard_runs_wedge_after_skillz_and_stores_only_skillz_durations(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             data = root / "data"
@@ -537,9 +567,12 @@ class GateRunnerTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             events = (root / "events").read_text().splitlines()
             pytest_events = [event for event in events if " pytest " in event]
-            self.assertEqual(len(pytest_events), 2)
+            self.assertEqual(len(pytest_events), 3)
+            self.assertIn("pytest packages/wedge/tests ", pytest_events[-1])
+            self.assertTrue(pytest_events[-1].endswith(" --splits 4 --group 2 --splitting-algorithm least_duration"))
             durations = data.resolve() / "durations"
             for lane in ("skillz-e2e-pytest", "skillz-pytest"):
+                self.assertLess(result.stdout.index(f"✓ {lane}"), result.stdout.index("→ wedge-pytest"))
                 stored = durations / f"{lane}.2of4.json"
                 split = (f"--junitxml {durations / f'{lane}.2of4.xml'} "
                          "--splits 4 --group 2 --splitting-algorithm least_duration "
@@ -640,14 +673,27 @@ class GateRunnerTest(unittest.TestCase):
     def test_a_shard_tags_its_coverage_files_and_skips_the_coverage_lane(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            env = {**self._fake_env(root), "GATE_SHARD": "2/6", "GATE_COVERAGE_DIR": str(root / "data")}
+            env = {**self._fake_env(root), "GATE_SHARD": "7/8", "GATE_COVERAGE_DIR": str(root / "data")}
             result = subprocess.run([sys.executable, str(RUNNER), "skillz"], env=env,
                                     capture_output=True, text=True, check=False, timeout=HANG_GUARD)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             events = (root / "events").read_text().splitlines()
             files = sorted(Path(event.split(" ", 1)[1]).name for event in events if event.startswith("coverage-file "))
-            self.assertEqual(files, ["skillz-e2e-pytest.2of6.cov", "skillz-pytest.2of6.cov"])
+            self.assertEqual(files, ["skillz-e2e-pytest.7of8.cov", "skillz-pytest.7of8.cov", "wedge-pytest.7of8.cov"])
             self.assertFalse(any(" .github/scripts/check_coverage.py " in event for event in events))
+
+    def test_a_failure_in_either_suite_fails_the_shard_without_skipping_the_other(self) -> None:
+        for suite in ("skillz", "wedge"):
+            with self.subTest(suite=suite), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                env = {**self._fake_env(root), "GATE_SHARD": "8/8"}
+                _ = (root / "uv").write_text(FAKE_TOOL + f"if 'packages/{suite}/tests' in args:\n    sys.exit(3)\n")
+                result = subprocess.run([sys.executable, str(RUNNER), "skillz"], env=env,
+                                        capture_output=True, text=True, check=False, timeout=HANG_GUARD)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(f"✗ {suite}-pytest", result.stdout)
+                self.assertIn("→ skillz-pytest", result.stdout)
+                self.assertIn("→ wedge-pytest", result.stdout)
 
     def test_a_malformed_or_misplaced_shard_fails_before_work(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -663,7 +709,7 @@ class GateRunnerTest(unittest.TestCase):
                     self.assertFalse((root / "events").exists())
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "pytest is not installed")
-    def test_the_six_split_groups_partition_the_collected_tests_under_xdist(self) -> None:
+    def test_the_ci_split_groups_partition_the_collected_tests_under_xdist(self) -> None:
         """Spec test-suite-cost-gates AC-6: each collected test runs in exactly one shard."""
         with tempfile.TemporaryDirectory() as directory:
             # pytest resolves its rootdir; on macOS the temp dir is a symlink (/var -> /private/var).
@@ -687,11 +733,17 @@ class GateRunnerTest(unittest.TestCase):
             everything = {line for line in pytest("--collect-only").splitlines() if "::" in line}
             stored = root / "stored"
             stored.mkdir()
-            for index in range(1, 7):
-                durations = stored / f"skillz-pytest.{index}of6.json"
+            unweighted: list[str] = []
+            count = 8
+            for index in range(1, count + 1):
+                durations = stored / f"skillz-pytest.{index}of{count}.json"
                 _ = shutil.copyfile(committed, durations)
                 # The CI shard runs its lanes with xdist workers, so this run does too.
-                _ = pytest("-n", "2", "--dist", "worksteal", *run_gate.split_arguments(index, 6, durations))
+                _ = pytest("-n", "2", "--dist", "worksteal", *run_gate.split_arguments(index, count, durations))
+                # Wedge uses the same groups without a durations file.
+                group = pytest("--collect-only", *run_gate.split_arguments(index, count))
+                unweighted.extend(line for line in group.splitlines() if "::" in line)
+            self.assertCountEqual(unweighted, everything)
             ran = {path.name: set(cast(dict[str, float], json.loads(path.read_text()))) for path in stored.iterdir()}
             self.assertEqual(len(everything), 21)
             self.assertTrue(all(ran.values()), ran)

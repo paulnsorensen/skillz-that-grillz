@@ -8,6 +8,8 @@ import re
 import shlex
 import sys
 from pathlib import Path
+from contextlib import redirect_stdout
+from io import StringIO
 from typing import cast
 
 import fake_claude
@@ -52,6 +54,10 @@ def one_shot(argv: list[str]) -> int:
     mode = settings()["mode"]
     markers = sorted(Path.cwd().glob(".agents/skills/*/EXPERIMENT_MARKER"))
     skill = markers[0].parent.name if markers else None
+    if fields == ["criteria"] and mode == "rerun-judge-fails":
+        log({"role": "judge"})
+        print("PRIVATE-RERUN-DIAGNOSTIC", file=sys.stderr)
+        return 1
     init(skill)
     if skill is not None:
         answer, trace = task(Path.cwd(), skill, mode)
@@ -121,7 +127,21 @@ def main() -> int:
         return conversation()
     if "--json-schema" in argv:
         return one_shot(argv)
+    mode = settings()["mode"]
+    if mode.startswith("rerun-") and "--model" in argv:
+        log({"role": "preflight"})
+        if mode == "rerun-preflight-fails":
+            print("PRIVATE-RERUN-DIAGNOSTIC", file=sys.stderr)
+            return 1
     fake_claude.__file__ = str(Path(__file__).with_name("fake-claude-delegate.py"))
+    if mode == "rerun-preflight-no-result" and "--model" in argv:
+        with redirect_stdout(StringIO()) as output:
+            status = fake_claude.main()
+        for line in output.getvalue().splitlines():
+            event = cast(dict[str, object], json.loads(line))
+            if event.get("type") != "result":
+                emit(event)
+        return status
     return fake_claude.main()
 
 

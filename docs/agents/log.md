@@ -213,6 +213,7 @@
 
 
 - 2026-12-12 · a51bab865542d207 · new-page · sources/demystifying-evals-for-ai-agents.md · Anthropic on evaluating agent outcomes, choosing graders and interpreting repeated trials.
+- 2026-12-28 · wedge-drop-download-mode · updated · decisions/wedge-skill-packaging.md; criteria/index.md; criteria/wedge-skill-packaging.md; criteria/gh-412.md; criteria/gh-413.md; criteria/gh-581.md; parallel-quality-gate.md · ADR-015: the direct bundle is the only wedge delivery mode. Removed the lock, launcher, publish, Action, and `repo` key, and the criteria whose behavior is gone.
 - 2026-12-12 · a51bab865542d207 · merged · research/skill-behavior-specifications-for-evals.md · Pair action and restraint cases. Check a delivered tag counter against known inputs and reject a missing helper.
 - 2026-12-12 · a51bab865542d207 · merged · research/skill-behavior-specifications-for-evals.md · Distinguish capability from regression coverage, and one successful attempt from consistent success.
 - 2026-12-12 · a51bab865542d207 · merged · research/llm-judge-scoring-and-binary-criteria.md · Calibrate with human labels and transcripts. ADR-027 supersedes the single 0-100 score.
@@ -259,3 +260,13 @@
 
 - 2026-12-19 · e57eb72a9441b382 · merged · research/regression-tests-for-multi-skill-journeys.md · Distinguish required ID coverage in the offline plan from behavior and confirmation.
 
+- 2026-12-26 · a95918272a81abe7 · merged · parallel-quality-gate.md · Stage and verify pinned wheels before pytest, not inside the test fixture.
+- 2026-12-26 · a95918272a81abe7 · merged · decisions/skillz-autoimprove.md · Stop before search when new standalone dependencies cannot install. Require a new quality-only estimate and approval.
+- 2026-12-26 · a95918272a81abe7 · ingested · [PR #891](https://github.com/paulnsorensen/skillz-that-grillz/pull/891) · 2 merged, 0 new pages.
+
+- 2026-12-27 · no-skill-control · new-page · decisions/skillz-no-skill-control.md · Propose a no-skill control arm: no staged skill on the isolated transport, equal trials, a measurement apart from the maintenance decision.
+- 2026-12-27 · no-skill-control · new-page · evidence/no-skill-control/README.md · Proof run of `de-slop` against a no-skill control on the Claude transport: 24 trials, 4.27 USD.
+- 2026-12-27 · skillz-need · new-page · decisions/skillz-need.md · Accept `need`: a measurement run of its own, two arms, a reviewed control prompt, findings per family, one answer line "on these cases".
+- 2026-12-27 · skillz-need · new-page · criteria/gh-933.md · Criteria of layer 1, the `need` runner (AC-1 to AC-21).
+- 2026-12-28 · gh-952 · new-page · criteria/gh-952.md · Criteria of the run cost of `need` (AC-1 to AC-5).
+- 2026-12-28 · gh-952 · merged · decisions/skillz-need.md · `total_cost_usd` is a running total in one streamed Claude conversation, so a journey costs its last value and not a sum.

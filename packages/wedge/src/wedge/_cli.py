@@ -1,9 +1,9 @@
-"""The ``wedge`` CLI: build, lock, check, and publish skill .pyz packages.
+"""The ``wedge`` CLI: build and bundle skill .pyz packages.
 
 Built with ``fromargs.App`` (dogfood): every command returns data and
 ``run`` prints it as one JSON document on stdout. Every command takes skill
-directories as positionals or discovers them under ``--root``, and the
-commands that build run the skills in parallel.
+directories as positionals or discovers them under ``--root``, and runs the
+skills in parallel.
 """
 
 from __future__ import annotations
@@ -83,17 +83,11 @@ def _check_jobs(jobs: int | None, context: str) -> None:
         )
 
 
-def _fail(pairs: list[tuple[str, str]], context: str) -> None:
-    """Raise one contract error naming every item in ``pairs``, or do nothing."""
-    if not pairs:
-        return
-    detail = "; ".join(f"{name}: {reason}" for name, reason in pairs)
-    raise fromargs.contract_error(RuntimeError(detail), context=context)
-
-
 def _raise_failures(outcomes: list[Outcome[Path, T]], context: str) -> list[T]:
     """The values of every outcome, or one error naming each skill that failed."""
-    _fail([(str(o.item), o.error) for o in outcomes if o.error is not None], context)
+    failures = [f"{o.item}: {o.error}" for o in outcomes if o.error is not None]
+    if failures:
+        raise fromargs.contract_error(RuntimeError("; ".join(failures)), context=context)
     return [o.value for o in outcomes if o.value is not None]
 
 
@@ -105,7 +99,7 @@ def build_cmd(
     out: str = ".",
     jobs: int | None = None,
 ) -> dict[str, dict[str, str]]:
-    """Build each skill's .pyz into ``--out``; does not touch the locks."""
+    """Build each skill's .pyz into ``--out``."""
     _check_jobs(jobs, "wedge build")
     dirs = _resolve_skill_dirs(root, skill_dir, "wedge build")
     from wedge._build import build_many
@@ -135,59 +129,6 @@ def bundle_cmd(
         r.name: {"key": r.key, "content_sha256": r.content_sha256, "path": str(r.path)}
         for r in results
     }
-
-
-@app.command(name="lock")
-def lock_cmd(
-    skill_dir: list[str] | None = None,
-    *,
-    root: list[str] | None = None,
-    jobs: int | None = None,
-) -> dict[str, dict[str, object]]:
-    """Build each skill once, then write its lock and launcher beside it."""
-    _check_jobs(jobs, "wedge lock")
-    dirs = _resolve_skill_dirs(root, skill_dir, "wedge lock")
-    from wedge._lock import lock_many
-
-    results = _raise_failures(lock_many(dirs, jobs=jobs), "wedge lock")
-    return {data.name: data.to_dict() for data in results}
-
-
-@app.command(name="check")
-def check_cmd(
-    skill_dir: list[str] | None = None, *, root: list[str] | None = None
-) -> dict[str, object]:
-    """Verify every skill's lock and launcher without building."""
-    dirs = _resolve_skill_dirs(root, skill_dir, "wedge check")
-    from wedge._lock import check as check_skills
-
-    issues = check_skills(dirs)
-    _fail([(issue.skill_dir, issue.reason) for issue in issues], "wedge check")
-    return {"checked": [str(d) for d in dirs], "ok": True}
-
-
-@app.command(name="publish")
-def publish_cmd(
-    skill_dir: list[str] | None = None,
-    *,
-    root: list[str] | None = None,
-    repo: str,
-    target: str,
-    jobs: int | None = None,
-    branch: str | None = None,
-) -> dict[str, dict[str, str]]:
-    """Publish every skill's .pyz to the rolling ``wedge`` release.
-
-    ``--branch`` refuses to publish a ``--target`` that the branch does not contain.
-    """
-    _check_jobs(jobs, "wedge publish")
-    dirs = _resolve_skill_dirs(root, skill_dir, "wedge publish")
-    from wedge._publish import publish as publish_skills
-
-    results = publish_skills(dirs, repo=repo, target=target, jobs=jobs, branch=branch)
-    failed = {name: r for name, r in results.items() if r["status"] == "failed"}
-    _fail([(name, r["reason"]) for name, r in failed.items()], "wedge publish")
-    return results
 
 
 def main() -> None:

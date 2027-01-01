@@ -30,13 +30,13 @@ PREFLIGHT_CALLS = 6
 """Three roles, each with two preflight calls: the Bash sandbox check and the Read file-access check (gh-176)."""
 
 
-def preflight_calls(harness: object) -> int:
-    """Return the preflight allowance of a frozen role identity: two calls per Claude role, never under `PREFLIGHT_CALLS`.
+def preflight_calls(harness: object, *, partial: bool = False) -> int:
+    """Return the model calls that the frozen roles may claim during preflight.
 
-    `Harness.preflight` probes each role once. A Claude role claims two budgeted calls. A run with no identity
-    (the dry-run plan) and a run with the three default roles both keep `PREFLIGHT_CALLS`. An explicit simulator adds two.
+    Full plans keep the historical six-call floor. Named checks only bound the configured roles.
     """
-    return max(PREFLIGHT_CALLS, Configuration.claude_preflight_calls(harness))
+    actual = Configuration.claude_preflight_calls(harness)
+    return actual if partial else max(PREFLIGHT_CALLS, actual)
 
 
 SEARCH_CASE_FACTOR = 4
@@ -91,9 +91,9 @@ class Plan:
 def command_seconds(contract: Contract, cases: Sequence[Case | IntakeCase], options: ClaudeOptions) -> int:
     """Return the sandbox time of one evaluation: one limit per sandbox run, taken at the costliest scored kind.
 
-    A command or hybrid grader runs one sandbox. A `capture` argv runs one more. The result is 0 when no scored case runs one.
+    A grader with an argv runs one sandbox. A `capture` argv runs one more. The result is 0 when no scored case runs one.
     """
-    runs = max((int(grader.type in ("command", "hybrid", "journey")) + int(bool(grader.capture))
+    runs = max((int(bool(grader.argv)) + int(bool(grader.capture))
                 for grader in (contract.grader(case.kind) for case in cases)), default=0)
     return runs * options.sandbox_seconds
 
@@ -231,8 +231,8 @@ def editable_files(files: Mapping[str, str], contract: Contract, edit: Edit, fro
             code.add(helper)
         if plan is not None:
             code |= set(plan.sources)
-            if plan.capable is not None:
-                code.add(NEW_CLI)
+        if NEW_CLI in files:
+            code.add(NEW_CLI)
         if not code:
             reasons: Mapping[str, str] = plan.reasons if plan is not None else {}
             frozen_why = "".join(f"; {name} is frozen because {why}" for name, why in reasons.items())
@@ -259,12 +259,11 @@ def _default_kinds(contract: Contract) -> tuple[str, ...]:
                      + "name the scored kinds with `--kind KIND` (repeat the flag for more)")
 
 
-def scored_kinds(contract: Contract, requested: Sequence[str] = (), *,
-                 include_implicit_journeys: bool = False) -> tuple[str, ...]:
+def scored_kinds(contract: Contract, requested: Sequence[str] = ()) -> tuple[str, ...]:
     """Return the scored kinds: the `--kind` selection, else the contract default.
 
     Intake cannot score undeclared or audit kinds. Each task case takes at most one non-journey kind.
-    Include implicit journey kinds only when the caller opts in and omits --kind.
+    The run adds implicit journey kinds after it resolves the split-driving kinds.
     """
     chosen = tuple(dict.fromkeys(requested)) or _default_kinds(contract)
     plain = [kind for kind in chosen if kind in contract.kinds and kind not in contract.journey_kinds()]
@@ -282,8 +281,6 @@ def scored_kinds(contract: Contract, requested: Sequence[str] = (), *,
         if contract.kinds[kind].type == "audit":
             raise CodedError("contract-audit-unsupported", f"the scored kind {kind!r} uses the audit grader; "
                              + "run does not support audit-graded kinds yet")
-    if include_implicit_journeys and not requested:
-        return tuple(dict.fromkeys((*chosen, *contract.journey_kinds())))
     return chosen
 
 

@@ -1,8 +1,4 @@
-"""The live preflight of Claude Code: two model calls check Bash reads, writes, network, and the Read tool.
-
-`Preflight` is a thin friend of one `ClaudeCode` instance. It calls the private members `_run`, `_sealed`,
-and `_check_memory`, and the public `late` and `inventory`.
-"""
+"""The live preflight of Claude Code: two model calls check Bash reads, writes, network, and the Read tool."""
 # pyright: reportImportCycles=false
 from __future__ import annotations
 
@@ -10,7 +6,6 @@ import os
 import secrets
 import shutil
 import sys
-import tempfile
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from functools import partial
@@ -24,6 +19,7 @@ from skillz_experiments.harness._claude._constants import AUTH_FAILED, HOST_FILE
 from skillz_experiments.harness._claude._events import (
     assistant_text,
     failure,
+    final_event,
     find_leak,
     probe_name,
     probe_skill,
@@ -32,7 +28,7 @@ from skillz_experiments.harness._claude._events import (
     tool_transcript,
     write_failure,
 )
-from skillz_experiments.harness._claude._login import login_failed, preflight_leak
+from skillz_experiments.harness._claude._login import login_failed, preflight_leak, workspace_directory
 from skillz_experiments.harness._claude._pairs import tool_pairs
 from skillz_experiments.harness._claude._prompts import read_prompt, sandbox_prompt
 from skillz_experiments.harness._claude._sandbox import (
@@ -137,8 +133,10 @@ def probe_sandbox(claude: ClaudeCode, workspace: Path, sealed: Path) -> None:
 
 @final
 class Preflight:
-    def __init__(self, claude: ClaudeCode) -> None:
+    def __init__(self, claude: ClaudeCode,
+                 run_probe: Callable[[Path, str, list[str]], tuple[int, str, list[dict[str, object]]]]) -> None:
         self.claude = claude
+        self.run_probe = run_probe
         # The order decides which reason wins when several fire. The first check that returns an error stops the run.
         # A confirmed leak in either call wins over a call that made no tool call.
         self.checks: tuple[Callable[[_Attempt], CodedError | None], ...] = (
@@ -152,7 +150,7 @@ class Preflight:
         if not Path(HOST_FILE).is_file():
             raise CodedError("host-not-ready", f"the Read-tool probe needs the host file {HOST_FILE}, and this host has "
                              + "none; no model call ran")
-        with tempfile.TemporaryDirectory(prefix="skillz-preflight-") as directory:
+        with workspace_directory("skillz-preflight-") as directory:
             attempt = self._attempt(Path(directory))
         try:
             self._verify(attempt)
@@ -209,11 +207,12 @@ class Preflight:
                         probing, socket_path, abstract, reached, socket_open, calls)
 
     def _call(self, workspace: Path, check: str, tool: str, prompt: str, name: str) -> _Call:
-        """Claim one preflight call from the budget, then run it. Each call is a separate live model call."""
-        claude = self.claude
-        claude.budget.claim(role="preflight")
-        claude.checkpoint()
-        returncode, stderr, events = claude._run(workspace, prompt, None, [name])  # pyright: ignore[reportPrivateUsage]
+        """Run one preflight call. Each call is a separate live model call with its own budget claim."""
+        returncode, stderr, events = self.run_probe(workspace, prompt, [name])
+        if self.claude.budget.single_attempt and (
+                returncode or final_event(events) is None or any(
+                    event.get("type") == "result" and event.get("is_error") is not False for event in events)):
+            raise RuntimeError("Claude preflight call failed")
         return _Call(check, tool, returncode, stderr, events)
 
     def _verify(self, attempt: _Attempt) -> None:

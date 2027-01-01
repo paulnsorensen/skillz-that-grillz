@@ -10,7 +10,6 @@ import json
 import os
 import resource
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -25,10 +24,9 @@ from skillz_experiments._records import read_text
 GATE_GRADERS = ("command", "hybrid", "journey")
 SOURCE_LIMIT = 64 * 1024
 _PREFIX = ("python3", "-I", "-c")
-FIXTURE_SECONDS = 20.0
+PROBE_SECONDS = 20.0
 OUTPUT_LIMIT = 64 * 1024
-FIXTURE_FILES = 200
-FIXTURE_BYTES = 4 * 1024 * 1024
+PROBE_BYTES = 4 * 1024 * 1024
 NULL_TRACE = '{"type": "assistant", "message": {"content": []}}\n{"type": "result"}\n'
 _STUB = ("import sys\nimport types\n_SIBLINGS = {siblings}\n_MAIN = {main}\n"
          + "for _name, _source in _SIBLINGS:\n    _module = types.ModuleType(_name)\n    sys.modules[_name] = _module\n"
@@ -155,35 +153,8 @@ class GateFinding(NamedTuple):
     fix: str
 
 
-def fixtures_of(gate: str) -> str:
-    """Return the fixture directory that sits beside a gate file: `evals/gates/x.py` -> `evals/gates/x.fixtures`."""
-    path = PurePosixPath(gate)
-    return path.with_name(f"{path.stem}.fixtures").as_posix()
-
-
-def _unsafe(root: Path, fixture: Path) -> str | None:
-    """Return why a fixture directory is unsafe to copy, or None. A symlink anywhere on its path or in its tree is unsafe."""
-    here = root
-    for part in fixture.relative_to(root).parts:
-        here = here / part
-        if here.is_symlink():
-            return f"{here.relative_to(root).as_posix()} is a symbolic link"
-    files = size = 0
-    for folder, names, leaves in os.walk(fixture):
-        for name in (*names, *leaves):
-            path = Path(folder, name)
-            mode = path.lstat().st_mode
-            if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
-                return f"{path.relative_to(root).as_posix()} is a symbolic link or not a regular file"
-        files += len(leaves)
-        size += sum(Path(folder, name).stat().st_size for name in leaves)
-        if files > FIXTURE_FILES or size > FIXTURE_BYTES:
-            return f"it holds more than {FIXTURE_FILES} files or {FIXTURE_BYTES} bytes"
-    return None
-
-
 def _limit_file_size() -> None:
-    _ = resource.setrlimit(resource.RLIMIT_FSIZE, (FIXTURE_BYTES, FIXTURE_BYTES))
+    _ = resource.setrlimit(resource.RLIMIT_FSIZE, (PROBE_BYTES, PROBE_BYTES))
 
 
 def _run(source: str, work: Path, home: str) -> tuple[int, bytes] | None:
@@ -198,7 +169,7 @@ def _run(source: str, work: Path, home: str) -> tuple[int, bytes] | None:
         with subprocess.Popen(command, cwd=work, env=environment, text=True, stdin=subprocess.DEVNULL, stdout=out,
                               stderr=subprocess.DEVNULL, start_new_session=True, preexec_fn=_limit_file_size) as child:
             try:
-                _ = child.wait(timeout=FIXTURE_SECONDS)
+                _ = child.wait(timeout=PROBE_SECONDS)
             except subprocess.TimeoutExpired:
                 return None
             finally:
@@ -207,19 +178,12 @@ def _run(source: str, work: Path, home: str) -> tuple[int, bytes] | None:
         return child.returncode, out.read(OUTPUT_LIMIT + 1)
 
 
-def _score(source: str, fixture: Path | None, trace: str | None = None) -> float | None:
-    """Run the gate source once in a fresh temporary workspace. Return its score, 0 for a failed run, None on a timeout.
-
-    The side is the workspace: `trace/`, `output/`, and other root files, where a run stages the case files.
-    """
+def _score(source: str) -> float | None:
+    """Score the null trace in a fresh workspace. Return zero on failure, None on timeout."""
     with tempfile.TemporaryDirectory() as name:
         work = Path(name, "work")
-        if fixture is not None:
-            _ = shutil.copytree(fixture, work, symlinks=True)
-        work.mkdir(exist_ok=True)
-        if trace is not None:
-            (work / "trace").mkdir()
-            _ = (work / "trace/events.jsonl").write_text(trace, encoding="utf-8")
+        (work / "trace").mkdir(parents=True)
+        _ = (work / "trace/events.jsonl").write_text(NULL_TRACE, encoding="utf-8")
         done = _run(source, work, name)
     if done is None:
         return None
@@ -236,65 +200,27 @@ def _score(source: str, fixture: Path | None, trace: str | None = None) -> float
 
 
 def probe_gates(root: Path, raw: object, must_kinds: Collection[str]) -> list[GateFinding]:
-    """Run each gate of a raw contract on its `pass` and `fail` fixtures, and on a null trace for a journey kind with `must` items.
-
-    A fixture is `<gate stem>.fixtures/{pass,fail}/` with `trace/events.jsonl` and `output/`, in either harness encoding.
-    Fixtures are optional: a missing one is a warning. A fixture with a symbolic link or too many files is an error.
-    `root` is the directory that holds `evals/`.
-    """
+    """Probe each distinct file gate for a journey with required items once."""
     kinds = cast(dict[str, object], raw).get("kinds") if isinstance(raw, dict) else None
-    gates: dict[str, list[str]] = {}
+    gates: dict[str, None] = {}
     for kind, entry in (cast(dict[str, object], kinds).items() if isinstance(kinds, dict) else ()):
-        if isinstance(entry, dict) and isinstance(cast(dict[str, object], entry).get("gate"), str):
-            gates.setdefault(str(cast(dict[str, object], entry)["gate"]), []).append(kind)
+        if kind in must_kinds and isinstance(entry, dict):
+            gate = cast(dict[str, object], entry).get("gate")
+            if isinstance(gate, str):
+                gates[gate] = None
     found: list[GateFinding] = []
-
-    def timed_out(gate: str, what: str) -> None:
-        found.append(GateFinding("gate-fixture-timeout", "error", gate,
-                                 f"the gate {gate} did not finish on {what} within {FIXTURE_SECONDS:g} seconds",
-                                 "make the gate finish quickly; it must not wait or loop"))
-
-    def unsafe(gate: str, side: str, why: str) -> None:
-        found.append(GateFinding("gate-fixture-unsafe", "error", gate,
-                                 f"the fixture {fixtures_of(gate)}/{side} is not safe to run: {why}",
-                                 "use plain files only, and keep the fixture small"))
-
-    for gate, names in gates.items():
+    for gate in gates:
         source, _ = _bundle(root, gate)
-        base = root / fixtures_of(gate)
-        absent: list[str] = []
-        for side, code in (("pass", "gate-unpassable"), ("fail", "gate-permissive")):
-            fixture = base / side
-            if not (fixture.is_dir() or fixture.is_symlink()):
-                absent.append(side)
-                continue
-            try:
-                problem = _unsafe(root, fixture)
-                score = _score(source, fixture) if problem is None else None
-            except (OSError, subprocess.SubprocessError) as error:
-                unsafe(gate, side, f"the probe failed: {type(error).__name__}")
-                continue
-            if problem is not None:
-                unsafe(gate, side, problem)
-            elif score is None:
-                timed_out(gate, f"{fixtures_of(gate)}/{side}")
-            elif (score != 1) if side == "pass" else (score > 0):
-                what = "does not score 1 on its pass fixture" if side == "pass" else "scores above 0 on its fail fixture"
-                found.append(GateFinding(code, "error", gate, f"the gate {gate} {what}: score {score:g}",
-                                         "fix the gate, or the fixture if it does not show the flow it names"))
-        if absent:
-            found.append(GateFinding("gate-fixture-missing", "warning", gate,
-                                     f"the gate {gate} has no {' or '.join(absent)} fixture under {fixtures_of(gate)}",
-                                     f"add {fixtures_of(gate)}/pass and /fail, each with trace/events.jsonl and an output/ tree"))
-        if any(name in must_kinds for name in names):
-            try:
-                score = _score(source, None, NULL_TRACE)
-            except (OSError, subprocess.SubprocessError):
-                continue
-            if score is None:
-                timed_out(gate, "a null trace")
-            elif score > 0:
-                found.append(GateFinding("gate-null-trace", "warning", gate,
-                                         f"the gate {gate} scores {score:g} on a trace with one empty agent turn, yet its cases have must items",
-                                         "check the flow that the must items name, for example with RECEIPTS"))
+        try:
+            score = _score(source)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if score is None:
+            found.append(GateFinding("gate-null-trace-timeout", "error", gate,
+                                     f"the gate {gate} did not finish on a null trace within {PROBE_SECONDS:g} seconds",
+                                     "make the gate finish quickly; it must not wait or loop"))
+        elif score > 0:
+            found.append(GateFinding("gate-null-trace", "warning", gate,
+                                     f"the gate {gate} scores {score:g} on a trace with one empty agent turn, yet its cases have must items",
+                                     "check the flow that the must items name, or declare checks in place of the gate"))
     return found

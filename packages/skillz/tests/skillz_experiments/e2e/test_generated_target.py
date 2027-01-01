@@ -65,7 +65,7 @@ def _world(base: Path) -> tuple[Scenario, str]:
     include.parent.mkdir(parents=True)
     _ = include.write_text("")
     _ = (skill / "wedge.toml").write_text(
-        'project = "."\nrepo = "offline/test"\nname = "alpha"\nentry = "alpha:main"\n'
+        'project = "."\nname = "alpha"\nentry = "alpha:main"\n'
         + 'source = "src/alpha"\ninclude = ["lib/fromargs"]\n'
     )
     built = build_wedge(skill, base / "initial-build")

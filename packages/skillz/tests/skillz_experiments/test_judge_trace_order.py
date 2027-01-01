@@ -215,10 +215,11 @@ def test_the_omission_note_appears_only_when_steps_were_omitted() -> None:
 
 
 @pytest.mark.ac("gh-859:AC-4")
-def test_the_experiments_reference_puts_required_order_in_the_command_gate() -> None:
+def test_the_experiments_reference_puts_a_required_order_in_a_check_and_a_strict_one_in_a_gate_file() -> None:
     root = next(parent for parent in Path(__file__).resolve().parents if (parent / "skills/skillz").is_dir())
     text = (root / "skills/skillz/references/experiments.md").read_text(encoding="utf-8")
-    assert "Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in the command gate." in text
+    assert "Put a required order, such as loading a skill before an edit or a fixed handoff sequence, in a `before` check." in text
+    assert "When an unproven order must fail the case, put the order in a gate file." in text
     assert "reads the raw events in `trace/events.jsonl`" in text
 
 

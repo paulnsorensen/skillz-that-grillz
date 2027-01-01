@@ -354,14 +354,17 @@ def test_a_secret_that_crosses_the_old_stderr_window_never_reaches_the_diagnosti
     ("print('{\"score\": \"1\"}')", 0.0, INVALID_STDOUT, '{"score": "1"}'),
     ("print('{\"score\": 0}')", 0.0, "the gate scored 0", '{"score": 0}'),
     ("print('{\"score\": 0.25}')", 0.25, "the gate scored 0.25", '{"score": 0.25}'),
-    ("print('{\"score\": 1}')", 1.0, None, None)],
+    (GATE_SCRIPT["pass"], 1.0, None, None)],
     ids=["malformed", "missing", "boolean", "above-range", "below-range", "text", "valid-zero", "valid-fraction", "valid-one"])
 def test_a_command_gate_that_exits_zero_names_its_verdict_and_shows_the_stdout_tail(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, score: float, lead: str | None, stdout: str | None) -> None:
     case, candidate = case_and_candidate(tmp_path, "gate", contract(script))
     result = harness(monkeypatch, SandboxedTask(), FakeJudge()).evaluate(candidate, case, checks=CheckMemo())
     assert result["score"] == score
-    assert result.get("gate_diagnostic") == (None if lead is None else f"{lead}\nstdout: {stdout}")
+    if lead is None:
+        assert "gate_diagnostic" not in result
+    else:
+        assert result["gate_diagnostic"] == f"{lead}\nstdout: {stdout}"
 
 
 @pytest.mark.ac("gh-501:AC-4")
@@ -384,12 +387,6 @@ def test_a_failed_capture_gives_its_redacted_failure_text_as_gate_feedback(tmp_p
     result = harness(monkeypatch, SandboxedTask(), FakeViewer()).evaluate(candidate, case, checks=CheckMemo())
     assert result["status"] == "capture-failed" and result["gate_diagnostic"] == "the capture argv exits with code 3"
     assert feedback_for(result, case, HarnessText(), candidate)[1]["gate_feedback"] == result["capture_failure"]
-
-
-def test_a_passing_command_gate_records_no_diagnostic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    case, candidate = case_and_candidate(tmp_path, "gate", contract(GATE_SCRIPT["pass"]))
-    result = harness(monkeypatch, SandboxedTask(), FakeJudge()).evaluate(candidate, case, checks=CheckMemo())
-    assert result["score"] == 1.0 and "gate_diagnostic" not in result
 
 
 @pytest.mark.parametrize("level", [0, 5, 2.5, True, "3"])

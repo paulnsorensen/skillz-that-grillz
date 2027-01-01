@@ -114,9 +114,6 @@ diff_fail_under = 95
 # Each entry says why no offline test runs it. The entries below are the adoption baseline; remove one when a test reaches it.
 [tool.skillz.dead-code]
 allow = [
-  # Package data: `scaffold` copies the file into a skill, and the journey grader runs it there with `python3 -I`.
-  "skillz_experiments._journey_gate:agent_turn",
-  "skillz_experiments._journey_gate:main",
   # Called only in the failure message of test_schemas.py.
   "skillz_experiments._schemas:regenerate_command",
   # The `os.walk` error callback; no test makes a directory unreadable.
@@ -139,17 +136,16 @@ max_lines = 300
 "packages/agent-session-analytics/src/agent_session_analytics/_emitters.py" = { max_lines = 455, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/agent-session-analytics/src/agent_session_analytics/_tables.py" = { max_lines = 301, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/fromargs/src/fromargs/_app.py" = { max_lines = 333, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
-"packages/skillz/src/skillz_experiments/_cases.py" = { max_lines = 417, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
-"packages/skillz/src/skillz_experiments/_cli.py" = { max_lines = 313, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split. The owner raised it from 312 for the `watch` command." }
-"packages/skillz/src/skillz_experiments/_contract.py" = { max_lines = 370, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
+"packages/skillz/src/skillz_experiments/_cases.py" = { max_lines = 411, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
+"packages/skillz/src/skillz_experiments/_contract.py" = { max_lines = 349, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/_facts.py" = { max_lines = 331, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/_graders.py" = { max_lines = 326, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
-"packages/skillz/src/skillz_experiments/_intake.py" = { max_lines = 425, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
+"packages/skillz/src/skillz_experiments/_intake.py" = { max_lines = 420, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/harness/_claude/_events.py" = { max_lines = 386, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/harness/_claude/_transport.py" = { max_lines = 646, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
-"packages/skillz/src/skillz_experiments/harness/_codex.py" = { max_lines = 502, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
+"packages/skillz/src/skillz_experiments/harness/_codex.py" = { max_lines = 460, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/run/_outcomes.py" = { max_lines = 333, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
-"packages/skillz/src/skillz_experiments/run/_run.py" = { max_lines = 348, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
+"packages/skillz/src/skillz_experiments/run/_run.py" = { max_lines = 335, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/run/_search_phase.py" = { max_lines = 388, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/run/_session.py" = { max_lines = 319, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
 "packages/skillz/src/skillz_experiments/run/_wedge_targets.py" = { max_lines = 787, reason = "Pre-existing file at adoption; keep its measured ceiling until it is split." }
@@ -232,7 +228,6 @@ max_seconds = 20
 "tests/skillz_experiments/test_runtime.py" = { max_seconds = 44, reason = "Slowest of CI runs 41417007579 and 41419094652: 17.3 s, before the prune PR." }
 "tests/skillz_experiments/test_search_faults.py" = { max_seconds = 72, reason = "Slowest of CI runs 41417007579 and 41419094652: 28.5 s, before the prune PR." }
 "tests/skillz_experiments/test_skillz_autoimprove_journeys.py" = { max_seconds = 139, reason = "Slowest of CI runs 41417007579 and 41419094652: 55.4 s, before the prune PR." }
-"tests/skillz_experiments/test_skillz_journey_gate_approval.py" = { max_seconds = 34, reason = "Slowest of CI runs 41417007579 and 41419094652: 13.4 s, before the prune PR." }
 "tests/skillz_experiments/test_split_cases_properties.py" = { max_seconds = 27, reason = "Slowest of CI runs 41417007579 and 41419094652: 10.6 s, before the prune PR." }
 "tests/skillz_experiments/test_statistics.py" = { max_seconds = 23, reason = "Slowest of CI runs 41417007579 and 41419094652: 8.9 s, before the prune PR." }
 "tests/skillz_experiments/test_token_cost.py" = { max_seconds = 76, reason = "Slowest of CI runs 41417007579 and 41419094652: 30.3 s, before the prune PR." }
@@ -251,22 +246,20 @@ max_rows = 12
 
 [tool.skillz.test-size.files]
 "packages/fromargs/tests/test_run.py" = { max_cases = 84, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_claude.py" = { max_cases = 288, reason = "Pre-existing at adoption; raised 287→288 with user approval 2026-11-02 for c6's in-process contract test (#638)." }
+"packages/skillz/tests/skillz_experiments/test_claude.py" = { max_cases = 287, reason = "Pre-existing at adoption; raised 287→288 with user approval 2026-11-02 for c6's in-process contract test (#638), then tightened to 287." }
 "packages/skillz/tests/skillz_experiments/test_gemini.py" = { max_cases = 83, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_graders.py" = { max_cases = 81, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_mode_fixtures.py" = { max_cases = 125, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_autoimprove.py" = { max_cases = 194, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_graders.py" = { max_cases = 90, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_harness_sandbox.py" = { max_cases = 168, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_inspect_v4.py" = { max_cases = 83, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_press_new_cli.py" = { max_cases = 98, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
+"packages/skillz/tests/skillz_experiments/test_press_new_cli.py" = { max_cases = 97, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_token_cost.py" = { max_cases = 110, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_press_wedge_targets.py" = { max_cases = 85, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_redact.py" = { max_cases = 118, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_run_search.py" = { max_cases = 118, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_skillz_autoimprove_journeys.py" = { max_cases = 113, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
+"packages/skillz/tests/skillz_experiments/test_run_search.py" = { max_cases = 113, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py" = { max_cases = 104, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/wedge/tests/wedge/test_press_targets.py" = { max_cases = 121, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
+"packages/wedge/tests/wedge/test_press_targets.py" = { max_cases = 120, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 
 [tool.skillz.test-size.functions]
 "packages/agent-session-analytics/tests/test_cli.py::test_invalid_duckdb_setting_fails_before_the_stage_step" = { max_rows = 14, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
@@ -290,11 +283,9 @@ max_rows = 12
 "packages/skillz/tests/skillz_experiments/test_redact.py::test_a_unicode_apostrophe_after_a_credential_key_redacts_like_an_ascii_quote" = { max_rows = 15, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_schemas.py::test_schema_and_python_reader_agree_on_the_shared_examples" = { max_rows = 55, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_seed.py::test_a_malformed_evals_file_stops_with_evals_unreadable" = { max_rows = 15, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_skillz_autoimprove_journeys.py::test_the_gate_fails_each_hard_rule" = { max_rows = 14, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/skillz/tests/skillz_experiments/test_skillz_journey_gate_approval.py::test_the_gate_requires_the_stop_hash_in_the_text_after_a_cases_unapproved_stop" = { max_rows = 16, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_experiments/test_statistics.py::test_an_invalid_statistics_block_fails_parse_with_a_code" = { max_rows = 13, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py::test_every_failure_kind_exits_three_with_one_json_line_on_stderr_and_nothing_else" = { max_rows = 17, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_inspect/test_inspect_parity.py::test_pyz_reports_what_the_old_inspector_reported_for_tricky_content" = { max_rows = 28, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/skillz/tests/skillz_live/test_fromargs_benefit.py::test_the_oracle_applies_each_rule_of_the_fixture_skill" = { max_rows = 23, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
-"packages/wedge/tests/wedge/test_config_properties.py::test_an_edge_value_where_it_takes_effect_is_a_config_error" = { max_rows = 42, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
+"packages/wedge/tests/wedge/test_config_properties.py::test_an_edge_value_where_it_takes_effect_is_a_config_error" = { max_rows = 38, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }
 "packages/wedge/tests/wedge/test_press_targets.py::test_load_targets_unsafe_target_name_is_a_config_error" = { max_rows = 13, reason = "Pre-existing at adoption; keep its measured ceiling until it shrinks." }

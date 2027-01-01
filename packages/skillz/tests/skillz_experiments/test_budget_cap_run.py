@@ -12,7 +12,7 @@ import pytest
 
 from skillz_experiments._budget import APPROVED_CALLS, JOURNEY_SECONDS
 from skillz_experiments._records import read
-from skillz_experiments.run import run
+from claude_run import run
 from _budget_cap_runs import Drafter, Maker, refused, start
 from test_run_search import MODEL, Search
 

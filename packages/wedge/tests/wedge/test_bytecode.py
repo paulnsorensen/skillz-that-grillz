@@ -70,9 +70,9 @@ def built_archives(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path
         + "    print(third.active.__file__)\n"
     )
     layer = SiteLayer(layer_dir.resolve(), site_layer_key(project, ()), (), project)
-    default = WedgeConfig(name="app", entry="app:main", source="app.py", repo="o/n")
+    default = WedgeConfig(name="app", entry="app:main", source="app.py")
     fallback_minor = "3.12" if sys.version_info[:2] == (3, 11) else "3.11"
-    subset = WedgeConfig(name="source-fallback", entry="app:main", source="app.py", repo="o/n", bytecode=(fallback_minor,))
+    subset = WedgeConfig(name="source-fallback", entry="app:main", source="app.py", bytecode=(fallback_minor,))
     return (
         build_from_layer(layer, sources, default, root / "default"),
         build_from_layer(layer, sources, subset, root / "subset"),
@@ -194,7 +194,7 @@ def test_empty_setting_builds_no_bytecode_trees(built_archives: tuple[Path, Path
     root = pyz.parent.parent
     project = root / "project"
     layer = SiteLayer((root / "layer").resolve(), site_layer_key(project, ()), (), project)
-    target = WedgeConfig(name="source-only", entry="app:main", source="app.py", repo="o/n", bytecode=())
+    target = WedgeConfig(name="source-only", entry="app:main", source="app.py", bytecode=())
     source_only = build_from_layer(layer, root / "sources", target, tmp_path)
     with ZipFile(source_only) as archive:
         names = archive.namelist()
@@ -232,7 +232,7 @@ def test_coding_cookie_source_compiles_and_supplies_traceback(tmp_path: Path, mi
     sources.mkdir()
     _ = (sources / "app.py").write_text("from third.active import boom\ndef main():\n    boom()\n")
     layer = SiteLayer(layer_dir.resolve(), site_layer_key(project, ()), (), project)
-    target = WedgeConfig(name="latin", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
+    target = WedgeConfig(name="latin", entry="app:main", source="app.py", bytecode=(minor,))
     pyz = build_from_layer(layer, sources, target, tmp_path / "out")
     result = _run(pyz, python=ManagedInterpreters().get(pin).path)
     assert result.returncode != 0
@@ -254,7 +254,7 @@ def test_unicode_separator_in_string_keeps_traceback_line(tmp_path: Path, minor:
     sources.mkdir()
     _ = (sources / "app.py").write_text("from third import boom\ndef main():\n    boom()\n")
     layer = SiteLayer(package.parent.resolve(), site_layer_key(project, ()), (), project)
-    target = WedgeConfig(name="unicode", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
+    target = WedgeConfig(name="unicode", entry="app:main", source="app.py", bytecode=(minor,))
     result = _run(build_from_layer(layer, sources, target, tmp_path / "out"), python=ManagedInterpreters().get(pin).path)
     assert result.returncode != 0
     assert 'raise ValueError("marker")' in result.stderr
@@ -267,7 +267,7 @@ def test_static_source_analysis_reports_build_error(tmp_path: Path) -> None:
     _ = (package / "__init__.py").write_text("VALUE = 1\n")
     _ = (site / "app.py").write_text("def broken(:\n")
     minor = ".".join(str(part) for part in sys.version_info[:2])
-    target = WedgeConfig(name="invalid", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
+    target = WedgeConfig(name="invalid", entry="app:main", source="app.py", bytecode=(minor,))
 
     with pytest.raises(ValueError, match="invalid source while selecting bytecode"):
         _ = _site_modules(site, target.entry)
@@ -309,7 +309,7 @@ def test_production_selection_ignores_different_builder_packages(tmp_path: Path,
         "site, scratch = Path(sys.argv[3]), Path(sys.argv[4])\n"
         "scratch.mkdir()\n"
         "ambient = sorted(str(path.relative_to(site)) for path in _site_modules(site, 'app:main'))\n"
-        "config = WedgeConfig(name='app', entry='app:main', source='app.py', repo='o/n', bytecode=('3.11',))\n"
+        "config = WedgeConfig(name='app', entry='app:main', source='app.py', bytecode=('3.11',))\n"
         "trees = build_bytecode_trees(site, scratch, 'app:main', config, frozenset({'app.py'}))\n"
         "selected = sorted(str(path.relative_to(next(iter(trees.values())))) for tree in trees.values() "
         "for path in tree.rglob('third/*.pyc'))\n"
@@ -325,8 +325,7 @@ def test_production_selection_ignores_different_builder_packages(tmp_path: Path,
         )
         assert result.returncode == 0, result.stderr
         results.append(cast(dict[str, list[str]], json.loads(result.stdout)))
-    assert "third/extra.py" in results[0]["ambient"]
-    assert "third/extra.py" not in results[1]["ambient"]
+    assert results[0]["ambient"] == results[1]["ambient"] == ["app.py", "third/__init__.py", "third/active.py"]
     assert results[0]["selected"] == results[1]["selected"] == [
         "third/__init__.pyc", "third/active.pyc",
     ]
@@ -380,7 +379,7 @@ def test_offline_compiler_uses_explicit_managed_root_in_real_process(tmp_path: P
         "sys.path[:0] = sys.argv[1:4]\n"
         "from wedge._bytecode import build_bytecode_trees\n"
         "from wedge._config import WedgeConfig\n"
-        "config = WedgeConfig(name='app', entry='app:main', source='app.py', repo='o/n', bytecode=('3.11',))\n"
+        "config = WedgeConfig(name='app', entry='app:main', source='app.py', bytecode=('3.11',))\n"
         "trees = build_bytecode_trees(Path(sys.argv[4]), Path(sys.argv[5]), 'app:main', config, frozenset({'app.py'}))\n"
         "print(sys.executable)\n"
         "print(sorted((tag, (tree / 'app.pyc').is_file()) for tag, tree in trees.items()))\n"
@@ -453,7 +452,7 @@ def test_caught_beyond_root_relative_import_does_not_stop_build(tmp_path: Path) 
     _ = (sources / "app.py").write_text("import third\ndef main():\n    print(third.VALUE)\n")
     layer = SiteLayer(package.parent.resolve(), site_layer_key(project, ()), (), project)
     minor = ".".join(str(part) for part in sys.version_info[:2])
-    target = WedgeConfig(name="optional", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
+    target = WedgeConfig(name="optional", entry="app:main", source="app.py", bytecode=(minor,))
 
     result = _run(build_from_layer(layer, sources, target, tmp_path / "out"))
     assert result.returncode == 0, result.stderr
@@ -474,7 +473,7 @@ def test_matching_analyzer_pin_resolves_once_and_compiles(tmp_path: Path, monkey
         return original(interpreters, pin)
 
     monkeypatch.setattr(ManagedInterpreters, "get", resolve)
-    config = WedgeConfig(name="app", entry="app:main", source="app.py", repo="o/n", bytecode=("3.11",))
+    config = WedgeConfig(name="app", entry="app:main", source="app.py", bytecode=("3.11",))
     trees = build_bytecode_trees(site, scratch, config.entry, config, frozenset({"app.py"}))
     assert resolved == ["3.11.18"]
     assert (trees["cpython-311"] / "app.pyc").is_file()
@@ -488,7 +487,7 @@ def test_single_file_third_party_module_builds_bytecode(tmp_path: Path) -> None:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     minor = ".".join(str(part) for part in sys.version_info[:2])
-    target = WedgeConfig(name="app", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
+    target = WedgeConfig(name="app", entry="app:main", source="app.py", bytecode=(minor,))
 
     trees = build_bytecode_trees(site, scratch, target.entry, target, frozenset({"app.py"}))
 
@@ -507,6 +506,51 @@ def test_namespace_package_without_source_loader_is_ignored(tmp_path: Path) -> N
     assert _site_modules(site, "app:main") == {site / "app.py"}
 
 
+@pytest.mark.ac("gh-581:AC-5")
+def test_relative_import_keeps_a_name_that_the_standard_library_cannot_import(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    package = site / "third"
+    package.mkdir(parents=True)
+    # `doctest` reaches `bdb`, which imports a top-level `__main__` that the finder cannot load.
+    _ = (site / "app.py").write_text("import doctest\nimport third.tool\n")
+    _ = (package / "__init__.py").write_text("")
+    _ = (package / "tool.py").write_text("from .__main__ import VALUE\n")
+    _ = (package / "__main__.py").write_text("VALUE = 1\n")
+
+    assert _site_modules(site, "app:main") == {
+        site / "app.py", package / "__init__.py", package / "tool.py", package / "__main__.py",
+    }
+
+
+@pytest.mark.ac("gh-581:AC-5")
+def test_literal_import_with_a_non_ascii_spelling_is_selected(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    package = site / "third"
+    package.mkdir(parents=True)
+    _ = (site / "app.py").write_text("import third\n")
+    # Python reads the full-width letter as `i`, so the bytes do not hold the text `import_module`.
+    source = 'import importlib\nimportlib.\uff49mport_module("third.deep")\n'
+    assert b"import_module" not in source.encode()
+    _ = (package / "__init__.py").write_text(source, encoding="utf-8")
+    _ = (package / "deep.py").write_text("VALUE = 7\n")
+
+    assert _site_modules(site, "app:main") == {site / "app.py", package / "__init__.py", package / "deep.py"}
+
+
+@pytest.mark.ac("gh-581:AC-5")
+def test_literal_import_in_a_declared_encoding_is_selected(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    package = site / "third"
+    package.mkdir(parents=True)
+    _ = (site / "app.py").write_text("import third\n")
+    # UTF-7 spells the full-width letter in ASCII bytes, so the bytes do not hold the text `import_module`.
+    source = b'# coding: utf-7\nimport importlib\nimportlib.+/0k-mport_module("third.deep")\n'
+    assert source.isascii() and source.decode("utf-7").splitlines()[2] == 'importlib.\uff49mport_module("third.deep")'
+    _ = (package / "__init__.py").write_bytes(source)
+    _ = (package / "deep.py").write_text("VALUE = 7\n")
+
+    assert _site_modules(site, "app:main") == {site / "app.py", package / "__init__.py", package / "deep.py"}
+
 def test_real_compiler_error_stops_tree_build(tmp_path: Path) -> None:
     site = tmp_path / "site"
     site.mkdir()
@@ -515,7 +559,7 @@ def test_real_compiler_error_stops_tree_build(tmp_path: Path) -> None:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     minor = ".".join(str(part) for part in sys.version_info[:2])
-    target = WedgeConfig(name="app", entry="app:main", source="app.py", repo="o/n", bytecode=(minor,))
+    target = WedgeConfig(name="app", entry="app:main", source="app.py", bytecode=(minor,))
 
     with pytest.raises(subprocess.CalledProcessError):
         _ = build_bytecode_trees(site, scratch, target.entry, target, frozenset({"app.py", "broken.py"}))
@@ -533,7 +577,7 @@ def test_readonly_first_party_package_compiles_without_changing_source_modes(tmp
         path.chmod(0o555)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    target = WedgeConfig(name="first", entry="first:main", source="first", repo="o/n", bytecode=("3.11",))
+    target = WedgeConfig(name="first", entry="first:main", source="first", bytecode=("3.11",))
     try:
         trees = build_bytecode_trees(site, scratch, target.entry, target, frozenset({"first"}))
         tree = trees["cpython-311"]

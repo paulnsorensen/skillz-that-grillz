@@ -5,28 +5,36 @@ import hashlib
 import os
 import re
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
-from skillz_experiments._cases import CodedError, digest, mapping, string
-from skillz_experiments._contract import Surface
+from skillz_experiments._cases import Case, CodedError, digest, mapping, string
+from skillz_experiments._contract import Contract, Surface
 from skillz_experiments._records import read
 from skillz_experiments.harness._capabilities import Capabilities, Feature, run_with
 from skillz_experiments._budget import Budget
-from skillz_experiments.harness._claude import OPTION_FIELDS, ClaudeCode, ClaudeLogin, ClaudeOptions
+from skillz_experiments.harness._claude import OPTION_FIELDS, ClaudeCode, ClaudeEffort, ClaudeLogin, ClaudeOptions
 from skillz_experiments.harness._codex import CODEX_IDENTITY, Codex
+from skillz_experiments.harness._codex_config import CodexEffort
 from skillz_experiments.harness._command import Command
 from skillz_experiments.harness._transport import Transport
 
 HarnessName = str
+Effort = Literal[ClaudeEffort, CodexEffort]
+"""Every effort that some adapter takes. `role_options` checks the value against one adapter."""
+_OPTION_FEATURES: tuple[tuple[Feature, tuple[str, ...]], ...] = (
+    ("efforts", ("effort",)), ("sandbox_options", ("sandbox_read", "sandbox_seconds")))
 CLAUDE_IDENTITY = "claude-code-restricted"
 ROLES = ("task", "reflection", "judge")
 BUILTIN_ADAPTERS = ("claude", "codex")
 NONO_REMOVED = ("this run used the nono isolation backend, which the runner no longer supports; see "
                 "https://github.com/paulnsorensen/skillz-that-grillz/issues/211; start a new run in a new --out directory")
 
+
+JOURNEY_UNSUPPORTED = "a journey case needs a task transport that can hold a conversation; "
+CAPTURE_UNSUPPORTED = "the selected kind declares capture, and the judge role cannot show capture files to the judge; "
 
 COMMAND_SELECTION = "command"
 ADAPTERS = (*BUILTIN_ADAPTERS, COMMAND_SELECTION)
@@ -36,8 +44,17 @@ CONFIGURED_SELECTIONS = frozenset({COMMAND_SELECTION, CONFIG_SELECTION})
 """The run-level labels of a harness selection that carries a configuration instead of a built-in adapter name."""
 
 
-def configured_selection(harness: str | None, config: Path | None, command: list[str] | None) -> str:
-    """Check mutually exclusive CLI options and return their run label without resolving any program."""
+def require_harness(harness: str | None, choices: Iterable[str] = ADAPTERS) -> str:
+    """Return the harness that the caller named. No adapter is the default, so a missing name stops before any work."""
+    if harness is None:
+        raise CodedError("harness-required", f"no harness is selected, and the runner has no default; {run_with(choices)}")
+    return harness
+
+
+def configured_selection(harness: str | None, config: Path | None, command: list[str] | None) -> str | None:
+    """Check mutually exclusive CLI options and return their run label without resolving any program.
+
+    None means that the caller selected no harness."""
     if config is not None:
         if harness is not None or command is not None:
             raise CodedError("usage", "--harness-config cannot combine with --harness or --command")
@@ -45,15 +62,18 @@ def configured_selection(harness: str | None, config: Path | None, command: list
     if (command is not None) != (harness == COMMAND_SELECTION):
         message = "--command requires --harness command" if command is not None else "--harness command requires --command ARGV..."
         raise CodedError("usage", message)
-    return harness or "claude"
+    return harness
 
 
-def check_selection(adapter: str, configured: bool) -> None:
-    """Raise `ValueError` unless the run-level `adapter` label is legal for a run that has (or lacks) a configuration."""
-    if adapter not in (BUILTIN_ADAPTERS if not configured else (*BUILTIN_ADAPTERS, *CONFIGURED_SELECTIONS)):
+def check_selection(adapter: str | None, configured: bool) -> str:
+    """Return the run-level `adapter` label. Raise `harness-required` for no label, and `ValueError` unless the label is
+    legal for a run that has (or lacks) a configuration."""
+    selected = require_harness(adapter)
+    if selected not in (BUILTIN_ADAPTERS if not configured else (*BUILTIN_ADAPTERS, *CONFIGURED_SELECTIONS)):
         raise ValueError("harness must be claude, codex, or command")
-    if adapter == COMMAND_SELECTION and not configured:
+    if selected == COMMAND_SELECTION and not configured:
         raise ValueError("--harness command requires a command configuration")
+    return selected
 
 
 def capabilities(adapter: str) -> Capabilities:
@@ -63,7 +83,24 @@ def capabilities(adapter: str) -> Capabilities:
 
 def supporting(feature: Feature) -> list[str]:
     """Return each adapter, in `ADAPTERS` order, whose declared capabilities include `feature`."""
-    return [name for name in ADAPTERS if getattr(capabilities(name), feature) is True]
+    return [name for name in ADAPTERS if getattr(capabilities(name), feature)]
+
+
+def role_options(adapter: str, value: Mapping[str, object], *, flags: bool = False) -> ClaudeOptions:
+    """Read the option fields of a role mapping, a run record, or the `run` flags for `adapter`.
+
+    Raise `ValueError` for an option or an effort that the adapter does not take. With `flags`, the message names the
+    `run` flags. A mapping without an option gives the defaults for any adapter label.
+    """
+    if not value.keys() & OPTION_FIELDS:
+        return ClaudeOptions()
+    for feature, fields in _OPTION_FEATURES:
+        if value.keys() & set(fields) and adapter not in supporting(feature):
+            names = " and ".join("--" + name.replace("_", "-") if flags else name for name in fields)
+            verb = "apply" if len(fields) > 1 else "applies"
+            adapters = " or ".join(supporting(feature))
+            raise ValueError(f"{names} {verb} only to {f'--harness {adapters}' if flags else f'a {adapters} role'}")
+    return ClaudeOptions.parse(value, capabilities(adapter).efforts)
 
 
 def runs_claude_preflight(adapter: str) -> bool:
@@ -163,12 +200,18 @@ class Role:
                        "identity": self.identity, "files": files}
                       | ({"options": options} if options else {}))
 
+    def frozen(self, hash_file: Callable[[Path], str]) -> dict[str, object]:
+        """Return the identity that a run record freezes. The fingerprint covers every option, and `effort` is also readable."""
+        return {"adapter": self.adapter, "model": self.model, "fingerprint": self.fingerprint(hash_file),
+                **({} if self.options.effort is None else {"effort": self.options.effort})}
+
     def create(self, budget: Budget, checkpoint: Callable[[], None], out: Path | None = None,
                login: ClaudeLogin | None = None, surface: Surface | None = None,
                files: Mapping[str, str] | None = None) -> Transport:
         if self.adapter == "claude":
             return ClaudeCode(self.model, budget, checkpoint, Path(self.command[0]), out, login, self.options, surface, files)
-        return (Codex(self.model, budget, checkpoint, self.command[0]) if self.adapter == "codex"
+        return (Codex(self.model, budget, checkpoint, self.command[0], self.options.effort,
+                      agents=surface is not None and "Agent" in surface.tools) if self.adapter == "codex"
                 else Command(self.command, self.model, budget, checkpoint))
 
 
@@ -182,6 +225,9 @@ def role_values(path: Path | None) -> tuple[dict[str, dict[str, object]], Path]:
     defaults = {key: value for key, value in document.items() if key not in {"schema_version", "roles"}}
     named = [*ROLES, *(["simulator"] if "simulator" in overrides else [])]
     values = {name: defaults | mapping(overrides.get(name, {})) for name in named}
+    if unnamed := [name for name, value in values.items() if "adapter" not in value]:
+        raise CodedError("harness-required", f"the harness configuration names no adapter for role {', '.join(unnamed)}, and the "
+                         + f"runner has no default; set adapter to {' or '.join(ADAPTERS)} for each role or at the top level")
     return values, path.resolve().parent if path is not None else Path.cwd()
 
 
@@ -202,14 +248,13 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
         raise CodedError("isolation-removed", "the role key `isolation` is removed; delete it from the harness configuration")
     if set(value) - {"adapter", "command", "identity", "model", *OPTION_FIELDS}:
         raise ValueError("unknown harness role configuration field")
-    adapter = value.get("adapter", "codex")
+    adapter = value.get("adapter")
     selected_model = string(value["model"], "role model") if "model" in value else None
     if adapter == "codex" and set(value) - {"adapter", "model", *OPTION_FIELDS}:
-        raise ValueError("Codex role accepts only adapter and model")
-    if adapter in ("codex", "command") and set(value) & OPTION_FIELDS:
-        raise ValueError(f"effort, sandbox_read, and sandbox_seconds apply only to a {' or '.join(supporting('run_options'))} role")
+        raise ValueError("Codex role accepts only adapter, model, and effort")
+    options = role_options(cast(str, adapter), value) if adapter in ADAPTERS else ClaudeOptions()
     if adapter == "codex":
-        return OfflineRole("codex", selected_model, _command(["codex"], root, offline=True), CODEX_IDENTITY)
+        return OfflineRole("codex", selected_model, _command(["codex"], root, offline=True), CODEX_IDENTITY, options)
     if adapter == "claude":
         if set(value) - {"adapter", "model", "command", *OPTION_FIELDS}:
             raise ValueError("Claude role accepts only adapter, model, command, effort, sandbox_read, "
@@ -218,7 +263,7 @@ def parse_role_offline(value: dict[str, object], root: Path) -> OfflineRole:
         if not isinstance(parts, list) or len(cast(list[object], parts)) != 1:
             raise ValueError("Claude command must name only the executable")
         return OfflineRole("claude", selected_model, _command(cast(list[object], parts), root, offline=True),
-                           CLAUDE_IDENTITY, ClaudeOptions.parse(value))
+                           CLAUDE_IDENTITY, options)
     if adapter != "command":
         raise ValueError("harness adapter must be codex, claude, or command")
     return OfflineRole("command", selected_model, _command(value.get("command"), root, offline=True),
@@ -232,3 +277,12 @@ def parse_role(value: dict[str, object], model: str, root: Path, *, path_only: b
     requires_path = parsed.adapter == "codex" or (path_only and parsed.adapter != "command")
     command = _command(list(parsed.command), root, path_only=requires_path)
     return Role(parsed.adapter, selected_model, command, parsed.identity, parsed.options)
+
+
+def check_case(task: str, judge: str, case: Case, contract: Contract) -> None:
+    """Stop when an adapter cannot run or judge `case`. A role outside `ADAPTERS` declares nothing."""
+    if case.journey is not None and task in ADAPTERS and not capabilities(task).conversation:
+        raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
+    if (judge in ADAPTERS and not capabilities(judge).capture
+            and case.kind in contract.kinds and contract.kinds[case.kind].capture):
+        raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))

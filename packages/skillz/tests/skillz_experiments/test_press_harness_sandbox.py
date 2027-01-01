@@ -22,7 +22,8 @@ from skillz_experiments.harness._codex import Codex, supported
 from skillz_experiments.wrapper import _gemini
 from skillz_experiments._records import read, write
 from skillz_experiments._budget import Budget
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from typing_extensions import override
 from fake_provider import PASSED, FakeRunProvider
 from skillz_experiments.evaluation import CheckResult
@@ -367,8 +368,7 @@ def test_runUsageErrors_exitNonzeroAsJsonAndCreateNothingUnderOut(
     assert not out.exists()
 
 
-@pytest.mark.parametrize('kind', ['missing', 'directory', 'empty', 'binary', 'array', 'bad-version', 'unknown-role',
-                                  'nono-key'])
+@pytest.mark.parametrize('kind', ['missing', 'directory', 'empty', 'binary', 'array'])
 def test_harnessConfig_thatCannotLoad_exitsNonzeroAsJsonAndCreatesNothingUnderOut(
         tmp_path: Path, target: Path, capsys: pytest.CaptureFixture[str], kind: str) -> None:
     config = tmp_path / 'cfg.json'
@@ -380,15 +380,30 @@ def test_harnessConfig_thatCannotLoad_exitsNonzeroAsJsonAndCreatesNothingUnderOu
         _ = config.write_bytes(bytes([255, 254, 0, 1]))
     elif kind == 'array':
         _ = config.write_text('[]')
-    elif kind == 'bad-version':
-        _ = config.write_text(json.dumps({'schema_version': 2}))
-    elif kind == 'unknown-role':
-        _ = config.write_text(json.dumps({'schema_version': 1, 'roles': {'extra': {}}}))
-    elif kind == 'nono-key':
-        _ = config.write_text(json.dumps({'schema_version': 1, 'adapter': 'codex', 'isolation': 'nono'}))
     out = tmp_path / 'run'
     code, _, err = _cli_run(capsys, target, out, '--harness-config', str(config))
     assert code != 0 and 'error' in err and not out.exists()
+
+
+@pytest.mark.parametrize(('change', 'diagnostic', 'error_code'), [
+    ({'schema_version': 2}, 'unsupported harness configuration version', None),
+    ({'roles': {'extra': {}}}, 'unknown harness role', None),
+    ({'isolation': 'nono'}, 'this run used the nono isolation backend, which the runner no longer supports', 'nono-removed'),
+], ids=['bad-version', 'unknown-role', 'nono-key'])
+def test_invalid_harness_config_field_is_reported_before_any_work(
+        tmp_path: Path, target: Path, capsys: pytest.CaptureFixture[str], change: dict[str, object],
+        diagnostic: str, error_code: str | None) -> None:
+    config, _, log = _config(tmp_path)
+    _ = config.write_text(json.dumps(read(config) | change))
+    out = tmp_path / 'run'
+    code, stdout, err = _cli_run(capsys, target, out, '--harness-config', str(config))
+    assert code == err['exit_code'] == 1
+    assert err.get('code') == error_code
+    if error_code is None:
+        assert err['error'] == f'ValueError: {diagnostic}'
+    else:
+        assert str(err['error']).startswith(diagnostic + ';')
+    assert not stdout and not out.exists() and not log.exists()
 
 
 @pytest.mark.parametrize('via', ['symlinked-config', 'relative-script', 'relative-executable'])
@@ -1055,7 +1070,7 @@ def test_envAssignmentAndAttachedShortOption_file_isHashedIntoTheFingerprint(tmp
 def test_isolationKey_inAnyRole_isRefusedWithItsOwnCode(
         tmp_path: Path, target: Path, capsys: pytest.CaptureFixture[str], value: str, code: str) -> None:
     config = tmp_path / 'cfg.json'
-    _ = config.write_text(json.dumps({'schema_version': 1, 'roles': {'task': {'adapter': 'codex', 'isolation': value}}}))
+    _ = config.write_text(json.dumps({'schema_version': 1, 'adapter': 'codex', 'roles': {'task': {'isolation': value}}}))
     assert main(_plain(target, tmp_path / 'run', '--live', '--harness-config', str(config))) != 0
     assert json.loads(capsys.readouterr().err)['code'] == code
 

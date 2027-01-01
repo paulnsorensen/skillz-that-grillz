@@ -33,7 +33,8 @@ from skillz_experiments._budget import (
     approve,
     estimate,
 )
-from skillz_experiments.run import Stop, run
+from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._plan import HOLDOUT_RETRIES_PER_ARM, PREFLIGHT_CALLS, VALIDATION_REPEATS
 from skillz_experiments.run._plan import (
     command_seconds,

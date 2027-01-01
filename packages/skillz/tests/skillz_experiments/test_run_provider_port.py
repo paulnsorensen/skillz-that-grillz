@@ -12,7 +12,7 @@ from skillz_experiments._candidate import candidate_files
 from skillz_experiments._contract import parse
 from skillz_experiments._records import read
 from skillz_experiments.harness import Configuration, EnvironmentDiffers
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run import _session as session_module
 from test_run_restore import MODEL, State
 from test_run_restore import _Fake, _harness, _stopped_at_gate  # pyright: ignore[reportPrivateUsage]
@@ -30,17 +30,17 @@ class _Facts(_Fake):
         self.run_facts: dict[str, object] = {"provider_fact": "kept"}
 
 
-def _create_spy(monkeypatch: pytest.MonkeyPatch, state: State) -> list[tuple[Path | None, object, object]]:
-    """Record the `out`, surface, and files that each `Configuration.create` call gets, and hand back a fake provider.
+def _create_spy(monkeypatch: pytest.MonkeyPatch, state: State) -> list[tuple[Path | None, object, object, object]]:
+    """Record the output path, surface, files and graders that each `Configuration.create` call gets.
 
     The real `create` rejects a surface on a non-Claude harness, so the fake stands in for it.
     """
-    calls: list[tuple[Path | None, object, object]] = []
+    calls: list[tuple[Path | None, object, object, object]] = []
 
     def create(self: Configuration, model: str, budget: Budget, checkpoint: Callable[[], None],
-               out: Path | None = None, surface: object = None, files: object = None):  # noqa: ANN202
+               out: Path | None = None, surface: object = None, files: object = None, *, graders: object) -> _Fake:
         del self, model, budget, checkpoint
-        calls.append((out, surface, files))
+        calls.append((out, surface, files, graders))
         return _Fake(state)
 
     monkeypatch.setattr(Configuration, "create", create)
@@ -82,9 +82,11 @@ def test_without_a_factory_the_default_factory_calls_configuration_create_with_o
     _ = run(target, out, MODEL, adapter="codex", live=True, approve_cases=case_hash,
             approve_budget=approved, configuration=configuration if supplied else None)
     assert len(calls) == 1
-    created_out, surface, files = calls[0]
+    created_out, surface, files, graders = calls[0]
     record = read(out / "run.json")
-    expected = parse(record["contract"], str(record["contract_source"])).surface
+    contract = parse(record["contract"], str(record["contract_source"]))
+    assert graders == {"echo": contract.grader("echo")}
+    expected = contract.surface
     assert expected is not None and expected.tools == ("lookup",)
     assert created_out == out and surface == expected
     assert files and files == candidate_files(record["seed"])

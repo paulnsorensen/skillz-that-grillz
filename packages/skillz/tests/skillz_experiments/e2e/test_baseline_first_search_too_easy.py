@@ -5,11 +5,14 @@ from pathlib import Path
 
 import pytest
 from baseline_support import check_first_approval_search
+from case_rerun_support import CaseCli, local_cli as local_cli
 
 
 @pytest.mark.ac("gh-756:AC-12")
 @pytest.mark.ac("gh-756:AC-15")
 @pytest.mark.ac("gh-756:AC-16")
 @pytest.mark.ac("gh-756:AC-18")
-def test_first_search_call_stops_when_the_cases_are_too_easy(tmp_path: Path) -> None:
-    check_first_approval_search(tmp_path, saturated=True, token_rule=False, expected="cases-too-easy")
+@pytest.mark.usefixtures("cheap_record_writes")
+def test_first_search_call_stops_when_the_cases_are_too_easy(tmp_path: Path, local_cli: CaseCli) -> None:
+    check_first_approval_search(tmp_path, saturated=True, token_rule=False, expected="cases-too-easy", objective="quality",
+                                cli=local_cli)

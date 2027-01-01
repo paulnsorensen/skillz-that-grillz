@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 import time
 import shutil
@@ -18,7 +19,7 @@ from skillz_experiments._contract import load_contract, parse
 from skillz_experiments.harness import Configuration
 from skillz_experiments.harness._command import Command
 from skillz_experiments.harness._roles import adapter_class, runs_claude_preflight
-from skillz_experiments.run import run
+from claude_run import run
 from skillz_experiments.run._stop import Stop
 from skillz_experiments._records import read
 from skillz_experiments._budget import Budget, BudgetExhausted
@@ -260,7 +261,7 @@ def test_resume_judge_model_must_match_the_first_run(
 def test_judge_model_flag_reaches_run_through_the_command_line(
         judged: JudgedRun, capsys: pytest.CaptureFixture[str]) -> None:
     base = ["run", "--target", str(judged.target), "--out", str(judged.out), "--model", "task-model", "--edit", "prose",
-            "--approve-cases", judged.case_hash, "--approve-budget", str(judged.calls)]
+            "--harness", "claude", "--approve-cases", judged.case_hash, "--approve-budget", str(judged.calls)]
     assert main([*base, "--judge-model", "judge-model"]) == 1
     assert json.loads(capsys.readouterr().err)["code"] == "live-required"
     assert main([*base, "--judge-model", "other-model", "--live"]) == 1
@@ -308,7 +309,8 @@ def test_complete_mixed_roles_parse_without_invoking_codex(tmp_path: Path, monke
     config, _, log = configured(tmp_path)
     command_role = {key: value for key, value in read(config).items() if key != "schema_version"}
     codex = tmp_path / "codex"
-    _ = codex.write_text("#!/bin/sh\nexit 99\n")
+    codex_log = tmp_path / "codex.log"
+    _ = codex.write_text(f"#!/bin/sh\nprintf 'called\\n' >> {shlex.quote(str(codex_log))}\nexit 99\n")
     codex.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path))
     _ = config.write_text(json.dumps({"schema_version": 1, "roles": {
@@ -320,6 +322,7 @@ def test_complete_mixed_roles_parse_without_invoking_codex(tmp_path: Path, monke
     assert [role.adapter for role in configuration.roles.values()] == ["codex", "command", "codex"]
     assert [role.model for role in configuration.roles.values()] == ["task-model", "reflection-model", "judge-model"]
     assert not log.exists()
+    assert not codex_log.exists()
 
 
 @pytest.mark.parametrize("mode", ["empty-result", "whitespace-result", "invalid-result"])

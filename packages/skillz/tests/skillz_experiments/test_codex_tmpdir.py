@@ -16,7 +16,8 @@ import pytest
 
 from skillz_experiments._budget import Budget
 from skillz_experiments._candidate import make_workspace
-from skillz_experiments.harness._codex import Codex, configuration
+from skillz_experiments.harness._codex import Codex
+from skillz_experiments.harness._codex_config import configuration
 from skillz_experiments.harness._isolation import SOCKET_PATH_LIMIT, private_task_tmpdir, task_tmpdir
 
 FAKE = '#!/bin/sh\n/usr/bin/env\nfor argument in "$@"; do echo "ARG=$argument"; done\n'

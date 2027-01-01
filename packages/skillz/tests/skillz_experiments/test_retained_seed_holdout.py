@@ -1,7 +1,7 @@
 """A retained seed still scores its baseline on the holdout, within the reserve. The verdict stays a tie."""
 from __future__ import annotations
 
-import math
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
@@ -11,7 +11,8 @@ import pytest
 from skillz_experiments._budget import BudgetExhausted
 from skillz_experiments._cases import CodedError
 from skillz_experiments._records import read
-from skillz_experiments.run import _holdout, run, summary
+from claude_run import run
+from skillz_experiments.run import _holdout, summary
 from skillz_experiments.run._state import RunState
 
 from fake_provider import search_approval
@@ -60,34 +61,40 @@ def _baseline_holdout(out: Path) -> list[dict[str, object]]:
 
 
 @pytest.mark.ac("gh-317:AC-1")
-def test_a_retained_seed_scores_its_baseline_on_the_holdout(
+@pytest.mark.ac("gh-317:AC-2")
+@pytest.mark.ac("gh-317:AC-5")
+def test_a_retained_seed_scores_only_missing_holdout_repeats_and_keeps_the_tie(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
     target, out, state = _tie(tmp_path, make_target, write_draft, approvals)
+    holdout_ids = _holdout_ids(out)
+    new_cases: list[str] = []
+
+    def score(_text: str, split: str, case_id: str) -> float | None:
+        if split != "holdout":
+            return None
+        new_cases.append(case_id)
+        return 1.0
+
+    state.case_score_of = score
     result = _go(target, out, state)
     record = read(out / "run.json")
     assert result["phase"] == "complete" and record["winner_hash"] == record["seed_hash"]
-    assert state.holdout_calls > 0
+    assert state.holdout_calls == len(holdout_ids)
+    assert Counter(new_cases) == Counter(holdout_ids)
     baseline = _baseline_holdout(out)
-    repeats = cast(int, record["repeats"])
-    assert {cast(str, item["case_id"]) for item in baseline} == _holdout_ids(out)
-    assert len(baseline) == repeats * len(_holdout_ids(out))
+    expected = Counter((case_id, repeat, value) for case_id in holdout_ids
+                       for repeat, value in enumerate((0.0, 0.0, 1.0)))
+    assert record["repeats"] == 3
+    assert Counter((item["case_id"], item["repeat"], item["score"]) for item in baseline) == expected
     assert all(item.get("arm") != "winner" for item in cast(list[dict[str, object]], record["outcomes"])
                if item.get("split") == "holdout")
-    scores = cast(dict[str, float], _gate(out)["baseline_scores"])
-    assert set(scores) == _holdout_ids(out) and "baseline_skipped" not in _gate(out)
-    for case_id, mean in scores.items():
-        found = [cast(float, item["score"]) for item in baseline if item["case_id"] == case_id]
-        assert math.isclose(mean, math.fsum(found) / len(found))
-
-
-@pytest.mark.ac("gh-317:AC-2")
-def test_a_retained_seed_keeps_the_tie_verdict_and_its_one_reason(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
-    target, out, state = _tie(tmp_path, make_target, write_draft, approvals)
-    _ = _go(target, out, state)
     gate = _gate(out)
+    assert gate["baseline_scores"] == pytest.approx(dict.fromkeys(holdout_ids, 1 / 3))
+    assert "baseline_skipped" not in gate
     assert gate["verdict"] == "inconclusive" and gate["reasons"] == ["winner-equals-baseline"]
     assert gate["delta"] == 0.0 and gate["se"] == 0.0
+    runner = cast(dict[str, dict[str, object]], result["claims"])["runner"]
+    assert cast(dict[str, str], runner["checks"])["holdout-coverage"] == "pass"
 
 
 def _huge_need(_state: RunState) -> int:
@@ -148,6 +155,7 @@ def test_a_resume_with_too_little_budget_keeps_the_restored_baseline_scores(
 
 
 @pytest.mark.ac("gh-317:AC-4")
+@pytest.mark.ac("gh-317:AC-5")
 def test_a_retained_seed_whose_new_baseline_repeats_all_fault_preserves_measured_scores(
         tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
     target, out, state = _tie(tmp_path, make_target, write_draft, approvals)
@@ -161,23 +169,6 @@ def test_a_retained_seed_whose_new_baseline_repeats_all_fault_preserves_measured
     assert {item["case_id"] for item in new} == _holdout_ids(out)
     assert all(item["status"] == "evaluation-failed" and item["failure"] == "provider outage" for item in new)
     assert all(len(scores) == 2 for scores in _holdout.arm_scores(_baseline_holdout(out), "baseline").values())
-
-
-@pytest.mark.ac("gh-317:AC-5")
-def test_the_claims_compute_holdout_coverage_from_the_baseline_scores(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
-    target, out, state = _tie(tmp_path, make_target, write_draft, approvals)
-    result = _go(target, out, state)
-    runner = cast(dict[str, dict[str, object]], result["claims"])["runner"]
-    assert cast(dict[str, str], runner["checks"])["holdout-coverage"] == "pass"
-
-
-@pytest.mark.ac("gh-317:AC-5")
-def test_the_claims_keep_holdout_coverage_unknown_when_the_baseline_was_skipped(
-        tmp_path: Path, make_target: Maker, write_draft: Drafter, approvals: Approver) -> None:
-    target, out, state = _tie(tmp_path, make_target, write_draft, approvals)
-    state.holdout_fault = lambda _number: RuntimeError("provider outage")
-    result = _go(target, out, state)
     runner = cast(dict[str, dict[str, object]], result["claims"])["runner"]
     assert cast(dict[str, str], runner["checks"])["holdout-coverage"] == "unknown"
 

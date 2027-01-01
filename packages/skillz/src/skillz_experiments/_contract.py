@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, cast
 
 from skillz_experiments._cases import JOURNEY_EXPECTED_FIELDS, CodedError, digest, mapping, relative, string
+from skillz_experiments._checks import Check, parse_checks
 from skillz_experiments._gate_files import expand_gates
 from skillz_experiments.gate import Statistics
 
@@ -28,7 +29,7 @@ _TOOL = re.compile(TOOL_PATTERN)
 HARNESS_PHRASE_PATTERN = r"\w[\s\S]*\s[\s\S]*\w"
 _HARNESS_PHRASE = re.compile(HARNESS_PHRASE_PATTERN, re.ASCII)
 CONTRACT_FIELDS = ("schema_version", "status", "skill", "invocation", "kinds", "helper", "editable", "surface", "statistics", "harness_phrases")
-GRADER_FIELDS = ("grader", "argv", "gate", "rubric", "capture")
+GRADER_FIELDS = ("grader", "argv", "gate", "checks", "rubric", "capture", "task_probe", "grader_probe")
 HELPER_FIELDS = ("path", "input", "fixtures")
 SURFACE_FIELDS = ("tools", "mcp_config", "agents", "companions")
 SCHEMA_KEY = "$schema"
@@ -37,16 +38,22 @@ SIBLING_PREFIX = "@sibling/"
 
 @dataclass(frozen=True)
 class Grader:
-    """One kind's grader.
-
-    `capture` is an argv that runs after the task, in the command grader workspace, and saves files under
-    `capture/` for the judge to view.
+    """A kind's grader. Probes check the environment, never an answer. Capture saves files for the judge.
+    Journey checks apply to every case of the kind, with or without a command.
     """
 
     type: GraderType
     argv: tuple[str, ...] = ()
     rubric: str = ""
     capture: tuple[str, ...] = ()
+    checks: tuple[Check, ...] = ()
+    task_probe: tuple[str, ...] = ()
+    grader_probe: tuple[str, ...] = ()
+
+    def commands(self) -> dict[str, tuple[str, ...]]:
+        commands = {"argv": self.argv, "capture": self.capture,
+                    "task_probe": self.task_probe, "grader_probe": self.grader_probe}
+        return {key: argv for key, argv in commands.items() if argv}
 
 
 @dataclass(frozen=True)
@@ -123,10 +130,7 @@ class Contract:
         return self.grader(kind).type in JUDGED
 
     def calls(self, kind: str, max_turns: int = 1) -> int:
-        """Return the worst-case invocation count for one evaluation of this kind.
-
-        A journey costs one agent call and one simulator call per turn, plus one judge call.
-        """
+        """Worst-case calls: a journey costs an agent and simulator call per turn plus one judge call."""
         if self.grader(kind).type == "journey":
             return max_turns * 2 + 1
         return 2 if self.judged(kind) else 1
@@ -135,12 +139,11 @@ class Contract:
         kinds: dict[str, object] = {}
         for kind, grader in self.kinds.items():
             entry: dict[str, object] = {"grader": grader.type}
-            if grader.argv:
-                entry["argv"] = list(grader.argv)
+            entry.update({name: list(argv) for name, argv in grader.commands().items()})
             if grader.rubric:
                 entry["rubric"] = grader.rubric
-            if grader.capture:
-                entry["capture"] = list(grader.capture)
+            if grader.checks or (grader.type == "journey" and not grader.argv):
+                entry["checks"] = [check.data() for check in grader.checks]
             kinds[kind] = entry
         document: dict[str, object] = {"schema_version": 1, "status": "approved", "skill": self.skill,
                                        "invocation": self.invocation, "kinds": kinds,
@@ -159,26 +162,6 @@ class Contract:
     @property
     def identity(self) -> str:
         return digest(self.data())
-
-
-HELPER_FIXTURES: tuple[dict[str, object], ...] = (
-    {"input": "---\nname: contract\ndescription: Inspect\n---\n# Body\n[Guide](references/guide.md)\n",
-     "returncode": 0,
-     "output": {"schema_version": 4, "advisory_sentences": [], "frontmatter_keys": ["description", "name"],
-                "body_line_count": 2,
-                "local_link_targets": ["references/guide.md"], "long_sentences": []}},
-    {"input": "---\nname: contract\n---\n[Escape](../secret)\n", "returncode": 3, "output": None,
-     "error": {"error": "inspect: link escapes package", "exit_code": 3}},
-)
-
-_LEGACY_SKILLZ = Contract(
-    "skillz", "$skillz audit", {"inspection": Grader("exact-json"), "audit": Grader("audit")},
-    Helper("scripts/inspect-skill.pyz", "fixture.md", HELPER_FIXTURES), (), "legacy")
-
-
-def resolve(contract: Contract | None) -> Contract:
-    """Evaluators and load_cases can fall back to legacy skillz. Run uses the target or intake contract."""
-    return _LEGACY_SKILLZ if contract is None else contract
 
 
 def _fields(value: Mapping[str, object], allowed: set[str], name: str) -> None:
@@ -201,21 +184,19 @@ def _grader(value: object, kind: str) -> Grader:
     kind_type = item.get("grader")
     if kind_type not in GRADERS:
         raise ValueError(f"kind {kind} needs a grader: {', '.join(GRADERS)}")
-    argv: tuple[str, ...] = ()
-    if kind_type in ARGV_GRADERS:
-        argv = _argv(item.get("argv"), f"kind {kind}")
-    elif "argv" in item:
-        raise ValueError(f"kind {kind} grader does not take argv")
-    rubric = ""
-    capture: tuple[str, ...] = ()
-    if kind_type in RUBRIC_GRADERS:
-        rubric = string(item.get("rubric"), f"kind {kind} rubric")
-        capture = _argv(item["capture"], f"kind {kind} capture") if "capture" in item else ()
-    else:
-        for field in ("rubric", "capture"):
-            if field in item:
-                raise ValueError(f"kind {kind} grader does not take {field}")
-    return Grader(cast(GraderType, item["grader"]), argv, rubric, capture)
+    for field, graders in {"argv": ARGV_GRADERS, "checks": ("journey",), "rubric": RUBRIC_GRADERS, "capture": RUBRIC_GRADERS}.items():
+        if field in item and kind_type not in graders:
+            raise ValueError(f"kind {kind} grader does not take {field}")
+    needs_argv = kind_type in ARGV_GRADERS and "checks" not in item
+    argv = _argv(item.get("argv"), f"kind {kind}") if needs_argv or "argv" in item else ()
+    rubric = string(item.get("rubric"), f"kind {kind} rubric") if kind_type in RUBRIC_GRADERS else ""
+    capture, task_probe, grader_probe = (_argv(item[key], f"kind {kind} {key}") if key in item else ()
+                                         for key in ("capture", "task_probe", "grader_probe"))
+    try:
+        checks = parse_checks(item.get("checks", []))
+    except ValueError as error:
+        raise CodedError("contract-checks-invalid", f"kind {kind}: {error}") from None
+    return Grader(kind_type, argv, rubric, capture, checks, task_probe, grader_probe)
 
 
 def _helper(value: object) -> Helper:
@@ -343,12 +324,10 @@ def parse(value: object, source: str) -> Contract:
         if kind == "journey" and grader.type != "journey":
             raise CodedError("contract-kinds", "the kind named journey takes the journey grader; "
                              + "name another kind to use a different grader")
-    for kind, grader in contract.kinds.items():
-        if grader.type == "journey":
-            unknown = sorted(set(re.findall(r"reference\.([a-z_]+)", grader.rubric)) - set(JOURNEY_EXPECTED_FIELDS))
-            if unknown:
-                raise CodedError("contract-rubric-field", f"kind {kind} rubric names reference.{unknown[0]}, which is not a "
-                                 + f"journey expected field; allowed fields: {', '.join(JOURNEY_EXPECTED_FIELDS)}")
+        named = re.findall(r"reference\.([a-z_]+)", grader.rubric) if grader.type == "journey" else []
+        if unknown := sorted(set(named) - set(JOURNEY_EXPECTED_FIELDS)):
+            raise CodedError("contract-rubric-field", f"kind {kind} rubric names reference.{unknown[0]}, which is not a "
+                             + f"journey expected field; allowed fields: {', '.join(JOURNEY_EXPECTED_FIELDS)}")
     for label, names in ("editable", editable), ("helper", (helper.path,) if helper is not None else ()):
         for name in names:
             if contract.read_only(name):

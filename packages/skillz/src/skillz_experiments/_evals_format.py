@@ -7,19 +7,26 @@ resolve the case kind and the case id with the same code. This module uses the s
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import cast
 
-from skillz_experiments._cases import JOURNEY_FIELDS, CodedError, journey_of, string, text_map
-from skillz_experiments._records import fixture_problem, proof_problem
+from skillz_experiments._cases import JOURNEY_FIELDS, CodedError, journey_of, relative, string, text_map
 
 EVAL_KINDS = ("trigger", "near-miss", "task")
 SOURCES = ("skill", "session")
 FIXTURES = "evals/files/"
-EVAL_FIELDS = ("id", "name", "prompt", "expected_output", "files", "assertions", "kind", "family", "expected_skill", "proof")
+EVAL_FIELDS = ("id", "name", "prompt", "expected_output", "files", "assertions", "kind", "family", "expected_skill")
 _TEXT_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 TASK_FIXTURE = ("add a starting fixture to the files of its evals/evals.json entry, name the fixture in the entry prompt, "
                 "and copy the new seed case into the draft; the draft cannot change a seed request")
+
+
+def fixture_problem(path: str) -> bool:
+    try:
+        _ = relative(path)
+    except ValueError:
+        return True
+    return not path.startswith(FIXTURES)
 
 
 @dataclass(frozen=True)
@@ -35,7 +42,6 @@ class EvalEntry:
     files: tuple[str, ...]
     expected_output: str
     assertions: tuple[str, ...]
-    proof: object = field(default_factory=dict[str, object])
 
 
 @dataclass(frozen=True)
@@ -147,15 +153,12 @@ def _entry(item: dict[str, object], index: int, strict: bool, problems: list[str
     if strict:
         problems.extend(f"files: {path!r} must be a plain path under {FIXTURES}" for path in files
                         if fixture_problem(path))
-        if "proof" in item and (problem := proof_problem(item["proof"])) is not None:
-            problems.append(f"proof{problem[0]}: {problem[1]}")
     family = _text(item["family"], "family", problems) if "family" in item else None
     kind, inferred = _kind(item, strict, assertions, expected_output, problems)
     identifier = name if name is not None else f"eval-{ident}" if ident is not None else None
     if problems or prompt is None or kind is None or identifier is None:
         return None
-    return EvalEntry(index, identifier, prompt, kind, inferred, family, files, expected_output, assertions,
-                     item.get("proof", {}))
+    return EvalEntry(index, identifier, prompt, kind, inferred, family, files, expected_output, assertions)
 
 
 def parse_evals(document: object, *, strict: bool) -> ParsedEvals:
@@ -204,7 +207,7 @@ def parse_evals(document: object, *, strict: bool) -> ParsedEvals:
     return ParsedEvals(tuple(entries), tuple(errors))
 
 
-JOURNEY_KEYS = {"id", "family", "kind", "request", "files", "expected", "source", "regression", "proof"} | JOURNEY_FIELDS
+JOURNEY_KEYS = {"id", "family", "kind", "request", "files", "expected", "source", "regression"} | JOURNEY_FIELDS
 JOURNEY_REQUIRED = ("id", "family", "kind", "request", "brief", "expected", "source")
 
 
@@ -232,9 +235,9 @@ class ParsedJourneys:
     errors: tuple[str, ...]
 
 
-def _journey(item: dict[str, object], strict: bool) -> dict[str, object]:
+def _journey(item: dict[str, object], strict: bool, family_fallback: str | None) -> dict[str, object]:
     """Return the seed case of one journey item. Raise `ValueError` for the first problem."""
-    unknown = sorted(set(item) - JOURNEY_KEYS)
+    unknown = sorted(set(item) - JOURNEY_KEYS - {"proof"})
     if unknown:
         raise ValueError(f"unknown fields {', '.join(unknown)}")
     required = JOURNEY_REQUIRED if strict else ("id", "kind", "request", "brief", "expected")
@@ -248,8 +251,8 @@ def _journey(item: dict[str, object], strict: bool) -> dict[str, object]:
     source = item.get("source", "skill")
     if source not in SOURCES:
         raise ValueError(f"source must be one of {', '.join(SOURCES)}")
-    case: dict[str, object] = {"id": ident, "family": string(item.get("family", ident), "family"), "kind": kind,
-                               "request": string(item["request"], "request"), "source": source}
+    case: dict[str, object] = {"id": ident, "family": string(item.get("family", family_fallback or ident), "family"),
+                               "kind": kind, "request": string(item["request"], "request"), "source": source}
     journey = journey_of(item, True)
     if journey is None:
         raise ValueError("a journey case needs journey fields")
@@ -261,14 +264,11 @@ def _journey(item: dict[str, object], strict: bool) -> dict[str, object]:
     if "files" in item:
         case["files"] = text_map(item["files"])
     case["expected"] = item["expected"]
-    if "proof" in item and item["proof"] != {}:
-        case["proof"] = item["proof"]
-    if strict and "proof" in item and (problem := proof_problem(item["proof"])) is not None:
-        raise ValueError(f"proof{problem[0]}: {problem[1]}")
     return case
 
 
-def parse_journeys(document: object, *, strict: bool, indices: list[int] | None = None) -> ParsedJourneys:
+def parse_journeys(document: object, *, strict: bool, indices: list[int] | None = None,
+                   family_fallback: str | None = None) -> ParsedJourneys:
     """Check an `evals/journeys.json` document: a list of journey cases in the draft-case shape.
 
     Return the valid cases and every error, each with its `journeys[i]` location. A case `kind` is any
@@ -286,7 +286,7 @@ def parse_journeys(document: object, *, strict: bool, indices: list[int] | None 
             errors.append(f"journeys[{index}]: expected a JSON object")
             continue
         try:
-            case = _journey(cast(dict[str, object], raw), strict)
+            case = _journey(cast(dict[str, object], raw), strict, family_fallback)
         except (ValueError, CodedError) as error:
             errors.append(f"journeys[{index}]: {error}")
             continue

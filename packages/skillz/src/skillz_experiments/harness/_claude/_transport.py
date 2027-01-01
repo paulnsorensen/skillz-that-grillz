@@ -14,7 +14,7 @@ from typing import cast, ClassVar, final
 
 from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
 from skillz_experiments._cases import Case, CodedError, digest, relative, string
-from skillz_experiments._contract import resolve, Surface
+from skillz_experiments._contract import Surface
 from skillz_experiments.evaluation import answer_schema, CheckResult, helper_failure, Reply, Transcript, usage
 from skillz_experiments._graders import CAPTURE_DIRECTORY, with_capture_files
 from skillz_experiments._budget import Budget, BudgetExhausted
@@ -24,7 +24,9 @@ from skillz_experiments.harness._check import (
     Check, credential_row, failed, MISSING_CREDENTIAL, SUBSCRIPTION_LOGIN, UNVERIFIED_CREDENTIAL,
 )
 from skillz_experiments.harness._executable import installed_cli
+from skillz_experiments.harness._final_files import final_files
 from skillz_experiments.harness._claude._capture import take_stderr
+from skillz_experiments.harness._claude._claim import claimed
 from skillz_experiments.harness._claude._constants import (
     AUTH_FAILED,
     INSTALL_BUBBLEWRAP,
@@ -35,6 +37,7 @@ from skillz_experiments.harness._claude._constants import (
     SANDBOX_STDERR,
 )
 from skillz_experiments.harness._claude._keys import restore, safe_keys
+from skillz_experiments.harness._claude._facts import call_facts, priced, tool_uses
 from skillz_experiments.harness._claude._events import (
     answer,
     declared_commands,
@@ -53,8 +56,8 @@ from skillz_experiments.harness._claude._events import (
 )
 from skillz_experiments.harness._claude._git import hide_placeholders
 from skillz_experiments.harness._claude._login import (check_ancestors, login_failed, preflight_leak, keychain_environment, ClaudeLogin,
-                                                        login_credential_kind)
-from skillz_experiments.harness._claude._options import ClaudeOptions, resolve_read_roots
+                                                        login_credential_kind, workspace_directory)
+from skillz_experiments.harness._claude._options import EFFORTS, ClaudeOptions, resolve_read_roots
 from skillz_experiments.harness._claude._sandbox import (
     remove_tree,
     sandbox_fix,
@@ -72,9 +75,7 @@ from skillz_experiments.harness._claude._settings import declared_names, Invento
 
 TOOLS = "Bash,Read,Skill"
 
-
 NETWORK_PROBE = "loopback-dns-nonloopback-v3"
-
 
 READ_PROBE = "read-tool-outside-workspace-v4"
 
@@ -97,7 +98,7 @@ MCP_FILE = "mcp.json"
 @final
 class ClaudeCode:
     capabilities: ClassVar[Capabilities] = Capabilities(
-        surface_tools=None, capture=True, conversation=True, steps="claude", run_options=True)
+        surface_tools=None, capture=True, conversation=True, steps="claude", efforts=EFFORTS, sandbox_options=True, control=True, routing=True)
     role: str = "task"
 
     def __init__(self, model: str, budget: Budget, checkpoint: Callable[[], None], executable: Path | None = None,
@@ -116,6 +117,7 @@ class ClaudeCode:
         self.executable = Path(installed_cli("claude", found)).absolute()
         self.model = string(model, "explicit model")
         self.budget = budget
+        self.prices: list[tuple[int, float]] = []  # The claimed calls and the dollars of each process that reported a cost.
         self.checkpoint = checkpoint
         self.owns_login = login is None
         self.login = ClaudeLogin() if login is None else login
@@ -241,14 +243,14 @@ class ClaudeCode:
         if self.surface is not None and self.surface.mcp_config is not None and candidate is not None:
             mcp_path = workspace.parent / MCP_FILE
             _ = mcp_path.write_text(candidate.files[self.surface.mcp_config], encoding="utf-8")
-        argv = self._command(settings_path, schema, mcp_path) + (["--input-format", "stream-json"] if stream else [])
-        return argv, self._environment(workspace)
+        return self._command(settings_path, schema, mcp_path) + (["--input-format", "stream-json"] if stream else []), self._environment(workspace)
 
-    def _run(self, workspace: Path, prompt: str, schema: dict[str, object] | None,
-             expected: list[str], candidate: Candidate | None = None) -> tuple[int, str, list[dict[str, object]]]:
-        command, environment = self._start(workspace, schema, expected, candidate)
-        result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt)
-        return result.returncode, result.stderr, parse_events(result.stdout)
+    def _run(self, workspace: Path, prompt: str, expected: list[str]) -> tuple[int, str, list[dict[str, object]]]:
+        """Run one preflight call."""
+        command, environment = self._start(workspace, None, expected)
+        with claimed(self, workspace, "preflight") as ready:
+            result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt, ready=ready)
+        return result.returncode, result.stderr, priced(self.prices, parse_events(result.stdout))
 
     def _list(self, workspace: Path, overrides: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
         """Send one `initialize` control request and return the built-in and other command names. No model turn runs."""
@@ -291,7 +293,7 @@ class ClaudeCode:
         if self._inventory is not None:
             return self.late.merged(self._inventory)
         name = probe_name()
-        with tempfile.TemporaryDirectory(prefix="skillz-inventory-") as directory:
+        with workspace_directory("skillz-inventory-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             probe_skill(workspace, name)
             self._stage(workspace)
@@ -357,12 +359,12 @@ class ClaudeCode:
     def check_helper_sandbox(self) -> None:
         """Run the free helper checks: user memory and the helper sandbox probe. Neither makes a model call."""
         self._check_memory()
-        with tempfile.TemporaryDirectory(prefix="skillz-preflight-") as directory:
+        with workspace_directory("skillz-preflight-") as directory:
             workspace, sealed, _token = self._sealed(Path(directory))
             probe_sandbox(self, workspace, sealed)
 
     def preflight(self) -> dict[str, object]:
-        return Preflight(self).run()
+        return Preflight(self, self._run).run()
 
     def check_name(self, candidate: Candidate) -> None:
         """Stop when the candidate name matches a Claude Code command or a foreign skill. The init event lists names
@@ -396,7 +398,7 @@ class ClaudeCode:
         _ = self.inventory()
         if candidate is not None:
             self.check_name(candidate)
-        with tempfile.TemporaryDirectory(prefix="skillz-task-") as directory:
+        with workspace_directory("skillz-task-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             stage_task(workspace, candidate, case)
             paths: list[str] = []
@@ -407,58 +409,56 @@ class ClaudeCode:
                 paths.append(str(path.resolve()))
             prompt = with_capture_files(prompt, paths)
             expected = [] if candidate is None else [candidate.skill]
-            self.budget.claim(holdout=holdout, role=self.role)
-            self.checkpoint()
-            started = time.monotonic()
             sent, names = safe_keys(schema or answer_schema())
-            with self.budget.timed(self.role):
-                returncode, stderr, events = self._run(workspace, prompt, sent, expected, candidate)
+            command, environment = self._start(workspace, sent, expected, candidate)
+            with claimed(self, workspace, self.role, holdout=holdout) as ready, self.budget.timed(self.role):
+                started = time.monotonic()
+                result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt, ready=ready)
+                events = priced(self.prices, parse_events(result.stdout))
                 latency = time.monotonic() - started
                 builtin = self.late.adopt(events, expected, self.inventory(), self.declared).builtin
-                final, unloaded = self._verdict(events, bool(returncode), returncode, stderr, expected, builtin)
-            trace = event_trace(events) + token_events(final)
+                final, unloaded = self._verdict(events, bool(result.returncode), result.returncode, result.stderr, expected, builtin)
+            trace = event_trace(events) + token_events(final) + ([] if candidate or case is None else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, started, trace) | {"latency_seconds": latency}
+                return not_loaded(workspace, started, trace) | {"latency_seconds": latency} | call_facts(final, events)
             return {"answer": restore(answer(final), names), "events": trace, "usage": usage(trace), "workspace": str(workspace),
-                    "latency_seconds": latency, "output_files": snapshot_outputs(workspace)}
+                    "latency_seconds": latency, "output_files": snapshot_outputs(workspace), **call_facts(final, events)}
 
-    def converse(self, request: str, candidate: Candidate, case: Case, holdout: bool,
+    def converse(self, request: str, candidate: Candidate | None, case: Case, holdout: bool,
                  simulate: Callable[[Transcript], Reply]) -> dict[str, object]:
         """Run a journey on one live process. Send `request`, then each simulator reply after a `result` event.
 
         Stop when the simulator is done, at `max_turns`, or when the process exits. Each agent turn claims one call.
-        Stop after turn 1 when its init event lacks the candidate, and return the not-loaded result.
-        A later init event that lists other skills or tools than the first one stops the case with `isolation-failed`.
-        The workspace and config directory live for the whole journey.
+        With a candidate, stop after turn 1 when its init event lacks it, and return the not-loaded result. A later init
+        event that lists other skills or tools than the first one stops the case with `isolation-failed`.
         """
         if case.journey is None:
             raise ValueError("converse needs a journey case")
         self._check_memory()
         builtin = self.inventory().builtin
-        self.check_name(candidate)
-        expected = [candidate.skill]
-        with tempfile.TemporaryDirectory(prefix="skillz-journey-") as directory:
+        if candidate is not None:
+            self.check_name(candidate)
+        expected = [] if candidate is None else [candidate.skill]
+        with workspace_directory("skillz-journey-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
             stage_task(workspace, candidate, case)
             command, environment = self._start(workspace, None, expected, candidate, stream=True)
             started = time.monotonic()
             with live(command, cwd=workspace, environment=environment) as child:
-                runner = TurnRunner(self, child, expected=expected, builtin=builtin, request=request, shown=case.request,
+                runner = TurnRunner(self, child, workspace, expected=expected, builtin=builtin, request=request, shown=case.request,
                                     max_turns=case.journey.max_turns, holdout=holdout, simulate=simulate)
                 outcome = runner.run()
-                returncode = child.close()
-                stderr = child.stderr
-            events, transcript = runner.events, runner.transcript
-            _, unloaded = self._verdict(events, outcome is Exit.PROCESS_DIED, returncode, stderr, expected,
-                                          runner.builtin)
+                returncode, stderr = child.close(), child.stderr
+            events, transcript = priced(self.prices, runner.events, len(runner.transcript) // 2), runner.transcript
+            final, unloaded = self._verdict(events, outcome is Exit.PROCESS_DIED, returncode, stderr, expected, runner.builtin)
             results = [event for event in events if event.get("type") == "result"]
-            trace = event_trace(events) + [token for result in results for token in token_events(result)]
+            trace = event_trace(events) + [token for result in results for token in token_events(result)] + ([] if candidate else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, started, trace) | {"transcript": transcript, "raw_events": events}
-            marker = candidate.identity if marker_seen(events, candidate.identity) else ""
+                return not_loaded(workspace, started, trace) | {"transcript": transcript, "raw_events": events} | call_facts(final, events)
+            marker = candidate.identity if candidate and marker_seen(events, candidate.identity) else ""
             return {"answer": {"result_json": transcript[-1]["text"], "load_marker": marker}, "events": trace,
                     "usage": usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
-                    "output_files": snapshot_outputs(workspace), "transcript": transcript, "raw_events": events}
+                    **final_files(workspace, case), **call_facts(final, events), "transcript": transcript, "raw_events": events}
 
     def _verdict(self, events: list[dict[str, object]], crashed: bool, returncode: int, stderr: str, expected: list[str],
                  builtin: Collection[str]) -> tuple[dict[str, object], bool]:
@@ -473,7 +473,7 @@ class ClaudeCode:
             raise CodedError("isolation-failed", "Claude Code isolation fails: the stream " + NO_INIT)
         unloaded = False
         if loaded is not None:
-            loaded = [name for name in loaded if name not in self.declared.skills]
+            loaded = [name for name in loaded if not (expected and name in self.declared.skills)]
             if set(loaded) - set(expected):
                 raise CodedError("isolation-failed", f"Claude Code isolation fails: skills in init event {loaded}, "
                                  + f"expected {expected}; the invocation counts against the budget")
@@ -515,9 +515,9 @@ class ClaudeCode:
 
     def check_candidate(self, candidate: Candidate) -> CheckResult:
         self.check_name(candidate)
-        with tempfile.TemporaryDirectory(prefix="skillz-contract-") as directory:
+        with workspace_directory("skillz-contract-") as directory:
             workspace = make_workspace(Path(directory) / "workspace")
-            rules = resolve(candidate.contract)
+            rules = candidate.contract
             root = workspace / ".agents/skills" / rules.skill
             candidate.materialize(root)
             skill_file = root / "SKILL.md"
