@@ -98,7 +98,7 @@ def test_self_need_and_private_routing_with_the_three_competing_skills(tmp_path:
     _ = shutil.copytree(SKILL, target, ignore=shutil.ignore_patterns("wedge.toml", "__pycache__"))
     plain = preview(capsys, need(target, tmp_path / "plain"))
     suite = _need_suite.load(target)
-    assert Counter(case.family for case in suite.cases) == {"cli-contract": 3, "bundle-check": 3}
+    assert Counter(case.family for case in suite.cases) == {"cli-contract": 4, "bundle-check": 3}
     assert Counter(row["reason"] for row in suite.skipped) == {"not-applicable": 13}
     for toy in TOYS:
         stage(tmp_path, f"need-approval-{toy}")
