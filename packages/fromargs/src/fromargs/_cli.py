@@ -1,12 +1,16 @@
-"""Bootstrap a standalone command without importing or running the author's code."""
+"""Create a helper without executing its source, or explicitly run a reviewed helper."""
 from __future__ import annotations
 
 import ast
+import hashlib
 import io
 import keyword
 import re
+import runpy
 import sys
 from pathlib import Path
+from typing import cast
+from zipimport import zipimporter
 
 from fromargs import App, CliError, contract_error
 
@@ -151,11 +155,59 @@ def init(out: Path = _DEFAULT_OUT, *, handler: Path | None = None, limit: int | 
         raise CliError(f"{out} already exists; choose a new output path") from exc
     except (OSError, ValueError, SyntaxError, RecursionError) as exc:
         raise contract_error(exc, context="cannot create command") from exc
+    launcher = [sys.executable, "-I"]
+    if archive := _archive():
+        launcher.extend([str(archive), "run"])
     return {"source": str(out), "entry": f"{stem}:main", "name": name,
-            "try": ["uv", "run", "--script", str(out), "--help"]}
+            "try": [*launcher, str(out), "--help"]}
+
+
+def _archive() -> Path | None:
+    loader = cast(object, __spec__.loader) if __spec__ else None
+    return Path(loader.archive) if isinstance(loader, zipimporter) else None
+
+
+def runtime(directory: Path) -> dict[str, str]:
+    """Install this archive into an existing scripts directory. Never replace another runtime."""
+    archive = _archive()
+    if archive is None:
+        raise CliError("use the bundled fromargs.pyz to install a portable runtime")
+    out = directory / "fromargs.pyz"
+    try:
+        data = archive.read_bytes()
+        try:
+            with out.open("xb") as stream:
+                _ = stream.write(data)
+        except FileExistsError:
+            if out.is_symlink() or not out.is_file() or out.stat().st_size != len(data) or out.read_bytes() != data:
+                raise CliError(f"{out} is not the same runtime; review it before replacing it") from None
+    except OSError as exc:
+        raise contract_error(exc, context="cannot install runtime") from exc
+    return {"runtime": str(out), "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def main(argv: list[str] | None = None) -> int:
-    app = App("fromargs", help="Create a Python command with typed inputs and JSON output.")
+    tokens = sys.argv[1:] if argv is None else argv
+    app = App("fromargs", help="Create or run a Python command with typed inputs and JSON output.")
     _ = app.command(init)
-    return app.run(argv)
+    _ = app.command(runtime)
+    selected: list[str] = []
+
+    @app.command
+    def run(script: Path, /) -> None:
+        """Run a trusted .py helper with this runtime. Pass all remaining arguments to it."""
+        if tokens[:1] != ["run"] or script.suffix != ".py" or not script.is_file():
+            raise CliError("use run followed by an existing .py file")
+        selected.append(str(script))
+
+    # Only the helper parses its flags and reports its exit status.
+    status = app.run(tokens[:2] if tokens[:1] == ["run"] else tokens)
+    if status or not selected:
+        return status
+    original = sys.argv
+    try:
+        sys.argv = [*selected, *tokens[2:]]
+        _ = runpy.run_path(selected[0], run_name="__main__")
+    finally:
+        sys.argv = original
+    return 0

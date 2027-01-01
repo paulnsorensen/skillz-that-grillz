@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from skillz_experiments._candidate import make_workspace, snapshot_outputs, stage_task
+from skillz_experiments._candidate import make_workspace, stage_task
+from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._contract import Grader
 from skillz_experiments._graders import command
 from skillz_experiments.evaluation import CheckMemo

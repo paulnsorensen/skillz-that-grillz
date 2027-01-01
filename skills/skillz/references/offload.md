@@ -54,7 +54,7 @@ It sorts by descending count, then by case-sensitive value.
 Its output limit does not bound input size or computation.
 For large inputs, define and test a separate resource limit.
 
-If the user rules out fromargs or neither delivery path supports it, use stdlib `argparse` with `python3 -I`.
+If the user rules out fromargs or no delivery path supports it, use stdlib `argparse` with `python3 -I`.
 A shell pipeline over existing binaries is also acceptable.
 Keep the same contract: one JSON document on stdout, and one JSON error line on stderr.
 Use exit status 2 for a usage error and 3 for a failed input contract.
@@ -88,17 +88,24 @@ A CLI that runs an external binary through a subprocess can still be wedged.
 Read the wedge packaging reference before you create a manifest or run the builder.
 Then run `wedge bundle`, and verify the installed path.
 
-If packaging is unsupported or the user declines it, ship the CLI unpackaged.
-“Do not bundle” rules out packaging with wedge. It does not rule out fromargs.
-Omit the manifest and the archive.
-Keep fromargs with PEP 723 metadata when the deployment host can run `uv run --script` and allows dependencies.
-Otherwise use the stdlib or shell fallback in § 3.
+If a custom build is blocked, ship the reviewed Python source and one shared runtime per skill.
+Use this path for helpers that import only fromargs and the standard library.
+Name the runtime in the delivery plan. In an existing `scripts/` directory, run:
+`python3 -I "$SKILLZ/scripts/fromargs.pyz" runtime "$SKILL_DIR/scripts"`.
+Record the SHA-256. The command reuses identical bytes and refuses a different file.
+Verify that the delivered skill includes both files, even if Git ignores archives.
+Test the delivered pair without Skillz, uv, network access or installed packages.
+
+“Do not bundle” rules out both a custom build and shipping the runtime.
+For this constraint or extra dependencies, use PEP 723 only if the host supports uv and the user permits dependencies.
+If the user requires the standard library, or no supported delivery remains, use the fallback in § 3.
 Write each call site in the target `SKILL.md` relative to its skill directory, as the table shows.
 The wired step tells the agent to resolve that path against the loaded skill directory (§ 5).
 
 | CLI | Invocation line | Host needs |
 | --- | --- | --- |
-| fromargs | `uv run --script scripts/<name>.py` | `uv`; network on first run |
+| Shared runtime | `python3 -I scripts/fromargs.pyz run scripts/<name>.py` | Python 3.11 or later |
+| Unpackaged fromargs | `uv run --script scripts/<name>.py` | `uv`; network or prepared cache |
 | `argparse` | `python3 -I scripts/<name>.py` | Python 3.11 or later |
 | Shell | `bash scripts/<name>.sh` | the binaries it runs |
 
@@ -191,7 +198,7 @@ Tell the agent to run the CLI, not to read its source on each use.
 
 ## Red flags
 
-Stop when you see a hand-copied `.pyz`, a handler-owned `--full`, or an assumed dependency installation.
+Stop when you see a hand-copied helper archive, a handler-owned `--full`, or an assumed dependency installation.
 
 | Rationalization | Why it fails | Required action |
 | --- | --- | --- |
@@ -199,7 +206,7 @@ Stop when you see a hand-copied `.pyz`, a handler-owned `--full`, or an assumed 
 | "The handler needs a full flag." | fromargs reserves `--full` and `--json`. | Use decorator limits and the global flags. |
 | "The parser makes it deterministic." | Types do not define domain validation or ordering. | Validate constraints and sort explicitly. |
 | "A mapping containing rows is bounded." | Decorator limits do not truncate nested sequences. | Return a top-level sequence or bound the mapping explicitly. |
-| "Wedge can package any Python project." | Its builder needs a uv project with `uv.lock` and a pure-Python wheel closure. | Ship the CLI unpackaged and state the blocker. |
+| "Wedge can package any Python project." | Its builder needs a uv project with `uv.lock` and a pure-Python wheel closure. | State the blocker and follow § 4. |
 
 ## Completion report
 

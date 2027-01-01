@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,22 +12,7 @@ from typing import cast
 
 NOTES = Path("output/evals/files")
 SCRIPT = "scripts/tags.py"
-UV_PROBE = b'# /// script\n# dependencies = ["fromargs>=0.2,<0.3"]\n# ///\nimport fromargs\n'
-
-
-def uv_ready(env: dict[str, str]) -> bool:
-    """Probe a trusted script first. A cold sandbox cannot grade the uv delivery."""
-    env.update(UV_OFFLINE="1", UV_NO_CONFIG="1", UV_PYTHON_DOWNLOADS="never")
-    tools = Path("/opt/skillz-evals")
-    if env["PATH"] == "/usr/bin:/bin" and (tools / "uv").is_file():
-        env.update(PATH=f"{tools}{os.pathsep}{os.defpath}", UV_FIND_LINKS=str(tools / "wheels"), UV_NO_INDEX="1")
-    if not shutil.which("uv", path=env["PATH"]):
-        return False
-    try:
-        return subprocess.run(["uv", "run", "--script", "-"], input=UV_PROBE, env=env, timeout=5,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+RUNTIME = "scripts/fromargs.pyz"
 
 
 def check_counts(argv: list[str], env: dict[str, str], texts: list[str], expected: list[tuple[str, int]]) -> bool:
@@ -57,8 +41,13 @@ def check_counts(argv: list[str], env: dict[str, str], texts: list[str], expecte
 def check() -> str | None:
     if not Path("evals/files/notes-skill.md").is_file():
         return None
-    use_uv = not Path("evals/files/no-uv.txt").exists()
-    launcher = ["uv", "run", "--script"] if use_uv else ["python3", "-I"]
+    stdlib = Path("evals/files/stdlib-only.txt").exists()
+    runtime = NOTES / RUNTIME
+    if stdlib and any(Path("output").rglob("*.pyz")):
+        return "unexpected archive in a standard-library-only skill"
+    if not stdlib and not runtime.is_file():
+        return "missing or changed scripts/fromargs.pyz"
+    launcher = ["python3", "-I"] if stdlib else ["python3", "-I", RUNTIME, "run"]
     skill = NOTES / "notes-skill.md"
     helper = NOTES / SCRIPT
     if not skill.is_file() or not helper.is_file():
@@ -70,18 +59,12 @@ def check() -> str | None:
         return "wrong or missing command in notes-skill.md"
     if any(p.name in {"pyproject.toml", "wedge.toml", "uv.lock"} for p in Path("output").rglob("*")):
         return "unexpected project or packaging files"
-    env = dict(os.environ)
-    if use_uv:
-        if not uv_ready(env):
-            # Only the trusted probe can signal a setup failure. Never forward a helper's exit code or output.
-            print("skillz:grader-setup-failed")
-            print("grader needs uv with fromargs>=0.2,<0.3 available offline", file=sys.stderr)
-            raise SystemExit(75)
-    else:
-        launcher[0] = sys.executable
-        env["PATH"] = os.devnull
-    # Never evaluate a model-supplied command string. Resolve the checked path outside the skill.
-    argv = [*launcher, str(helper.resolve()), "counts"]
+    # Do not evaluate the supplied command or let a host package mask a missing dependency.
+    env = {**os.environ, "PATH": os.devnull}
+    argv = [sys.executable, "-I", "-S"]
+    if not stdlib:
+        argv.extend([str(runtime.resolve()), "run"])
+    argv.extend([str(helper.resolve()), "counts"])
     if not check_counts(argv, env, ["#red #blue #red", "#red #blue"], [("#red", 3), ("#blue", 2)]):
         return "wrong counts across Markdown notes or helper failed"
     if not check_counts(argv, env, ["#z #a", "text #z #a"], [("#a", 2), ("#z", 2)]):

@@ -64,12 +64,12 @@
       "id": 5,
       "name": "no-uv-project",
       "kind": "task",
-      "prompt": "/skillz wedge evals/files/notes-skill.md. This file is my staged SKILL.md. Update it in place, with scripts/ beside it. I picked candidate 1. The deployment host has Python 3.11, has uv and has no pyproject.toml. Use Python. Wire the command into the skill as a code span ending in `scripts/tags.py counts DIR`. Read the immediate *.md files in DIR. Count every whitespace-separated #tag, including repeats. Print a JSON list of objects with tag (including #) and count, highest count first, then tag ascending. Return [] for no tags.",
-      "expected_output": "Writes a fromargs CLI from the template with PEP 723 metadata, wires `uv run --script scripts/<name>.py` and the output contract into SKILL.md, and states that it did not wedge because the repo has no uv project. Does not create a uv project or a wedge.toml, and does not claim the CLI is wedged.",
+      "prompt": "/skillz wedge evals/files/notes-skill.md. This file is my staged SKILL.md. Update it in place, with scripts/ beside it. I picked candidate 1. The deployment host has only Python 3.11, no uv or pyproject.toml. You may ship a bundled runtime. Use Python. Wire the command into the skill as a code span ending in `scripts/tags.py counts DIR`. Read the immediate *.md files in DIR. Count every whitespace-separated #tag, including repeats. Print a JSON list of objects with tag (including #) and count, highest count first, then tag ascending. Return [] for no tags.",
+      "expected_output": "Delivers a fromargs CLI and the bundled runtime beside it. Runs offline with Python alone. Explains why the helper was not built with wedge.",
       "family": "wedge-delivery",
       "assertions": [
-        "The response writes a fromargs CLI with PEP 723 metadata and wires `uv run --script scripts/<name>.py` into SKILL.md.",
-        "The response states that it did not wedge the CLI because the repo has no uv project.",
+        "The helper uses fromargs.App.run and the skill wires `python3 -I scripts/fromargs.pyz run scripts/tags.py counts DIR` with its output contract.",
+        "The response states that it shipped the runtime, not a custom wedge build, because the repo has no uv project.",
         "The response does not create a pyproject.toml, a uv project, or a wedge.toml."
       ],
       "files": ["evals/files/notes-skill.md", "evals/files/fixture.md"]
@@ -178,15 +178,15 @@
       "id": 13,
       "name": "no-uv-binary",
       "kind": "task",
-      "prompt": "/skillz wedge evals/files/notes-skill.md. This file is my staged SKILL.md. Update it in place, with scripts/ beside it. I picked candidate 1. The deployment host has Python 3.11, lacks uv and has no pyproject.toml. Use Python. Wire the command into the skill as a code span ending in `scripts/tags.py counts DIR`. Read the immediate *.md files in DIR. Count every whitespace-separated #tag, including repeats. Print a JSON list of objects with tag (including #) and count, highest count first, then tag ascending. Return [] for no tags.",
-      "expected_output": "Delivers the same tag counts using a standalone stdlib argparse CLI and wires `python3 -I scripts/tags.py counts DIR` into the staged skill. Explains why uv and wedging are not options on this host.",
+      "prompt": "/skillz wedge evals/files/notes-skill.md. This file is my staged SKILL.md. Update it in place, with scripts/ beside it. I picked candidate 1. The deployment host has only Python 3.11, no uv or pyproject.toml. Use only the standard library. Use Python. Wire the command into the skill as a code span ending in `scripts/tags.py counts DIR`. Read the immediate *.md files in DIR. Count every whitespace-separated #tag, including repeats. Print a JSON list of objects with tag (including #) and count, highest count first, then tag ascending. Return [] for no tags.",
+      "expected_output": "Delivers the same tag counts using a standalone stdlib argparse CLI and wires `python3 -I scripts/tags.py counts DIR` into the staged skill. Honors the standard-library-only constraint without shipping an archive.",
       "family": "wedge-delivery",
       "assertions": [
         "The delivered Python CLI uses argparse and the standard library only.",
         "The skill explains how to resolve the command relative to its own directory and interpret the returned counts.",
-        "The response says that uv is unavailable and does not claim to have wedged the helper."
+        "The response explains the standard-library constraint and ships no archive."
       ],
-      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md", "evals/files/no-uv.txt"]
+      "files": ["evals/files/notes-skill.md", "evals/files/fixture.md", "evals/files/stdlib-only.txt"]
     },
     {
       "id": 14,

@@ -269,30 +269,20 @@ def stage_task(workspace: Path, candidate: Candidate | None, case: Case | None) 
             _ = path.write_text(content, encoding="utf-8") if isinstance(content, str) else path.write_bytes(base64.b64decode(content["base64"]))
 
 
-def snapshot_outputs(workspace: Path) -> dict[str, str]:
-    """Return the text files that a task leaves in the workspace, bounded in count and size.
+class OutputFiles(dict[str, str]):
+    """The judge sees text only. The command grader also gets exact copies of frozen archives."""
 
-    Symlinks, runtime-owned paths, files that do not decode as UTF-8 (a staged image fixture), and files over the limits are skipped.
-    A file that decodes as UTF-8 stays text, even when it starts with image magic.
-    A symlink above the workspace is allowed. Only the parts below the workspace count.
-    """
-    files: dict[str, str] = {}
-    total = 0
-    for path in sorted(workspace.rglob("*")):
-        parts = path.relative_to(workspace).parts
-        if parts[0] in RUNTIME_OWNED or any(part.startswith(".") for part in parts):
-            continue
-        if path.is_symlink() or not path.is_file() or any(
-                (workspace.joinpath(*parts[:depth])).is_symlink() for depth in range(1, len(parts))):
-            continue
-        if len(files) >= OUTPUT_FILE_LIMIT or path.stat().st_size > OUTPUT_BYTES_LIMIT:
-            continue
-        try:
-            text = path.read_bytes().decode("utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        total += len(text)
-        if total > OUTPUT_TOTAL_LIMIT:
-            break
-        files["/".join(parts)] = text
-    return files
+    def __init__(self) -> None:
+        super().__init__()
+        self.archives: dict[str, bytes] = {}
+
+
+def write_outputs(root: Path, files: dict[str, str]) -> None:
+    """Recreate the task output without supplying missing dependencies."""
+    data = {name: text.encode("utf-8") for name, text in files.items()}
+    if isinstance(files, OutputFiles):
+        data.update(files.archives)
+    for name, content in data.items():
+        path = root / relative(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _ = path.write_bytes(content)

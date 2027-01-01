@@ -1,10 +1,13 @@
-"""The final files of a journey: the snapshot that the judge sees, and the files that it leaves out, for the checks."""
+"""Capture task outputs for grading and the extra file facts for journey checks."""
 from __future__ import annotations
 
 import base64
 from pathlib import Path
 
-from skillz_experiments._candidate import RUNTIME_OWNED, TEXT_FILE_LIMIT, as_text, snapshot_outputs
+from skillz_experiments._candidate import (
+    OUTPUT_BYTES_LIMIT, OUTPUT_FILE_LIMIT, OUTPUT_TOTAL_LIMIT, RUNTIME_OWNED, TEXT_FILE_LIMIT,
+    Candidate, OutputFiles, as_text,
+)
 from skillz_experiments._cases import Case, Fixture
 from skillz_experiments.harness._claude._git import PLACEHOLDERS
 
@@ -40,9 +43,48 @@ def _not_the_agent(path: Path, name: str, parts: tuple[str, ...]) -> bool:
             or (name in PLACEHOLDERS and path.is_file() and path.stat().st_size == 0))
 
 
-def final_files(workspace: Path, case: Case) -> dict[str, object]:
+def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> OutputFiles:
+    """Keep bounded text plus at most one identical copy of each frozen scripts/*.pyz.
+
+    Never trust files in the staged skill as the reference. Exclude links below the workspace,
+    even when the workspace itself sits under a symlink.
+    """
+    files = OutputFiles()
+    frozen = {} if candidate is None else dict(candidate.frozen)
+    total = 0
+    for path in sorted(workspace.rglob("*")):
+        parts = path.relative_to(workspace).parts
+        if parts[0] in RUNTIME_OWNED or any(part.startswith(".") for part in parts):
+            continue
+        if path.is_symlink() or not path.is_file() or any(
+                workspace.joinpath(*parts[:depth]).is_symlink() for depth in range(1, len(parts))):
+            continue
+        if len(files) + len(files.archives) >= OUTPUT_FILE_LIMIT:
+            break
+        name = "/".join(parts)
+        try:
+            size = path.stat().st_size
+            if path.suffix == ".pyz" and path.parent.name == "scripts":
+                source = "scripts/" + path.name
+                archive = frozen.get(source)
+                if archive is not None and size == len(archive) and path.read_bytes() == archive:
+                    files.archives[name] = frozen.pop(source)
+                continue
+            if size > OUTPUT_BYTES_LIMIT:
+                continue
+            text = path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        total += len(text)
+        if total > OUTPUT_TOTAL_LIMIT:
+            break
+        files[name] = text
+    return files
+
+
+def final_files(workspace: Path, case: Case, candidate: Candidate | None = None) -> dict[str, object]:
     """Return `output_files`, the text of `hidden_files`, and facts about `unread_files`, such as a large or binary file."""
-    files = snapshot_outputs(workspace)
+    files = snapshot_outputs(workspace, candidate)
     hidden: dict[str, str] = {}
     unread: dict[str, dict[str, bool]] = {}
     room = _HIDDEN_CHARS

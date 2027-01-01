@@ -28,7 +28,8 @@ from typing import cast
 import pytest
 
 from skillz_experiments import _graders
-from skillz_experiments._candidate import make_workspace, snapshot_outputs, stage_task
+from skillz_experiments._candidate import make_workspace, stage_task
+from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._cases import Case, load_cases, mapping
 from skillz_experiments._cli import main
 from skillz_experiments.harness._codex import Codex

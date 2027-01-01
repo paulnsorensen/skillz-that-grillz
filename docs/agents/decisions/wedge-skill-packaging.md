@@ -203,10 +203,11 @@ By default, `/skillz wedge` uses fromargs and packages supported helpers with `w
 It asks for candidate selection and approval of specific dependency changes, not parser or packaging preferences.
 An existing selection does not authorize changes to `pyproject.toml` or `uv.lock`.
 The build host needs uv; the installed archive does not.
-“Do not bundle” means an unpackaged helper. It does not rule out fromargs.
-If packaging is blocked or explicitly declined, keep fromargs via PEP 723 and `uv run --script` when the deployment host supports it.
+Without a supported build, deliver fromargs-only Python helpers as source beside the shared runtime (fromargs ADR-008).
+“Do not bundle” rules out the shared runtime as well as a custom wedge build.
+For this constraint or additional dependencies, PEP 723 with `uv run --script` remains an option on a prepared host.
 Use stdlib `argparse` with `python3 -I` or a shell pipeline when fromargs is unavailable or ruled out.
-The run states the reason for unpackaged delivery and never silently copies libraries or changes shared dependencies.[^12]
+The run states the delivery reason and never silently copies libraries or changes shared dependencies.[^12]
 It verifies source behavior, runs `wedge bundle --check`, and runs the installed archive from another directory.[^13]
 
 The skill ships `skills/skillz/scripts/wedge.pyz` as its direct builder bundle. It vendors `packages/wedge/src/wedge` and `packages/fromargs/src/fromargs` without a `wedge` dependency group.[^15]

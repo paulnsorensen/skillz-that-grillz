@@ -7,6 +7,8 @@ import subprocess
 import sys
 from importlib.metadata import packages_distributions, requires, version
 from pathlib import Path
+from zipfile import ZipFile
+from zipimport import zipimporter
 
 import pytest
 from packaging.requirements import Requirement
@@ -47,7 +49,7 @@ def test_init_is_ready_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     assert main(["init"]) == 0
     report = capsys.readouterr()
     assert json.loads(report.out) == {"source": "helper.py", "entry": "helper:main", "name": "helper",
-                                      "try": ["uv", "run", "--script", "helper.py", "--help"]}
+                                      "try": [sys.executable, "-I", "helper.py", "--help"]}
     assert not report.err
     path = tmp_path / "helper.py"
     original = path.read_bytes()
@@ -64,6 +66,49 @@ def test_init_is_ready_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
         assert json.loads(result.stderr)["exit_code"] == status
     assert main(["init"]) == 2 and path.read_bytes() == original
     assert "exist" in capsys.readouterr().err
+
+
+def test_run_preserves_helper_argv_and_restores_the_callers(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    script = tmp_path / "show.py"
+    original = sys.argv
+    _ = script.write_text("import json, sys\nprint(json.dumps(sys.argv))\n")
+    args = ["--full", "--", "--json", "two words"]
+    assert main(["run", str(script), *args]) == 0
+    assert json.loads(capsys.readouterr().out) == [str(script), *args]
+    assert sys.argv is original
+    _ = script.write_text("raise SystemExit(3)")
+    with pytest.raises(SystemExit) as failure:
+        _ = main(["run", str(script)])
+    assert failure.value.code == 3 and sys.argv is original
+    for argv in [["run", str(tmp_path)], ["run", str(tmp_path / "missing.py")], ["runtime", str(tmp_path)]]:
+        assert main(argv) == 2
+        assert json.loads(capsys.readouterr().err)["exit_code"] == 2
+
+
+def test_runtime_only_reuses_an_identical_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                             capsys: pytest.CaptureFixture[str]) -> None:
+    archive = tmp_path / "fromargs.pyz"
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("__main__.py", "raise SystemExit(1)")
+    spec = zipimporter(str(archive)).find_spec("__main__")
+    monkeypatch.setattr(sys.modules[main.__module__], "__spec__", spec)
+    scripts = tmp_path / "scripts"
+    argv = ["runtime", str(scripts)]
+    assert main(argv) != 0 and not scripts.exists()
+    assert "cannot install runtime" in capsys.readouterr().err
+    scripts.mkdir()
+    out = scripts / archive.name
+    for _ in range(2):
+        assert main(argv) == 0
+        assert json.loads(capsys.readouterr().out)["runtime"] == str(out)
+        assert out.read_bytes() == archive.read_bytes()
+    _ = out.write_bytes(b"x" * archive.stat().st_size)
+    assert main(argv) == 2 and out.read_bytes() == b"x" * archive.stat().st_size
+    assert "not the same runtime" in capsys.readouterr().err
+    out.unlink()
+    out.symlink_to(archive)
+    assert main(argv) == 2 and out.is_symlink()
+    assert "not the same runtime" in capsys.readouterr().err
 
 
 def test_custom_handler_is_not_imported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

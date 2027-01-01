@@ -1,6 +1,7 @@
 """The engine hash covers every module of the package, and the CLI entry points still start after the layout move."""
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -86,16 +87,34 @@ def test_the_bundled_fromargs_pyz_init_writes_a_runnable_command(tmp_path: Path)
     bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
     if not bundle.is_file():
         pytest.skip("bundle not built")
-    out, rows = tmp_path / "line_counts.py", tmp_path / "rows.txt"
-    made = subprocess.run([sys.executable, "-I", str(bundle), "init", str(out)], cwd=tmp_path,
+    scripts = tmp_path / "my skill" / "scripts"
+    scripts.mkdir(parents=True)
+    runtime = scripts / "fromargs.pyz"
+    out, rows = scripts / "line_counts.py", tmp_path / "rows.txt"
+    python = [sys.executable, "-I", "-S"]
+    install = [*python, str(bundle), "runtime", str(scripts)]
+    for _ in range(2):
+        result = subprocess.run(install, cwd=tmp_path, env={"PATH": ""}, capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["sha256"] == hashlib.sha256(bundle.read_bytes()).hexdigest()
+    assert runtime.read_bytes() == bundle.read_bytes()
+    made = subprocess.run([*python, str(runtime), "init", str(out), "--limit", "1"], cwd=tmp_path,
                           capture_output=True, text=True, check=False, timeout=60)
     assert made.returncode == 0, made.stderr
     assert json.loads(made.stdout)["entry"] == "line_counts:main"
+    assert json.loads(made.stdout)["try"] == [sys.executable, "-I", str(runtime), "run", str(out), "--help"]
     _ = rows.write_text("brie\nedam\nbrie\n")
-    run = subprocess.run([sys.executable, "-I", str(out), str(rows)], cwd=tmp_path,
-                         capture_output=True, text=True, check=False, timeout=60)
-    assert run.returncode == 0, run.stderr
-    assert json.loads(run.stdout) == [{"value": "brie", "count": 2}, {"value": "edam", "count": 1}]
+    moved = scripts.rename(tmp_path / "elsewhere")
+    command = [*python, str(moved / runtime.name), "run", str(moved / out.name)]
+    for args, status in [(["--help"], 0), ([str(rows), "--full"], 0), ([str(rows), "--minimum", "0"], 2)]:
+        run = subprocess.run([*command, *args], cwd=tmp_path, env={"PATH": ""}, capture_output=True, text=True, timeout=60)
+        assert run.returncode == status, run.stderr
+        if status:
+            assert not run.stdout and json.loads(run.stderr)["exit_code"] == status
+        elif "--help" in args:
+            assert "minimum" in run.stdout
+        else:
+            assert json.loads(run.stdout) == [{"value": "brie", "count": 2}, {"value": "edam", "count": 1}]
 
 
 @pytest.fixture

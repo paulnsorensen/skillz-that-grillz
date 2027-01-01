@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Protocol, cast, runtime_checkable
 
 from skillz_experiments import _audit
-from skillz_experiments._candidate import make_workspace, stage_task
+from skillz_experiments._candidate import make_workspace, stage_task, write_outputs
 from skillz_experiments._cases import (
     JOURNEY_EXPECTED_FIELDS, Audit, Case, Criterion, case_criteria, image_type, loads_untrusted, mapping, relative, text_files,
 )
@@ -173,11 +173,11 @@ def _grading_workspace(case: Case, files: dict[str, str] | None, name: str,
     with tempfile.TemporaryDirectory(prefix="skillz-grade-") as directory:
         workspace = make_workspace(Path(directory) / "workspace")
         stage_task(workspace, None, case)
-        (workspace / OUTPUT_DIRECTORY).mkdir()
-        for file_name, text in files.items():
-            path = workspace / OUTPUT_DIRECTORY / relative(file_name)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            _ = path.write_text(text, encoding="utf-8")
+        output = workspace / OUTPUT_DIRECTORY
+        output.mkdir()
+        write_outputs(output, files)
+
+        # The trace is separate from both original fixtures and task output.
         if trace is not None:
             (workspace / TRACE_FILE).parent.mkdir(exist_ok=True)
             _ = (workspace / TRACE_FILE).write_text("".join(json.dumps(event) + "\n" for event in trace), encoding="utf-8")

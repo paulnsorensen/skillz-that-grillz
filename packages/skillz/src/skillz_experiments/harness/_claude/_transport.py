@@ -12,7 +12,7 @@ from collections.abc import Callable, Collection, Mapping
 from pathlib import Path, PurePosixPath
 from typing import cast, ClassVar, final
 
-from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
+from skillz_experiments._candidate import Candidate, make_workspace, stage_task
 from skillz_experiments._cases import Case, CodedError, digest, relative, string
 from skillz_experiments._contract import Surface
 from skillz_experiments.evaluation import answer_schema, CheckResult, helper_failure, Reply, Transcript, usage
@@ -24,7 +24,7 @@ from skillz_experiments.harness._check import (
     Check, credential_row, failed, MISSING_CREDENTIAL, SUBSCRIPTION_LOGIN, UNVERIFIED_CREDENTIAL,
 )
 from skillz_experiments.harness._executable import installed_cli
-from skillz_experiments.harness._final_files import final_files
+from skillz_experiments.harness._final_files import final_files, snapshot_outputs
 from skillz_experiments.harness._claude._capture import take_stderr
 from skillz_experiments.harness._claude._claim import claimed
 from skillz_experiments.harness._claude._constants import (
@@ -420,9 +420,9 @@ class ClaudeCode:
                 final, unloaded = self._verdict(events, bool(result.returncode), result.returncode, result.stderr, expected, builtin)
             trace = event_trace(events) + token_events(final) + ([] if candidate or case is None else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, started, trace) | {"latency_seconds": latency} | call_facts(final, events)
+                return not_loaded(workspace, started, trace, candidate) | {"latency_seconds": latency} | call_facts(final, events)
             return {"answer": restore(answer(final), names), "events": trace, "usage": usage(trace), "workspace": str(workspace),
-                    "latency_seconds": latency, "output_files": snapshot_outputs(workspace), **call_facts(final, events)}
+                    "latency_seconds": latency, "output_files": snapshot_outputs(workspace, candidate), **call_facts(final, events)}
 
     def converse(self, request: str, candidate: Candidate | None, case: Case, holdout: bool,
                  simulate: Callable[[Transcript], Reply]) -> dict[str, object]:
@@ -454,11 +454,11 @@ class ClaudeCode:
             results = [event for event in events if event.get("type") == "result"]
             trace = event_trace(events) + [token for result in results for token in token_events(result)] + ([] if candidate else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, started, trace) | {"transcript": transcript, "raw_events": events} | call_facts(final, events)
+                return not_loaded(workspace, started, trace, candidate) | {"transcript": transcript, "raw_events": events} | call_facts(final, events)
             marker = candidate.identity if candidate and marker_seen(events, candidate.identity) else ""
             return {"answer": {"result_json": transcript[-1]["text"], "load_marker": marker}, "events": trace,
                     "usage": usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
-                    **final_files(workspace, case), **call_facts(final, events), "transcript": transcript, "raw_events": events}
+                    **final_files(workspace, case, candidate), **call_facts(final, events), "transcript": transcript, "raw_events": events}
 
     def _verdict(self, events: list[dict[str, object]], crashed: bool, returncode: int, stderr: str, expected: list[str],
                  builtin: Collection[str]) -> tuple[dict[str, object], bool]:
