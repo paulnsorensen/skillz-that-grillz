@@ -96,11 +96,11 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         chosen.check_read_roots(out)
     scored = [case for case in cases if case.scored]
     check_objective_cases(picked, scored, nominate_on, val_policy)
-    reviewed = reviewed_inputs(review, contract, cases)
+    reviewed = reviewed_inputs(review, contract, draft_cases, cases if partial else None)
     visible = baseline_preview(cases, baseline_splits(bool(reviewed)))
     scored = [case for case in visible if case.scored]
     trials = repeats if partial and repeats_given else BASELINE_REPEATS
-    scope = {"partial_repeats": trials} if partial else reviewed
+    scope = {**reviewed, "partial_repeats": trials} if partial else reviewed
     design, frozen_hash, expected = run_approval(out, target, draft_cases, cases, split_seed, resolved.data(), contract, scope)
     sizing = options if configuration is None else configuration.sizing_options()
     cap = raised_cap(approve_budget if approve_cases == expected else None, scored)
@@ -292,7 +292,7 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = No
         require_run_directory(out)  # A `need` run can finish between the first check and the lock.
         path = out / "run.json"
         record = open_record(path) if path.exists() else None
-        check_selection_mode(record, case_ids, search or review is not None, repeats, approve_budget)
+        check_selection_mode(record, case_ids, search, review, repeats, approve_budget)
         if record is not None:
             complete = record.get("phase") == "complete"
             finished = baseline_finished(record) or record.get("partial_finished") is True

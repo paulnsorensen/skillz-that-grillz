@@ -123,7 +123,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     kind
         Repeat to score only named kinds. Otherwise score task and evaluate journeys, or score all journey kinds if no task. Frozen on first run.
     case
-        Repeat for a named seed check. No holdout, search, or promotion. Not a suite baseline.
+        Repeat for a named seed check. --reviewed-plan pins the full draft. No holdout, search, or promotion. Not a suite baseline.
     """
     flags = {"min_gain": min_gain, "min_lower_bound": min_lower_bound, "family_budget": family_budget,
              "max_token_increase_per_gain": max_token_increase_per_gain, "min_token_saving": min_token_saving,

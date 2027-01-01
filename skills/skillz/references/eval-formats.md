@@ -224,6 +224,8 @@ A kind object has these fields:
 | `checks` | The checks of every case of a `journey` kind. The list can be empty. See `Checks`. |
 | `rubric` | The judge rubric. The `judge`, `hybrid`, and `journey` graders need it. |
 | `capture` | A command that saves files for the judge to view. |
+| `task_probe` | Optional command array. Check a required task operation in a fresh task sandbox before model calls. |
+| `grader_probe` | Optional command array. Check a grading tool in the same sandbox with an empty `output/`. |
 
 A kind object has no `pillars` field. A contract that declares it stops with `contract-pillars-removed`. Move each pillar into case criteria.
 

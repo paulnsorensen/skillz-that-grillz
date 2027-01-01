@@ -117,7 +117,7 @@ def _command_executable(word: str, path: str) -> Path | None:
     return None
 
 
-def _script_argument(executable: Path, args: Sequence[str], *, sandboxed: bool) -> Path | None:
+def script_argument(executable: Path, args: Sequence[str], *, sandboxed: bool) -> Path | None:
     names = {executable.name, executable.resolve().name} if executable.is_absolute() else {executable.name}
     words = iter(args)
     if sandboxed and names & {"sh", "bash", "dash", "ksh", "zsh", "ash"}:
@@ -166,7 +166,7 @@ def grader_fingerprint(commands: Mapping[str, tuple[str, ...]], *, sandboxed: bo
             executable = _command_executable(argv[0], path)
             if (executable is None and sandboxed) or (executable is not None and not os.access(executable, os.X_OK)):
                 raise ValueError("cannot execute grader")
-            script = _script_argument(executable or Path(argv[0]), argv[1:], sandboxed=sandboxed)
+            script = script_argument(executable or Path(argv[0]), argv[1:], sandboxed=sandboxed)
             if script is not None and (script := _external_path(script)) is None and sandboxed:
                 raise ValueError("name an absolute grader script")
             if executable is not None or script is not None:

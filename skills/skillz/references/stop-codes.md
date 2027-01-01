@@ -11,7 +11,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | Code | Meaning | What to do |
 |---|---|---|
 | `cases-missing` | No case draft exists. | Write the draft at the reported path. Start with the seed file if the stop provides one. |
-| `cases-unapproved` | Case approval is missing or does not match. | Show the review page, the full case hash, and the baseline estimate. Ask for the whole set and the calls together unless unchanged committed cases form a valid draft and the contract is approved. In that case ask only for the call count. Wait for explicit approval of the calls, then record and pass the full case hash. For `review`, ask again with the page and the hash in the stop. |
+| `cases-unapproved` | Case approval is missing or does not match. | Show the review page, the full case hash, and the baseline estimate. Ask for the cases and calls together, even for a reused draft. For `review`, ask again with the page and the hash in the stop. |
 | `budget-unapproved` | The plan lacks approval or does not fit the cap. | Show the estimate for this stage. Ask for separate search approval after the baseline. Resize the plan if it cannot fit. |
 | `budget-cap-exceeded` | The requested cap is above the ceiling. | Plan within the ceiling. Review and approve the revised plan before spending. |
 | `budget-exhausted` | The approved calls or global time ran out. | Do not add spend to this run. Audit charges before approving a new run. |
@@ -64,7 +64,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `contract-unreadable` | The contract could not be read or parsed. | Fix the file at the reported location and validate it. |
 | `design-invalid` | The file of design choices and wrong answers has a wrong field, or names a family that no case has. | Fix the named field or family. Build the page again, and ask for approval of the new hash. |
 | `nomination-coverage` | The scored cases do not cover `--nominate-on`. | Require the named criterion on a training journey and in at least two validation families. Each scored validation case must be a journey with a required criterion. Review the revised draft, or omit `--nominate-on`. |
-| `review-changed` | The cases or grader no longer match the reviewed plan. | Restore the reviewed inputs or repeat the plan and obtain fresh review. |
+| `review-changed` | A probe needs review, or the inputs differ from the plan. | Review the cases, contract and commands with `plan --multi-pass`. Use the reviewed hash with `--reviewed-plan`. |
 
 ## Baseline, search, and confirmation
 
@@ -111,6 +111,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `nono-removed` | The configuration asks for the removed nono backend. | Use a supported isolated setup. Start a new run if the backend was frozen. |
 | `preflight-leak` | The login preflight found unintended visibility. | Fix the reported isolation problem before any measurement. |
 | `preflight-timeout` | A live model call timed out in preflight. | Check charges before retrying. A resume in the same directory repeats preflight. |
+| `prerequisite-unavailable` | A task or grader prerequisite failed in the task sandbox. | Check the named tool or probe in the selected environment. Do not score the answer or bypass isolation. |
 | `sandbox-read-invalid` | A requested read root is missing or unsafe. | Fix the named root. On resume, restore the safe recorded path or start a new run. |
 | `sandbox-unavailable` | The sandbox cannot start. | Fix the reported host prerequisite. Do not run without isolation. |
 
