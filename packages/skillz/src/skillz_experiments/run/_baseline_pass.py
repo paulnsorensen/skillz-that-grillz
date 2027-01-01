@@ -83,8 +83,6 @@ def measure_baseline(state: RunState) -> dict[str, object]:
     if missing:
         state.checkpoint()
         action = "check provider charges before retrying" if reviewed else "resume in the same run directory"
-        if "measurement" in state.record:
-            action = "check provider charges before approving a fresh test"
         raise CodedError("baseline-faulted", f"{missing} seed evaluations have no score; {action}")
     # A resume with every slot scored writes no checkpoint after its seed check. The report reads the record's counts.
     state.checkpoint()

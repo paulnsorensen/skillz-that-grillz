@@ -1,24 +1,62 @@
-"""Check drafts and existing suites without a harness or access to held-out results."""
+"""Answer draft questions without a split, budget, harness, or access to held-out results."""
 from __future__ import annotations
 
+import shlex
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal, cast
 
 from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Split, case_criteria, mapping, string
+from skillz_experiments._cases import MET_LEVEL, Case, CodedError, Split, case_criteria, loads_untrusted, mapping, string
 from skillz_experiments._contract import LOCATION, Contract
-from skillz_experiments._intake import DraftCase, IntakeCase, Measurement, load_draft
-from skillz_experiments._records import approval_digest, conformance, development_key, grader_fingerprint, proof_problem, required_progress
-from skillz_experiments.proof._suite import development, existing_tasks, fixture_warnings, groups
+from skillz_experiments._intake import DraftCase, IntakeCase, load_draft
+from skillz_experiments._records import (
+    DEVELOPMENT, approval_digest, conformance, development_key, grader_fingerprint, proof_problem,
+    read_text, required_progress,
+)
 from skillz_experiments.proof._fixtures import fixture_files
 from skillz_experiments.proof._git_forms import git_form_findings
 from skillz_experiments.proof._probe import ProofDigests, fixture_digests, probe_case_proofs, selected_kinds
 from skillz_experiments.proof._regrade import observation_keys, regrade as score_observation, within_score_bounds
 
 _TargetFingerprint = Callable[[Literal["prose", "prose+cli"]], object]
+
+
+def _config_redirect(line: str) -> bool:
+    """Spot a direct shell redirect, not a comment or an example inside a quoted argument."""
+    if ".config/" not in line or ">" not in line:
+        return False
+    words = shlex.shlex(line, punctuation_chars="<>;&|")
+    words.wordchars = words.wordchars + "${}"  # Keep an unquoted $HOME or ${HOME} with its path.
+    prefixes = ("$HOME/.config/", "${HOME}/.config/", "home/.config/")
+    try:
+        for op, path in pairwise(words):
+            if op in (">", ">>", "&>", "&>>") and (
+                    path.startswith("~/.config/") or path.removeprefix('"').startswith(prefixes)):
+                return True
+        return False
+    except ValueError:
+        # A quote can span several lines. This advisory cannot establish the destination.
+        return False
+
+
+def _fixture_warnings(case: DraftCase) -> Iterator[dict[str, object]]:
+    """Report the first suspect line of each setup script. Never execute a case input."""
+    file, pointer = case.proof_origin or ("", "")
+    for name, script in case.files.items():
+        if not name.endswith((".sh", ".bash")) or not isinstance(script, str):
+            continue
+        for number, line in enumerate(script.splitlines(), 1):
+            if _config_redirect(line):
+                yield {"code": "case-fixture-claude-config", "severity": "warning", "file": file,
+                       "pointer": pointer.removesuffix("/proof") + "/files",
+                       "message": f"case {case.identifier}: {name}:{number} may write to $HOME/.config, read-only in Claude Code on Linux",
+                       "fix": "keep setup writes in the workspace; for a Git identity use git -c user.name=... -c user.email=... commit",
+                       "data": {"case_id": case.identifier, "fixture": name, "line": number}}
+                break
 
 
 @dataclass(frozen=True)
@@ -31,7 +69,18 @@ class _Baseline:
 
     @classmethod
     def load(cls, root: Path, target: Path, contract: Contract, fingerprint: _TargetFingerprint) -> _Baseline:
-        data, rows = development(root)
+        # This projection is the only allowed source. Older mixed-split reports are not a fallback.
+        data = mapping(loads_untrusted(read_text(root, DEVELOPMENT, 8_000_000)))
+        if type(data.get("version")) is not int or data["version"] != 1:
+            raise ValueError("unsupported development baseline")
+        rows = {name: mapping(value) for name, value in mapping(data.get("cases")).items()}
+        for row in rows.values():
+            scores = row.get("scores")
+            if row.get("split") not in ("train", "validation") or not isinstance(scores, list):
+                raise ValueError("expected development scores only")
+            pair = cast(list[object], scores)
+            if len(pair) != 2 or any(type(v) not in (int, float) or not 0 <= cast(float, v) <= 1 for v in pair):
+                raise ValueError("expected two baseline scores in [0, 1]")
         changed = None
         if data.get("contract_hash") != contract.identity:
             changed = "contract-changed"
@@ -135,43 +184,6 @@ class CaseProofs:
     _checked: dict[str, ProofDigests] = field(default_factory=dict, init=False, repr=False, compare=False)
     _checked_graders: list[str | None] = field(default_factory=list, init=False, repr=False, compare=False)
 
-    def suite(self, drafted: Sequence[DraftCase], seed: int, baseline: Path | None, names: Sequence[str],
-              execute: bool) -> Measurement:
-        contract = self.contract
-        if contract is None or self.chosen != ("task",):
-            raise ValueError("testing existing cases needs a task contract")
-        suite, prior = existing_tasks(self.target, contract, drafted, seed, baseline, names)
-        cases, report = suite.cases, suite.report
-        executable = bool(contract.grader("task").argv)
-        checked = executable and execute
-        preview: dict[str, object] = {"development": {}}
-        if checked:
-            findings = self.validate(cases, None, {}, True, multi_pass=True)
-            self.review(cases, preview, findings)
-        else:
-            selected = {case.identifier: case.kind for case in cases}
-            findings = git_form_findings(cases)
-            findings.extend(warning for case in cases for warning in fixture_warnings(case))
-            findings.extend(probe_case_proofs(self.target, cases, contract.kinds, selected, execute=False))
-        ok = not any(item["severity"] == "error" for item in findings)
-        review, graders = None, None
-        keys: dict[str, str] = {}
-        if ok and (checked or not executable):
-            review, graders = self.review_hash(self.target, contract, cases)
-            if checked and preview.get("review_hash") != review:
-                raise ValueError("grader or proof inputs changed during review")
-            for case in cases:
-                name = case.identifier
-                keys[name] = approval_digest({"proof": case.proof, "examples": self._checked.get(name),
-                                              "grader": graders, "prerequisites": suite.probes})
-                saved = prior.get(name, {})
-                if "control_key" in saved and saved["control_key"] != keys[name]:
-                    raise ValueError(f"grading controls changed for {name}")
-        controls = ("checked" if ok else "failed") if checked else "not-checked" if executable else "not-applicable"
-        report.update(ok=ok, ready=ok and not report["missing_criteria"] and review is not None, controls=controls,
-                      review_hash=review, reviewed_graders=graders, control_keys=keys,
-                      finding_groups=groups(findings), findings=findings)
-        return suite
     @staticmethod
     def review_hash(target: Path, contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:
         """Bind the reviewed split, grader and examples. Rechecking the digest never executes a command."""
@@ -232,7 +244,7 @@ class CaseProofs:
                     for case in seeded or [] if str(case["id"]) not in known]
         findings = probe_case_proofs(self.target, unscored, {}, {})
         findings.extend(git_form_findings(scored))
-        findings.extend(warning for case in scored if case.identifier in selected for warning in fixture_warnings(case))
+        findings.extend(warning for case in scored if case.identifier in selected for warning in _fixture_warnings(case))
         return findings + probe_case_proofs(self.target, scored, graders, selected, checked=self._checked)
 
     def test(self, draft: Path, case_id: str | None, baseline: Path | None, execute: bool,
@@ -261,7 +273,7 @@ class CaseProofs:
         for case in visible:
             name = case.identifier
             kind = selected[name]
-            findings.extend(fixture_warnings(case))
+            findings.extend(_fixture_warnings(case))
             findings.extend(git_form_findings([case]))
             problems = probe_case_proofs(self.target, [case], self.contract.kinds, {name: kind}, execute=execute)
             findings.extend(problems)
@@ -285,4 +297,4 @@ class CaseProofs:
         if execute:
             ok = ok and all(row["controls"] == "checked" for row in rows.values())
         return {"ok": ok, "scope": "development", "live_calls": 0, "baseline_run": prior.run_id if prior else None,
-                "cases": rows, "by_kind": counts, "findings": findings, "finding_groups": groups(findings)}
+                "cases": rows, "by_kind": counts, "findings": findings}

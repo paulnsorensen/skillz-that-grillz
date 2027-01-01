@@ -10,7 +10,6 @@ from typing import cast
 from skillz_experiments._cases import Case, mapping
 from skillz_experiments._records import DEVELOPMENT, development_key, write
 from skillz_experiments.run._baseline import NOT_RUN, REPORT_NAME, unmet_criteria
-from skillz_experiments.run._diagnosis import attempt
 from skillz_experiments.run._export import criteria_flags, usage_by_role, zero_cases
 from skillz_experiments.run._headroom import saturated
 from skillz_experiments.run._observations import recording_identity
@@ -108,9 +107,6 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
             row["journey_scores"] = grades
             if any("observation" in item for item in measured[name]):
                 row["observations"] = [item.get("observation") for item in measured[name]]
-        elif "measurement" in record:
-            row["attempts"] = [attempt(case, item) for item in measured[name]]
-            row["control_key"] = mapping(mapping(record["measurement"])["control_keys"])[name]
         development[name] = row
     index: dict[str, object] = {"version": 1, "run_id": record["run_id"], "seed_hash": seed,
                                 "contract_hash": record["contract_hash"], "cases": development}
@@ -118,19 +114,6 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         index.update(target_hash=record["target_hash"], target_edit=record["target_edit"])
     if any("observations" in row for row in development.values()):
         index["identity"] = recording_identity(record)
-    labels: dict[str, object] = {}
-    if "measurement" in record:
-        test = mapping(record["measurement"])
-        labels = {"scope": test["scope"], "behavior": "measured", "layout": test["layout"],
-                  "baseline_run": test["baseline_run"], "controls": test["controls"],
-                  "prerequisites": mapping(record["preflight"]).get("prerequisites", {}),
-                  "confirmation": "not-run", "improvement_claim": False}
-        report.update(labels)
-        index.update(labels)
     write(out / DEVELOPMENT, index)
     write(out / REPORT_NAME, report)
-    if "measurement" not in record:
-        return report
-    # The private report retains full scores. Only development observations enter a repair conversation.
-    return NOT_RUN | labels | {"cases": development, "exposed_count": len(cases), "calls": report["calls"],
-                               "calls_by_role": report["calls_by_role"], "approved_calls": report["approved_calls"]}
+    return report

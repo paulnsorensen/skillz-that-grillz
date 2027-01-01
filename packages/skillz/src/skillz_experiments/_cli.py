@@ -28,12 +28,16 @@ Metric = Literal[
     "cheaper_loss_0_margin_5_fixed_1"]
 REMOVED_COMMANDS = frozenset({"dataset", "baseline", "search", "evaluate"})
 
+
 class _Reported(BaseException):
     """A coded error that the command already wrote to stderr; `fromargs` lets it pass."""
 
+
 @contextmanager
 def _coded() -> Generator[None]:
-    """Report coded errors on stderr and approval questions on stdout."""
+    """Report a `CodedError` as JSON with its `code` on stderr. Then raise `_Reported`.
+    A `Stop` also prints its question data on stdout, so the outer agent can read it.
+    """
     try:
         yield
     except CodedError as error:
@@ -47,7 +51,9 @@ def _coded() -> Generator[None]:
         print(json.dumps(report), file=sys.stderr)
         raise _Reported from None
 
+
 app = fromargs.App("skillz-experiment", help="Local, bounded skill experiments. No automatic installation.")
+
 
 def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | None,
                  command: list[str] | None, out: Path, search: bool) -> tuple[str, Configuration | Callable[[], Configuration] | None]:
@@ -145,9 +151,13 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
 
 @app.command(name="doctor")
 def doctor_command(*, harness: Harness = "claude") -> dict[str, object]:
-    """Check tools, login, sandbox and isolation without model calls. Read ok even on exit 0."""
+    """Check the host for a run with no model call: tools, login, sandbox, and skill isolation, in one pass.
+
+    The command exits 0 even when a check fails. Read `ok` in the report: it is false when any check fails.
+    """
     with _coded():
         return doctor(harness)
+
 
 @app.command(name="export")
 def export_command(run: Path, *, out: Path) -> dict[str, object]:
@@ -155,6 +165,7 @@ def export_command(run: Path, *, out: Path) -> dict[str, object]:
     from skillz_experiments.run import export as export_run
     with _coded():
         return export_run(run, out)
+
 
 @app.command(name="watch")
 def watch_command(out: Path, *, port: int = 0) -> None:
@@ -168,6 +179,7 @@ def audit_facts_command(directory: Path) -> dict[str, object]:
     """Report fixed rubric checks for a skill directory as facts, without grading it."""
     from skillz_experiments._facts import audit_facts
     return audit_facts(directory)
+
 
 @app.command(name="scaffold")
 def scaffold_command(*, target: Path) -> dict[str, object]:
@@ -183,30 +195,13 @@ def _checked(report: dict[str, object]) -> dict[str, object]:
     return report
 
 @app.command(name="test")
-def test_command(*, target: Path, draft: Path | None = None, case: list[str] | None = None, baseline: Path | None = None,
-                 kind: list[str] | None = None, check_proofs: bool = False, regrade: Path | None = None,
-                 measure: bool = False, out: Path | None = None, harness: Harness | None = None, model: str | None = None,
-                 judge_model: str | None = None, live: bool = False, approve_cases: str | None = None,
-                 approve_budget: int | None = None) -> dict[str, object]:
-    """Inspect offline. --measure prices existing tasks; only --live plus both approvals can spend. Never searches."""
-    from skillz_experiments._validate import assess, existing
-    from skillz_experiments.run import run
+def test_command(*, target: Path, draft: Path, case: str | None = None, baseline: Path | None = None,
+                 kind: list[str] | None = None, check_proofs: bool = False, regrade: Path | None = None) -> dict[str, object]:
+    """Inspect one draft case offline. Grading proofs or using saved observations requires an approved contract."""
+    from skillz_experiments._validate import assess
     with _coded():
-        if not measure and (live or any(v is not None for v in (out, harness, model, judge_model, approve_cases, approve_budget))):
-            raise ValueError("model and approval flags require --measure")
-        if draft is not None:
-            if measure or len(case or ()) > 1:
-                raise ValueError("--draft is for offline inspection of one case or a development baseline")
-            return _checked(assess(target, draft, case[0] if case else None, kind or (), baseline, check_proofs, regrade))
-        if kind or regrade:
-            raise ValueError("--kind and --regrade need --draft")
-        suite = existing(target, baseline, case or (), check_proofs)
-        if not measure:
-            return _checked(suite.report)
-        if not out or not model or not harness:
-            raise ValueError("--measure requires --out, --model and --harness")
-        return run(target, out, model, adapter=harness, judge_model=judge_model, kinds=("task",), history=False,
-                   live=live, approve_cases=approve_cases, approve_budget=approve_budget, measurement=suite)
+        return _checked(assess(target, draft, case, kind or (), baseline, check_proofs, regrade))
+
 
 @app.command(name="validate")
 def validate_command(*, target: Path, draft: Path | None = None, seed: int | None = None,
@@ -230,6 +225,7 @@ def schema_command(name: SchemaName) -> None:
     """Print the JSON Schema of an author file: evals, journeys, contract, or draft. Python stays the source of truth."""
     _ = sys.stdout.write(render_schema(name))
 
+
 def _simulation_report() -> dict[str, object]:
     result = simulate_gate()
     report: dict[str, object] = {
@@ -245,6 +241,7 @@ def _simulation_report() -> dict[str, object]:
     for loss, margin, fixed in CHEAPER_SCENARIOS:
         report[_cheaper_key(loss, margin, fixed)] = simulate_cheaper(loss, margin, fixed=fixed).rate
     return report
+
 
 def _cheaper_key(loss: float, margin: float, fixed: int) -> str:
     """Name a `promote-cheaper` rate by its true loss and margin in hundredths of a score, and its fixed cases."""
@@ -269,7 +266,10 @@ def _simulation_figure(metric: Metric) -> int | float:
 def self_test(*, model: str | None = None, preflight_only: bool = False, simulate: bool = False,
               metric: Metric | None = None, harness_config: Path | None = None, max_invocations: int = 20,
               max_seconds: float = 1200) -> dict[str, object] | int | float:
-    """Check the harness (--preflight-only), or simulate the gate (--simulate, optionally with --metric)."""
+    """Check the harness without a run (--preflight-only) or print the gate's false-promotion rates and power (--simulate).
+    With --simulate, --metric NAME prints only that number, so `ratchet.py measure` can read it.
+    With --preflight-only and no --harness-config, every role runs on Claude Code, as `run` does.
+    """
     if preflight_only == simulate:
         raise ValueError("choose exactly one of --preflight-only or --simulate")
     if metric is not None and not simulate:

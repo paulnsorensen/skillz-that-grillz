@@ -40,14 +40,13 @@ Ask for a target when the mode requires one.
 | `improve <path>` | `optimize`, `tighten` | a `SKILL.md` or agent file | yes, unless it reuses a current audit | the analytics cache; the target after approval | approved fixes + residual findings |
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
-| `test <path>` | none | a skill directory; optional case draft | no | offline by default; trusted grader checks or a private measurement on request | case checks, earlier development scores, or approved task trials |
+| `test <path>` | none | a skill directory and a case draft | no | none by default; trusted local graders only on request | case checks and earlier development scores, not a new trial |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 
 `audit` never modifies the target. The Usage ceremony of `audit` and `improve` runs `scripts/agent-session-analytics.pyz ingest`, which creates or refreshes the analytics cache.
 `references/analytics-ceremony.md` has the details. Skip Usage and the raw-log fallback write no cache.
 
-For `test`, use `references/development-test.md`, not the shared protocol. Start offline. Measure existing tasks only on request.
-Never start search from a test. Reserve independent cases, search and statistical confirmation for `autoimprove`.
+For `test`, use `references/development-test.md`, not the shared protocol. Do not start autoimprove.
 For `autoimprove`, use `references/experiments.md` for cases. Improvement currently starts with a reviewed plan.
 Use `references/autoimprove-run.md`, not the shared protocol.
 Before you write or check `evals/evals.json`, `evals/journeys.json`, or `evals/autoimprove.json`, read `references/eval-formats.md`.
@@ -147,7 +146,6 @@ The inspector reports an empty `long_sentences` list.
    Reuse an audit report from this conversation when its target and content id match. Name the reused report.
    An `unavailable` content id never matches.
    Otherwise run `audit` steps 1-3. When Usage is absent, state why.
-   With test results, use **Repair from development evidence** in `references/development-test.md`. Never use held-out grades.
 2. Show the findings table before the first edit, with one recommendation per finding.
    Recommend `apply` for a `<certain>` finding of severity medium or higher that does not change protocol semantics.
    Recommend `offload` or `decline` for a Deterministic offload finding. An offload changes protocol semantics, so it needs explicit approval.
@@ -159,7 +157,6 @@ The inspector reports an empty `long_sentences` list.
    A delegated run returns the findings to its parent, and the parent asks.
    A PR body or a report is not approval.
 4. Keep the target's voice and protocol semantics. Change them only for an approved item.
-   Offer a focused rerun of affected development cases after a repair. Edit approval never approves model calls.
 5. Run the prose check on the target file and on each changed reference before you report the mode as done.
 6. Re-measure the body. Report before/after tokens and the residual findings.
 7. Run the repo's deploy step when the target lives under a `skills/` or `agents/` tree that a sync distributes.
@@ -273,8 +270,8 @@ Read on demand:
 - `references/calibration.md` — you tag a finding's severity and confidence.
 - `references/experiments.md` — `autoimprove`, or an `audit` that needs a check id.
 - `references/autoimprove-run.md` — run steps.
-- `references/development-test.md` — `test` and targeted repairs in `improve`.
-- `references/criteria-drafting.md` — missing judge criteria in `test`, or `autoimprove` case drafting.
+- `references/development-test.md` — `test`.
+- `references/criteria-drafting.md` — `autoimprove` case drafting.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks a custom command or role files.
 - `references/harness-recipes.md` — the user wants to run experiments through Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, or Pi.
