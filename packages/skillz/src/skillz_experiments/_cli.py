@@ -76,7 +76,7 @@ def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | 
 @app.command(name="run")
 def run_command(*, target: Path, out: Path, model: str, judge_model: str | None = None, harness: RunHarness | None = None,
                 harness_config: Path | None = None, command: list[str] | None = None, live: bool = False, edit: Edit | None = None,
-                repeats: int | None = None, seed: int | None = None, approve_cases: str | None = None, approve_budget: int | None = None,
+                repeats: int | None = None, seed: int | None = None, approve_cases: str | None = None, approve_budget: int | None = None, compare_cut: Path | None = None,
                 effort: Effort | None = None, sandbox_read: list[Path] | None = None, sandbox_seconds: int | None = None, min_gain: float | None = None,
                 min_lower_bound: float | None = None, family_budget: float | None = None, max_token_increase_per_gain: float | None = None,
                 min_token_saving: float | None = None, min_coverage: float | None = None, max_quality_loss: float | None = None,
@@ -124,6 +124,8 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
         Repeat to score only named kinds. Otherwise score task and evaluate journeys, or score all journey kinds if no task. Frozen on first run.
     case
         Repeat for a named seed check. --reviewed-plan pins the full draft. No holdout, search, or promotion. Not a suite baseline.
+    compare_cut
+        Compare one shorter SKILL.md with the current version on exactly three approved tasks. Never eligible for search.
     """
     flags = {"min_gain": min_gain, "min_lower_bound": min_lower_bound, "family_budget": family_budget,
              "max_token_increase_per_gain": max_token_increase_per_gain, "min_token_saving": min_token_saving,
@@ -135,7 +137,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     with _coded(**evidence):
         from skillz_experiments.run import run
         adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
-        result = run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan, repeats=repeats, seed=seed,
+        result = run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan, repeats=repeats, seed=seed, compare_cut=compare_cut,
                    approve_cases=approve_cases, approve_budget=approve_budget, effort=effort, sandbox_seconds=sandbox_seconds, objective=objective,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], statistics=statistics or None, search=search,
                    judge_model=judge_model, history=history, kinds=kind or (), case_ids=case or (), val_policy=val_policy, record_evidence=record_evidence, nominate_on=nominate_on)

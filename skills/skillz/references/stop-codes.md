@@ -23,6 +23,10 @@ Evidence from a refused or interrupted run does not justify promotion.
 
 | Code | Meaning | What to do |
 |---|---|---|
+| `comparison-cases` | The authored suite or grader cannot support this comparison. | Use three approved, unreserved tasks with families and assertions. Keep every grading rule. Do not subset a study. |
+| `comparison-cut` | The staged file is not a single instruction cut. | Delete one block of body lines from the current skill. Stage the file outside it. |
+| `comparison-check-failed` | A version failed or timed out during a native or helper check. | Inspect the named version and the check. Start fresh only after fixing the cause. |
+| `comparison-incomplete` | The paired attempts are incomplete or inconsistent. | Keep the accepted version. Inspect the private evidence and get fresh approval before another comparison. |
 | `brief-missing` | A journey has no user brief. | Supply a nonempty brief. |
 | `case-criteria-invalid` | A judged case has malformed criteria. | Fix the named entry. Use unique IDs and one requirement per criterion. |
 | `case-criteria-missing` | A judged case lacks criteria. | Add measurable criteria before review. |
@@ -64,7 +68,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `contract-unreadable` | The contract could not be read or parsed. | Fix the file at the reported location and validate it. |
 | `design-invalid` | The file of design choices and wrong answers has a wrong field, or names a family that no case has. | Fix the named field or family. Build the page again, and ask for approval of the new hash. |
 | `nomination-coverage` | The scored cases do not cover `--nominate-on`. | Require the named criterion on a training journey and in at least two validation families. Each scored validation case must be a journey with a required criterion. Review the revised draft, or omit `--nominate-on`. |
-| `review-changed` | A probe needs review, or the inputs differ from the plan. | Review the cases, contract and commands with `plan --multi-pass`. Use the reviewed hash with `--reviewed-plan`. |
+| `review-changed` | A probe needs review, or the inputs differ from the plan. | Review the cases, contract and commands with `plan --multi-pass`. For a cut, use `review` and the comparison preview instead. Pass only the trusted hash with `--reviewed-plan`. |
 
 ## Baseline, search, and confirmation
 
@@ -140,7 +144,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `outcome-repeat-duplicate` | Two outcomes for the same case and arm have the same repeat number. | Do not pick one or delete a row. Use an unambiguous record. |
 | `outcome-repeat-missing` | A validation outcome lacks a repeat number. | Use a complete record. Do not infer the number from row order. |
 | `outcome-split` | The stored split differs from the frozen case split. | Check that the outcomes and cases come from the same run. Do not change the split. |
-| `partial-run` | A named-case check cannot act as a suite baseline. | Keep its result as a seed check. Use a separate reviewed suite run for search or confirmation with explicit approval. Do not export or promote the partial run. |
+| `partial-run` | A named check or cut comparison cannot act as a suite baseline. | Use a separate reviewed suite run for search or confirmation with explicit approval. Do not export or promote a partial run. |
 | `package-too-large` | Candidate text exceeds the package limit. | Reduce candidate content before trying again. |
 | `prompt-components-missing` | There is no editable Markdown for search. | Select eligible Markdown for the plan. |
 | `reflection-record-exists` | A reflection record already occupies that path. | Preserve it. Check the run state before any retry. |
