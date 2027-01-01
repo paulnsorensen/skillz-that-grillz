@@ -5,41 +5,52 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import pytest
 
 from skillz_experiments._cases import loads_untrusted, mapping
 from skillz_experiments._intake import DRAFT_NAME
 from skillz_experiments._records import DEVELOPMENT, read, write
-from skillz_experiments.proof import CaseProofs
-from skillz_experiments.run import run
+from skillz_experiments.harness import Configuration
+from skillz_experiments.run import Stop, run
 from skillz_experiments.run._compare_development import main
 from skillz_experiments.run._record_fields import record_outcomes
 from test_bundle import BUNDLE
-from test_multi_pass_proofs import plan_multi_pass
+from test_reviewed_plan import plan_multi_pass
 
-if TYPE_CHECKING:
-    from .conftest import JudgedRun
-
-pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
+pytestmark = pytest.mark.usefixtures("headroom_off", "cheap_record_writes")
 MODULE = "skillz_experiments.run._compare_development"
 
 
 @pytest.fixture
-def pair(judged: JudgedRun, capsys: pytest.CaptureFixture[str]) -> tuple[Path, Path]:
-    base, candidate = judged.out, judged.out.with_name("candidate")
+def pair(tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable[..., list[str]],
+         capsys: pytest.CaptureFixture[str]) -> tuple[Path, Path]:
+    wrapper = Path(__file__).parent / "fixtures/command_wrapper.py"
+    settings, config = tmp_path / "settings.json", tmp_path / "harness.json"
+    write(settings, {"mode": "normal", "log": str(tmp_path / "requests.jsonl")})
+    write(config, {"schema_version": 1, "adapter": "command", "identity": "protocol-fixture",
+                   "command": [sys.executable, str(wrapper), str(settings)]})
+    harness = Configuration.load(config, "task-model")
+    target, base, candidate = make_target(tmp_path), tmp_path / "run", tmp_path / "candidate"
+    (target / "evals/autoimprove.json").unlink()
+    _ = write_draft(base)
     candidate.mkdir(mode=0o700)
     _ = shutil.copyfile(base / DRAFT_NAME, candidate / DRAFT_NAME)
     for out in (base, candidate):
         if out == candidate:
-            skill = judged.target / "SKILL.md"
+            skill = target / "SKILL.md"
             _ = skill.write_text(skill.read_text() + "\nCheck the answer.\n")
-        preview = mapping(plan_multi_pass(judged.target, out / DRAFT_NAME, capsys)["preview"])
-        _ = run(judged.target, out, "task-model", live=True, approve_cases=judged.case_hash,
-                approve_budget=int(str(mapping(preview["development"])["calls"])),
-                review=(str(preview["review_hash"]), CaseProofs.review_hash))
+        preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys)["preview"])
+        review = str(preview["review_hash"])
+        with pytest.raises(Stop) as approval:
+            _ = run(target, out, "task-model", review=review, adapter="command", configuration=harness)
+        assert approval.value.code == "cases-unapproved"
+        _ = run(target, out, "task-model", live=True, review=review, adapter="command", configuration=harness,
+                approve_cases=str(approval.value.data["case_hash"]),
+                approve_budget=int(str(mapping(preview["development"])["calls"])))
     _ = capsys.readouterr()
     return base, candidate
 
@@ -49,20 +60,25 @@ def _args(base: Path, candidate: Path) -> list[str]:
             "--candidate-seed", str(mapping(read(candidate / "run.json"))["seed_hash"])]
 
 
-def test_private_entrypoint(pair: tuple[Path, Path], judged: JudgedRun) -> None:
-    def snapshot() -> dict[Path, bytes]:
-        return {path: path.read_bytes() for root in pair for path in root.rglob("*") if path.is_file()}
-
-    before, calls = snapshot(), judged.log.read_bytes()
+def _installed(pair: tuple[Path, Path]) -> dict[str, object]:
     process = subprocess.run([sys.executable, "-P", "-S", "-m", MODULE, *_args(*pair)], capture_output=True,
                              text=True, env={"PYTHONPATH": str(BUNDLE / "site-packages"), "PATH": os.defpath})
     assert process.returncode == 0, process.stderr
-    report = mapping(loads_untrusted(process.stdout))
+    assert not process.stderr and "fake judge" not in process.stdout and "request-" not in process.stdout
+    assert "PRIVATE" not in process.stdout and "holdout" not in process.stdout
+    return mapping(loads_untrusted(process.stdout))
+
+
+def test_private_entrypoint(pair: tuple[Path, Path], tmp_path: Path) -> None:
+    def snapshot() -> dict[Path, bytes]:
+        return {path: path.read_bytes() for root in pair for path in root.rglob("*") if path.is_file()}
+
+    before, calls = snapshot(), (tmp_path / "requests.jsonl").read_bytes()
+    report = _installed(pair)
     assert report["task_tokens"] == {"pairs": 0, "base": None, "candidate": None, "delta": None}
     assert report["counts"] == {
         "both_passed": 12, "both_failed": 0, "fix": 0, "regression": 0, "missing": 0, "unknown": 0}
-    assert not process.stderr and "fake judge" not in process.stdout and "request-" not in process.stdout
-    assert before == snapshot() and calls == judged.log.read_bytes()
+    assert before == snapshot() and calls == (tmp_path / "requests.jsonl").read_bytes()
 
 
 def _compare(args: list[str], capture: pytest.CaptureFixture[str]) -> dict[str, object]:
@@ -83,7 +99,7 @@ def _usage(tokens: int) -> dict[str, int]:
 
 def test_pair_by_slot_not_order_or_average(pair: tuple[Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
     index = mapping(mapping(read(pair[0] / DEVELOPMENT))["cases"])
-    train = next(name for name, row in index.items() if mapping(row)["split"] == "train")
+    train, fixed, worse, opened = sorted(name for name, row in index.items() if mapping(row)["split"] == "train")
     first, second = sorted(name for name, row in index.items() if mapping(row)["split"] == "validation")
     for side, out in enumerate(pair):
         record = mapping(read(out / "run.json"))
@@ -92,7 +108,7 @@ def test_pair_by_slot_not_order_or_average(pair: tuple[Path, Path], capsys: pyte
         for item in record_outcomes(record):
             item.update(usage=_usage(500), judge_latency_seconds=500, latency_seconds=None)
             _ = item.pop("task_usage")
-        for name, slot in ((train, side), (first, 0)):
+        for name, slot in ((train, side), (first, 0), (worse if side else fixed, 0)):
             failed = _attempts(record, name)[slot]
             failed.update(score=0, scores={"judge": 0}, criteria={"answer": {"level": 1, "reason": "PRIVATE"}})
             cast(list[str], trials[name])[slot] = "fail"
@@ -101,16 +117,12 @@ def test_pair_by_slot_not_order_or_average(pair: tuple[Path, Path], capsys: pyte
         left, right = _attempts(record, train)
         left.update(task_usage=_usage(10 - side), latency_seconds=True if side else 9)
         right.update(task_usage=_usage(2 if side else 8), latency_seconds=2 + side)
-        if side:
-            record_outcomes(record).remove(_attempts(record, first)[1])
-            _ = _attempts(record, second)[0].pop("criteria")
-            _ = _attempts(record, second)[1].pop("loaded")
         write(out / "run.json", record)
         write(out / DEVELOPMENT, development)
 
-    report = _compare(_args(*pair), capsys)
+    report = _installed(pair)
     assert report["counts"] == {
-        "fix": 1, "regression": 1, "both_passed": 6, "both_failed": 1, "missing": 1, "unknown": 2}
+        "fix": 2, "regression": 2, "both_passed": 7, "both_failed": 1, "missing": 0, "unknown": 0}
     assert report["task_tokens"] == {"pairs": 1, "base": 9, "candidate": 8, "delta": -1}
     assert report["latency_seconds"] == {"pairs": 1, "base": 2, "candidate": 3, "delta": 1}
     rows = cast(list[dict[str, object]], report["slots"])
@@ -119,8 +131,8 @@ def test_pair_by_slot_not_order_or_average(pair: tuple[Path, Path], capsys: pyte
         return {(row["arm"], row["repeat"]): row["result"] for row in rows if row["key"] == mapping(index[name])["key"]}
 
     assert outcomes(train) == {("search", None): "fix", ("baseline", 1): "regression"}
-    assert outcomes(first) == {("search", 0): "both_failed", ("search", 1): "missing"}
-    assert outcomes(second) == {("search", 0): "unknown", ("search", 1): "unknown"}
+    assert outcomes(fixed) == {("search", None): "fix", ("baseline", 1): "both_passed"}
+    assert outcomes(worse) == {("search", None): "regression", ("baseline", 1): "both_passed"}
     fix = next(row for row in rows if row["result"] == "fix")
     assert fix["base"] == {"loaded": True, "helper_executed": None, "decision_counts": None,
                            "delivery": "fail", "verdict": "fail"}
@@ -133,6 +145,19 @@ def test_pair_by_slot_not_order_or_average(pair: tuple[Path, Path], capsys: pyte
     development["cases"] = dict(reversed(mapping(development["cases"]).items()))
     write(candidate / DEVELOPMENT, development)
     assert report == _compare(_args(*pair), capsys)
+
+    record_outcomes(record).remove(_attempts(record, first)[1])
+    _ = _attempts(record, second)[0].pop("criteria")
+    _ = _attempts(record, second)[1].pop("loaded")
+    _attempts(record, opened)[0]["checks"] = [{"pass": None}]
+    write(candidate / "run.json", record)
+    incomplete = _compare(_args(*pair), capsys)
+    assert incomplete["counts"] == {
+        "fix": 2, "regression": 2, "both_passed": 3, "both_failed": 1, "missing": 1, "unknown": 3}
+    rows = cast(list[dict[str, object]], incomplete["slots"])
+    assert outcomes(opened)[("search", None)] == "unknown"
+    assert outcomes(first) == {("search", 0): "both_failed", ("search", 1): "missing"}
+    assert outcomes(second) == {("search", 0): "unknown", ("search", 1): "unknown"}
 
 
 def test_rejects_unverifiable_or_contaminated_inputs(pair: tuple[Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
@@ -156,20 +181,40 @@ def test_rejects_unverifiable_or_contaminated_inputs(pair: tuple[Path, Path], ca
         write(candidate / DEVELOPMENT, index | {field: empty})
         refused()
     write(candidate / DEVELOPMENT, index)
+    write(candidate / "need.json", {"result": "PRIVATE"})
+    refused()
+    (candidate / "need.json").unlink()
+    plan = mapping(record["trial_plan"])
+    planned = mapping(plan["cases"])
+    case_id = next(iter(planned))
+    control = planned | {case_id: mapping(planned[case_id]) | {"control_prompt": "PRIVATE"}}
     changes: dict[str, object] = {
         "plan_mode": "search", "phase": "complete", "engine_hash": "0" * 64,
         "reviewed_plan": "", "reviewed_graders": "0" * 64, "model": "another-model",
         "environment_hash": "0" * 64, "harness": empty, "seed": {"SKILL.md": "changed"},
         "development_started": empty, "exposed": [], "judge": empty, "dataset_hash": "0" * 64,
         "val_policy": "subset", "run_id": "PRIVATE",
+        "budget": mapping(record["budget"]) | {"approved": False},
+        "partial": True, "selected_cases": ["PRIVATE"], "partial_finished": True, "case_review": record["reviewed_plan"],
+        "trial_plan": plan | {"phase": "partial"}, "cases_hash": "0" * 64, "split_seed": 999,
+        "harness_options": {"effort": "high"}, "failure_code": "credential-changed",
+        "preflight": mapping(record["preflight"]) | {"prerequisites": {"task": {"grader": "failed"}}},
     }
     for key, value in changes.items():
         write(candidate / "run.json", record | {key: value})
         refused()
+    for update in ({"repeats": 1}, {"roles": empty}, {"cases": empty}, {"cases": control}):
+        write(candidate / "run.json", record | {"trial_plan": plan | update})
+        refused()
+    harness = mapping(record["harness"])
+    for update in ({"effort": "high"}, {"adapter": "other"}, {"fingerprint": "0" * 64}, {"model": "other"}):
+        changed = harness | {"task": mapping(harness["task"]) | update}
+        write(candidate / "run.json", record | {"harness": changed})
+        refused()
     original = record_outcomes(record)
     for update in ({"repeat": False}, {"split": "holdout"}, {"case_id": "PRIVATE"}, {"arm": "replay"},
                    {"candidate_hash": "0" * 64}, {"case_hash": "0" * 64}, {"score": 0},
-                   {"decision_counts": {"PRIVATE": 1}}, {"loaded": False}):
+                   {"decision_counts": {"PRIVATE": 1}}, {"loaded": False}, {"status": "evaluation-failed"}):
         write(candidate / "run.json", record | {"outcomes": [original[0] | update, *original[1:]]})
         refused()
     write(candidate / "run.json", record | {"outcomes": [*original, original[0]]})

@@ -49,7 +49,7 @@ def objective_for(record: Mapping[str, object], review: str | None, given: str |
     return given
 
 
-def development_grade(case: Case, item: dict[str, object], contract: Contract) -> str:
+def _grade(case: Case, item: dict[str, object], contract: Contract) -> str:
     """All required checks must pass on the same attempt. A fault is not a behavioral failure."""
     if item.get("gate_fault") or item.get("status") not in (None, "gate-failed", "activation-rejected", "invalid-answer"):
         return "unknown"
@@ -72,6 +72,11 @@ def development_grade(case: Case, item: dict[str, object], contract: Contract) -
     return required_result(required or list(levels.values()), mapping(item.get("decision_counts", {})))
 
 
+def development_grade(case: Case, item: dict[str, object], contract: Contract) -> str:
+    grade = _grade(case, item, contract)
+    return "unknown" if grade == "pass" and open_check(item) else grade
+
+
 def development_pass(contract: Contract, cases: Sequence[Case], measured: Mapping[str, list[dict[str, object]]],
                      *, saving: float | None) -> dict[str, object]:
     """Summarize both observations, including the second training observation not used by search."""
@@ -79,8 +84,7 @@ def development_pass(contract: Contract, cases: Sequence[Case], measured: Mappin
     tokens: dict[str, list[int | None]] = {}
     for case in cases:
         pair = measured[case.identifier]
-        grades = [development_grade(case, item, contract) for item in pair]
-        trials[case.identifier] = ["unknown" if grade == "pass" and open_check(item) else grade for grade, item in zip(grades, pair)]
+        trials[case.identifier] = [development_grade(case, item, contract) for item in pair]
         tokens[case.identifier] = [task_tokens(item) for item in pair]
     unknown = sorted(name for name, pair in trials.items() if "unknown" in pair)
     failed = sorted(name for name, pair in trials.items() if "fail" in pair)

@@ -14,11 +14,12 @@ from skillz_experiments._cases import Case, digest, load_cases, mapping, string
 from skillz_experiments._contract import Contract, parse
 from skillz_experiments._records import DEVELOPMENT, SCHEMA_VERSION, development_key, read_text
 from skillz_experiments.run._baseline import baseline_finished
-from skillz_experiments.run._baseline_pass import baseline_slots
+from skillz_experiments.run._baseline_pass import BASELINE_REPEATS, baseline_slots
 from skillz_experiments.run._observations import recording_identity
 from skillz_experiments.run._open import judge_kind
-from skillz_experiments.run._record_fields import int_field, record_outcomes, text_field
-from skillz_experiments.run._resume import require_private
+from skillz_experiments.run._outcomes import is_failed
+from skillz_experiments.run._record_fields import int_field, record_outcomes, text_field, unique_json_keys
+from skillz_experiments.run._resume import require_run_directory
 
 
 class Slot(NamedTuple):
@@ -43,15 +44,8 @@ class Baseline:
     slots: dict[Slot, Observation | None]
 
 
-def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    fields = dict(pairs)
-    if len(fields) != len(pairs):
-        raise ValueError("duplicate receipt field")
-    return fields
-
-
 def _read(out: Path, name: str) -> dict[str, object]:
-    return mapping(cast(object, json.loads(read_text(out, name, 10_000_000), object_pairs_hook=_unique)))
+    return mapping(cast(object, json.loads(read_text(out, name, 10_000_000), object_pairs_hook=unique_json_keys)))
 
 
 def _hash(record: dict[str, object], key: str) -> str:
@@ -64,7 +58,9 @@ def _hash(record: dict[str, object], key: str) -> str:
 def _bind(out: Path, record: dict[str, object], index: dict[str, object], expected: str) -> Contract:
     if (int_field(record, "schema_version") != SCHEMA_VERSION or int_field(index, "version") != 1
             or not baseline_finished(record) or record["phase"] != "prepared"
-            or {"search", "gate", "replay", "winner"}.intersection(record)
+            or mapping(record["budget"])["approved"] is not True
+            or {"search", "gate", "replay", "winner", "failure_code", "case_review", "partial",
+                "partial_finished", "selected_cases"}.intersection(record)
             or mapping(record["passes"])["confirmation"] != "not-run"):
         raise ValueError("not a reviewed development baseline")
     if any(index[key] != record[key] for key in ("run_id", "contract_hash", "seed_hash", "target_hash", "target_edit")):
@@ -85,11 +81,12 @@ def _bind(out: Path, record: dict[str, object], index: dict[str, object], expect
 
 def _cases(out: Path, record: dict[str, object], contract: Contract) -> dict[str, Case]:
     manifest = _read(out, "cases.json")
-    if (digest(manifest) != record["dataset_hash"] or manifest["approved_hash"] != _hash(record, "cases_hash")
-            or manifest["seed"] != record["split_seed"]):
+    # The frozen case hash excludes the contract, design and review scope in the user's approval.
+    _ = _hash(manifest, "approved_hash")
+    if digest(manifest) != record["dataset_hash"] or manifest["seed"] != record["split_seed"]:
         raise ValueError("different approved inputs")
     cases = load_cases(out / "cases.json", contract.grader_types())
-    if any(contract.grader(case.kind).argv for case in cases):
+    if any(contract.grader(case.kind).commands() for case in cases):
         _ = _hash(record, "reviewed_graders")
     visible = {case.identifier: case for case in cases if case.split in ("train", "validation")}
     exposed = record["exposed"]
@@ -102,15 +99,48 @@ def _cases(out: Path, record: dict[str, object], contract: Contract) -> dict[str
     return visible
 
 
-def _settings(record: dict[str, object], contract: Contract, cases: dict[str, Case]) -> str:
-    harness = mapping(record["harness"])
+def _check_plan(record: dict[str, object], contract: Contract, cases: dict[str, Case]) -> None:
+    plan = mapping(record["trial_plan"])
+    rows = mapping(plan["cases"])
+    if (plan["phase"] != "baseline" or int_field(plan, "repeats") != BASELINE_REPEATS
+            or plan["contract_hash"] != contract.identity or rows.keys() != cases.keys()):
+        raise ValueError("different trial plan")
+    for name, case in cases.items():
+        expected: dict[str, object] = {"kind": case.kind, "family": case.family, "split": case.split}
+        if case.journey is not None:
+            expected.update(max_turns=case.journey.max_turns, checks=[check.data() for check in case.journey.checks])
+        if rows[name] != expected:
+            raise ValueError("different planned case")
+    kinds = {case.kind for case in cases.values()}
+    graders = mapping(contract.data()["kinds"])
+    checks = {kind: {name.removesuffix("_probe"): "passed" for name in commands}
+              for kind in kinds if (commands := contract.grader(kind).commands())}
+    if (plan["graders"] != {kind: graders[kind] for kind in kinds}
+            or mapping(record["preflight"]).get("prerequisites", {}) != checks):
+        raise ValueError("different grader prerequisites")
+
+
+def _check_roles(record: dict[str, object], harness: dict[str, object]) -> None:
     preflight = mapping(record["preflight"])
     roles = mapping(preflight["roles"])
     if (roles.keys() != harness.keys() or not {"task", "judge", "reflection"} <= harness.keys()
             or not digest(roles) == preflight["environment_hash"] == record["environment_hash"]):
         raise ValueError("incomplete harness evidence")
-    for role in harness.values():
-        _ = _hash(mapping(role), "fingerprint")
+    planned = mapping(mapping(record["trial_plan"])["roles"])
+    if planned.keys() != harness.keys():
+        raise ValueError("different planned roles")
+    for name, value in harness.items():
+        role, evidence = mapping(value), mapping(roles[name])
+        _ = _hash(role, "fingerprint")
+        expected = {key: string(role[key], key) for key in ("adapter", "model")}
+        if (planned[name] != expected or evidence["model"] != role["model"] or evidence["isolation"] != "passed"
+                or any(evidence[key] != role.get(key) for key in ("adapter", "effort") if key in evidence)):
+            raise ValueError("inconsistent role evidence")
+
+
+def _settings(record: dict[str, object], contract: Contract, cases: dict[str, Case]) -> str:
+    harness = mapping(record["harness"])
+    _check_roles(record, harness)
     if any(contract.judged(case.kind) for case in cases.values()):
         model = text_field(mapping(harness["judge"]), "model")
         if model != record["judge_model"] or record["judge"] != judge_identity(model, judge_kind(contract)):
@@ -130,10 +160,14 @@ def _settings(record: dict[str, object], contract: Contract, cases: dict[str, Ca
         _ = _hash(record, key)
     for key in ("scoring_digest", "leakage_digest"):
         _ = _hash(fields, key)
-    _ = mapping(fields["claude_options"])
-    return digest([recording_identity(record), record["cases_hash"], record["split_seed"], record.get("reviewed_graders"),
-                   string(record["model"], "model"), string(record["adapter"], "adapter"),
-                   record["judge_model_flag"], record.get("claude_options"), record["target_edit"]])
+    options = mapping(fields["harness_options"])
+    efforts = {name: mapping(role).get("effort") for name, role in harness.items()}
+    if (options != record.get("harness_options", options) or options.get("effort") != efforts["task"]
+            or fields.get("role_efforts") != (efforts if len(set(efforts.values())) > 1 else None)):
+        raise ValueError("inconsistent harness options")
+    return digest([recording_identity(record), _hash(record, "cases_hash"), record["dataset_hash"], record["split_seed"],
+                   record.get("reviewed_graders"), string(record["model"], "model"), string(record["adapter"], "adapter"),
+                   record["judge_model_flag"], record.get("harness_options"), record["target_edit"]])
 
 
 def _pair(value: object) -> list[object]:
@@ -143,10 +177,11 @@ def _pair(value: object) -> list[object]:
 
 
 def read_baseline(out: Path, expected: str) -> Baseline:
-    require_private(out)
+    require_run_directory(out)
     record, index = _read(out, "run.json"), _read(out, DEVELOPMENT)
     contract = _bind(out, record, index, expected)
     cases = _cases(out, record, contract)
+    _check_plan(record, contract, cases)
     settings = _settings(record, contract, cases)
     rows, trials = mapping(index["cases"]), mapping(mapping(record["passes"])["trials"])
     if not cases.keys() == rows.keys() == trials.keys():
@@ -182,9 +217,9 @@ def _outcomes(record: dict[str, object], cases: dict[str, Case]) -> dict[tuple[s
         repeat = int_field(item, "repeat") if "repeat" in item else None
         case = cases[name]
         slot = (name, arm, repeat)
-        if (slot in result or (arm, repeat) not in baseline_slots(case) or item["split"] != case.split
+        if (is_failed(item) or slot in result or (arm, repeat) not in baseline_slots(case) or item["split"] != case.split
                 or item["candidate_hash"] != seed or item["case_hash"] != digest(name)
                 or item.get("search_candidate") != (seed if arm == "search" else None)):
-            raise ValueError("duplicate or foreign observation")
+            raise ValueError("failed, duplicate or foreign observation")
         result[slot] = item
     return result
