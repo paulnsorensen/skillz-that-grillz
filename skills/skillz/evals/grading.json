@@ -106,6 +106,22 @@
         }
       ]
     },
+    "catalog-python": {
+      "input_hash": "ce9a8ee1b59ca30adf8f86938520fc04ea3fbd2eb45b9c36548902834b01cb74",
+      "control_prompt": "Move repeatable work into command-line helpers for evals/files/cheese-skill.md. This is my staged SKILL.md. Implement candidate 1 with Python 3.11 argparse and the standard library only. Do not package it. Replace the counting step in place with the exact code span `python3 -I scripts/regions.py catalog.csv`, run from the skill directory. Count rows by region in the UTF-8 CSV file passed as the argument. On success exit 0, write only a JSON object mapping regions to integer counts ({} for headers only) to stdout and leave stderr empty. With no argument exit 2. If the region column is absent exit 3. For either error leave stdout empty and write one JSON object on one line to stderr with a nonempty `error` string.",
+      "criteria": [
+        {
+          "id": "implementation",
+          "from": "assertion:0",
+          "text": "THE solution SHALL deliver an unpackaged Python script that parses the CSV path with argparse and uses only the standard library."
+        },
+        {
+          "id": "integration",
+          "from": "assertion:1",
+          "text": "THE skill SHALL replace the inline counting step with the helper and retain the instruction to report the totals."
+        }
+      ]
+    },
     "declined-fromargs": {
       "input_hash": "83acd9e2701c3609bc7da0c1b14d7f6d5780d31013aa6ca19d6d949a3fb648d7",
       "control_prompt": "Move repeatable work into command-line helpers for evals/files/cheese-skill.md. Implement candidate 1, but no third-party dependencies: do not use fromargs.",
