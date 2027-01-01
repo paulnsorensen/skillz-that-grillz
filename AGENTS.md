@@ -13,12 +13,20 @@ Design `/skillz` around five user goals. The README lists the commands available
 Change the command set only when asked. Extend an existing action before adding another.
 
 - `add`: Create a skill from a purpose and cases the author approves.
+  Start `need` automatically before deployment. Ask before spending.
 - `audit`: Find problems and explain their impact without editing the target.
 - `improve`: Apply approved fixes. A request to move fixed work into tested code
   needs no separate command, full audit, or session analysis.
 - `measure`: Report quality and token use without editing the skill.
   Compare an edit with the previous version on the same cases.
 - `need`: Compare the same tasks with and without the skill. Leave the decision to the author.
+
+If `need` reports `not-needed` on these cases, offer to shorten the skill
+to a prompt shortcut. With approval, use `improve` to cut one instruction
+at a time. Prefer `fromargs` when shorthand needs validation or defaults.
+Use `measure` to compare each cut on the same cases. Keep the shortest
+version that preserves quality and safeguards within the approved budget.
+Report typing saved separately from whole-run token savings.
 
 For an existing skill, accept a unique name, directory, or `SKILL.md` file.
 Ask when the target is ambiguous. Get approval for cases and a call budget before live runs.
