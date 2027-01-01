@@ -347,7 +347,7 @@ def test_the_repository_skill_seeds_task_cases_in_three_families_with_its_routin
     assert len(cast(dict[str, int], tasks["families"])) >= 3
     assert seed_summary(evals_json)["kinds"] == {"task": 20, "trigger": 4, "near-miss": 4}
     assert seed_summary(seed)["kinds"] == {
-        "task": 20, "trigger": 4, "near-miss": 4, "journey": 27}
+        "task": 20, "trigger": 4, "near-miss": 4, "journey": 30}
 
 
 @pytest.mark.ac("gh-366:AC-2")

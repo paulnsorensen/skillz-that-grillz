@@ -66,7 +66,8 @@ def _steps(section: str) -> list[str]:
 
 @pytest.mark.parametrize(("mode", "subject"), [("add", "`SKILL.md`"), ("improve", "the target file")])
 def test_add_improve_steps_run_prose_check_on_their_subject(mode: str, subject: str) -> None:
-    section = _section(SKILL.read_text(), f"Mode: {mode}")
+    source = SKILL.parent / "references/improve.md" if mode == "improve" else SKILL
+    section = _section(source.read_text(), f"Mode: {mode}")
     step = next(text for text in _steps(section) if "prose check" in text)
     assert subject in step
     assert "each changed reference" in step
