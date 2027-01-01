@@ -197,16 +197,19 @@ def _kind() -> Json:
         return {"if": {"properties": {"grader": {"enum": list(graders)}}, "required": ["grader"]}, "then": then, "else": otherwise}
 
     has_gate: Json = _any_of("argv", "gate")
+    command: Json = {"type": "array", "minItems": 1, "items": NONEMPTY}
     return {
         "type": "object",
         "required": ["grader"],
         "properties": _pick({
             "grader": {"enum": list(GRADERS)},
-            "argv": {"type": "array", "minItems": 1, "items": NONEMPTY},
+            "argv": command,
             "gate": NONEMPTY | {"description": "A gate file under evals/gates/, as a relative path. It stands for argv."},
             "checks": _checks("The checks of every case of this journey kind. The list can be empty when each case brings its own."),
             "rubric": NONEMPTY,
-            "capture": {"type": "array", "minItems": 1, "items": NONEMPTY},
+            "capture": command,
+            "task_probe": command,
+            "grader_probe": command,
         }, GRADER_FIELDS),
         "additionalProperties": False,
         "not": {"required": ["argv", "gate"]},

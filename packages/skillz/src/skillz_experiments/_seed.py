@@ -1,7 +1,5 @@
-"""Seed the case draft from the skill's own `evals/evals.json` and `evals/journeys.json`.
-
-The runner writes `RUN/cases.seed.json` with one copy of each fixture, never the draft.
-Before approval, `check_draft` rejects dropped or changed cases and missing fixtures.
+"""Seed RUN/cases.seed.json from the skill's evals and journeys, sharing fixtures. Never write the draft.
+Before approval, reject dropped or changed cases and missing fixtures.
 """
 from __future__ import annotations
 
@@ -285,13 +283,15 @@ def check_draft(contract: Contract, target: Path, draft: Sequence[DraftCase]) ->
     """Raise the first problem of `draft` before the case question: the helper input, the coverage, then the fixtures."""
     check_helper_input(contract, draft)
     check_coverage(target, draft)
-    misses = fixture_misses(target, draft)
-    if misses:
+    if misses := fixture_misses(target, draft):
         raise fixture_error(misses)
 
 
 def reviewed_graders(contract: Contract, kinds: Iterable[str]) -> str | None:
-    return grader_fingerprint({kind: argv for kind in dict.fromkeys(kinds) if (argv := contract.grader(kind).argv)})
+    groups = {kind: contract.grader(kind).commands() for kind in dict.fromkeys(kinds)}
+    if all(group.keys() <= {"argv"} for group in groups.values()):
+        return grader_fingerprint({kind: group["argv"] for kind, group in groups.items() if group})
+    return grader_fingerprint({f"{name}:{kind}": argv for kind, group in groups.items() for name, argv in group.items()})
 
 
 def review_hash(contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:

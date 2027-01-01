@@ -154,10 +154,11 @@ def test_invented_stop_row_is_rejected() -> None:
         _assert_codes(stops | {"not-a-skillz-stop"}, _emitted_codes() - _classified("NOTICE_CODES"))
 
 
-def test_baseline_approval_exception_requires_unchanged_committed_draft() -> None:
+def test_baseline_approval_includes_unchanged_committed_draft() -> None:
     guide = (SKILL / "references/experiments.md").read_text(encoding="utf-8").split("## Questions", 1)[1]
     baseline = guide.split("2. Baseline approval:", 1)[1].split("3. Search budget approval:", 1)[0]
     assert "committed in Git" in baseline and "reused unchanged" in baseline and "contract is approved" in baseline
+    assert "approve the whole set and the baseline calls together" in baseline and "ask only" not in baseline
 
 
 def test_saved_case_examples_use_the_installed_runner_and_supported_grader() -> None:

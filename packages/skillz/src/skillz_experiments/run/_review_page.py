@@ -137,6 +137,9 @@ def _code(page: Page, case: Case, family: str) -> str:
     if entry is None:
         return p(f"`evals/autoimprove.json` names no grader for the kind `{kind}`, so nothing can score this case yet.", "gap")
     parts: list[str] = []
+    for probe in ("task_probe", "grader_probe"):
+        if probe in entry:
+            parts.extend((p(f"Before model calls, check the environment ({probe}):"), _json(entry[probe])))
     if entry["grader"] == "exact-json":
         parts.append(p("The answer must equal the expected JSON."))
     elif entry["grader"] == "audit":

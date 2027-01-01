@@ -46,9 +46,9 @@ The design choices of the cases come before them and do not count. Ask them as t
 
 1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
 2. Baseline approval: give the path of the review `page`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
-   Normally, ask the user to approve the whole set and the baseline calls together.
-   Use the shortcut only if the valid draft is committed in Git, reused unchanged, and the contract is approved.
-   In that case, ask only for the baseline call count. Record and pass the full case hash yourself.
+   Ask the user to approve the whole set and the baseline calls together.
+   This applies even when the valid draft is committed in Git, reused unchanged, and the contract is approved.
+   Pass the full case hash and call cap only after explicit approval.
 3. Search budget approval: ask only when the user requests a search. Show the search `estimate` from `budget-unapproved`.
    Show any `reflection_warning` or `reflection_time_warning`. Include `estimate.reflection.seconds` when present.
    Reflection calls run one at a time. Do not add that time to `estimate.seconds`, which already includes an allowance for reflection.
@@ -1345,6 +1345,11 @@ If a trusted setup probe fails, print only `skillz:grader-setup-failed` on stdou
 The runner records `evaluation-failed` with reason `grader-setup`, skips the judge and leaves the slot unscored.
 Never forward the candidate's output or exit code as this signal. Exit 75 without the marker still scores 0.
 A `judge` or `hybrid` grader needs a `rubric`.
+
+For `run`, a kind can declare `task_probe` and `grader_probe` as nonempty argument arrays. Inspect and trust them before using `--reviewed-plan`.
+The runner checks the selected kinds before paid preflight, including on resume. It never runs the grader on a dummy answer.
+A launcher check does not test imports or fixture scripts. Use the probe to exercise the required operation and return zero only on success.
+The record lists completed checks under `preflight.prerequisites`. A missing entry is not evidence of readiness.
 
 A `judge` or `hybrid` grader can also declare these fields:
 

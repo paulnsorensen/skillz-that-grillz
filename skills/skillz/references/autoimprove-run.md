@@ -31,13 +31,18 @@ OUT=/absolute/path/printed/by/mktemp
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
 ```
 
-**Prepare the cases** before the first baseline. Reuse committed cases unchanged only if they already form a valid draft. Put that draft at the path named by `cases-missing`.
-Shipped `evals/evals.json` is not a draft. When `cases-missing` names `cases.seed.json`, use that generated file as the starting point instead.
+**Reuse reviewed cases** when you have a valid draft. Copy the complete `cases.draft.json` and its `cases.design.json`, if present, to a fresh private `OUT`.
+Keep the same kinds and split seed. Keep the criteria, fixtures and family assignments intact. Do not copy run records, results or approvals.
+You can use a committed draft or one from a previous private run. Do not edit the target to measure it.
+If you have its reviewed hash, set `REVIEW` and go straight to the `run --reviewed-plan` preview. It rechecks the inputs offline.
+Use the named-case procedure below for a focused rerun.
+
+Shipped `evals/evals.json` is not a draft. If you have no draft, start from `cases.seed.json` when `cases-missing` names it.
 Complete and check the draft. Add criteria to judged cases.
 Before you draft, ask the user each open design choice, one at a time. Follow the eval design reference that `SKILL.md` lists.
 Give the answers to the fresh agent as constraints. When an answer changes a case later, change the draft before the approval.
 
-**Draft the cases** at the path named by `cases-missing` if you cannot reuse a valid committed draft unchanged:
+**Draft the cases** at the path named by `cases-missing` only if you have no valid draft to reuse:
 
 1. Have a fresh agent draft cases that a plausible generic answer would fail. Give it only the goal, constraints, representative inputs and redacted failures.
    Start without chat history or repository access. Withhold the implementation, existing rubrics and reserved cases.
@@ -55,8 +60,8 @@ Give the answers to the fresh agent as constraints. When an answer changes a cas
 
 The offline plan below also reports draft errors and setup warnings. Fix known missing instructions first, with permission.
 
-For improvement, currently use the reviewed plan below. It works with tasks, journeys or both.
-For baseline only, use the ordinary full measurement unless the user chooses development only.
+Use the reviewed plan below for improvement or when a kind declares a probe. It works with tasks, journeys or both.
+For a first baseline without probes, use the ordinary full measurement unless the user chooses development only.
 For an ordinary baseline, rerun the preparation command with the draft in place, then check the cost.
 
 Run the reviewed plan only after you review and trust the local graders. Match the run's kinds, edit mode, seed and sizing options.
@@ -73,11 +78,22 @@ A null `smallest_approval` means a larger budget alone cannot fix it under the c
 For journeys, check `preview.nomination` before proposing `--nominate-on` (see Experimental nomination below).
 If search does not fit, show the development estimate on its own. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Resolve the review issues and repeat the offline plan.
-Set `REVIEW` to that hash after review. Keep it through baseline approval. This is not the case hash.
-The review binds the cases, split, contract, resolved executable and any directly invoked absolute Python script.
+Set `REVIEW` to `preview.review_hash` after review. Save it with the draft. This is not the case hash.
+You can reuse that hash after a skill-only edit. It binds the cases, split, contract, resolved executables and directly invoked absolute Python scripts.
+If inputs change, review the new plan. Never silently substitute a new hash.
 A review hash is not a live score, an approval of the cases, or permission to spend. The user approves the whole set once, on `cases-unapproved`.
 Relative paths in the command, Python script or executable lookup must stay within the grading workspace.
 The review does not bind imports, modules run with `-m`, or other files the grader opens.
+
+**Check prerequisites.** A working adapter does not prove that a required tool works.
+An approved kind in `evals/autoimprove.json` can name `task_probe` and `grader_probe`. Each is a nonempty command array.
+For example, `"task_probe": ["/usr/bin/python3", "-I", "-c", "import sqlite3; sqlite3.connect(':memory:').close()"]` tests an in-memory database.
+Test the operation you need, such as launching a browser, not just finding its package.
+Inspect and trust each command before proceeding. Probes require `--reviewed-plan`. Do not add a probe to the target during measurement.
+
+After approval, before any model calls, the runner checks command and capture launchers and runs the probes in the task harness sandbox.
+Each probe gets a fresh workspace without cases or answers. A grader probe also gets an empty `output/`. Exit zero means ready.
+A failed probe stops the run with `prerequisite-unavailable`. Report an environment problem, not a wrong answer. Never widen sandbox access.
 
 ```bash
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --reviewed-plan "$REVIEW"
@@ -92,10 +108,9 @@ Give the user the path of the page, the full `case_hash`, and the baseline estim
 Name the representative pair. Include the skill snapshot shown in the question. It identifies the captured skill files and any declared companions.
 Case approval does not lock those files. Use `case_hash`, not the snapshot, for `--approve-cases`.
 Ask one question to approve the whole set and the call count together. Do not ask about each case.
-Use the shortcut only if the valid case draft is committed in Git, reused unchanged, and the contract is approved.
-In that case, ask only for the call count.
-Ask: “How many calls do you approve for this baseline?”
-Record the full `case_hash` from the runner and pass it yourself as `--approve-cases`.
+Ask even for unchanged committed cases. Show the IDs, roles, models and repeats in `trial_plan` and the total call cap.
+Explain which cases the run skips. A named check scores only the selected IDs.
+For example: “Do you approve these cases at this hash and up to 24 calls for this run?”
 If search does not fit, show the cost of measuring training and validation only before asking for approval.
 Explain that this measurement cannot produce a patch or confirm improvement.
 Wait for clear approval of the scope and budget before spending.
@@ -126,6 +141,15 @@ The search checks use both original attempts for each training and validation ca
 A regression with those scores is `partial`. Only regressions that score 1 twice stay out of the search check as protected cases. The report means still include them.
 Quality search stops if any remaining training or validation family averages 0.90 or higher.
 Claim no improvement. Report scores and reasons privately to the user. Do not send holdout cases, scores, or reasons to the optimizer.
+
+Keep three claims separate:
+
+- A valid draft and a matching review hash show that the setup passed its checks. A saved report describes a past run.
+- A helper invocation proves only that it ran. Check its exit status and output against the expected result.
+- Only a live trial shows what the agent did. Explicit invocation does not test whether the request alone triggers the skill.
+
+Keep the original scores and evidence. Distinguish a wrong deliverable from a failed or skipped check.
+If the trace shows a successful check but the handoff omits it, fix the explanation. If the result is unverified, mark it unknown.
 
 For a reviewed run, read `passes.trials` and `passes.next`. Check required behavior on each attempt, not the average.
 Report both counts in `development_reliability`: `passed_trials` out of `trials`, and `passed_every_trial` out of `cases`.
@@ -177,22 +201,25 @@ A strict score can be positive without conformance. Neither measure is a release
 
 ## Check named cases
 
-Use the repeatable `--case ID` option to measure the seed on specific training or validation cases.
-Use a separate output directory with a copy of the full case draft and of its `cases.design.json`. Keep the full draft so the split does not change.
-Unknown IDs and holdout IDs stop before any model call.
+After an approved behavior fix, offer a focused rerun on the affected training or validation IDs. Use `run`, not `rerun`, to measure the edited skill.
+Use a separate output directory with a copy of the full case draft and of its `cases.design.json`, if present. Keep the full draft so the split does not change.
+Repeat `--case ID` for each case. Keep the harness, models, seed, grading rules and repeats fixed for comparison.
+Reuse `--reviewed-plan "$REVIEW"` to check the complete split before scoring only the selected IDs. Unknown IDs and holdout IDs stop before any model call.
 
 ```bash
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$CHECK_OUT" --model "$MODEL" "${HARNESS[@]}" \
-  --case first --case second --repeats 4
+  --reviewed-plan "$REVIEW" --case first --case second --repeats 4
 ```
 
 The preview has no model calls. It shows the selected IDs and total call estimate. The default is two attempts per case.
+Ask for fresh case and call approval together. The review hash is not approval.
 Repeat the selection and repeat count when supplying the preview's `--approve-cases` hash and `--approve-budget` cap.
 Add `--live` only after the user approves. After preparation, a resume keeps the frozen IDs and repeat count if you omit those flags.
 Use a new directory to change the selection or measure a full baseline.
 
 The run record and report mark this check as partial. It measures only the seed with the normal graders.
 It cannot be used for search, the holdout gate, promotion, or a reviewed baseline. It is not a suite baseline.
+Report scores and token use beside the prior attempts as a focused rerun, not independent confirmation or a claim of improvement.
 To keep the private judge input of each journey attempt, add `--record-evidence` to the `--live` call. Ask for permission first.
 The experiments reference lists the attempts that get no file.
 
