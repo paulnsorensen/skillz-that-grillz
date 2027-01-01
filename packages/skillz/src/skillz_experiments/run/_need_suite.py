@@ -1,9 +1,4 @@
-"""The suite of a `need` run: the cases of the selected kinds, their committed criteria, and the control prompts.
-
-The task cases come from `evals/evals.json`, and the journey cases from `evals/journeys.json`. `evals/grading.json`
-holds the control prompt of each case, and the criteria of each case that is not a journey.
-Each stop here comes before any model call.
-"""
+"""Validate authored cases and grading for `need` and `run --compare-cut` before any model calls."""
 from __future__ import annotations
 
 import json
@@ -91,6 +86,9 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
     changes the hash also when the skill has no such prompt.
     """
     contract = intake_contract(target)
+    if contract.surface and (companions := contract.surface.companions):
+        raise CodedError("need-requires-skill", f"`need` cannot stage companions ({', '.join(companions)}); "
+                         + "use measure or improve for handoffs, and use outcome cases for a single skill in need")
     selected_kinds = tuple(dict.fromkeys(kinds)) or (KIND,)
     if KIND in selected_kinds:
         _check_task_kind(contract)

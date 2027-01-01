@@ -188,7 +188,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-794](./gh-794.md) — Codex code-mode tool sites
 - [gh-798](./gh-798.md) — gh-798: raise the grader file-size limit to 64 MiB
 - [gh-808](./gh-808.md) — gh-808: use both baseline trials for search checks
-- [gh-810](./gh-810.md) — gh-810: compare a declared validation target in offline shadow
+- [gh-810](./gh-810.md) — gh-810: record that Skillz does not nominate a one-case gain
 - [gh-811](./gh-811.md) — gh-811: preview required journey criteria across development families
 - [gh-814](./gh-814.md) — gh-814: distinguish progress on required journey checks from acceptance
 - [gh-815](./gh-815.md) — gh-815: explain Claude login stops without retrying the run

@@ -578,17 +578,8 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "^[^/.\\\\][^\\\\]*$"
-              },
-              {
-                "type": "string",
-                "pattern": "^\\.\\./[^/.\\\\][^/\\\\]*$"
-              }
-            ]
+            "type": "string",
+            "pattern": "^\\.\\./[^/.\\\\\\x00][^/\\\\\\x00]*$"
           }
         }
       }

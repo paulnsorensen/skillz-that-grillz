@@ -284,7 +284,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `prompt-components-missing` | The target has no editable Markdown file. | Add an editable Markdown file, then run again. |
 | `contract-kinds` | The skill contract has no `task` kind, is not all journey kinds, and has more than one kind, so `--kind` is needed. Or `--kind` names an undeclared kind. Or the kind named `journey` does not use the `journey` grader. | Pass `--kind KIND`, or read `The autoimprove contract` and `Journeys` below. |
 | `brief-missing` | A journey case has no nonempty `brief`. | Add the brief to the case, then run again. |
-| `contract-surface` | The contract `surface` block is malformed, or `editable` names the MCP config, an agent, or a companion file. An agent file also needs a frontmatter `name` equal to its file stem. A candidate also stops when it changes the MCP config text or an agent name. | Fix the surface or `editable` in the contract, or fix the agent name. Then run again. |
+| `contract-surface` | The contract `surface` block is malformed, or `editable` names the MCP config, an agent, or a companion file. An agent file also needs a frontmatter `name` equal to its file stem. A candidate also stops when it changes the MCP config text or an agent name. | Fix the surface or `editable` in the contract, or fix the agent name. Declare companions only as `../<name>`. Then run again. |
 | `contract-surface-missing` | A file that the `surface` block names is missing from the skill, or the MCP config is not a JSON object with an `mcpServers` object. | Restore the file or fix the contract, then run again. |
 | `contract-surface-unsupported` | The contract `surface` declares a part that the task role cannot run. A Codex task role runs only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools, and `Agent` only in a journey case. A command task role runs no part. The message names each part. The run stops when the session opens, after the case and budget approvals, or before the first call of a case that is not a journey. | Run with an adapter that the message names, remove the named parts from the `surface` block, or make the case a journey. |
 | `journey-unsupported` | A scored or also-evaluated kind uses the journey grader, and the task transport cannot hold a conversation. The run stops at prepare time, before the case approval. The message names each adapter that holds a conversation. | Run with an adapter that the message names, or pass `--kind task`. |
@@ -818,7 +818,7 @@ A frozen file is a file that no proposal edits. The runner keeps its bytes as th
 A file is frozen when it is binary, holds a NUL byte, is not UTF-8, or is over 262144 bytes.
 A test file is frozen too: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, or a file below `tests/` or `__tests__/`.
 The sandbox copy of the skill keeps each test file, so the skill can run its tests. No proposal edits a test file.
-A declared agent, MCP config, or companion `SKILL.md` on a test path stays counted, read-only text.
+A declared agent or MCP config on a test path stays counted, read-only text.
 A frozen test that passes the text size and encoding checks still supplies vocabulary for the proposal leakage check.
 A valid UTF-8 file with a NUL byte is frozen. This changes the identity of such a file from earlier runs, by intent.
 A `.pyz` file is never editable. A binary `.pyz` is frozen, including one the skill does not own.
@@ -1434,11 +1434,11 @@ A contract declares the tool surface in a `surface` block. Every field is option
 - `tools`: extra tool names for the task role.
 - `mcp_config`: a `.json` file with the MCP servers.
 - `agents`: `.md` files. The frontmatter `name` of each file must equal the file stem.
-- `companions`: skill directories that the runner stages read-only. Search never edits them. An entry `../<name>` names a sibling directory of the skill. The runner stages it at `.claude/skills/<name>`. The files of a sibling enter every hash that the files of the skill enter. A sibling that is missing, is not a directory, is a symlink, or has the name of the skill stops with `contract-surface`.
+- `companions`: sibling skill directories. Declare each one as `../<name>`, with one non-hidden directory name. The runner rejects bare or nested paths with `contract-surface`. It also rejects duplicates, missing directories, symlinks, and the skill itself. The runner stages each companion read-only at `.claude/skills/<name>`. Its files enter every hash that the files of the skill enter.
 
 Search never edits an agent file or the MCP config either. The contract cannot list them in `editable`.
 
-Paths are relative to the skill root.
+Agent and MCP config paths are relative to the skill root.
 The Claude task role runs every surface part.
 The Codex task role runs only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools. Its native file edit grants the last three, and `Agent` works only in a journey case.
 Any other surface part on a Codex task role, and any surface part on a command task role, stops with `contract-surface-unsupported`.
@@ -1496,7 +1496,7 @@ The run stops with `contract-surface` when `editable` or the helper names such a
 The default editable set leaves it out.
 The check matches each file name in the config text, so it is best-effort.
 It does not see a file that the config reaches through `cwd` and a bare name, or through an import.
-Keep server scripts in a companion, or out of the skill.
+Keep server scripts in a sibling companion, or out of the skill.
 A manifest that mixes task and journey cases pays for each journey case only once, not for every case.
 A run with any journey case shows a separate journey estimate line, with `calls`, `seconds`, `ceiling_calls`, and `ceiling_seconds`.
 The runner asks for approval once. It stops with `budget-exhausted` at 1000 calls or 28800 seconds.

@@ -189,6 +189,7 @@ The agreed direction is to separate nominating one promising version from approv
 Set the worthwhile gain, protected behaviors, tolerated instability, total budget and confirmation reserve before search.
 Test the current rule, highest mean and a rule limited to at most one stable, meaningful gain without regressions.
 Do not grant the highest mean permission to ship.
+Update 2026-12-27: ADR-058 in the [decision record](../decisions/skillz-autoimprove.md) declined a rule for a gain on one case.
 
 Use the offline `Search` provider to check ties, lucky repeats, a localized improvement, a protected failure and a reversal on independent cases.[^9]
 A scripted trial tests the decision logic, not model quality.

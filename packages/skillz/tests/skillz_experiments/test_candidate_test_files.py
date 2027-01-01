@@ -114,16 +114,16 @@ def test_a_surface_file_on_a_test_path_stays_text_and_keeps_its_host_run_scripts
     assert editable_files(candidate.files, contract, "prose+cli", candidate.frozen.keys()) == ["SKILL.md", "scripts/tool.py"]
 
 
-@pytest.mark.ac("skillz-test-files-uncounted:AC-7")
-def test_a_declared_companion_guide_on_a_test_path_still_loads(tmp_path: Path) -> None:
-    root = _skill(tmp_path / "skill", {"scripts/tool.py": 10, "tests/kit/smoke.py": 10})
-    _ = (root / "tests/kit/SKILL.md").write_text("---\nname: kit\ndescription: Test companion.\n---\n", encoding="utf-8")
+def test_sibling_guide_stays_text_and_its_test_file_is_frozen(tmp_path: Path) -> None:
+    root = _skill(tmp_path / "skill", {"scripts/tool.py": 10})
+    _ = _skill(tmp_path / "kit", {"tests/smoke.py": 10})
+    _ = (tmp_path / "kit/SKILL.md").write_text("---\nname: kit\ndescription: Test companion.\n---\n", encoding="utf-8")
     contract = parse({"schema_version": 1, "status": "approved", "skill": "skill", "invocation": "$skill run",
-                      "kinds": {"echo": {"grader": "exact-json"}}, "surface": {"companions": ["tests/kit"]}}, "skill")
+                      "kinds": {"echo": {"grader": "exact-json"}}, "surface": {"companions": ["../kit"]}}, "skill")
     seed = Candidate.capture(root, [], contract)
 
     assert declared_names(contract.surface, seed.files).skills == frozenset({"kit"})
-    assert "tests/kit/smoke.py" in seed.frozen
+    assert "@sibling/kit/tests/smoke.py" in seed.frozen
     assert editable_files(seed.files, contract, "prose+cli", seed.frozen.keys()) == ["SKILL.md", "scripts/tool.py"]
 
 
