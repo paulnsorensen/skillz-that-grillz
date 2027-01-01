@@ -142,7 +142,6 @@ class Candidate:
         if root.is_symlink():
             raise ValueError("candidate must not contain symlinks")
         surface = contract.surface
-        companion_guides: set[str] = {f"{key}/SKILL.md" for key in surface.companion_keys} if surface else set()
         trees = [(root, "")] + [(path, f"{SIBLING_PREFIX}{name}/") for path, name in sibling_trees(root, surface.companions if surface else ())]
         files: dict[str, str] = {}
         frozen: dict[str, bytes] = {}
@@ -166,7 +165,7 @@ class Candidate:
                         raise CodedError("frozen-file-too-large", f"{name} is {_megabytes(path.stat().st_size)}; "
                                          + f"the limit is {_megabytes(FROZEN_FILE_LIMIT)} per file")
                     data = path.read_bytes()
-                    freeze_test = is_test_file(posix) and name not in companion_guides and not contract.surface_fixed(name)
+                    freeze_test = is_test_file(posix) and not contract.surface_fixed(name)
                     if freeze_test or (text := as_text(data)) is None:
                         frozen[name] = data
                     else:
