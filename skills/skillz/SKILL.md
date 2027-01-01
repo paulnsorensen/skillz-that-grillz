@@ -176,7 +176,8 @@ Follow `references/improve.md` for both paths, including a prompt shortcut after
 Before changing a skill's behavior or protocol, follow § Evals first.
 
 - For fixed work, use [Offload](references/offload.md). Get approval before dependency writes.
-- For a cut, use the [autoimprove run guide](references/autoimprove-run.md) for measurement only.
+- For a cut, use [Compare one instruction cut](references/autoimprove-run.md#compare-one-instruction-cut) for measurement only.
+  This check requires a new skill with exactly three original, reviewed, unreserved tasks.
 - For a behavior fix, use [Check named cases](references/autoimprove-run.md#check-named-cases) if the user accepts.
 - Before deployment, check [Layout](references/harness-layout.md#layout) for local overrides.
 

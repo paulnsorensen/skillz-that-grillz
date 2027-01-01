@@ -88,6 +88,19 @@ def test_only_a_current_not_needed_report_offers_a_shortcut() -> None:
     assert "follow § Mode: improve in `SKILL.md` to propose one cut" in report
 
 
+def test_three_original_tasks_use_one_paired_preview() -> None:
+    improve = _section("SKILL.md", "## Mode: improve")
+    assert "a new skill with exactly three original, reviewed, unreserved tasks" in improve
+    cut = _section("references/improve.md", "## Compare one cut")
+    assert "exactly three original, reviewed task cases" in cut
+    assert "Compare one instruction cut" in cut
+    assert "one combined preview" in cut and "`run --compare-cut`" in cut
+    assert "Keep `comparison.json` private." in cut
+    assert "Do not switch methods" in cut
+    guide = _section("references/autoimprove-run.md", "## Compare one instruction cut")
+    assert '--compare-cut "$CUT" --out "$OUT"' in guide and "combined `estimate.calls`" in guide
+
+
 def test_a_shortcut_cannot_trade_a_regression_for_a_smaller_body() -> None:
     cut = _section("references/improve.md", "## Compare one cut")
     assert "one contiguous deletion" in cut and "outside the target" in cut

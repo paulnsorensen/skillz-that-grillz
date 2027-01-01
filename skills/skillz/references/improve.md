@@ -62,22 +62,27 @@ Packaging with `wedge` is optional. Treat a helper or packaging change as a sepa
 
 1. If the user declines spending, stop. Report that the cut remains unverified.
    Ask for the full prompt and the equivalent command with arguments. Check what must not change.
-   Propose one contiguous deletion from the body of `SKILL.md`. Show the diff and get approval to test it.
+   Propose one contiguous deletion of whole instruction lines from the body of `SKILL.md`. Show the diff and get approval to test it.
    Keep the last verified version intact. Follow § Evals first and stage only the shorter file outside the target.
 2. Check that the approved cases cover the behavior and safeguards at risk. Never use a `need` result as the baseline.
    Compare the current version and the cut on identical tasks, inputs, graders, harness, model, effort and repeats.
    Never reuse `need` approval, calls or scores. Do not use this comparison to authorize search or promotion.
    For advice on existing results, check both versions and these settings. Then go to step 4.
-3. For new evidence, follow the `autoimprove` run guide for reviewed development measurements only.
-   Use a private copy of the target with only the cut applied. Leave the original untouched.
-   Have the author confirm where the cases came from, that none were reserved and that the cut keeps safeguards.
-   Preview both versions in fresh private directories. Show both estimates and the total.
-   Get approval for the cases and the combined call limit before spending. Get separate trust for commands and probes.
-   Respect each preview's limits. Do not use reserved cases, pad a small set, run search or deploy.
-   If the runner cannot compare these cases or the user declines, stop. Missing evidence means unverified.
+3. For new evidence, confirm the origin of the cases and the safeguards with the author.
+   Never use reserved cases, pad a small set, run search or deploy.
+   - For a new skill with exactly three original, reviewed task cases, follow “Compare one instruction cut” from `SKILL.md`.
+     Confirm that the author never reserved any of them. Keep the cut outside the target and the fresh private output directory.
+     Use `run --compare-cut` for one combined preview. Show the tasks, graders and total call estimate.
+     Keep `comparison.json` private. Its task and judge counts alone cannot prove whole-run savings.
+   - For other eligible sets, follow the `autoimprove` run guide for reviewed development measurements only.
+     Apply the cut to a private copy. Preview each version in a fresh private directory. Show both estimates and the total.
+
+   Ask once for approval for the cases and the combined call limit before spending. Get separate trust for commands and probes.
+   Respect each preview's limits. If the runner refuses the comparison or the user declines, stop. Do not switch methods.
+   Missing evidence means unverified.
 4. Compare each task and matching attempt. If any task gets worse, keep the last verified version.
    Reject even one lost pass or broken safeguard. A gain elsewhere cannot offset a loss.
-   If evidence is incomplete, the budget stops the comparison or the target changes, keep the original.
+   Keep the original if the evidence is incomplete or inconclusive, the budget runs out or the target changes.
    Do not apply an unverified cut.
 5. Report typing and run tokens separately:
    - **Typing per use:** full prompt characters minus command characters, including arguments.
