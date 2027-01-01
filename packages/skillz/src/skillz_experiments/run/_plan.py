@@ -185,12 +185,13 @@ def size_plan(contract: Contract, cases: Sequence[Case], repeats: int, options: 
                  holdout_costs=split["holdout"], cap=cap, preflight=preflight, deferred=deferred)
 
 
-def editable_files(files: Mapping[str, str], contract: Contract, edit: Edit, frozen: Collection[str] = (),
+def editable_files(files: Mapping[str, str], contract: Contract, edit: Edit | None, frozen: Collection[str] = (),
               plan: TargetPlan | None = None) -> list[str]:
     """Return the editable names: Markdown for `prose`, plus helper scripts and own wedge sources for `prose+cli`.
 
+    A staged cut (no search mode) needs only the editable Markdown, even when the contract also names scripts.
     A frozen file (a `.pyz`, a binary, a large file) is never editable. A helper that names an own `.pyz`
-    resolves to its target, whose sources join through `plan`. Any other frozen helper stops the run.
+    resolves to its target, whose sources join through `plan`. Any other frozen helper stops a `prose+cli` run.
     """
     helper = contract.helper.path if contract.helper is not None else None
     never = [name for name in contract.editable if never_editable(name)]
@@ -207,7 +208,7 @@ def editable_files(files: Mapping[str, str], contract: Contract, edit: Edit, fro
             raise CodedError("editable-needs-cli", f"the contract editable list names {', '.join(code_names)}, which "
                              + "are not Markdown; run with --edit prose+cli or remove them from editable")
     if helper is not None and helper not in files and (plan is None or plan.helper_target(contract) is None):
-        if helper in frozen and edit != "prose":
+        if helper in frozen and edit == "prose+cli":
             raise CodedError("helper-frozen", f"the contract helper {helper} is a frozen file (binary, not UTF-8, "
                              + "or over the text limit) and not the .pyz of an own wedge target, so no proposal can edit it; "
                              + "pass --edit prose when you want no helper edit")

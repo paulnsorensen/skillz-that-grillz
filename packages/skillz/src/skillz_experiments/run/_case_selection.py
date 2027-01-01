@@ -6,9 +6,11 @@ from contextlib import suppress
 from pathlib import Path
 
 from skillz_experiments._cases import CodedError, mapping
-from skillz_experiments._intake import IntakeCase, intake_contract, skill_facts
+from skillz_experiments._contract import Contract
+from skillz_experiments._intake import IntakeCase, check_criteria, intake_contract, load_draft, skill_facts, split_cases
 from skillz_experiments._records import write
-from skillz_experiments._seed import SEED_NAME, seed_cases, seed_document, seed_inferred, seed_projection, seed_summary
+from skillz_experiments._seed import SEED_NAME, check_draft, seed_cases, seed_document, seed_inferred, seed_projection, seed_summary
+from skillz_experiments.harness import Configuration, run_with, supporting
 from skillz_experiments.run._plan import scored_kinds
 from skillz_experiments.run._record_fields import int_field
 from skillz_experiments.run._stop import Stop, partial_run
@@ -30,6 +32,32 @@ def draft_missing(target: Path, draft: Path, report: Mapping[str, object] | None
     start = "" if seeded is None else f", starting from the seed cases in {seed_file}"
     return Stop("cases-missing", f"write the case draft to {draft}{start}, then call run again",
                data | ({"doctor": report} if report else {}))
+
+
+def check_captures(contract: Contract, kinds: Sequence[str], configuration: Configuration | None, adapter: str) -> None:
+    captures = configuration.judge_captures() if configuration is not None else adapter in supporting("capture")
+    for kind in kinds:
+        if contract.kinds[kind].capture and not captures:
+            raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and the judge role cannot "
+                             + f"show capture files to the judge; {run_with(supporting('capture'))}")
+
+
+def split_draft(target: Path, draft: Path, contract: Contract, kinds: Sequence[str], include_journeys: bool,
+                split_seed: int, configuration: Configuration | None, adapter: str) -> list[IntakeCase]:
+    """Validate the whole draft and assign every split before any named selection."""
+    journeys = contract.journey_kinds()
+    extra = [kind for kind in journeys if kind not in kinds] if include_journeys else []
+    plain = [kind for kind in kinds if kind not in journeys]
+    drafted = load_draft(draft, journeys, bool(plain))
+    task_adapter = configuration.roles["task"].adapter if configuration is not None else adapter
+    if not Configuration.supports_conversation(task_adapter) and any(case.journey is not None and case.kind in (*kinds, *extra) for case in drafted):
+        retry = "; or pass --kind task" if "task" in contract.kinds and "task" not in journeys else ""
+        raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
+                         + f"{run_with(supporting('conversation'))}{retry}")
+    check_draft(contract, target, drafted)
+    cases = split_cases(drafted, split_seed, plain[0] if plain else None, [kind for kind in kinds if kind in journeys], extra)
+    check_criteria(contract, cases)
+    return cases
 
 
 def select_cases(cases: Sequence[IntakeCase], case_ids: Sequence[str]) -> list[IntakeCase]:
