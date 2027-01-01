@@ -43,6 +43,20 @@ def _not_the_agent(path: Path, name: str, parts: tuple[str, ...]) -> bool:
             or (name in PLACEHOLDERS and path.is_file() and path.stat().st_size == 0))
 
 
+def _renamed_runtime(path: Path, sizes: set[int], runtimes: set[bytes]) -> bool:
+    """Only read possible copies, including those outside the text snapshot."""
+    if not sizes or path.is_symlink() or not path.is_file():
+        return False
+    try:
+        size = path.stat().st_size
+        if size in sizes:
+            with path.open("rb") as stream:
+                return stream.read(size + 1) in runtimes
+    except OSError:
+        pass
+    return False
+
+
 def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> OutputFiles:
     """Keep bounded text plus at most one identical copy of each frozen scripts/*.pyz.
 
@@ -51,28 +65,44 @@ def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> Out
     """
     files = OutputFiles()
     frozen = {} if candidate is None else dict(candidate.frozen)
-    total = pyz_count = 0
+    runtimes = {data for key, data in frozen.items() if key.endswith(".pyz")}
+    sizes = {len(data) for data in runtimes}
+    delivered: dict[str, str] = {}
+    total = archive_count = 0
     for path in sorted(workspace.rglob("*")):
         parts = path.relative_to(workspace).parts
         name = "/".join(parts)
         if parts[0] in RUNTIME_OWNED or name.startswith(_STAGED) or ".git" in parts:
             continue
         # Count archive names even after the snapshot fills. Never replay omitted names or bytes.
-        pyz = name.endswith(".pyz")
-        if pyz and (path.is_symlink() or not path.is_dir()):
-            pyz_count += 1
-        if len(files) + len(files.archives) >= OUTPUT_FILE_LIMIT or total > OUTPUT_TOTAL_LIMIT:
+        archive_name = name.lower().endswith((".pyz", ".pyzw", ".zip"))
+        if archive_name and (path.is_symlink() or not path.is_dir()):
+            archive_count += 1
+        elif not archive_name and _renamed_runtime(path, sizes, runtimes):
+            archive_count += 1
+            continue
+        # A late duplicate can invalidate a delivery, but must not free a slot for more output.
+        full = len(files) + len(delivered) >= OUTPUT_FILE_LIMIT or total > OUTPUT_TOTAL_LIMIT
+        if full and not archive_name:
             continue
         if any(part.startswith(".") for part in parts) or path.is_symlink() or not path.is_file() or any(
                 workspace.joinpath(*parts[:depth]).is_symlink() for depth in range(1, len(parts))):
             continue
         try:
             size = path.stat().st_size
-            if pyz:
+            if archive_name:
                 source = "scripts/" + path.name
-                archive = frozen.get(source) if path.parent.name == "scripts" else None
+                if full and source not in delivered:
+                    continue
+                archive = frozen.get(source) if path.parent.name == "scripts" and name.endswith(".pyz") else None
                 if archive is not None and size == len(archive) and path.read_bytes() == archive:
-                    files.archives[name] = frozen.pop(source)
+                    # Multiple matching deliveries are ambiguous, regardless of traversal order.
+                    if source in delivered:
+                        del files.archives[delivered[source]]
+                        del frozen[source]
+                    else:
+                        delivered[source] = name
+                        files.archives[name] = archive
                 continue
             if size > OUTPUT_BYTES_LIMIT:
                 continue
@@ -82,7 +112,7 @@ def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> Out
         total += len(text)
         if total <= OUTPUT_TOTAL_LIMIT:
             files[name] = text
-    files.omitted_pyz = pyz_count > len(files.archives)
+    files.omitted_pyz = archive_count > len(files.archives)
     return files
 
 

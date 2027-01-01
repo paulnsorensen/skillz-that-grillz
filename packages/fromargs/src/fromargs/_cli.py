@@ -9,10 +9,12 @@ import re
 import runpy
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import cast
 from zipimport import zipimporter
 
 from fromargs import App, CliError, contract_error
+from fromargs._argv import GLOBAL_FLAGS
 
 _HEADER = '''# /// script
 # requires-python = ">=3.11"
@@ -157,13 +159,29 @@ def init(out: Path = _DEFAULT_OUT, *, handler: Path | None = None, limit: int | 
         raise contract_error(exc, context="cannot create command") from exc
     archive = _archive()
     launcher = [sys.executable, "-I", str(archive), "run"] if archive else [sys.executable, "-P"]
+    script = out.absolute() if str(out).startswith("-") else out
     return {"source": str(out), "entry": f"{stem}:main", "name": name,
-            "try": [*launcher, str(out), "--help"]}
+            "try": [*launcher, str(script), "--help"]}
 
 
 def _archive() -> Path | None:
     loader = cast(object, __spec__.loader) if __spec__ else None
     return Path(loader.archive) if isinstance(loader, zipimporter) else None
+
+
+def _publish_runtime(out: Path, data: bytes) -> None:
+    if not out.is_symlink() and not out.exists():
+        # A hard link publishes complete bytes without replacing a concurrent install.
+        with TemporaryDirectory(dir=out.parent) as staging:
+            staged = Path(staging) / out.name
+            _ = staged.write_bytes(data)
+            try:
+                out.hardlink_to(staged)
+                return
+            except FileExistsError:
+                pass  # Check the winner just like an existing install.
+    if out.is_symlink() or not out.is_file() or out.stat().st_size != len(data) or out.read_bytes() != data:
+        raise CliError(f"{out} is not the same runtime; review it before replacing it")
 
 
 def runtime(directory: Path) -> dict[str, str]:
@@ -174,19 +192,28 @@ def runtime(directory: Path) -> dict[str, str]:
     out = directory / "fromargs.pyz"
     try:
         data = archive.read_bytes()
-        try:
-            with out.open("xb") as stream:
-                _ = stream.write(data)
-        except FileExistsError:
-            if out.is_symlink() or not out.is_file() or out.stat().st_size != len(data) or out.read_bytes() != data:
-                raise CliError(f"{out} is not the same runtime; review it before replacing it") from None
+        _publish_runtime(out, data)
     except OSError as exc:
         raise contract_error(exc, context="cannot install runtime") from exc
     return {"runtime": str(out), "sha256": hashlib.sha256(data).hexdigest()}
 
 
+def _split_run(tokens: list[str]) -> tuple[list[str], list[str]]:
+    """Recognize wrapper flags only up to the script. The helper owns the rest."""
+    seen_run = False
+    for index, token in enumerate(tokens):
+        if token in GLOBAL_FLAGS:
+            continue
+        if seen_run:
+            return ["run", token], tokens[index + 1:]
+        if token != "run":
+            break
+        seen_run = True
+    return tokens, []
+
+
 def main(argv: list[str] | None = None) -> int:
-    tokens = sys.argv[1:] if argv is None else argv
+    tokens, helper_args = _split_run(sys.argv[1:] if argv is None else argv)
     app = App("fromargs", help="Create or run a Python command with typed inputs and JSON output.")
     _ = app.command(init)
     _ = app.command(runtime)
@@ -200,12 +227,12 @@ def main(argv: list[str] | None = None) -> int:
         selected.append(str(script))
 
     # Only the helper parses its flags and reports its exit status.
-    status = app.run(tokens[:2] if tokens[:1] == ["run"] else tokens)
+    status = app.run(tokens)
     if status or not selected:
         return status
     original = sys.argv
     try:
-        sys.argv = [*selected, *tokens[2:]]
+        sys.argv = [*selected, *helper_args]
         _ = runpy.run_path(selected[0], run_name="__main__")
     finally:
         sys.argv = original

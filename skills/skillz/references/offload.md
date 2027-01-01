@@ -91,6 +91,7 @@ Then run `wedge bundle`, and verify the installed path.
 If a custom build is blocked, ship the reviewed Python source and one shared runtime per skill.
 Use this path for helpers that import only fromargs and the standard library.
 Name the runtime and every external binary the helper calls in the delivery plan.
+To install a new runtime, the file system that holds `scripts/` must support hard links.
 Check that each binary runs on the target host. In an existing `scripts/` directory, run:
 `python3 -I "$SKILLZ/scripts/fromargs.pyz" runtime "$SKILL_DIR/scripts"`.
 Record the SHA-256. The command reuses identical bytes and refuses a different file.

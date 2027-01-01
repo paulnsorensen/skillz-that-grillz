@@ -71,6 +71,17 @@ def test_init_is_ready_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     assert "exist" in capsys.readouterr().err
 
 
+def test_init_try_handles_a_directory_starting_with_a_dash(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("-docs").mkdir()
+    assert main(["init", "./-docs/helper.py"]) == 0
+    argv = cast(list[str], json.loads(capsys.readouterr().out)["try"])
+    run = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=15)
+    assert run.returncode == 0, run.stderr
+    assert "minimum" in run.stdout
+
+
 def test_init_try_uses_the_user_site_not_the_script_directory(tmp_path: Path) -> None:
     # A venv with system packages enabled also honors a private PYTHONUSERBASE.
     venv.EnvBuilder(system_site_packages=True).create(tmp_path / "venv")
@@ -95,9 +106,10 @@ def test_run_preserves_helper_argv_and_restores_the_callers(tmp_path: Path, caps
     original = sys.argv
     _ = script.write_text("import json, sys\nprint(json.dumps(sys.argv))\n")
     args = ["--full", "--", "--json", "two words"]
-    assert main(["run", str(script), *args]) == 0
-    assert json.loads(capsys.readouterr().out) == [str(script), *args]
-    assert sys.argv is original
+    for prefix in (["run"], ["--json", "run"], ["run", "--full", "--json"]):
+        assert main([*prefix, str(script), *args]) == 0
+        assert json.loads(capsys.readouterr().out) == [str(script), *args]
+        assert sys.argv is original
     _ = script.write_text("raise SystemExit(3)")
     with pytest.raises(SystemExit) as failure:
         _ = main(["run", str(script)])
@@ -123,6 +135,17 @@ def test_runtime_only_reuses_an_identical_file(tmp_path: Path, monkeypatch: pyte
     for _ in range(2):
         assert main(argv) == 0
         assert json.loads(capsys.readouterr().out)["runtime"] == str(out)
+        assert out.read_bytes() == archive.read_bytes()
+    out.unlink()
+    link = Path.hardlink_to
+
+    def competing_install(path: Path, target: Path) -> None:
+        _ = path.write_bytes(archive.read_bytes())
+        link(path, target)
+
+    with monkeypatch.context() as race:
+        race.setattr(Path, "hardlink_to", competing_install)
+        assert main(argv) == 0
         assert out.read_bytes() == archive.read_bytes()
     _ = out.write_bytes(b"x" * archive.stat().st_size)
     assert main(argv) == 2 and out.read_bytes() == b"x" * archive.stat().st_size

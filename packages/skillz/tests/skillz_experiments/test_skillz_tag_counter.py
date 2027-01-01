@@ -49,7 +49,9 @@ class LocalTask:
         return run.returncode, run.stdout, run.stderr
 
 
-@pytest.mark.parametrize("delivery", ["bundle", "missing", "altered", "link", "wrong-counts", "uv"])
+@pytest.mark.parametrize("delivery", [
+    "bundle", "missing", "altered", "link", "wrong-counts", "uv", "build", "zbuild", "zbuild-count", "zbuild-size",
+])
 def test_tag_counter_without_installed_packages(tmp_path: Path, delivery: str) -> None:
     score, verdict = _grade(tmp_path, delivery, stdlib=False)
     assert score == int(delivery == "bundle"), verdict
@@ -67,12 +69,31 @@ def test_stdlib_rejects_any_archive(tmp_path: Path, delivery: str) -> None:
         assert "unexpected archive" in verdict
 
 
+@pytest.mark.parametrize("delivery", [".zip", ".PYZ", ".pyzw", ".bin"])
+def test_stdlib_rejects_renamed_runtime(tmp_path: Path, delivery: str) -> None:
+    score, verdict = _grade(tmp_path, delivery, stdlib=True)
+    assert score == 0 and "unexpected archive" in verdict
+
+
 def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
     archive = task / "evals/files" / RUNTIME
+    if delivery in {"past-count", "zbuild-count"}:
+        for i in range(OUTPUT_FILE_LIMIT):
+            (task / f"pad{i}").touch()
+    if delivery in {"past-size", "zbuild-size"}:
+        for i in range(OUTPUT_TOTAL_LIMIT // OUTPUT_BYTES_LIMIT + 1):
+            _ = (task / f"pad{i}").write_bytes(b"a" * OUTPUT_BYTES_LIMIT)
     if delivery == "link":
         archive.symlink_to(TARGET / RUNTIME)
     elif delivery == "altered":
         _ = archive.write_bytes(b"X" + runtime[1:])
+    elif delivery.startswith("."):
+        _ = archive.with_suffix(delivery).write_bytes(runtime)
+    elif delivery in {"build", "zbuild", "zbuild-count", "zbuild-size"}:
+        duplicate = task / delivery / RUNTIME
+        duplicate.parent.mkdir(parents=True)
+        _ = duplicate.write_bytes(runtime)
+        _ = archive.write_bytes(runtime)
     elif delivery == "renamed":
         _ = archive.with_name("renamed.pyz").write_bytes(runtime)
     elif delivery == "extra":
@@ -82,12 +103,6 @@ def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
     elif delivery == "raw-name":
         _ = (task / os.fsdecode(b"raw-\xff.pyz")).write_text("not for the judge")
     elif delivery in {"outside", "past-count", "past-size"}:
-        if delivery == "past-count":
-            for i in range(OUTPUT_FILE_LIMIT):
-                (task / f"pad{i}").touch()
-        if delivery == "past-size":
-            for i in range(OUTPUT_TOTAL_LIMIT // OUTPUT_BYTES_LIMIT + 1):
-                _ = (task / f"pad{i}").write_bytes(b"a" * OUTPUT_BYTES_LIMIT)
         _ = (task / "z.pyz").write_bytes(b"\xff" * (OUTPUT_BYTES_LIMIT + 1))
     elif delivery not in {"missing", "clean"}:
         _ = archive.write_bytes(runtime)
@@ -143,7 +158,6 @@ def test_a_grader_setup_failure_leaves_the_holdout_slot_unscored(
     judge = FakeJudge()
     runner = harness(monkeypatch, SandboxedTask({}), judge)
     with pytest.raises(RuntimeError, match="missing runtime") as failure:
-        _ = runner.evaluate(candidate, case, holdout=True, checks=CheckMemo())
         _ = runner.evaluate(candidate, case, holdout=True, checks=CheckMemo())
     assert not judge.prompts
     outcome = failed_outcome(case, candidate, failure.value, arm="baseline", repeat=0)

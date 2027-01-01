@@ -83,6 +83,29 @@ def test_the_bundled_pyz_help_exits_zero_with_usage(tmp_path: Path) -> None:
     assert "usage" in (result.stdout + result.stderr).lower() and "Traceback" not in result.stderr
 
 
+def test_failed_runtime_write_allows_retry(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("the subprocess file-size limit requires Unix")
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    if not bundle.is_file():
+        pytest.skip("bundle not built")
+    # Limit only the installer subprocess, not pytest or the subsequent retry.
+    limited = tmp_path / "limited.py"
+    _ = limited.write_text("""import resource, runpy, sys
+resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+""")
+    args = [str(bundle), "runtime", str(tmp_path)]
+    failed = subprocess.run([sys.executable, "-I", "-S", limited, *args], check=False,
+                            capture_output=True, text=True, timeout=15)
+    assert failed.returncode == 3 and "cannot install runtime" in failed.stderr
+    runtime = tmp_path / bundle.name
+    assert not runtime.exists()
+    _ = subprocess.run([sys.executable, "-I", "-S", *args], check=True, capture_output=True, timeout=15)
+    assert runtime.read_bytes() == bundle.read_bytes()
+
+
 def test_the_bundled_fromargs_pyz_init_writes_a_runnable_command(tmp_path: Path) -> None:
     bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
     if not bundle.is_file():
