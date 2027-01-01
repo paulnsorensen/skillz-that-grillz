@@ -10,6 +10,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from typing import cast
+from zipfile import ZipFile
 
 import pytest
 from wedge import SiteLayer, WedgeConfig, load_targets
@@ -52,8 +53,8 @@ def offload_wheelhouse(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def _reuse_equal_builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Build each distinct input once, and return the digest of the inputs of every build request.
 
-    A resumed run builds the winner again, and one build compiles the layer for each supported Python. The wedge
-    tests prove that equal inputs give equal bytes, so here only the inputs of the second request must be equal.
+    A resumed run builds the winner again, and one build is most of the test time. The wedge tests prove that equal
+    inputs give equal bytes, so here only the inputs of the second request must be equal.
     """
     real = cast(Callable[[SiteLayer, NewCli], bytes], getattr(_auto_cli, "_build"))
     requests: list[str] = []
@@ -71,15 +72,18 @@ def _reuse_equal_builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return requests
 
 
-def _build_without_bytecode(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Build a real archive that runs from source: the bytecode for each supported Python is most of the test time.
+def _limit_bytecode(monkeypatch: pytest.MonkeyPatch, pythons: tuple[str, ...]) -> None:
+    """Build a real archive with bytecode for `pythons` only: each Python that production supports adds a compile process.
 
-    Use it where the test checks the saved project. The lifecycle test builds the archive with the bytecode.
+    The wedge tests build and run an archive with the bytecode of every supported Python. The lifecycle test keeps the
+    bytecode of the Python that runs the archive. The recovery test checks the saved project, so it keeps none.
     """
     real = cast(Callable[[NewCli], WedgeConfig], getattr(_auto_cli, "_target"))
 
     def target(cli: NewCli) -> WedgeConfig:
-        return replace(real(cli), bytecode=())
+        config = real(cli)
+        assert set(pythons) < set(config.bytecode), config.bytecode
+        return replace(config, bytecode=pythons)
 
     monkeypatch.setattr(_auto_cli, "_target", target)
 
@@ -90,8 +94,7 @@ def check_automatic_cli_build(
     monkeypatch.setenv("UV_OFFLINE", "1")
     monkeypatch.setenv("UV_NO_INDEX", "1")
     monkeypatch.setenv("UV_FIND_LINKS", str(offload_wheelhouse))
-    if interrupt_setup:
-        _build_without_bytecode(monkeypatch)
+    _limit_bytecode(monkeypatch, () if interrupt_setup else (f"{sys.version_info.major}.{sys.version_info.minor}",))
     builds = _reuse_equal_builds(monkeypatch)
     target, out = make_target(tmp_path), tmp_path / "run"
     skill = target / "SKILL.md"
@@ -225,6 +228,9 @@ def check_automatic_cli_build(
     assert len(builds) == 2 and len(set(builds)) == 1, "the resumed run must rebuild from the same inputs"
     archive = tmp_path / "sort.pyz"
     _ = archive.write_bytes(seen["holdout"])
+    with ZipFile(archive) as built:
+        trees = {name.split("/")[0] for name in built.namelist() if name.startswith("cpython-")}
+    assert trees == (set() if interrupt_setup else {sys.implementation.cache_tag}), trees
     completed = subprocess.run([sys.executable, str(archive), "--json", "b", "a"], check=True, cwd=tmp_path,
                                env=os.environ | {"SHIV_ROOT": str(tmp_path / "shiv")}, capture_output=True, text=True)
     assert json.loads(completed.stdout) == ["a", "b"]

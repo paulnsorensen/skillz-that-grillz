@@ -79,7 +79,10 @@ def old_outcome(old_script: Path, path: Path) -> Outcome:
 
 
 def new_outcome(path: Path) -> Outcome:
-    run = run_pyz(str(path))
+    return _archive_outcome(run_pyz(str(path)))
+
+
+def _archive_outcome(run: subprocess.CompletedProcess[str]) -> Outcome:
     if run.returncode == 0:
         document = cast(dict[str, object], json.loads(run.stdout))
         assert document.pop("schema_version") == 4
@@ -385,8 +388,9 @@ def _assert_inside_the_contract(run: subprocess.CompletedProcess[str]) -> None:
 
 def test_a_link_to_a_symlink_loop_stays_inside_the_error_contract(tmp_path: Path) -> None:
     path = _link_to_a_symlink_loop(tmp_path / "root")
-    _assert_inside_the_contract(run_pyz(str(path)))
-    assert new_outcome(path) == ("error", "package must not contain symlinks")
+    run = run_pyz(str(path))
+    _assert_inside_the_contract(run)
+    assert _archive_outcome(run) == ("error", "package must not contain symlinks")
 
 
 @pytest.mark.ac("gh-404:AC-1")
@@ -394,8 +398,9 @@ def test_an_input_below_a_symlink_loop_stays_inside_the_error_contract(tmp_path:
     # Path.resolve raises RuntimeError on a symlink loop before Python 3.13; the exit code must not vary by version.
     (tmp_path / "loop").symlink_to(tmp_path / "loop")
     path = tmp_path / "loop/SKILL.md"
-    _assert_inside_the_contract(run_pyz(str(path)))
-    assert new_outcome(path) == ("error", "input must be a regular file of at most 262144 bytes")
+    run = run_pyz(str(path))
+    _assert_inside_the_contract(run)
+    assert _archive_outcome(run) == ("error", "input must be a regular file of at most 262144 bytes")
 
 
 def test_a_very_long_link_target_stays_inside_the_error_contract(tmp_path: Path) -> None:

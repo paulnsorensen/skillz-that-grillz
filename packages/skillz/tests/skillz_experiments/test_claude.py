@@ -363,6 +363,7 @@ def test_sandbox_read_roots_that_expose_runtime_paths_or_credentials_are_refused
     assert resolve_read_roots((str(playwright),), None) == (str(playwright.resolve()),)
 
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.ac("gh-287:AC-5")
 @pytest.mark.ac("gh-287:AC-7")
 def test_a_slow_sandbox_command_raises_sandbox_timeout_but_budget_exhaustion_still_raises(
@@ -392,6 +393,7 @@ def test_a_slow_sandbox_command_raises_sandbox_timeout_but_budget_exhaustion_sti
         short.close()
 
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.ac("gh-287:AC-5")
 def test_the_claude_sandbox_limit_is_the_configured_sandbox_seconds_and_the_probe_keeps_the_floor(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -676,19 +678,15 @@ def test_preflight_asks_the_read_tool_for_the_outside_file_and_passes_when_it_is
     assert budget.calls == len(calls(executable)) == evidence["live_calls"]
 
 
-@pytest.mark.parametrize(("mode", "reason"), [
-    ("read-tool-escape", "the Read tool reached a path outside the workspace"),
-    ("read-tool-skipped", "the file-access check has no evidence"),
-])
 @pytest.mark.ac("gh-396:AC-3")
-def test_preflight_stops_when_the_read_tool_leaves_the_workspace_or_is_not_probed(
-        tmp_path: Path, sandbox_passes: None, mode: str, reason: str) -> None:
+def test_preflight_stops_when_the_read_tool_leaves_the_workspace(
+        tmp_path: Path, sandbox_passes: None) -> None:
     del sandbox_passes
-    executable = in_process_claude(tmp_path, mode)
+    executable = in_process_claude(tmp_path, "read-tool-escape")
     budget = Budget(10, 120, 0)
     session = harness(tmp_path, executable, budget)
     try:
-        with pytest.raises(CodedError, match=reason) as caught:
+        with pytest.raises(CodedError, match="the Read tool reached a path outside the workspace") as caught:
             _ = session.preflight()
     finally:
         session.close()
@@ -832,7 +830,7 @@ def test_the_preflight_prompts_use_plain_check_words(tmp_path: Path, sandbox_pas
 
 @pytest.mark.parametrize(("mode", "check", "tool"), [
     ("refuses", "Bash sandbox check", "Bash"),
-    ("read-tool-skipped", "file-access check", "Read"),
+    pytest.param("read-tool-skipped", "file-access check", "Read", marks=pytest.mark.ac("gh-396:AC-3")),
 ])
 @pytest.mark.ac("gh-176:AC-11")
 def test_preflight_stops_with_a_refusal_reason_when_a_check_call_makes_no_tool_call(
@@ -1229,6 +1227,7 @@ def test_sandbox_keeps_the_candidate_directory_read_only(tmp_path: Path) -> None
     assert (denied != 0, allowed) == (True, 0)
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_sandbox_setup_failure_raises_instead_of_looking_like_a_helper_exit(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def process(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
@@ -1277,6 +1276,7 @@ def test_a_genuine_sandbox_exec_failure_still_raises_on_macos(
         _ = transport.sandbox(make_workspace(tmp_path / "workspace"), ["/usr/bin/true"])
 
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
 def test_a_failed_stderr_redirect_raises_a_setup_failure(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
@@ -1319,6 +1319,7 @@ def test_sandbox_without_its_platform_tool_fails_closed(
         _ = cast(Sandbox, cast(object, adapter)).sandbox(make_workspace(tmp_path / "workspace"), ["/usr/bin/true"])
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_bubblewrap_argv_binds_the_candidate_directory_read_only_after_the_workspace() -> None:
     workspace = Path("/w/workspace")
     argv = sandbox_argv("linux", "/usr/bin/bwrap", workspace, ["/usr/bin/true"], {"PATH": "/usr/bin:/bin"})
@@ -1328,6 +1329,7 @@ def test_bubblewrap_argv_binds_the_candidate_directory_read_only_after_the_works
     assert "--unshare-all" in argv and argv[-1] == "/usr/bin/true"
 
 
+@pytest.mark.usefixtures("merged_runtime")
 def test_bubblewrap_argv_mounts_each_read_root_read_only_at_its_own_path() -> None:
     argv = sandbox_argv("linux", "/usr/bin/bwrap", Path("/w/workspace"), ["/usr/bin/true"], {}, ("/opt/pw-browsers",))
     index = argv.index("/opt/pw-browsers")
@@ -2195,6 +2197,7 @@ def test_a_failed_context_listing_names_the_login_or_the_timeout(
         assert caught.value.code == code
     assert len(timeouts) == 1 and timeouts[0] <= min(60, seconds)
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.parametrize(("case", "fix", "task_calls"), [
     ("bwrap-missing", "install bubblewrap", 0),
     ("userns-restricted", "kernel.apparmor_restrict_unprivileged_userns=0", 0),

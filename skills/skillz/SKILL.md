@@ -1,9 +1,10 @@
 ---
 name: skillz
 description: >
-  Add, improve, audit, wedge, or autoimprove a skill. Improve and audit also accept a
+  Add, improve, audit, wedge, autoimprove, or measure the need for a skill. Improve and audit also accept a
   sub-agent definition. The result runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts.
-  Use for /skillz <add|improve|audit|wedge|autoimprove>, "improve this skill",
+  Use for /skillz <add|improve|audit|wedge|autoimprove|need>, "improve this skill",
+  "is this skill still needed",
   "autoimprove this skill",
   "optimize this skill", "tighten this skill",
   "audit this agent", "new skill for X", "skill not triggering", "fix
@@ -12,7 +13,7 @@ description: >
   CLAUDE.md or system-prompt edits, or for code changes that a cheese
   pipeline skill owns.
 disable-model-invocation: true
-argument-hint: "<add|improve|audit|wedge|autoimprove> [<path>|<name>]"
+argument-hint: "<add|improve|audit|wedge|autoimprove|need> [<path>|<name>]"
 license: MIT
 metadata:
   author: paulnsorensen
@@ -36,6 +37,7 @@ Ask for a missing mode or target.
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, its helper tests, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
+| `need <path>` | none | a skill directory | no | `evals/grading.json` after review; `evals/need.json` | a measurement of the skill against no skill on its cases |
 
 Usage in `audit`, `improve`, and `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which refreshes the analytics cache.
 Skip Usage and the raw-log fallback write no cache.
@@ -77,7 +79,7 @@ Score each lens.
 | **Prose (ASD-STE100)** | Active voice, present tense, one instruction per sentence, short sentences → «passive voice», «multi-instruction sentence», «long sentence» | Cite `inspect-skill.pyz` `long_sentences` facts (sentences over 25 words). Cite `advisory_sentences` (21 to 25 words) only for procedural steps. Report passive voice and multi-instruction sentences as findings. |
 | **Leading words** | One pretrained word beats a restated triad → «duplication», «no-op weak word» | Collapse restatements; strengthen weak words (`be thorough` → `relentless`). |
 | **Pruning** | Single source of truth; delete no-ops → «sediment» | No meaning in two places; no line the model obeys by default. Delete whole sentences. |
-| **Deterministic offload** | Fixed computation runs as a bundled command, not regenerated prose → «inline script» | No step makes the model write or re-derive the same parse, count, filter, sort, or projection on every run; `scripts.invocation-line` covers the invocation line; `wedge.own-targets` and `wedge.foreign-binary` cover wedge state; judge whether each bundled script has an output contract. |
+| **Deterministic offload** | Tested commands handle repeated work → «inline script», «model chooses a fixed route» | Check parses, counts, filters, sorts, projections and rule-based decisions. Check output contracts, `scripts.invocation-line`, `wedge.own-targets` and `wedge.foreign-binary`. |
 | **Tool scoping** | Read-only / write-scoped / focused; use host enforcement when available → «prose-only constraint» | Apply `references/harness-layout.md § Rules` 2. Report actual enforcement per mode and mark prose-only limits as degraded. Do not disable writes for `improve`. |
 | **Context & fork** | Fork when output > ~500 lines or only a digest is needed → «monolithic output» | Fork matches size; a wrap-up signal exists; the `model-policy.*` checks cover `model:` + `effort:`. |
 | **Prompt quality** | Positive framing, why-over-what, one strong example, "What this never does" → «negation-heavy», «rules without reasons» | Judgment tasks use a scaffold, not always/never. |
@@ -123,6 +125,16 @@ Skip this rule for an agent file, or for an edit that keeps semantics and behavi
 After approval, use [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest) for new offloads and edits to existing helpers.
 Check whether the target repository's CI runs those tests. Ask for separate approval before editing CI.
 
+## Mode: need
+
+Measure the task cases of a skill with the skill and with no skill.
+Follow `references/need.md`. It does not use the shared protocol. To draft criteria, also read `references/criteria-drafting.md`.
+Ask one approval for the suite and the call budget before a live run.
+Run the kind `task` alone unless the user asks for a journey kind or for routing.
+Never write or change the `decision` object of `evals/need.json`.
+
+Done means: the report shows the answer "on these cases", or says that no measurement ran.
+
 ## Mode: add
 
 1. Confirm the name: kebab-case, ≤64 chars, directory name equals `name:`, and no collision in `skills/` or in a tree of `references/harness-layout.md § Layout`.
@@ -131,7 +143,7 @@ Check whether the target repository's CI runs those tests. Ask for separate appr
 3. The parent writes the evals first (§ Evals first). Write `evals/evals.json` from `references/harness-layout.md § Evals`.
    Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger.
    Draft at least three task cases from the purpose.
-   Give each task case `assertions` that a grader can check in the output.
+   Give each task case a `family`, and `assertions` that a grader can check in the output.
    A use of more than one turn also needs a journey in `evals/journeys.json`.
 4. Write the skill from `references/harness-layout.md § Template`.
    Keep the body ≤2k tok at birth.
@@ -141,11 +153,19 @@ Check whether the target repository's CI runs those tests. Ask for separate appr
    Place a repo-local skill per `references/harness-layout.md § Repo-local skills`.
 6. Run the prose check on `SKILL.md` and on each changed reference before you report the mode as done.
 7. Run `improve` on the new file once. Skip Usage, because a new skill has no sessions.
+   Skip its deploy step. Step 9 deploys after the report.
+8. Run the `need` steps on the task cases (`references/need.md § After add`).
+   Write the record to `evals/need.json` and show the report before the deploy step.
+   If the user declines the approval, continue and report that no measurement ran.
+9. If the answer is `not-needed` or `harmful`, ask the user whether to deploy. Do not decide for the user.
    Then run the repo's deploy step (a sync script, `npx skills add`, or a copy) when one exists.
 
 Done means: the file exists and the repo index names it, or every repo-local host path resolves.
-The evals meet step 3, and the user approved the set. The last `evals/` check of § Evals first prints nothing.
-The deploy step exits 0 when one exists. The Invocation lens passes.
+The evals meet step 3, and the user approved the set.
+`evals/need.json` holds the record of the run, or the report says that no measurement ran.
+The last `evals/` check of § Evals first prints nothing.
+Step 8 writes to `evals/` after that check.
+The deploy step exits 0 when one exists and the user did not refuse it. The Invocation lens passes.
 The inspector reports an empty `long_sentences` list.
 
 ## Mode: improve
@@ -156,9 +176,10 @@ The inspector reports an empty `long_sentences` list.
    Otherwise run `audit` steps 1-3. When Usage is absent, state why.
 2. Show the findings table before the first edit, with one recommendation per finding.
    Recommend `apply` for a `<certain>` finding of severity medium or higher that does not change protocol semantics.
+   Use Find in `references/offload.md` before you recommend an offload.
    Recommend `offload` or `decline` for a Deterministic offload finding. An offload changes protocol semantics, so it needs explicit approval.
    Recommend `apply` or `decline` for every other finding. Give the reason.
-   For each proposed offload, state the delivery plan and request approval for any dependency writes in step 3.
+   For each offload, give the cost comparison and delivery plan. Request approval for dependency writes in step 3.
 3. Ask the user one approval question that covers every surfaced finding.
    Before you apply an edit that changes protocol semantics or behavior, the parent writes or confirms its eval (§ Evals first).
    Apply the approved findings. Implement each approved offload with `references/offload.md`.
@@ -169,6 +190,7 @@ The inspector reports an empty `long_sentences` list.
 4. Keep the target's voice and protocol semantics. Change them only for an approved item.
 5. Run the prose check on the target file and each changed reference before you report completion.
 6. Re-measure the body. Report before/after tokens and the residual findings.
+   After an approved behavior fix, offer to [check named cases](references/autoimprove-run.md#check-named-cases). Get case and call approval before running them.
 7. Run the repo's deploy step for distributed `skills/` or `agents/` targets. Confirm the copy matches source. A same-name vendored skill overwrites a local one (`harness-layout.md § Layout`).
 
 Done means: the report names the reused audit or states that the audit is fresh.
@@ -193,7 +215,7 @@ Follow `references/offload.md`.
 1. Read the target and its `scripts/`. Score the Deterministic offload lens only.
    For an agent file, report that `wedge` changes only skills, then stop.
 2. Run Find and Contract for each candidate.
-   Rank candidates by how often a run repeats the work, then by target line, ascending.
+   Rank by repetitions per run, then by target line, ascending.
    With zero candidates, report `No offload candidates` and stop.
 3. Emit the brief in `references/wedge-brief.md`.
    Recommend candidates and state the delivery plan. Default to fromargs and wedge each supported CLI.
@@ -246,12 +268,13 @@ N findings were `<don't know>` or trivial.
 ## References
 
 - `references/harness-layout.md` — Portability or Tool scoping lens fires, or `add`.
+- `references/need.md` — `need`, or `add` after its improve pass.
 - `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
-- `references/offload.md` — `wedge` runs, or `improve` makes an approved offload or helper edit.
-- `references/fromargs.md` — start a Python command or wrap a typed function.
-- `references/wedge-packaging.md` — package an offloaded CLI.
+- `references/offload.md` — when `wedge` runs or `improve` assesses offloads or edits helpers.
+- `references/fromargs.md` — before writing or changing a Python command. Start one with `scripts/fromargs.pyz init`.
+- `references/wedge-packaging.md` — before packaging a CLI.
 - `assets/records.py`, `assets/wedge.toml` — subcommand example and packaging manifest template.
 - `evals/evals.json` — pressure scenarios for offload procedure changes.
 - `references/progressive-disclosure.md` — Information hierarchy fires.
@@ -268,7 +291,7 @@ N findings were `<don't know>` or trivial.
 - `references/autoimprove-run.md` — run steps.
 - `references/stop-codes.md` — a run reports a coded stop.
   Read it before proposing a retry.
-- `references/criteria-drafting.md` — `autoimprove` case drafting.
+- `references/criteria-drafting.md` — `autoimprove` case drafting, and the criteria of `need`.
 - `references/eval-design.md` — you add or change an eval case.
 - `references/eval-formats.md` — you write or check an eval file.
 - `references/experiment-harness.md` — the user selects the `claude` adapter, or checks custom commands or role files.

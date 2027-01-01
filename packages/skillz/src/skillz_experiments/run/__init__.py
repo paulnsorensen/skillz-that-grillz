@@ -4,8 +4,8 @@ from skillz_experiments.run._prose_targets import frozen_targets
 from skillz_experiments.run._preview import plan
 from skillz_experiments.run._resume import compare, resolve_statistics
 from skillz_experiments.run._review import review
-from skillz_experiments.run._rerun import run
 from skillz_experiments.run._run import DEFAULT_SEED
+from skillz_experiments.run._entry import run
 from skillz_experiments.run._stop import Stop
 from skillz_experiments.run._wedge_targets import audit_targets
 from skillz_experiments.run._watch import watch

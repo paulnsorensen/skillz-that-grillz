@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import fields
+from functools import partial
 from typing import Literal, cast
 
 from skillz_experiments._cases import CRITERION_ID, CRITERION_TEXT_LIMIT, JOURNEY_EXPECTED_FIELDS
@@ -22,10 +23,11 @@ from skillz_experiments._evals_format import EVAL_FIELDS, EVAL_KINDS, FIXTURES, 
 from skillz_experiments._intake import DRAFT_FIELDS, DRAFT_REQUIRED
 from skillz_experiments.gate import Statistics
 
-SchemaName = Literal["evals", "journeys", "contract", "draft"]
-NAMES: tuple[SchemaName, ...] = ("evals", "journeys", "contract", "draft")
+SchemaName = Literal["evals", "journeys", "contract", "draft", "grading", "need"]
+NAMES: tuple[SchemaName, ...] = ("evals", "journeys", "contract", "draft", "grading", "need")
 FILES: dict[SchemaName, str] = {"evals": "evals.schema.json", "journeys": "journeys.schema.json",
-                                "contract": "autoimprove.schema.json", "draft": "draft-case.schema.json"}
+                                "contract": "autoimprove.schema.json", "draft": "draft-case.schema.json",
+                                "grading": "grading.schema.json", "need": "need.schema.json"}
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 REGENERATE = "skillz-experiment.pyz schema {name} > skills/skillz/references/schemas/{file}"
 
@@ -115,7 +117,8 @@ def _checks(description: str) -> Json:
     events: Json = {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": f"^(?:{'|'.join(EVENTS)}):[\\s\\S]*\\S"}}
     kinds: Json = {name: {
         "type": "object", "description": kind.meaning, "required": list(kind.required), "additionalProperties": False,
-        "properties": {option: events if name == "before" else shapes[shape] for option, shape in kind.options.items()},
+        "properties": {option: events if (name, shape) == ("before", "list") else shapes[shape]
+                       for option, shape in kind.options.items()},
     } | _any_of(*kind.decides) for name, kind in KINDS.items()}
     # In Python, `$` also matches before a final line break. The lookahead refuses it in every regex dialect.
     named: Json = {"type": "string", "pattern": "^" + NAME.pattern + "$(?![\\s\\S])", "description": "Unique name. A failed check shows it."}
@@ -194,16 +197,19 @@ def _kind() -> Json:
         return {"if": {"properties": {"grader": {"enum": list(graders)}}, "required": ["grader"]}, "then": then, "else": otherwise}
 
     has_gate: Json = _any_of("argv", "gate")
+    command: Json = {"type": "array", "minItems": 1, "items": NONEMPTY}
     return {
         "type": "object",
         "required": ["grader"],
         "properties": _pick({
             "grader": {"enum": list(GRADERS)},
-            "argv": {"type": "array", "minItems": 1, "items": NONEMPTY},
+            "argv": command,
             "gate": NONEMPTY | {"description": "A gate file under evals/gates/, as a relative path. It stands for argv."},
             "checks": _checks("The checks of every case of this journey kind. The list can be empty when each case brings its own."),
             "rubric": NONEMPTY,
-            "capture": {"type": "array", "minItems": 1, "items": NONEMPTY},
+            "capture": command,
+            "task_probe": command,
+            "grader_probe": command,
         }, GRADER_FIELDS),
         "additionalProperties": False,
         "not": {"required": ["argv", "gate"]},
@@ -263,7 +269,14 @@ def contract() -> Json:
     })
 
 
-_BUILDERS = {"evals": evals, "journeys": journeys, "contract": contract, "draft": draft}
+def _need_file(name: Literal["grading", "need"]) -> Json:
+    """Wrap the schema of a file of `need`. The `run` slice owns its body, beside its reader."""
+    from skillz_experiments.run import run
+    return _top(f"evals/{name}.json", run.file_schema(name, NONEMPTY, _criteria()))
+
+
+_BUILDERS = {"evals": evals, "journeys": journeys, "contract": contract, "draft": draft,
+             "grading": partial(_need_file, "grading"), "need": partial(_need_file, "need")}
 
 
 def schema(name: SchemaName) -> Json:

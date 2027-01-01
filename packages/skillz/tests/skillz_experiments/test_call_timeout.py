@@ -4,7 +4,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -37,10 +37,7 @@ Drafter = Callable[..., list[str]]
 Approver = Callable[..., tuple[str, int]]
 
 
-@pytest.fixture(autouse=True)
-def _restore_call_slots() -> Iterator[None]:
-    yield
-    _runtime.reset_call_slots()
+pytestmark = pytest.mark.usefixtures("restore_call_slots")
 
 
 @pytest.fixture

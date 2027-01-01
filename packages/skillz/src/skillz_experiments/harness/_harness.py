@@ -10,29 +10,25 @@ from typing import cast, final
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, digest, mapping, string
-from skillz_experiments._contract import Surface
+from skillz_experiments._contract import Contract, Grader, Surface
 from skillz_experiments.evaluation import CheckMemo, CheckResult, evaluate
 from skillz_experiments._budget import Budget
-from skillz_experiments.harness._claude import (NOTICE_CODES, TERMINAL_CODES, ClaudeLogin, ClaudeOptions,
-                                              resolve_read_roots)
+from skillz_experiments.harness._claude import ClaudeLogin, ClaudeOptions, resolve_read_roots
 from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
 from skillz_experiments.harness._capabilities import run_with
+from skillz_experiments.harness._control import control_trial
 from skillz_experiments.harness._executable import installed_cli
-from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES, Role, capabilities, command_paths,
-                                               file_digest, parse_role, parse_role_offline, require_harness, role_values,
+from skillz_experiments.harness._prerequisites import prerequisites
+from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, CAPTURE_UNSUPPORTED, JOURNEY_UNSUPPORTED, ROLES,
+                                               Role, capabilities, check_case, command_paths, file_digest, parse_role,
+                                               parse_role_offline, require_harness, role_values,
                                                runs_claude_preflight, role_options, supporting, surface_hint, unsupported_surface)
+from skillz_experiments.harness._routing import route_trial
+from skillz_experiments.harness._spend import run_spend
 from skillz_experiments.harness._steps import journey_steps
+from skillz_experiments.harness._stops import EnvironmentDiffers, severity
 from skillz_experiments.harness._transport import Transport
 
-JOURNEY_UNSUPPORTED = "a journey case needs a task transport that can hold a conversation; "
-CAPTURE_UNSUPPORTED = "the selected kind declares capture, and the judge role cannot show capture files to the judge; "
-
-
-class EnvironmentDiffers(CodedError):
-    """The runtime environment differs from the frozen record. The run stays resumable after the user restores the environment."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__("environment-differs", message)
 
 @dataclass(frozen=True)
 class Configuration:
@@ -179,25 +175,23 @@ class Configuration:
         return capabilities(self.roles["judge"].adapter).capture
 
     def create(self, model: str, budget: Budget, checkpoint: Callable[[], None], out: Path | None = None,
-               surface: Surface | None = None, files: Mapping[str, str] | None = None) -> Harness:
+               surface: Surface | None = None, files: Mapping[str, str] | None = None, *,
+               graders: Mapping[str, Grader] | None = None) -> Harness:
         _ = model
-        return Harness(self, budget, checkpoint, out, surface, files)
-
-
-def _severity(error: Exception) -> int:
-    code = error.code if isinstance(error, CodedError) else None
-    return 0 if code in TERMINAL_CODES else 2 if code in NOTICE_CODES else 1
+        return Harness(self, budget, checkpoint, out, surface, files, graders=graders)
 
 
 @final
 class Harness:
     def __init__(self, configuration: Configuration, budget: Budget, checkpoint: Callable[[], None],
-                 out: Path | None = None, surface: Surface | None = None, files: Mapping[str, str] | None = None) -> None:
+                 out: Path | None = None, surface: Surface | None = None, files: Mapping[str, str] | None = None, *,
+                 graders: Mapping[str, Grader] | None = None) -> None:
         """`surface` and `files` (the seed candidate files) reach the task role only. The task adapter must run each surface part."""
         task = configuration.roles["task"].adapter
         if surface is not None and (parts := unsupported_surface(task, surface)):
             raise CodedError("contract-surface-unsupported", f"the {task} task role cannot run the contract surface "
                              + f"part(s) {', '.join(parts)}; {surface_hint(surface)}")
+        self._graders = {kind: g for kind, g in (graders or {}).items() if g.commands()}
         self.configuration = configuration
         self.identity = configuration.identity()
         self.transports: dict[str, Transport] = {}
@@ -220,15 +214,8 @@ class Harness:
             raise CodedError("harness-changed", "harness executable or script differs from the frozen record")
 
     def preflight(self, recorded: dict[str, object] | None = None) -> dict[str, object]:
-        """Run each role preflight. A Claude role reuses its recorded live pass when its reuse key is unchanged.
-
-        The reuse key joins the role fingerprint and the Claude environment key. A changed key means that the
-        runtime environment differs from the frozen record. It fails before any live call, so it costs nothing.
-        A reused role still runs the free sandbox probe. Codex and Command roles always run, and they run first:
-        a Codex effort that the model lacks then stops before a Claude role makes a live call.
-        The observed Codex version sits in the evidence, so another version changes the environment hash.
-        The caller compares that hash and stops with `environment-differs`. `run_facts` holds the facts that the
-        adapters add to the run record, such as the observed Codex version.
+        """Run free checks before paid preflight. Only a matching Claude fingerprint and environment
+        can reuse a live pass. Isolation and prerequisite probes always run, including on resume.
         """
         self._unchanged()
         keys = mapping(recorded.get("reuse_keys", {})) if recorded else {}
@@ -244,7 +231,10 @@ class Harness:
                 + "A runner upgrade that changes the sandbox settings or the network probe also causes this; "
                 + "restoring the environment cannot fix that case, so start a new run")
         evidence: dict[str, object] = {}
+        checks = prerequisites(self.transports["task"], self._graders, evidence)
         for name, adapter in sorted(self.transports.items(), key=lambda item: self.configuration.roles[item[0]].adapter == "claude"):
+            if name in evidence:
+                continue
             kept = passes.get(name)
             if name in reuse_keys and keys.get(name) == reuse_keys[name] and adapter.resume(kept):
                 evidence[name] = kept
@@ -253,7 +243,7 @@ class Harness:
         self.run_facts = {key: value for name, adapter in self.transports.items()
                           for key, value in adapter.run_facts(mapping(evidence[name])).items()}
         live = sum(cast(int, mapping(item).get("live_calls", 0)) for item in evidence.values())
-        return {"roles": evidence, "environment_hash": digest(evidence), "live_calls": live, "reuse_keys": reuse_keys}
+        return {"roles": evidence, "environment_hash": digest(evidence), "live_calls": live, "reuse_keys": reuse_keys, **checks}
 
     def close(self) -> None:
         """Close every transport, then the shared Claude login once. Raise the most severe error.
@@ -267,7 +257,7 @@ class Harness:
             except Exception as error:
                 errors.append(error)
         if errors:
-            raise min(errors, key=_severity)
+            raise min(errors, key=severity)
 
     def check_name(self, candidate: Candidate) -> None:
         """Stop when the task role cannot load the candidate under its name. It makes no model call."""
@@ -280,19 +270,29 @@ class Harness:
         return self.transports["task"].check_candidate(candidate)
 
     def evaluate(self, candidate: Candidate, case: Case, *, holdout: bool = False,
-                 checks: CheckMemo) -> dict[str, object]:
+                 checks: CheckMemo, blind: bool = False) -> dict[str, object]:
         self._unchanged()
         task = self.configuration.roles["task"].adapter
-        declared = capabilities(task) if task in ADAPTERS else None  # A role outside ADAPTERS declares nothing.
-        if case.journey is not None and declared is not None and not declared.conversation:
-            raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
-        judge = self.configuration.roles["judge"].adapter
-        if (judge in ADAPTERS and not capabilities(judge).capture
-                and case.kind in candidate.contract.kinds and candidate.contract.kinds[case.kind].capture):
-            raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))
+        check_case(task, self.configuration.roles["judge"].adapter, case, candidate.contract)
         return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,
-                        simulator=self.transports.get("simulator"), checks=checks,
-                        steps=journey_steps(declared.steps if declared is not None else None))
+                        simulator=self.transports.get("simulator"), checks=checks, blind=blind,
+                        steps=journey_steps(capabilities(task).steps if task in ADAPTERS else None))
+
+    def route(self, prompt: str, catalog: tuple[Candidate, Mapping[str, str]]) -> dict[str, object]:
+        """Run one routing trial. See `route_trial`."""
+        self._unchanged()
+        return route_trial(self.configuration.roles["task"].adapter, self.transports["task"], prompt, catalog)
+
+    def control(self, case: Case, *, contract: Contract, prompt: str | None = None, holdout: bool = False,
+                checks: CheckMemo) -> dict[str, object]:
+        """Run `case` with no skill staged, under the grader of `contract`. See `control_trial`."""
+        self._unchanged()
+        return control_trial(self.configuration.roles["task"].adapter, self.transports["task"], self.transports["judge"],
+                             contract, case, prompt=prompt, holdout=holdout, checks=checks, simulator=self.transports.get("simulator"))
+
+    def spend(self) -> dict[str, object]:
+        """Return the cost of every call so far. See `run_spend`."""
+        return run_spend(self.transports)
 
     def invoke(self, prompt: str, candidate: Candidate | None = None, case: Case | None = None,
                *, holdout: bool = False, schema: dict[str, object] | None = None) -> dict[str, object]:

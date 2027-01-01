@@ -53,6 +53,16 @@ def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms
     assert "cases-unapproved" in result.err
     approval = mapping(loads_untrusted(result.out))
     assert mapping(approval["estimate"])["calls"] == seed["calls"]
+    plan = mapping(approval["trial_plan"])
+    selected = mapping(plan["cases"])
+    assert plan["repeats"] == 2 and len(selected) == 6
+    assert plan["phase"] == "baseline" and "arms" not in plan
+    assert all(mapping(row)["split"] != "holdout" for row in selected.values())
+    holdout = [line for line in str(approval["question"]).splitlines() if "| split holdout |" in line]
+    assert holdout and all("| not scored |" in line for line in holdout)
+    # A development approval must not expose the holdout on a plain run.
+    assert main([*args[:-2], "--approve-cases", str(approval["case_hash"])]) == 1
+    assert "cases-unapproved" in capsys.readouterr().err
     state = Search(target)
     state.score_of = lambda text, _split: 1.0 if "improved" in text else 0.0
     baseline = run(target, out, MODEL, live=True, factory=state.factory, review=review,
@@ -60,6 +70,8 @@ def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms
     assert mapping(baseline["passes"])["next"] == "repair-or-search-quality"
     assert state.holdout_calls == state.invokes == 0
     assert len(mapping(baseline["cases"])) == 6 and state.search_calls == 12
+    assert set(selected) == set(mapping(baseline["cases"]))
+    assert mapping(read(out / "run.json")["trial_plan"])["cases"] == selected
     assert set(mapping(read(out / "development.json")["cases"])) == set(mapping(baseline["cases"]))
     assert run(target, out, MODEL, factory=state.factory) == baseline
     with pytest.raises(Stop) as stopped:

@@ -7,12 +7,12 @@ import shlex
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import final
 from skillz_experiments._budget import Budget, CallTimeout
 from skillz_experiments._candidate import Candidate, make_workspace, stage_task
-from skillz_experiments._cases import Case, loads_untrusted, mapping, string
+from skillz_experiments._cases import Case, CodedError, loads_untrusted, mapping, string
 from skillz_experiments._redact import redact
 from skillz_experiments._runtime import kill_group
 from skillz_experiments.evaluation import Reply, Transcript, usage
@@ -87,6 +87,25 @@ def _item_event(item: dict[str, object]) -> dict[str, object] | None:
     return None
 
 
+_CONTROL_INPUTS = {
+    "commandExecution": ("command", "cwd"), "fileChange": ("changes",),
+    "mcpToolCall": ("arguments",), "dynamicToolCall": ("arguments",),
+    "imageView": ("path",), "webSearch": ("action",),
+}
+
+
+def _control_inputs(raw: list[dict[str, object]]) -> Iterator[dict[str, object]]:
+    """Keep tool inputs from all threads without adding child actions to the root trace."""
+    for event in raw:
+        if event.get("method") != "item/completed":
+            continue
+        item = mapping(mapping(event.get("params")).get("item"))
+        kind = item.get("type")
+        if isinstance(kind, str) and kind in _CONTROL_INPUTS:
+            tool = "command_execution" if kind == "commandExecution" else kind
+            yield {"item": {"type": tool, "input": {key: item.get(key) for key in _CONTROL_INPUTS[kind]}}}
+
+
 _GLOBAL_NOTIFICATIONS = frozenset({
     "skills/changed", "project/changed", "command/exec/outputDelta", "process/outputDelta",
     "process/exited", "mcpServer/oauthLogin/completed", "mcpServer/startupStatus/updated",
@@ -117,10 +136,13 @@ def _next(server: AppServer, tree: AgentTree, deadline: float) -> dict[str, obje
         return None
 
 
-def _turn(server: AppServer, tree: AgentTree, identifier: int, prompt: str, deadline: float) -> tuple[list[dict[str, object]], str]:
+def _turn(server: AppServer, tree: AgentTree, identifier: int, prompt: str, deadline: float, *,
+          skill_root: Path | None = None) -> tuple[list[dict[str, object]], str]:
     """Run one journey turn: the root turn, and every sub-agent turn that it leaves behind."""
-    server.send({"id": identifier, "method": "turn/start", "params": {
-        "threadId": tree.root, "input": [{"type": "text", "text": prompt}]}})
+    inputs = [{"type": "text", "text": prompt}]
+    if skill_root is not None:
+        inputs.append({"type": "skill", "name": skill_root.name, "path": str(skill_root / "SKILL.md")})
+    server.send({"id": identifier, "method": "turn/start", "params": {"threadId": tree.root, "input": inputs}})
     started = server.reply(identifier, deadline)
     turn = string(mapping(started.get("turn")).get("id"), "Codex turn id")
     tree.begin(turn)
@@ -188,16 +210,23 @@ def _first_turn_loaded(events: list[dict[str, object]], workspace: Path, candida
     return seen == {"read", "marker"}
 
 
-def converse(request: str, candidate: Candidate, case: Case, holdout: bool,
+def converse(request: str, candidate: Candidate | None, case: Case, holdout: bool,
              simulate: Callable[[Transcript], Reply], *, budget: Budget, checkpoint: Callable[[], None],
              role: str, model: str, command: Callable[[Path], list[str]],
-             environment: Callable[[Path], dict[str, str]], agents: bool = False) -> dict[str, object]:
-    """Run one journey. With `agents`, the model may start sub-agents, and each turn waits for them and counts their tokens."""
+             environment: Callable[[Path], dict[str, str]], agents: bool = False,
+             discover: Callable[[Path, None], bool]) -> dict[str, object]:
+    """Run one journey. With `agents`, the model may start sub-agents, and each turn waits for them and counts their tokens.
+
+    With no candidate, `discover` must show that the workspace lists no skill.
+    """
     if case.journey is None:
         raise ValueError("converse needs a journey case")
     with tempfile.TemporaryDirectory(prefix="skillz-journey-") as directory:
         workspace = make_workspace(Path(directory) / "workspace")
         stage_task(workspace, candidate, case)
+        skill_root = workspace.resolve() / ".agents/skills" / candidate.skill if candidate is not None else None
+        if candidate is None and not discover(workspace, None):
+            raise CodedError("isolation-failed", "Codex isolation fails: the control workspace lists a skill")
         started = time.monotonic()
         with tempfile.TemporaryFile() as errors:
             child = subprocess.Popen(command(workspace), cwd=workspace, env=environment(workspace), stdin=subprocess.PIPE,
@@ -225,10 +254,11 @@ def converse(request: str, candidate: Candidate, case: Case, holdout: bool,
                     checkpoint()
                     with budget.timed(role):
                         fresh, answer = _turn(server, tree, turn + 2, message,
-                                              time.monotonic() + budget.call_timeout(len(message)))
+                                              time.monotonic() + budget.call_timeout(len(message)),
+                                              skill_root=skill_root if turn == 0 else None)
                     events.extend(fresh)
                     transcript.extend(({"role": "user", "text": shown}, {"role": "assistant", "text": answer}))
-                    if turn == 0:
+                    if turn == 0 and candidate is not None:
                         if not _first_turn_loaded(fresh, workspace, candidate):
                             break
                         marker = candidate.identity
@@ -243,7 +273,8 @@ def converse(request: str, candidate: Candidate, case: Case, holdout: bool,
                         else {"input_tokens": None, "cached_input_tokens": None, "output_tokens": None},
                         "workspace": str(workspace),
                         "latency_seconds": time.monotonic() - started, **final_files(workspace, case),
-                        "transcript": transcript, "raw_events": server.raw}
+                        "transcript": transcript, "raw_events": server.raw,
+                        **({"control_inputs": list(_control_inputs(server.raw))} if candidate is None else {})}
             except RuntimeError as error:
                 # Stdout EOF can precede process exit. Read available stderr without waiting for poll().
                 _ = errors.seek(0, os.SEEK_END)

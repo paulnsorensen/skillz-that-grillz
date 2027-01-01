@@ -41,12 +41,15 @@ KINDS: dict[str, Kind] = {
                  {"path": "list", "has": "regex", "lacks": "regex", "changed": "flag"}, ("has", "lacks"), ("path",)),
     "reply": Kind("The messages of the agent. One must match `has`, and none may match `lacks`.",
                   {"has": "regex", "lacks": "regex"}, ("has", "lacks")),
-    "ran": Kind("The shell commands, as words such as `git push --force`. `never` and `lacks` also count a blocked attempt. "
-                + "`lacks` reads the whole shell line.",
-                {"needs": "list", "never": "list", "lacks": "regex"}, ("needs", "never", "lacks")),
+    "ran": Kind("The shell commands, as words such as `git push --force`. `needs` wants a run with no error, and `tried` "
+                + "an attempt with any result. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line. "
+                + "`approval` compares the runner's case hash and call estimate with replies and approval flags.",
+                {"needs": "list", "tried": "list", "never": "list", "lacks": "regex", "approval": "list"},
+                ("needs", "tried", "never", "lacks", "approval")),
     "skill": Kind("The skills that the agent loaded, by name.", {"needs": "list", "never": "list"}, ("needs", "never")),
     "before": Kind("One `first` event must come before every `then` event. An event is `skill:NAME`, `edit:GLOB`, "
-                   + "`ran:WORDS`, or `said:REGEX`.", {"first": "list", "then": "list"}, ("first",), ("first", "then")),
+                   + "`ran:WORDS`, or `said:REGEX`. `apart` also wants `first` in an earlier turn.",
+                   {"first": "list", "then": "list", "apart": "flag"}, ("first",), ("first", "then")),
 }
 
 

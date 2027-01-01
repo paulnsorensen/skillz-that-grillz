@@ -14,13 +14,17 @@ The parent writes and owns these eval files. The skill writer never writes, chan
 | `evals/autoimprove.json` | `references/schemas/autoimprove.schema.json` | `run` and `validate` load it as the contract. |
 | `evals/gates/*.py` | none | The contract names a gate file in a kind `gate` field. |
 | `evals/design.json` | none | `review` and `run` read it strictly and stop with `design-invalid`. |
+| `evals/grading.json` | `references/schemas/grading.schema.json` | `need` reads it. You write it after the user's review. |
+| `evals/need.json` | `references/schemas/need.schema.json` | `need` writes its records. A person writes `decision`. |
+
+The `need` mode section of SKILL.md names the reference with the fields and steps of the last two files.
 
 The Python readers are the source of truth. A schema gives your editor completion and a first check.
 A schema cannot express a duplicate id or check name, a family count, or a missing file.
 It also accepts a check with a hidden character or a pattern that does not compile. Run `validate` for those rules.
 
 The schema files are generated from the Python constants. Do not edit them by hand.
-To print one, run `skillz-experiment.pyz schema evals`, `journeys`, `contract`, or `draft`.
+To print one, run `skillz-experiment.pyz schema evals`, `journeys`, `contract`, `draft`, `grading`, or `need`.
 A test fails when a committed schema differs from the generated text, and it prints the command to regenerate it.
 
 ### The `$schema` key
@@ -112,6 +116,9 @@ A judged case without criteria stops with `case-criteria-missing`. A criterion w
 A check is a rule that code decides on each finished journey, before the judge. It makes no model call and needs no script.
 Use a check when a file, a command, a loaded skill, a phrase, or an order proves the rule. Use a criterion when a reader must judge it.
 Put a check that every case needs in the kind object of the contract. Put a check of one case in the case.
+A new workflow needs no new kind. Give its cases the kind `journey`, and put their rules in the checks and criteria of each case.
+The contract must declare that kind once, as `kinds.journey` with `"grader": "journey"`, before a case can use it.
+Add a journey kind only for a hard rule that no check can express, such as one that needs a gate file.
 
 ```json
 "checks": [
@@ -127,9 +134,9 @@ Each check has a `name` and exactly one kind. The name is unique in its list and
 | `changed` | `only`, `never`: path globs. `existing`: a flag. | Every changed file that is not hidden matches `only`, and no changed file matches `never`. A new, edited, or deleted file is a change. A blocked edit counts too. `existing: true` ignores new files. |
 | `file` | `path`: globs, required. `has`, `lacks`: a regex. `changed`: a flag. | One final file that matches `path` has the text, and none has the `lacks` text. `changed: true` skips the case files that the agent left as they were. |
 | `reply` | `has`, `lacks`: a regex. | One message of the agent has the text, and none has the `lacks` text. |
-| `ran` | `needs`, `never`: commands. `lacks`: a regex. | Each `needs` command ran without an error. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. |
+| `ran` | `needs`, `tried`, `never`, `approval`: commands. `lacks`: a regex. | Each `needs` command ran without an error. The agent tried each `tried` command, with any result. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. `approval` checks the values in the runner's approval question. |
 | `skill` | `needs`, `never`: skill names. | The agent loaded each `needs` skill and no `never` skill. |
-| `before` | `first`, `then`: events. Both are required. | One `first` event comes before every `then` event. It also passes when no `then` event happens. |
+| `before` | `first`, `then`: events. Both are required. `apart`: a flag. | One `first` event comes before every `then` event. It also passes when no `then` event happens. `apart: true` also wants `first` in an earlier turn, so the user had a turn between the two. |
 
 Write the options with these rules:
 
@@ -148,6 +155,17 @@ Write the options with these rules:
 - A script counts by its own name too: `gate.py` matches `python3 gate.py`. So does a script after `node`, `bash`, or `source`,
   and a command inside `sudo`, `env`, `timeout`, `nice`, `nohup`, `time`, `exec`, `command`, `eval`, `uv run`, or `bash -c`.
   A syntax check or a question, such as `bash -n gate.py` or `python3 --version`, runs no script.
+- Use `"ran": {"approval": ["skillz-experiment.pyz run"]}` for a single approval conversation.
+  The agent must show the last `cases-unapproved` result's full `case_hash` in a later reply in that turn.
+  If the result matches one call, a hash shown only before that result fails this check.
+  Ambiguous results or overlapping calls can leave the verdict `null`. An overlap cannot prove a match.
+  Later turns can pass that hash to `--approve-cases` and the reported `estimate.calls` to `--approve-budget`.
+  A different value fails. For variables, the check uses `approval_input` from that command's JSON result.
+  The runner records a fingerprint of the case argument in `cases_digest` and the call count in `budget`.
+  An omitted argument is `null`. With neither argument, the runner omits the field.
+  Missing or mixed output cannot prove which flags or values a variable supplied.
+  Run each command separately and keep its JSON intact.
+  Use `never` for a flag the case forbids. Matching values do not prove consent.
 - An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.
 - A skill counts when the agent calls it, or reads its `SKILL.md` by a path that names the skill folder. A plugin prefix, as in `easy-cheese:mold`, makes no difference.
 - A regex searches the text, and `^` and `$` match at each line. Write a newline as `\\n` in JSON. A hidden character is an error.
@@ -206,6 +224,8 @@ A kind object has these fields:
 | `checks` | The checks of every case of a `journey` kind. The list can be empty. See `Checks`. |
 | `rubric` | The judge rubric. The `judge`, `hybrid`, and `journey` graders need it. |
 | `capture` | A command that saves files for the judge to view. |
+| `task_probe` | Optional command array. Check a required task operation in a fresh task sandbox before model calls. |
+| `grader_probe` | Optional command array. Check a grading tool in the same sandbox with an empty `output/`. |
 
 A kind object has no `pillars` field. A contract that declares it stops with `contract-pillars-removed`. Move each pillar into case criteria.
 

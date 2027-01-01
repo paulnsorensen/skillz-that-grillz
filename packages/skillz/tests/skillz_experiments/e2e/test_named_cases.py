@@ -29,7 +29,12 @@ def test_named_cases_size_and_score_only_the_selected_seed(tmp_path: Path, local
     estimate = cast(dict[str, int], preview["estimate"])
     assert (estimate["calls"], estimate["repeats"], estimate["holdout_cases"]) == (16, 4, 0)
     approved = [*picked, "--approve-cases", str(preview["case_hash"]), "--approve-budget"]
-    _ = stopped(tmp_path, [*approved, "15", "--live"], "budget-unapproved", local_cli)
+    plan = cast(dict[str, object], preview["trial_plan"])
+    assert sorted(cast(dict[str, object], plan["cases"])) == SELECTED and plan["repeats"] == 4
+    changed = stopped(tmp_path, [*picked[:-1], "3", "--approve-cases", str(preview["case_hash"])], "cases-unapproved", local_cli)
+    assert changed["case_hash"] != preview["case_hash"]
+    budget = stopped(tmp_path, [*approved, "15", "--live"], "budget-unapproved", local_cli)
+    assert budget["trial_plan"] == plan
     _ = stopped(tmp_path, [*approved, "16"], "live-required", local_cli)
     assert read_events(scenario.out) == []
 
@@ -52,6 +57,7 @@ def test_named_cases_size_and_score_only_the_selected_seed(tmp_path: Path, local
     record = read_record(scenario.out)
     assert record["partial"] is True and record["selected_cases"] == SELECTED
     assert record["calls"] == 16 and record["exposed"] == SELECTED
+    assert record["trial_plan"] == plan
     assert not (scenario.out / "development.json").exists()
     assert not {"passes", "gate", "winner"} & record.keys()
 

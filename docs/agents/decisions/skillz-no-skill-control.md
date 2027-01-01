@@ -3,6 +3,8 @@
 These records propose a control arm that answers one question: does this skill beat no skill at all, at the same budget?
 Every record has the status `proposed`. No runner code is changed. The owner must make the five decisions in [Owner decisions](#owner-decisions) first.
 
+The owner made those decisions on 2026-12-27. [The `need` records](skillz-need.md) hold the accepted design: they replace ADR-006, change the companion and named-request lines of ADR-001, and keep the rest.
+
 The runner cannot run that arm today, but its task transports can. A prototype ran both arms through the real Claude transport for 4.27 USD.
 The control arm listed zero skills in 12 of 12 trials, and the skill arm loaded the skill in 12 of 12 trials.
 [The proof run](../evidence/no-skill-control/README.md) has the counts.
@@ -67,7 +69,7 @@ The control arm listed zero skills in 12 of 12 trials, and the skill arm loaded 
 - **Alternatives:** One feature for both: rejected. The unit differs (the first Skill call, not a graded answer). The isolation differs (routing needs a realistic catalog; the control needs an empty one). The cost differs (a routing probe stops at the first tool call).
 - **Consequences:** A skill can win on content and still fail to load on a host. A maintenance decision needs both measurements.
 
-### ADR-006: The control is an option of `test --measure`  [status: proposed]
+### ADR-006: The control is an option of `test --measure`  [status: superseded by skillz-need ADR-001]
 
 - **Context:** PR #895 adds `test --measure`: it measures the existing cases of a skill and never searches. PR #899 compares two reviewed baselines by case and trial slot.
 - **Decision:** The control is `test --measure --control absent`. `run()` takes the same parameter, so `run --control absent` is possible later at no extra design cost. The task kinds come first. A journey control comes later, because `converse` requires a candidate.

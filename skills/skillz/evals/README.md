@@ -1,9 +1,17 @@
-# Checking the tag-counter cases
+# Checking delivered helpers
 
-The task gate runs only for the notes fixture. It launches the command in the delivered skill from outside its directory.
-It checks repeated tags in immediate Markdown files, ignores nested notes, and tests tied counts and empty input. Other tasks go to the judge as before.
+The task gate runs the delivered helper in the grader sandbox before model judgment.
+A failed check scores zero and skips the judge. Other tasks go straight to the judge.
 
-Before a live baseline, check the runtime in the **grader sandbox**.
+- **Catalog:** Only the task with `evals/files/catalog.csv` as input requires the Python helper.
+  The gate checks the command in the edited skill and runs the helper from the skill directory.
+  It checks the counts on the original, changed and header-only files. It also checks both streams
+  and the exit status: 0 for success, 2 for no argument and 3 for a missing region column.
+  The task needs Python 3.11 or later, not `uv`. The separate `declined-fromargs` case still permits a shell pipeline.
+- **Notes:** The gate runs the command from outside the skill directory. It checks repeated tags in
+  immediate Markdown files, ignores nested notes, and tests tied counts and empty input.
+
+Before a live baseline for the **uv notes case**, check the runtime in the **grader sandbox**.
 It needs Python 3.11 or later, `uv` and the wheels for `fromargs>=0.2,<0.3` and its dependencies, without network access.
 For a Claude sandbox with a system-only path, prepare a dedicated directory with the executable at `/opt/skillz-evals/uv`
 and only the required wheels in `/opt/skillz-evals/wheels/`. Use `--sandbox-read /opt/skillz-evals`.

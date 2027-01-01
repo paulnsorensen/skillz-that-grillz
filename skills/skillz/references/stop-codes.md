@@ -11,7 +11,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | Code | Meaning | What to do |
 |---|---|---|
 | `cases-missing` | No case draft exists. | Write the draft at the reported path. Start with the seed file if the stop provides one. |
-| `cases-unapproved` | Case approval is missing or does not match. | Show the review page, the full case hash, and the baseline estimate. Ask for the whole set and the calls together unless unchanged committed cases form a valid draft and the contract is approved. In that case ask only for the call count. Wait for explicit approval of the calls, then record and pass the full case hash. For `review`, ask again with the page and the hash in the stop. |
+| `cases-unapproved` | Case approval is missing or does not match. | Show the review page, the full case hash, and the baseline estimate. Ask for the cases and calls together, even for a reused draft. For `review`, ask again with the page and the hash in the stop. |
 | `budget-unapproved` | The plan lacks approval or does not fit the cap. | Show the estimate for this stage. Ask for separate search approval after the baseline. Resize the plan if it cannot fit. |
 | `budget-cap-exceeded` | The requested cap is above the ceiling. | Plan within the ceiling. Review and approve the revised plan before spending. |
 | `budget-exhausted` | The approved calls or global time ran out. | Do not add spend to this run. Audit charges before approving a new run. |
@@ -26,6 +26,9 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `brief-missing` | A journey has no user brief. | Supply a nonempty brief. |
 | `case-criteria-invalid` | A judged case has malformed criteria. | Fix the named entry. Use unique IDs and one requirement per criterion. |
 | `case-criteria-missing` | A judged case lacks criteria. | Add measurable criteria before review. |
+| `control-prompt-names-skill` | A control prompt calls the measured skill. | Rewrite the prompt as the same task in plain words, with no `/name` and no `$name`. |
+| `grading-stale` | A grading row is for another input of its case. | Draft the row again for the reported input hash, and get the user's review. |
+| `grading-unreadable` | The grading file is not valid, or it holds criteria for a journey case. | Show the message. Fix the file with the user. |
 | `case-fixture-missing` | A case refers to a fixture the runner cannot find. | Restore the named fixture or correct the case path. |
 | `case-unknown` | The named case is not in the draft. | Check the ID in the development draft before planning again. |
 | `case-holdout` | The named case belongs to holdout. | Select a development case. Do not move a reserved case or use its evidence for development. |
@@ -37,11 +40,12 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `evals-unreadable` | The runner cannot load the evals or their fixtures. | Fix the named path or data, then validate again. |
 | `evals-missing` | The skill has no evals to review. | Write `evals/evals.json` or `evals/journeys.json`, then build the page. |
 | `expected-missing` | A scored case has no expected result. | Add the expected result for that case kind. |
+| `expected-invalid` | A case that uses `exact-json` has invalid JSON text in `expected_output`. | Set `expected_output` to valid JSON text for that case. |
 | `journey-checks-invalid` | A journey case has invalid checks. | Fix the checks on the named case and validate the draft. |
 | `journey-checks-unsupported` | The runner cannot read task steps from this adapter. | Select a task adapter that records steps. Keep the checks intact. |
 | `journey-expected-invalid` | The journey's expected result has invalid fields or values. | Fix the named field. Start a new run if the case was already frozen. |
 | `contract-audit-unsupported` | The runner does not support audit-graded kinds. | Stop and report the limitation. If you change the grader, review and approve a revised contract before running it. |
-| `contract-capture-unsupported` | The adapter cannot capture the contract's required output. | Use an adapter that supports capture. Keep the output check intact. |
+| `contract-capture-unsupported` | The adapter cannot show the required capture files to the judge. | Use a judge adapter that supports capture. Keep the output check intact. |
 | `contract-checks-invalid` | A journey kind has invalid checks. | Fix the checks on the named kind and validate the contract. |
 | `contract-exists` | Scaffolding would overwrite a contract or gate. | Inspect the existing files and revise them deliberately. |
 | `contract-family-unknown` | A contract names a family absent from the selected cases. | Reconcile the family names and review the plan again. |
@@ -60,7 +64,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `contract-unreadable` | The contract could not be read or parsed. | Fix the file at the reported location and validate it. |
 | `design-invalid` | The file of design choices and wrong answers has a wrong field, or names a family that no case has. | Fix the named field or family. Build the page again, and ask for approval of the new hash. |
 | `nomination-coverage` | The scored cases do not cover `--nominate-on`. | Require the named criterion on a training journey and in at least two validation families. Each scored validation case must be a journey with a required criterion. Review the revised draft, or omit `--nominate-on`. |
-| `review-changed` | The cases or grader no longer match the reviewed plan. | Restore the reviewed inputs or repeat the plan and obtain fresh review. |
+| `review-changed` | A probe needs review, or the inputs differ from the plan. | Review the cases, contract and commands with `plan --multi-pass`. Use the reviewed hash with `--reviewed-plan`. |
 
 ## Baseline, search, and confirmation
 
@@ -99,12 +103,15 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `isolation-failed` | The harness could not verify the isolated surface. | Stop. Fix isolation and use a new directory. Do not reuse interrupted evidence. |
 | `isolation-removed` | The configuration asks for a removed isolation option. | Use a supported isolated setup. |
 | `journey-unsupported` | The adapter cannot run multi-turn cases. | Choose an adapter that supports journeys. Do not substitute single-turn results. |
+| `control-unsupported` | The task adapter cannot run a trial with no skill. | Choose an adapter that the message names. |
+| `routing-unsupported` | The task adapter cannot report which skill a prompt started. | Choose an adapter that the message names, or run without the routing probe. |
 | `login-missing` | The selected harness lacks a usable login. | Ask the user to log in locally. Do not request credentials in chat. |
 | `model-unsupported` | The harness does not support the selected model. | Choose a supported model and review the plan again. |
 | `network-isolation-failed` | The sandbox can reach the network or the probe cannot verify that it is blocked. | Repair isolation before running. Do not fall back to unsandboxed execution. |
 | `nono-removed` | The configuration asks for the removed nono backend. | Use a supported isolated setup. Start a new run if the backend was frozen. |
 | `preflight-leak` | The login preflight found unintended visibility. | Fix the reported isolation problem before any measurement. |
 | `preflight-timeout` | A live model call timed out in preflight. | Check charges before retrying. A resume in the same directory repeats preflight. |
+| `prerequisite-unavailable` | A task or grader prerequisite failed in the task sandbox. | Check the named tool or probe in the selected environment. Do not score the answer or bypass isolation. |
 | `sandbox-read-invalid` | A requested read root is missing or unsafe. | Fix the named root. On resume, restore the safe recorded path or start a new run. |
 | `sandbox-unavailable` | The sandbox cannot start. | Fix the reported host prerequisite. Do not run without isolation. |
 
@@ -142,6 +149,14 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `reserved-name` | A candidate uses a name reserved by the runner. | Rename or remove the conflicting file before planning again. |
 | `run-config-differs` | A setting differs from the frozen run. | Use the original setting or approve a new run. |
 | `run-in-progress` | Another process holds the run lock. | Wait for that process. Do not remove the lock or start a duplicate run. |
+| `run-directory-in-use` | The directory holds a measurement run or another `need` run. | Give this call its own private directory. |
+| `need-run-closed` | The directory holds a `need` run, and `run` cannot continue it. | Give `run` its own private directory. |
+| `need-run-incomplete` | The `need` run in the directory did not complete and cannot resume. | Start `need` again in a new private directory. Ask for a new approval before a live run. |
+| `need-record-newer` | The kept record of this harness, model, kinds, and case set is newer than the record of this run. | Keep the newer record. Add `--no-keep` to read the result of this run, or run `need` again in a new directory. |
+| `need-records-locked` | Another process holds the lock of the kept records. | Wait for that process, then run the same command again. It makes no model call. |
+| `need-records-read-only` | The run cannot write the kept records of the skill. | Make the `evals/` directory writable, or add `--no-keep`. No model call ran. |
+| `need-records-too-large` | The merged records would exceed 1,000,000 bytes. The kept file did not change. | Ask the user to archive older records. Retry `need` with the same completed run. It makes no model call. |
+| `need-records-unreadable` | The kept `need` records of the skill are not valid. | Show the message. Fix the file with the user. Do not delete it. |
 | `run-record-tampered` | A record, frozen file, observation, or count failed an integrity check. | Do not edit or reuse the record. Start a new run in a new directory. |
 | `run-schema-old` | The record lacks fields the current runner requires. | Use a new run. Do not patch the old record to resume. |
 | `run-terminated` | A terminal harness failure already ended the run. | Read the original failure code. Keep the interrupted run for diagnosis only. Check charges before approving a new run. |

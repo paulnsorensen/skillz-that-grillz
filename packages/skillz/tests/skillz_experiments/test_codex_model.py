@@ -108,6 +108,7 @@ def test_model_not_found_maps_to_model_unsupported_after_one_call(tmp_path: Path
     assert log.read_text().count("call") == 1
 
 
+@pytest.mark.usefixtures("restore_call_slots")
 def test_a_rate_limit_failure_is_not_a_model_rejection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     if Path("/etc/codex/skills").exists():
         pytest.skip("admin skill roots stop the Codex transport")

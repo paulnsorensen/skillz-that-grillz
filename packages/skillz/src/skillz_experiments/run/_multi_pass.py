@@ -1,31 +1,44 @@
 """Keep review, development, optional search and independent confirmation separate."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from skillz_experiments._cases import Case, CodedError, case_criteria, mapping
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase
 from skillz_experiments._records import open_check
-from skillz_experiments._seed import review_hash
+from skillz_experiments._seed import review_hash, reviewed_graders
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.run._record_fields import judged_levels, required_result
 from skillz_experiments.run._stop import Stop
 
 
-def reviewed_inputs(review: str | None, contract: Contract, cases: Sequence[IntakeCase]) -> dict[str, object]:
+def check_unreviewed(contract: Contract, kinds: Iterable[str]) -> None:
+    """Never run a probe without pinning its executable, even when resuming a prepared run."""
+    rules = (contract.grader(kind) for kind in kinds)
+    if any(grader.task_probe or grader.grader_probe for grader in rules):
+        raise CodedError("review-changed", "review the sandbox probes and pass the hash from plan --multi-pass as --reviewed-plan")
+
+
+def reviewed_inputs(review: str | None, contract: Contract, draft: Sequence[IntakeCase],
+                    selected: Sequence[IntakeCase] | None = None) -> dict[str, object]:
+    """Check the complete split first. A focused check pins only its own graders on resume."""
     if review is None:
+        check_unreviewed(contract, (case.kind for case in selected or draft if case.scored))
         return {}
-    actual, graders = review_hash(contract, cases)
+    actual, graders = review_hash(contract, draft)
     if actual != review:
         raise CodedError("review-changed", "the cases, split, contract or graders differ from the reviewed plan; "
                          + "repeat plan --multi-pass and review the new plan")
-    return {"reviewed_plan": review, **({"reviewed_graders": graders} if graders is not None else {})}
+    if selected is not None:
+        graders = reviewed_graders(contract, (case.kind for case in selected))
+    key = "reviewed_plan" if selected is None else "case_review"
+    return {key: review, **({"reviewed_graders": graders} if graders is not None else {})}
 
 
 def objective_for(record: Mapping[str, object], review: str | None, given: str | None, search: bool) -> str | None:
     """Never silently pool the quality and token budgets of a reviewed run."""
-    if record and review is not None and record.get("reviewed_plan") != review:
+    if record and review is not None and record.get("reviewed_plan", record.get("case_review")) != review:
         raise CodedError("run-config-differs", "--reviewed-plan differs from this run")
     if review is None and "reviewed_plan" not in record:
         return given

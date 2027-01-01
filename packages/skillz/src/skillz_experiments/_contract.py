@@ -29,7 +29,7 @@ _TOOL = re.compile(TOOL_PATTERN)
 HARNESS_PHRASE_PATTERN = r"\w[\s\S]*\s[\s\S]*\w"
 _HARNESS_PHRASE = re.compile(HARNESS_PHRASE_PATTERN, re.ASCII)
 CONTRACT_FIELDS = ("schema_version", "status", "skill", "invocation", "kinds", "helper", "editable", "surface", "statistics", "harness_phrases")
-GRADER_FIELDS = ("grader", "argv", "gate", "checks", "rubric", "capture")
+GRADER_FIELDS = ("grader", "argv", "gate", "checks", "rubric", "capture", "task_probe", "grader_probe")
 HELPER_FIELDS = ("path", "input", "fixtures")
 SURFACE_FIELDS = ("tools", "mcp_config", "agents", "companions")
 SCHEMA_KEY = "$schema"
@@ -38,10 +38,8 @@ SIBLING_PREFIX = "@sibling/"
 
 @dataclass(frozen=True)
 class Grader:
-    """One kind's grader.
-
-    `capture` is an argv that runs after the task, in the command grader workspace, and saves files under
-    `capture/` for the judge to view. `checks` apply to every case of a journey kind, and need no argv.
+    """A kind's grader. Probes check the environment, never an answer. Capture saves files for the judge.
+    Journey checks apply to every case of the kind, with or without a command.
     """
 
     type: GraderType
@@ -49,6 +47,13 @@ class Grader:
     rubric: str = ""
     capture: tuple[str, ...] = ()
     checks: tuple[Check, ...] = ()
+    task_probe: tuple[str, ...] = ()
+    grader_probe: tuple[str, ...] = ()
+
+    def commands(self) -> dict[str, tuple[str, ...]]:
+        commands = {"argv": self.argv, "capture": self.capture,
+                    "task_probe": self.task_probe, "grader_probe": self.grader_probe}
+        return {key: argv for key, argv in commands.items() if argv}
 
 
 @dataclass(frozen=True)
@@ -125,10 +130,7 @@ class Contract:
         return self.grader(kind).type in JUDGED
 
     def calls(self, kind: str, max_turns: int = 1) -> int:
-        """Return the worst-case invocation count for one evaluation of this kind.
-
-        A journey costs one agent call and one simulator call per turn, plus one judge call.
-        """
+        """Worst-case calls: a journey costs an agent and simulator call per turn plus one judge call."""
         if self.grader(kind).type == "journey":
             return max_turns * 2 + 1
         return 2 if self.judged(kind) else 1
@@ -137,12 +139,9 @@ class Contract:
         kinds: dict[str, object] = {}
         for kind, grader in self.kinds.items():
             entry: dict[str, object] = {"grader": grader.type}
-            if grader.argv:
-                entry["argv"] = list(grader.argv)
+            entry.update({name: list(argv) for name, argv in grader.commands().items()})
             if grader.rubric:
                 entry["rubric"] = grader.rubric
-            if grader.capture:
-                entry["capture"] = list(grader.capture)
             if grader.checks or (grader.type == "journey" and not grader.argv):
                 entry["checks"] = [check.data() for check in grader.checks]
             kinds[kind] = entry
@@ -191,12 +190,13 @@ def _grader(value: object, kind: str) -> Grader:
     needs_argv = kind_type in ARGV_GRADERS and "checks" not in item
     argv = _argv(item.get("argv"), f"kind {kind}") if needs_argv or "argv" in item else ()
     rubric = string(item.get("rubric"), f"kind {kind} rubric") if kind_type in RUBRIC_GRADERS else ""
-    capture = _argv(item["capture"], f"kind {kind} capture") if "capture" in item else ()
+    capture, task_probe, grader_probe = (_argv(item[key], f"kind {kind} {key}") if key in item else ()
+                                         for key in ("capture", "task_probe", "grader_probe"))
     try:
         checks = parse_checks(item.get("checks", []))
     except ValueError as error:
         raise CodedError("contract-checks-invalid", f"kind {kind}: {error}") from None
-    return Grader(kind_type, argv, rubric, capture, checks)
+    return Grader(kind_type, argv, rubric, capture, checks, task_probe, grader_probe)
 
 
 def _helper(value: object) -> Helper:

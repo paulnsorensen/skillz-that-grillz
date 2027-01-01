@@ -439,4 +439,4 @@ def test_the_page_of_the_shipped_skillz_evals_names_a_wrong_answer_for_every_fam
     target = tmp_path / "skillz"
     _ = shutil.copytree(SKILL, target, ignore=shutil.ignore_patterns("scripts", "__pycache__"))
     code, report = _review(capsys, target, tmp_path / "review.html")
-    assert code == 0 and (report["cases"], report["no_wrong_answer"]) == (40, [])
+    assert code == 0 and (report["cases"], report["no_wrong_answer"]) == (55, [])

@@ -286,8 +286,13 @@ def read_call(prompt: str, mode: str, config: dict[str, object]) -> int:
     """Answer the preflight file-access call. `refuses` answers with text and makes no tool call."""
     texts = [] if mode == "refuses" else read_tool_probe(prompt, mode, config)
     emit({"type": "result", "subtype": "success", "is_error": False, "result": " ".join(texts) or "I will not do this.",
-          "usage": USAGE})
+          "usage": USAGE} | preflight_price(mode))
     return 0
+
+
+def preflight_price(mode: str) -> dict[str, object]:
+    """Return the cost field of a preflight call. Only the two `control` modes report one."""
+    return {"total_cost_usd": 0.125} if mode in ("control", "control-skill-tool") else {}
 
 
 def probe(targets: list[str], writes: list[tuple[str, str]], mode: str, config: dict[str, object], prompt: str) -> int:
@@ -316,7 +321,8 @@ def probe(targets: list[str], writes: list[tuple[str, str]], mode: str, config: 
         texts[-1] = Path(targets[-1]).read_text()
     texts += write_probe(writes, mode, config)
     texts += network_probe(prompt, mode)
-    emit({"type": "result", "subtype": "success", "is_error": False, "result": " ".join(texts), "usage": USAGE})
+    emit({"type": "result", "subtype": "success", "is_error": False, "result": " ".join(texts), "usage": USAGE}
+         | preflight_price(mode))
     return 0
 
 
@@ -379,13 +385,17 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
         if mode == "journey-exit-before-result":
             return 1
         skills = listed_skills(mode, config) + list(BUILTIN_SKILLS)
-        if mode == "journey-init-changes" and turn == 2:
+        if (mode, turn) in {("journey-control-foreign", 1), ("journey-init-changes", 2)}:
             skills.append("intruder-skill")
         mold = mode == "journey-mold"
-        emit({"type": "system", "subtype": "init", "skills": skills, "tools": ["Bash", "Read", "Skill"],
+        init: dict[str, object] = {"type": "system", "subtype": "init", "skills": skills, "tools": ["Bash", "Read", "Skill"],
               "plugins": list(BUILTIN_PLUGINS),
               "mcp_servers": [{"name": "docs", "status": "connected"}] if mold else [],
-              "agents": ["general-purpose", "Explore", *(["reviewer"] if mold else [])]})
+              "agents": ["general-purpose", "Explore", *(["reviewer"] if mold else [])]}
+        emit(init | ({"claude_code_version": "9.8.7"} if mode == "control" else {}))
+        routed_to = re.search(r"\[fake:(skill|bash|text)(?:=([\w-]+))?\]", text)
+        if routed_to:
+            return routed(routed_to[1], routed_to[2], text)
         if mold and turn == 1:
             emit({"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "id": "m1", "name": "mcp__docs__search", "input": {"query": "molds"}}]}})
@@ -413,7 +423,36 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
             _ = (call.cwd / "notes.txt").write_text(f"turn {turn}\n")
         answer = f"agent-{turn}"
         emit({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}})
-        emit({"type": "result", "subtype": "success", "is_error": mode == "journey-error-result", "result": answer, "usage": USAGE})
+        # Like Claude Code, `total_cost_usd` is the running total of the process, not the cost of this turn.
+        usage_of: dict[str, object] = {"total_cost_usd": 0.25 * turn, "modelUsage": {
+            "claude-side": {"costUSD": 0.01, "outputTokens": 9}, "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}}
+        emit({"type": "result", "subtype": "success", "is_error": mode == "journey-error-result", "result": answer,
+              "usage": USAGE} | (usage_of if mode == "control" else {}))
+    return 0
+
+
+def routed(kind: str, name: str | None, message: str) -> int:
+    """Answer one routing probe. `[fake:skill=N]` starts skill N, `[fake:bash]` runs Bash first, `[fake:text]` uses no tool.
+
+    `<script>.route.log` gets the message and each staged skill file. After a tool use the child runs on for two seconds
+    and then writes `<script>.ran-on`, so a runner that does not stop it at the first tool use leaves that file.
+    """
+    call = _call()
+    script = call.script
+    root = call.cwd / ".claude/skills"
+    staged = {path.relative_to(root).as_posix(): path.read_text() for path in sorted(root.rglob("*")) if path.is_file()}
+    with script.with_name(script.name + ".route.log").open("a") as log:
+        _ = log.write(json.dumps({"message": message, "skills": staged}) + "\n")
+    if kind == "text":
+        answer = "You can use the skillz skill for this."
+        emit({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}})
+        emit({"type": "result", "subtype": "success", "is_error": False, "result": answer, "usage": USAGE,
+              "total_cost_usd": 0.0625})
+        return 0
+    tool, given = ("Bash", {"command": "ls"}) if kind == "bash" else ("Skill", {"skill": name})
+    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": tool, "input": given}]}})
+    time.sleep(2)
+    _ = script.with_name(script.name + ".ran-on").write_text("the runner did not stop at the first tool use\n")
     return 0
 
 
@@ -494,7 +533,7 @@ def _answer(call: Call) -> int:
     bundled_off = config.get("disableBundledSkills") is True or call.environ.get("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS") == "1"
     if mode == "bundled-skill" and not bundled_off:
         skills.append("code-review")
-    if mode == "missing-skill":
+    if mode in ("missing-skill", "billed-missing-skill"):
         skills = []
     if mode != "no-init":
         init: dict[str, object] = {"type": "system", "subtype": "init", "skills": skills, "tools": ["Bash", "Read", "Skill"],
@@ -513,6 +552,8 @@ def _answer(call: Call) -> int:
             init["agents"] = ["general-purpose", "Explore", "reviewer"]
         if mode == "surface-skill":
             skills.append("helper-skill")
+        if mode in ("control", "billed", "billed-missing-skill"):
+            init["claude_code_version"] = "9.8.7"
         emit(init)
     if mode == "auth-fail":
         emit({"type": "result", "subtype": "success", "is_error": True, "result": "Invalid API key - Please run /login",
@@ -535,11 +576,19 @@ def _answer(call: Call) -> int:
         structured = {"reply": "Weekly reports.", "done": True}
     else:
         structured = {"result_json": "{}", "load_marker": marker.read_text() if marker.is_file() else ""}
-    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash",
-          "input": {"command": "cat .agents/skills/skillz/SKILL.md"}}]}})
+    # `control` reads a skill file only when one is staged, `control-skill-tool` calls the Skill tool, and each billed mode
+    # reports cost and models.
+    tool, given = ((("Skill", {"skill": "pdf"}) if mode == "control-skill-tool" else
+                    ("Bash", {"command": "ls" if mode == "control" and not marker.is_file()
+                              else "cat .agents/skills/skillz/SKILL.md"})))
+    priced = mode in ("control", "control-skill-tool", "billed", "billed-missing-skill")
+    billed: dict[str, object] = {"total_cost_usd": 0.25, "modelUsage": {
+        "claude-side": {"costUSD": 0.01, "outputTokens": 9},
+        "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}} if priced else {}
+    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": given}]}})
     emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": False}]}})
     emit({"type": "result", "subtype": "success", "is_error": False, "result": "done",
-          "structured_output": structured, "usage": USAGE})
+          "structured_output": structured, "usage": USAGE} | billed)
     return 0
 
 

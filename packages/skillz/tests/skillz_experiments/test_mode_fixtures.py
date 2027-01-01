@@ -510,7 +510,7 @@ ADD_PARENT = ("3. The parent writes the evals first (§ Evals first). "
               "Write `evals/evals.json` from `references/harness-layout.md § Evals`.")
 ADD_EVALS = ("Add one trigger case for each trigger phrase and one near-miss case for each anti-trigger. "
              "Draft at least three task cases from the purpose. "
-             "Give each task case `assertions` that a grader can check in the output. "
+             "Give each task case a `family`, and `assertions` that a grader can check in the output. "
              "A use of more than one turn also needs a journey in `evals/journeys.json`.")
 IMPROVE_AUDIT = (
     "1. Get a current audit of the target. "
@@ -550,9 +550,9 @@ WEDGE_ASK = (
     "Even for preselected candidates, request approval for each required dependency write. "
     "Combine outstanding requests in one question. Wait for the answers before writing.")
 WEDGE_CANDIDATES = (
-    "A candidate is a fixed parse, validation, count, filter, sort, or projection that every run repeats. "
+    "Look for repeated parses, validations, counts, filters, sorts, projections and decisions with fixed rules. "
     "A bundled script without an output contract is also a candidate. "
-    "Classification, recommendations, and user decisions stay in prose.")
+    "Keep ambiguous language, judgment and user choices in prose.")
 STEPS: list[tuple[str, Path, str | None, str]] = [
     ("add", SKILL, "Mode: add", ADD_NAME),
     ("add", SKILL, "Mode: add",
@@ -572,6 +572,7 @@ STEPS: list[tuple[str, Path, str | None, str]] = [
     ("improve", SKILL, "Mode: improve", "Recommend `apply` for a `<certain>` finding of severity medium or higher"),
     ("improve", SKILL, "Mode: improve", IMPROVE_ASK),
     ("improve", SKILL, "Mode: improve", IMPROVE_OFFLOAD),
+    ("improve", SKILL, "Mode: improve", "Use Find in `references/offload.md` before you recommend an offload."),
     ("improve", SKILL, "What this skill never does", IMPROVE_NEVER),
     ("improve", SKILL, "Shared protocol", "For a skill, run `" + PACKAGE_ID.replace("skills/demo", "<skill-dir>") + "`."),
     ("improve", SKILL, "Shared protocol", "It covers every package file, so a sidecar or reference edit changes it."),
@@ -586,6 +587,8 @@ STEPS: list[tuple[str, Path, str | None, str]] = [
     ("autoimprove", AUTOIMPROVE_RUN, None,
      "3. The parent checks the fresh agent's draft and owns it. The skill writer never changes these cases."),
     ("wedge", OFFLOAD, "1. Find", WEDGE_CANDIDATES),
+    ("wedge", OFFLOAD, "1. Find", "Pass the original bounded input, not a route the model chose."),
+    ("wedge", OFFLOAD, "1. Find", "Estimate net token cost separately for common cases and exceptions."),
     ("wedge", SKILL, "Mode: wedge", "For an agent file, report that `wedge` changes only skills, then stop."),
     ("wedge", OFFLOAD, "2. Contract",
      "command, inputs, output shape, ordering with tie-breaks, empty result, errors, and side effects"),

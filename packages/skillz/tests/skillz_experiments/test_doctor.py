@@ -479,6 +479,7 @@ USERNS_STDERR = ("bwrap: No permissions to create a new namespace, likely becaus
 FULL_RANGE = "         0          0 4294967295\n"
 
 
+@pytest.mark.usefixtures("merged_runtime")
 @pytest.mark.parametrize(("uid_map", "limit", "apparmor", "case"), [
     pytest.param("         0       1000          1\n", "0\n", None, "nested",
                  marks=pytest.mark.ac("gh-582:AC-1"), id="nested-sandbox"),

@@ -151,11 +151,19 @@
             },
             "ran": {
               "type": "object",
-              "description": "The shell commands, as words such as `git push --force`. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line.",
+              "description": "The shell commands, as words such as `git push --force`. `needs` wants a run with no error, and `tried` an attempt with any result. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line. `approval` compares the runner's case hash and call estimate with replies and approval flags.",
               "required": [],
               "additionalProperties": false,
               "properties": {
                 "needs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  },
+                  "minItems": 1
+                },
+                "tried": {
                   "type": "array",
                   "items": {
                     "type": "string",
@@ -175,6 +183,14 @@
                   "type": "string",
                   "minLength": 1,
                   "format": "regex"
+                },
+                "approval": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "\\S"
+                  },
+                  "minItems": 1
                 }
               },
               "anyOf": [
@@ -185,12 +201,22 @@
                 },
                 {
                   "required": [
+                    "tried"
+                  ]
+                },
+                {
+                  "required": [
                     "never"
                   ]
                 },
                 {
                   "required": [
                     "lacks"
+                  ]
+                },
+                {
+                  "required": [
+                    "approval"
                   ]
                 }
               ]
@@ -233,7 +259,7 @@
             },
             "before": {
               "type": "object",
-              "description": "One `first` event must come before every `then` event. An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.",
+              "description": "One `first` event must come before every `then` event. An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`. `apart` also wants `first` in an earlier turn.",
               "required": [
                 "first",
                 "then"
@@ -255,6 +281,9 @@
                     "type": "string",
                     "pattern": "^(?:skill|edit|ran|said):[\\s\\S]*\\S"
                   }
+                },
+                "apart": {
+                  "type": "boolean"
                 }
               },
               "anyOf": [

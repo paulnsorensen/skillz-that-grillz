@@ -46,12 +46,19 @@ The design choices of the cases come before them and do not count. Ask them as t
 
 1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
 2. Baseline approval: give the path of the review `page`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
-   Normally, ask the user to approve the whole set and the baseline calls together.
-   Use the shortcut only if the valid draft is committed in Git, reused unchanged, and the contract is approved.
-   In that case, ask only for the baseline call count. Record and pass the full case hash yourself.
+   Ask the user to approve the whole set and the baseline calls together.
+   This applies even when the valid draft is committed in Git, reused unchanged, and the contract is approved.
+   Pass the full case hash and call cap only after explicit approval.
 3. Search budget approval: ask only when the user requests a search. Show the search `estimate` from `budget-unapproved`.
    Show any `reflection_warning` or `reflection_time_warning`. Include `estimate.reflection.seconds` when present.
    Reflection calls run one at a time. Do not add that time to `estimate.seconds`, which already includes an allowance for reflection.
+
+At either baseline approval stop, `trial_plan` shows the selected cases by ID, grading rules, roles, skill snapshot,
+repeats and private record path. Read it with `estimate` for the limits. The plan in `run.json` describes the initial baseline,
+not a later search. A reviewed baseline marks the deferred holdout as not scored. Switching to a full baseline or changing
+the repeat count for named cases needs a new case approval.
+A case approval covers the cases and grading contract, not the model or skill files.
+Use `--reviewed-plan` to check external grader files too. Review a changed plan before spending.
 
 ## Procedure
 
@@ -140,7 +147,7 @@ Without `--kind`, the kind that drives the split is `task` when the contract dec
 Without `--kind`, a default run also evaluates the other journey kinds. Journey cases take a seeded split and do not size the task holdout.
 With `--kind`, a drafted case of an unselected kind shows as `not scored` in the question and stays out of `cases.json` `cases`.
 The first run freezes the choice, and a resume ignores `--kind`.
-A default `run` on `skills/skillz` evaluates the 18 checked-in journeys beside the tasks, so its estimate grows. Pass `--kind task` for a task-only run. Pass `--kind journey` for a journey-only run.
+A default `run` on `skills/skillz` evaluates the checked-in journeys beside the tasks. Pass `--kind task` for tasks or `--kind journey` for all 25 journeys. The 21 autoimprove cases, two improve cases and two need cases share a rubric. Each case has its own checks.
 The contract helper applies to task cases only. A journey case gets no helper instruction and needs no helper credit.
 Run journeys from a copy of the skill with `--edit prose`. A frozen helper stops only `--edit prose+cli`.
 `--edit prose` reads only the target names from the skill's own `wedge.toml`. The copy needs no parent `wedge.toml` and no source path, but each `scripts/<name>.pyz` must exist.
@@ -178,10 +185,14 @@ It gives no review hash. Resolve the change and repeat the plan before asking fo
 On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
 It writes the two scores of each training and validation case to `RUN/development.json`. On a resume, any review hash you pass must match the recorded hash.
 `--record-evidence` saves the judge input of each eligible training and validation journey in a private `RUN/observation-*.json` file.
+It records the seed trials of a baseline and of a named-case check (`run --case ID`). The input includes the redacted, bounded tool trace that the judge sees.
 It records only the trials that run after you add it. A resume cannot recover the input of a trial that already has a score.
+A search trial or a holdout trial gets no file. A case that is not a journey gets no file.
 An attempt gets no file when its gate fails, its kind declares `capture`, or one of its checks is open.
 A file holds only the grades when the input is longer than 65,536 characters, or contains a URL or a credential-like word.
-Ask permission before adding it to the baseline command. The input can include the user conversation, case files and instructions.
+A baseline lists the file keys of each case in `observations` in `RUN/development.json`. A named-case check writes no `development.json`.
+There, read `case_id` and `repeat` in each file, or `observation` in each `outcomes` row of `RUN/run.json`.
+Ask permission before adding it to the baseline command or the named-case command. The input can include the user conversation, case files and instructions.
 Do not upload it or include it in an issue. No command reads these files.
 `--search --objective journey-progress` uses required levels on training journeys to break score ties. It does not change validation or the final gate.
 `--search --nominate-on ID` can nominate a repair of one required journey criterion for confirmation.
@@ -196,7 +207,7 @@ Map each coded stop to its next step:
 |---|---|---|
 | `host-not-ready` | `ok`, `harness`, `checks` (each with `check`, `status`, `detail`, and `fix` on a failure) | Show the user each failed check and its fix. Run again after the fix. No model call ran. |
 | `cases-missing` | `draft` (path), `facts` (skill name, description, files), `seed_file` (the path of `RUN/cases.seed.json`) and `seed_summary` (`cases`, `journeys` (the journey case count), and the case count of each kind and each family; a task case with no family is in no family count; both only when `evals/evals.json` or `evals/journeys.json` exists), `doctor` (the host checks) | Write the case draft. Start from the `seed_file` when it is present. Then run again. |
-| `cases-unapproved` | `question`, `page` (the path of `RUN/cases.review.html`), `case_hash`, `estimate`, `seed`, `statistics` | Give the user the page, the hash, and the baseline estimate together. Use the baseline approval rules under Questions. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
+| `cases-unapproved` | `question`, `page` (the path of `RUN/cases.review.html`), `case_hash`, `trial_plan`, `estimate`, `seed`, `statistics` | Give the user the page, the hash, and the baseline estimate together. Use the baseline approval rules under Questions. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
 | `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | If only the case hash was approved, show the baseline estimate again and wait for budget approval. For search, ask for separate budget approval. Pass the approved `--approve-budget CALLS` on the next call. |
 | `cases-unscorable` | `next`, and `cases` (each case id, its split, its family, and the cause of the setup fault) | Report each case and its cause. Fix the setup (the gate, the activation, or the capture) in a new run directory. No search call ran. A resume of this run returns the same stop. |
 | `cases-too-easy` | `suite` (`mixed` or `all-saturated`), `family_groups` (`passing` and `failing` family names by train and validation split), `next`, and the saved `baseline` | Report the baseline and both groups. For a mixed suite, advise moving the passing families into their own regression suite. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then apply the baseline approval rules under Questions. No search call ran. A resume of this run returns the same stop. |
@@ -1334,6 +1345,11 @@ If a trusted setup probe fails, print only `skillz:grader-setup-failed` on stdou
 The runner records `evaluation-failed` with reason `grader-setup`, skips the judge and leaves the slot unscored.
 Never forward the candidate's output or exit code as this signal. Exit 75 without the marker still scores 0.
 A `judge` or `hybrid` grader needs a `rubric`.
+
+For `run`, a kind can declare `task_probe` and `grader_probe` as nonempty argument arrays. Inspect and trust them before using `--reviewed-plan`.
+The runner checks the selected kinds before paid preflight, including on resume. It never runs the grader on a dummy answer.
+A launcher check does not test imports or fixture scripts. Use the probe to exercise the required operation and return zero only on success.
+The record lists completed checks under `preflight.prerequisites`. A missing entry is not evidence of readiness.
 
 A `judge` or `hybrid` grader can also declare these fields:
 

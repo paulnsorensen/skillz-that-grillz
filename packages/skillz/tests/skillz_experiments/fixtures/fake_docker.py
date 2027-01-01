@@ -30,7 +30,8 @@ if "-c" in command:
               "pathlib.Path.read_bytes=deny\nsocket.socket=deny\nos.environ.clear()\n"
               "write=pathlib.Path.write_text\n"
               "pathlib.Path.write_text=lambda self,*a,**k: deny() if '.agents' in str(self) else write(self,*a,**k)\n")
-    command = command[:-1] + [prefix + command[-1]]
+    script = command.index("-c") + 1
+    command[script] = prefix + command[script]
 result = subprocess.run(command, cwd=workspace, capture_output=True, text=True, check=False)
 _ = sys.stdout.write(result.stdout)
 _ = sys.stderr.write(result.stderr)

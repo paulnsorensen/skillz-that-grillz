@@ -1,9 +1,13 @@
-"""`--record-evidence` saves one private, bound record per development trial and nothing about holdout."""
+"""`--record-evidence` saves one private, bound record per development trial and nothing about holdout.
+
+It records a full baseline and a named-case check, because both measure the unchanged seed.
+"""
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -18,17 +22,19 @@ from test_run_search import MODEL, Provider, Search
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, digest, mapping
-from skillz_experiments._intake import DRAFT_NAME
+from skillz_experiments._intake import DRAFT_NAME, load_draft, split_cases
 from skillz_experiments._records import DEVELOPMENT, read, write
 from skillz_experiments.evaluation import CheckMemo, evaluate
 from claude_run import run
+from skillz_experiments.run import Stop
 from skillz_experiments.run._observations import recording
 
+SEED = 20261006
 
-@pytest.mark.usefixtures("host_login")
-def test_each_development_trial_gets_one_private_record_and_a_rerun_adds_none(
-        tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
-        monkeypatch: pytest.MonkeyPatch) -> None:
+
+def _scene(tmp_path: Path, make_target: Callable[..., Path],
+           monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, list[dict[str, object]], Search]:
+    """Draft six journey families. Judge each trial offline, with one delivered decision in its tool trace."""
     target, out = make_target(tmp_path), tmp_path / "run"
     set_contract(target, kinds={"journey": journey_kind(JOURNEY_GATE, RUBRIC_B)})
     out.mkdir(mode=0o700)
@@ -54,6 +60,14 @@ def test_each_development_trial_gets_one_private_record_and_a_rerun_adds_none(
 
     monkeypatch.setattr(Provider, "preflight", environment)
     monkeypatch.setattr(Provider, "evaluate", judged)
+    return target, out, cases, state
+
+
+@pytest.mark.usefixtures("host_login")
+def test_each_development_trial_gets_one_private_record_and_a_rerun_adds_none(
+        tmp_path: Path, make_target: Callable[..., Path], approvals: Callable[..., tuple[str, int]],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out, cases, state = _scene(tmp_path, make_target, monkeypatch)
     approved, calls = approvals(target, out)
     saved: list[dict[str, bytes]] = []
     for _ in range(2):
@@ -78,6 +92,38 @@ def test_each_development_trial_gets_one_private_record_and_a_rerun_adds_none(
             assert "ASSISTANT_SENTINEL" in str(evidence["prompt"])
             assert evidence["score"] == 2 / 3 and evidence["levels"] == dict.fromkeys(CHECKS, 3)
             assert [mapping(item)["status"] for item in cast(list[object], entry["decisions"])] == ["pass"]
+
+
+@pytest.mark.usefixtures("host_login")
+def test_a_named_case_check_gets_one_private_record_for_each_trial_and_a_rerun_adds_none(
+        tmp_path: Path, make_target: Callable[..., Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out, _, state = _scene(tmp_path, make_target, monkeypatch)
+    split = split_cases(load_draft(out / DRAFT_NAME, {"journey"}, False), SEED, None, ("journey",))
+    named = next(case.identifier for case in split if case.split == "train")
+    repeats = 3
+    check = partial(run, target, out, MODEL, factory=state.factory, case_ids=[named], repeats=repeats, seed=SEED,
+                    record_evidence=True)
+    with pytest.raises(Stop) as preview:
+        _ = check()
+    assert preview.value.code == "cases-unapproved"
+    approved = cast(str, preview.value.data["case_hash"])
+    calls = cast(dict[str, int], preview.value.data["estimate"])["calls"]
+    saved: list[dict[str, bytes]] = []
+    reports: list[dict[str, object]] = []
+    for _ in range(2):
+        reports.append(check(live=True, approve_cases=approved, approve_budget=calls))
+        saved.append({path.name: path.read_bytes() for path in out.glob("observation-*.json")})
+    assert reports[0] == reports[1] and reports[0]["selected_cases"] == [named]
+    outcomes = cast(list[dict[str, object]], read(out / "run.json")["outcomes"])
+    assert saved[0] == saved[1] and sorted(saved[0]) == sorted(f"observation-{row.get('observation')}.json" for row in outcomes)
+    entries = {name: mapping(read(out / name)) for name in saved[0]}
+    assert sorted(cast(int, entry["repeat"]) for entry in entries.values()) == list(range(repeats))
+    for name, entry in entries.items():
+        assert (out / name).stat().st_mode & 0o777 == 0o600 and name == f"observation-{digest(entry)}.json"
+        assert (entry["case_id"], entry["split"]) == (named, "train")
+        prompt = str(mapping(entry["evidence"])["prompt"])
+        assert "ASSISTANT_SENTINEL" in prompt and '"tool": "Skill"' in prompt
+        assert [mapping(item)["status"] for item in cast(list[object], entry["decisions"])] == ["pass"]
 
 
 def test_redaction_keeps_the_grades_and_never_preserves_the_prompt(tmp_path: Path) -> None:

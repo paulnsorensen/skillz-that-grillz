@@ -12,6 +12,7 @@ import weakref
 from pathlib import Path
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import NamedTuple, cast
+from uuid import uuid4
 
 import pytest
 
@@ -63,6 +64,17 @@ def harness_on_path(harness_bin: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{harness_bin}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
+@pytest.fixture
+def merged_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Give offline Linux sandbox tests their own runtime layout, even on macOS."""
+    root = tmp_path / "runtime"
+    for name in ("bin", "lib", "lib64"):
+        (root / "usr" / name).mkdir(parents=True)
+        (root / name).symlink_to(f"usr/{name}")
+    monkeypatch.setattr(_sandbox, "RUNTIME_ROOT", root)
+    return root
+
+
 @pytest.fixture(autouse=True)
 def nested_userns_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Report that the host allows a nested user namespace, so the sandbox settings do not depend on the host's AppArmor.
@@ -108,11 +120,8 @@ def shared_managed_python(managed_python_root: Path | None, monkeypatch: pytest.
 
 @pytest.fixture(autouse=True)
 def history_state(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point `XDG_STATE_HOME` at a fresh temp directory, so no test reads or writes the real cross-run history store.
-
-    A CLI subprocess inherits the variable. Return the state root.
-    """
-    root = tmp_path_factory.mktemp("xdg-state")
+    """Isolate the history and grant stores, including in subprocesses. Writers create the directory."""
+    root = tmp_path_factory.getbasetemp() / f"xdg-state-{uuid4().hex}"
     monkeypatch.setenv("XDG_STATE_HOME", str(root))
     return root
 
@@ -141,6 +150,13 @@ def codex_backoff_off(monkeypatch: pytest.MonkeyPatch) -> None:
     after this one and records each wait.
     """
     monkeypatch.setattr(_codex, "_sleep", _no_sleep)
+
+
+@pytest.fixture
+def restore_call_slots() -> Iterator[None]:
+    """Restore the process-wide slot limit after a test that changes it."""
+    yield
+    _runtime.reset_call_slots()
 
 
 READY_SECONDS = 20
@@ -327,14 +343,16 @@ def _approvals(target: Path, out: Path, model: str = "local-test", *, edit: Edit
 
 
 def _approved_run(target: Path, out: Path, *, model: str = "local-test", factory: Factory | None = None,
-                 configuration: Configuration | None = None) -> dict[str, object]:
-    """Write a draft when none exists. Approve the baseline and then approve search."""
+                  configuration: Configuration | None = None, search: bool = True) -> dict[str, object]:
+    """Write a draft when needed, approve the baseline, and optionally approve search."""
     if not (out / DRAFT_NAME).exists():
         _ = _write_draft(out)
     case_hash, calls = _approvals(target, out, model, configuration=configuration)
     baseline = run(target, out, model, live=True, approve_cases=case_hash, approve_budget=calls, factory=factory,
                    configuration=configuration)
     assert baseline["search"] == "not-run"
+    if not search:
+        return baseline
     search_calls = search_approval(target, out, model, configuration=configuration)
     return run(target, out, model, search=True, live=True, approve_budget=search_calls, factory=factory,
                configuration=configuration)
