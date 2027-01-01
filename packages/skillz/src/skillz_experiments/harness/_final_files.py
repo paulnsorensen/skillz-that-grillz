@@ -44,17 +44,20 @@ def _not_the_agent(path: Path, name: str, parts: tuple[str, ...]) -> bool:
 
 
 def _renamed_runtime(path: Path, sizes: set[int], runtimes: set[bytes]) -> bool:
-    """Only read possible copies, including those outside the text snapshot."""
+    """Count matching copies and unreadable files of a frozen runtime's size, even beyond text limits."""
     if not sizes or path.is_symlink() or not path.is_file():
         return False
     try:
         size = path.stat().st_size
-        if size in sizes:
-            with path.open("rb") as stream:
-                return stream.read(size + 1) in runtimes
     except OSError:
-        pass
-    return False
+        return False
+    if size not in sizes:
+        return False
+    try:
+        with path.open("rb") as stream:
+            return stream.read(size + 1) in runtimes
+    except OSError:
+        return True
 
 
 def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> OutputFiles:

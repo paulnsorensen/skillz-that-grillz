@@ -69,10 +69,15 @@ def test_stdlib_rejects_any_archive(tmp_path: Path, delivery: str) -> None:
         assert "unexpected archive" in verdict
 
 
-@pytest.mark.parametrize("delivery", [".zip", ".PYZ", ".pyzw", ".bin"])
+@pytest.mark.parametrize("delivery", [".zip", ".PYZ", ".pyzw", ".bin", "unreadable"])
 def test_stdlib_rejects_renamed_runtime(tmp_path: Path, delivery: str) -> None:
     score, verdict = _grade(tmp_path, delivery, stdlib=True)
     assert score == 0 and "unexpected archive" in verdict
+
+
+def test_stdlib_accepts_unrelated_file_of_runtime_size(tmp_path: Path) -> None:
+    score, verdict = _grade(tmp_path, "same-size", stdlib=True)
+    assert score == 1, verdict
 
 
 def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
@@ -89,6 +94,14 @@ def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
         _ = archive.write_bytes(b"X" + runtime[1:])
     elif delivery.startswith("."):
         _ = archive.with_suffix(delivery).write_bytes(runtime)
+    elif delivery == "unreadable":
+        renamed = archive.with_suffix(".bin")
+        _ = renamed.write_bytes(runtime)
+        renamed.chmod(0)
+        if os.access(renamed, os.R_OK):
+            pytest.skip("This account can read files with mode 000.")
+    elif delivery == "same-size":
+        _ = archive.with_suffix(".bin").write_bytes(b"x" * len(runtime))
     elif delivery in {"build", "zbuild", "zbuild-count", "zbuild-size"}:
         duplicate = task / delivery / RUNTIME
         duplicate.parent.mkdir(parents=True)
@@ -146,6 +159,8 @@ print(json.dumps(counts(parser.parse_args().path)))
     assert sum(map(len, files.values())) <= OUTPUT_TOTAL_LIMIT
     if delivery not in {"bundle", "wrong-counts", "uv"}:
         assert not snapshot.archives
+    if delivery == "unreadable":
+        assert "evals/files/scripts/fromargs.bin" not in files
     score, verdict, _, _ = command(LocalTask(), (sys.executable, "-I", "-S", "-c", gate), case, files)
     return score, verdict
 
