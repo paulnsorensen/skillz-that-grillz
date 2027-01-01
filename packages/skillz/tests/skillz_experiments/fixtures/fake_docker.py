@@ -17,6 +17,8 @@ if args[:1] == ["ps"]:
     print("container-one")
     raise SystemExit(0)
 if here.with_name("docker.mode").exists() and here.with_name("docker.mode").read_text() == "hang":
+    # The log exists before the run record is flushed. Signal readiness only after it closes.
+    here.with_name("docker.ready").touch()
     time.sleep(60)
 start = args.index("/usr/bin/env") + 2
 command = args[start:]
