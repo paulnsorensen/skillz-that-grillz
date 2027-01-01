@@ -15,7 +15,7 @@ from skillz_experiments.harness import Configuration, Harness
 from skillz_experiments.harness import _roles
 from skillz_experiments.harness._codex import Codex
 
-FULL = Surface(("WebFetch",), "mcp/docs.json", ("agents/reviewer.md",), ("skills/helper-skill",))
+FULL = Surface(("WebFetch",), "mcp/docs.json", ("agents/reviewer.md",), ("../helper-skill",))
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def test_a_codex_task_role_refuses_a_tool_that_it_does_not_grant_and_names_only_
 @pytest.mark.parametrize(("surface", "part"), [
     (Surface(("Write",), mcp_config="mcp/docs.json"), "mcp_config mcp/docs.json"),
     (Surface(("Edit",), agents=("agents/reviewer.md",)), "agent agents/reviewer.md"),
-    (Surface(companions=("skills/helper-skill",)), "companion skills/helper-skill"),
+    (Surface(companions=("../helper-skill",)), "companion ../helper-skill"),
 ])
 def test_a_codex_task_role_refuses_an_mcp_config_an_agent_or_a_companion_by_name(
         tmp_path: Path, surface: Surface, part: str) -> None:
@@ -82,7 +82,7 @@ def test_each_adapter_names_the_surface_parts_that_it_cannot_run_in_contract_ord
     assert unsupported("claude", FULL) == []
     assert unsupported("codex", Surface(("Write", "Edit", "MultiEdit"))) == []
     assert unsupported("codex", FULL) == [
-        "tool WebFetch", "mcp_config mcp/docs.json", "agent agents/reviewer.md", "companion skills/helper-skill"]
+        "tool WebFetch", "mcp_config mcp/docs.json", "agent agents/reviewer.md", "companion ../helper-skill"]
     assert unsupported("command", Surface(("Edit",))) == ["tool Edit"]
 
 

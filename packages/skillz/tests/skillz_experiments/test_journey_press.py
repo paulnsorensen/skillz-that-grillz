@@ -153,11 +153,11 @@ SURFACE_FILES = {
     "SKILL.md": SKILL_TEXT,
     "mcp/docs.json": json.dumps({"mcpServers": {"docs": {"command": "docs-server"}}}),
     "agents/reviewer.md": "---\nname: reviewer\ndescription: r\n---\n",
-    "skills/helper-skill/SKILL.md": "---\nname: helper-skill\ndescription: h\n---\n",
-    "skills/helper-skill/references/notes.md": "notes\n",
+    "@sibling/helper-skill/SKILL.md": "---\nname: helper-skill\ndescription: h\n---\n",
+    "@sibling/helper-skill/references/notes.md": "notes\n",
 }
 SURFACE: dict[str, object] = {"mcp_config": "mcp/docs.json", "agents": ["agents/reviewer.md"],
-                              "companions": ["skills/helper-skill"]}
+                              "companions": ["../helper-skill"]}
 
 
 def gate_argv(dump: Path | None = None, stdout: str = PASS_GATE, code: int = 0) -> list[str]:

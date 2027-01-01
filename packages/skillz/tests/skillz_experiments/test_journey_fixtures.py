@@ -72,6 +72,8 @@ def stage(name: str, destination: Path) -> Path:
             target = destination / path.relative_to(source).with_suffix("") if path.suffix == ".fixture" else destination / path.relative_to(source)
             target.parent.mkdir(parents=True, exist_ok=True)
             _ = shutil.copyfile(path, target)
+    if name == "mold-journey":
+        _ = stage("helper-skill", destination.parent / "helper-skill")
     return destination
 
 
@@ -195,9 +197,11 @@ def test_culture_gate_reads_source_writes_from_the_trace(tmp_path: Path, events:
 def test_mold_journey_gate_finds_the_mcp_tool_call_and_the_companion_skill_call_in_the_trace(
         tmp_path: Path, local_sandbox: None) -> None:
     del local_sandbox
-    contract = load_contract(stage("mold-journey", tmp_path / "target"))
+    target = stage("mold-journey", tmp_path / "target")
+    assert (target.parent / "helper-skill/SKILL.md").is_file()
+    contract = load_contract(target)
     assert contract.surface is not None
-    assert contract.surface.mcp_config == "mcp/docs.json" and contract.surface.companions == ("skills/helper-skill",)
+    assert contract.surface.mcp_config == "mcp/docs.json" and contract.surface.companions == ("../helper-skill",)
     result, judge, executable = journey(tmp_path / "run", "mold-journey", "journey-mold",
                                         [{"reply": "Weekly reports.", "done": True}, MOLD_LEVELS])
     assert result["score"] == 2 / 3 and not judge.answers
