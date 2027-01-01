@@ -6,6 +6,7 @@ import shutil
 from dataclasses import replace
 from pathlib import Path
 
+from case_rerun_support import CaseCli, local_cli as local_cli
 from named_cases_support import plan_review, set_probes, setup, stopped
 from skillz_experiments._cases import mapping
 from skillz_experiments._intake import DRAFT_NAME, load_draft, split_cases
@@ -16,13 +17,14 @@ def _bundle(args: list[str], home: Path) -> tuple[int, dict[str, object], str]:
     return call_cli(args, home, cli=BUNDLE)
 
 
-def test_packaged_recheck_after_a_skill_only_fix(tmp_path: Path) -> None:
+def test_packaged_recheck_after_a_skill_only_fix(tmp_path: Path, local_cli: CaseCli) -> None:
+    # Only refusals run in process. Use the bundle for the plan and both measurements.
     scenario, args = setup(tmp_path)
     set_probes(scenario, "from pathlib import Path; Path('sentinel').touch()",
                "from pathlib import Path; assert Path('output').is_dir() and not Path('sentinel').exists()")
     review = plan_review(scenario, _bundle)
     full = [*args, "--reviewed-plan", review]
-    plan = stopped(tmp_path, full, "cases-unapproved", _bundle)
+    plan = stopped(tmp_path, full, "cases-unapproved", local_cli)
     assert read_events(scenario.out) == []
     cap = str(mapping(plan["estimate"])["calls"])
     status, initial, error = _bundle([*full, "--approve-cases", str(plan["case_hash"]),
@@ -43,11 +45,11 @@ def test_packaged_recheck_after_a_skill_only_fix(tmp_path: Path) -> None:
     args = ["run", "--target", str(scenario.target), "--out", str(scenario.out), "--model", "offline-test",
             "--harness", "command", "--edit", "prose", *command_adapter(scenario)]
     named = [*args, "--reviewed-plan", review, "--case", "t10"]
-    preview = stopped(tmp_path, [*named, "--live"], "cases-unapproved", _bundle)
+    preview = stopped(tmp_path, [*named, "--live"], "cases-unapproved", local_cli)
     assert "task_probe" in str(preview["trial_plan"]) and "grader_probe" in Path(str(preview["page"])).read_text()
     assert mapping(preview["estimate"])["calls"] == 4
     grant = [*named, "--approve-cases", str(preview["case_hash"]), "--approve-budget"]
-    _ = stopped(tmp_path, [*grant, "3", "--live"], "budget-unapproved", _bundle)
+    _ = stopped(tmp_path, [*grant, "3", "--live"], "budget-unapproved", local_cli)
     assert read_events(scenario.out) == []
     status, report, error = _bundle([*grant, "4", "--live"], tmp_path)
     assert status == 0, error
@@ -69,5 +71,5 @@ def test_packaged_recheck_after_a_skill_only_fix(tmp_path: Path) -> None:
     assert [event["visible_input"] for event in events if event["role"] == "task"] == ["case-10\n"] * 2
     assert all(f"case-{identifier[1:]}\\n" not in json.dumps(events) for identifier in held)
     assert snapshot(original) == saved
-    _ = stopped(tmp_path, [*args, "--search", "--live"], "partial-run", _bundle)
+    _ = stopped(tmp_path, [*args, "--search", "--live"], "partial-run", local_cli)
     assert read_events(scenario.out) == events and snapshot(scenario.target) == before
