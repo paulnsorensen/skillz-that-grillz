@@ -101,6 +101,16 @@ Tell the user that they can record `keep`, `shorten`, or `retire` in the `decisi
 Its keys are `choice`, `reason`, and `revisit`.
 Only a person writes `decision`. Never write or change it.
 
+Only offer a prompt shortcut if this completed run reports `not-needed` on these cases.
+Confirm the result still covers the same skill, case set, harness and model.
+Never offer it for `harmful`, an uncertain answer, a preview, a declined run or an old record.
+For `harmful`, show which tasks got worse. Do not present a failure as a convenience.
+
+Ask: “Would you still use a short command to avoid typing the full request?”
+If the user declines, stop the shortcut work. A yes gives consent to discuss a cut, not to edit, spend or deploy.
+Keep `need` read-only apart from its agreed records.
+If the user accepts, follow § Mode: improve in `SKILL.md` to propose one cut.
+
 ## Kinds and routing
 
 Run the kind `task` alone by default.
@@ -156,5 +166,6 @@ Report any other stop with its message. Do not retry a failed live run without a
    Do not decide for the user.
 5. If the user declines the approval of step 3, continue to the deploy step.
    Report that no measurement ran.
+6. Deploy only the version the user separately approves. Declining a shortcut does not decide deployment.
 
 Done means: `evals/need.json` holds the record of the run, or the report says that no measurement ran.

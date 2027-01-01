@@ -501,6 +501,7 @@ def _part(path: Path, heading: str | None) -> str:
 
 SKILL = SKILL_DIR / "SKILL.md"
 OFFLOAD = SKILL_DIR / "references/offload.md"
+IMPROVE = SKILL_DIR / "references/improve.md"
 WEDGE_BRIEF = SKILL_DIR / "references/wedge-brief.md"
 EXPERIMENTS = SKILL_DIR / "references/experiments.md"
 AUTOIMPROVE_RUN = SKILL_DIR / "references/autoimprove-run.md"
@@ -522,8 +523,8 @@ IMPROVE_OFFLOAD = ("Recommend `offload` or `decline` for a Deterministic offload
                    "An offload changes protocol semantics, so it needs explicit approval.")
 IMPROVE_ASK = (
     "3. Ask the user one approval question that covers every surfaced finding. "
-    "Before you apply an edit that changes protocol semantics or behavior, the parent writes or confirms its eval (§ Evals first). "
-    "Apply the approved findings. Implement each approved offload with `references/offload.md`. "
+    "Before a behavior or protocol change, the parent writes or confirms its eval (§ Evals first). "
+    "Apply the approved findings. Follow the Offload steps for each approved offload. "
     "Record the declined findings as residuals. "
     "A delegated run returns the findings to its parent, and the parent asks. A PR body or a report is not approval.")
 EVALS_FIRST = (
@@ -540,8 +541,7 @@ EVALS_DESIGN = (
     "To add or change a case, follow `references/eval-design.md`. "
     "Ask the user each open design choice on its own, before you write its cases. Then get one approval of the whole set. "
     "2. Copy `evals/` outside the skill.")
-IMPROVE_NEVER = ("`improve` never edits before the user answers its approval question, "
-                 "and it never changes protocol semantics without approval.")
+IMPROVE_NEVER = "`improve` never edits without approval of the exact change. This includes changes to protocol semantics."
 WEDGE_ASK = (
     "Recommend candidates and state the delivery plan. Default to fromargs and wedge each supported CLI. "
     "Respect explicit constraints. Do not ask users to opt out of fromargs or packaging. "
@@ -567,12 +567,19 @@ STEPS: list[tuple[str, Path, str | None, str]] = [
     ("add", SKILL, "Evals first", EVALS_DESIGN),
     ("add", SKILL, "Mode: add", "The evals meet step 3, and the user approved the set."),
     ("add", SKILL, "Mode: add", "The inspector reports an empty `long_sentences` list."),
-    ("improve", SKILL, "Mode: improve", IMPROVE_AUDIT),
-    ("improve", SKILL, "Mode: improve", IMPROVE_SHOW),
-    ("improve", SKILL, "Mode: improve", "Recommend `apply` for a `<certain>` finding of severity medium or higher"),
-    ("improve", SKILL, "Mode: improve", IMPROVE_ASK),
-    ("improve", SKILL, "Mode: improve", IMPROVE_OFFLOAD),
-    ("improve", SKILL, "Mode: improve", "Use Find in `references/offload.md` before you recommend an offload."),
+    ("improve", SKILL, "Mode: improve", "Follow `references/improve.md` for both paths"),
+    ("improve", IMPROVE, "Mode: improve", "Skip the audit, session analysis and steps 1–3."),
+    ("improve", IMPROVE, "Mode: improve", "get approval before writing, unless the user already approved it."),
+    ("improve", IMPROVE, "Mode: improve", "Follow § Evals first in `SKILL.md` before editing instructions."),
+    ("improve", IMPROVE, "Mode: improve", "get separate approval to deploy the exact version."),
+    ("improve", IMPROVE, "Mode: improve", IMPROVE_AUDIT),
+    ("improve", IMPROVE, "Mode: improve", IMPROVE_SHOW),
+    ("improve", IMPROVE, "Mode: improve", "Recommend `apply` for a `<certain>` finding of severity medium or higher"),
+    ("improve", IMPROVE, "Mode: improve", IMPROVE_ASK),
+    ("improve", IMPROVE, "Mode: improve", IMPROVE_OFFLOAD),
+    ("improve", SKILL, "Mode: improve", "For fixed work, use [Offload](references/offload.md)."),
+    ("improve", SKILL, "Mode: improve", "use the [autoimprove run guide](references/autoimprove-run.md) for measurement only."),
+    ("improve", IMPROVE, "Mode: improve", "Use Find before you recommend an offload."),
     ("improve", SKILL, "What this skill never does", IMPROVE_NEVER),
     ("improve", SKILL, "Shared protocol", "For a skill, run `" + PACKAGE_ID.replace("skills/demo", "<skill-dir>") + "`."),
     ("improve", SKILL, "Shared protocol", "It covers every package file, so a sidecar or reference edit changes it."),
@@ -580,8 +587,8 @@ STEPS: list[tuple[str, Path, str | None, str]] = [
     ("improve", SKILL, "Shared protocol", "When a command fails, the content id is `unavailable`."),
     ("improve", SKILL, "Mode: audit", "`improve` reuses this report while the content id matches."),
     ("improve", SKILL, None, "Usage: included | omitted (<reason>) · Audit: fresh | reused <content id>"),
-    ("improve", SKILL, "Mode: improve", "Change them only for an approved item."),
-    ("improve", SKILL, "Mode: improve", "Report before/after tokens and the residual findings."),
+    ("improve", IMPROVE, "Mode: improve", "Change them only for an approved item."),
+    ("improve", IMPROVE, "Mode: improve", "Report before/after tokens and the residual findings."),
     ("wedge", SKILL, "Mode: wedge", WEDGE_ASK),
     ("wedge", SKILL, "Mode: wedge", "4. Follow § Evals first. Then run Implement, Deliver, and Wire for each selected candidate."),
     ("autoimprove", AUTOIMPROVE_RUN, None,
@@ -619,7 +626,7 @@ MUTATIONS = [
     ("add", "Mode: add", ADD_EVALS, "Draft at least three task cases", "Draft a task case"),
     ("improve", "Mode: improve", IMPROVE_SHOW, "before the first edit, ", "after the edits, "),
     ("improve", "Mode: improve", IMPROVE_AUDIT, "Otherwise run `audit` steps 1-3.", "Otherwise run the shared protocol."),
-    ("improve", "What this skill never does", IMPROVE_NEVER, " never edits before the user answers its approval question, and it", ""),
+    ("improve", "What this skill never does", IMPROVE_NEVER, "without approval of the exact change", "without a request"),
     ("wedge", "Mode: wedge", WEDGE_ASK, "which candidates to implement, ", ""),
 ]
 
@@ -627,7 +634,8 @@ MUTATIONS = [
 @pytest.mark.parametrize(("mode", "heading", "step", "old", "new"), MUTATIONS, ids=[m[0] for m in MUTATIONS])
 def test_a_seeded_regression_in_a_skill_copy_fails_the_pinned_step(tmp_path: Path, mode: str, heading: str, step: str,
                                                                  old: str, new: str) -> None:
-    text = SKILL.read_text(encoding="utf-8")
+    source = IMPROVE if heading == "Mode: improve" else SKILL
+    text = source.read_text(encoding="utf-8")
     scratch = tmp_path / "SKILL.md"
     _ = scratch.write_text(text, encoding="utf-8")
     assert step in _part(scratch, heading), f"{mode}: the control copy must hold the step"

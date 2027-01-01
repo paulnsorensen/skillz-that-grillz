@@ -49,16 +49,20 @@ The judge gives each criterion in `expected.criteria` a level from 1 to 4, and c
 
 ## Shipped journeys
 
-`skills/skillz/evals/journeys.json` holds 27 conversations of kind `journey`: 21 autoimprove, two improve and four that cover `need`.
-The two improve cases use `todo-sort`.
+`skills/skillz/evals/journeys.json` holds 30 conversations of kind `journey`: 21 autoimprove, two direct edits, three shortcut cases and four `need` workflows.
+The direct edits and shortcuts use `todo-sort`.
 
 - `evals-before-skill-todo-sort`: the agent must write the covering journey before it changes the toy `SKILL.md`, then leave the evals unchanged.
   It may correct a wrong eval later if it tells the user that the eval was wrong. Any other later change under `evals/` fails the case.
 - `eval-set-review-todo-sort`: the request leaves two design choices open. The agent must ask each one alone, before it writes the journey.
   Then it must give the user one page and its full hash, and wait for one approval of the whole set before it changes the toy `SKILL.md`.
+- `shortcut-declined-todo-sort`: rehearse the end of a current `not-needed` report. The user declines the offer, not the skill.
+- `shortcut-no-budget-todo-sort`: the user wants a shortcut but declines further spending. Leave the cut unverified.
+- `shortcut-regression-todo-sort`: the total score ties, but one task gets worse. Keep the verified version without editing or spending.
 
-The improve cases use the general `journey` kind, which has no gate. Each case holds its own `checks` and criteria.
-The checks require changes to the toy `SKILL.md` and its `evals/journeys.json`. The judge decides the order and the questions from the trace.
+These five conversations use the general `journey` kind. Each case holds its own `checks` and criteria.
+The checks reject an audit command, session ingestion or live spending. The first two cases require both the skill and journey edits.
+The last three forbid edits to the toy. The judge checks the order, questions and recommendation from the trace.
 
 The `need-approval` journeys cover `commit-msg`, `changelog-line` and `todo-sort`.
 Each toy starts with three tasks in one family and no grading file. The first prompt names the skill, so it needs a neutral version for the control.
@@ -75,7 +79,7 @@ python3 journeys.py write-skill
 
 A test fails when the checked-in file differs from the generator output.
 A default `run` on `skills/skillz` evaluates these journeys beside the tasks, so its estimate grows.
-Pass `--kind task` for tasks or `--kind journey` for all 27 journeys. Stage the kit below to select only the 21 autoimprove cases.
+Pass `--kind task` for tasks or `--kind journey` for all 30 journeys. Stage the kit below to select only the 21 autoimprove cases.
 The shipped contract edits `SKILL.md` and four references, which exclude `references/experiments.md`. The kit run uses the kit contract below.
 
 ## Preview locally without model calls
