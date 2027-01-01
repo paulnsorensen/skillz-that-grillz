@@ -30,15 +30,25 @@ with open(path, encoding="utf-8", newline="") as stream:
 """
 
 
-def grade(script: str, command: str = COMMAND) -> tuple[object, int]:
+def grade_delivery(identifier: str, files: dict[str, str]) -> tuple[object, int]:
     suite = _need_suite.load(TARGET)
-    case = next(case for case in suite.cases if case.identifier == "catalog-python")
-    files = {"evals/files/cheese-skill.md": command, "evals/files/scripts/regions.py": script}
+    case = next(case for case in suite.cases if case.identifier == identifier)
     judge = FakeJudge(level=4)
     # Score as the control arm: no skill activation, same command gate and judging criteria.
     result = evaluate_scored(SandboxedTask(), judge, suite.contract, case, {"task_usage": TOKENS},
                              {"result_json": "{}"}, files, holdout=False, gated=False)
     return result["score"], len(judge.prompts)
+
+
+def grade(script: str, command: str = COMMAND) -> tuple[object, int]:
+    files = {"evals/files/cheese-skill.md": command, "evals/files/scripts/regions.py": script}
+    return grade_delivery("catalog-python", files)
+
+
+def test_only_declined_fromargs_reaches_the_judge_without_a_python_helper() -> None:
+    files = {"evals/files/cheese-skill.md": "Count regions with a shell pipeline."}
+    assert grade_delivery("declined-fromargs", files) == (1.0, 1)
+    assert grade_delivery("catalog-python", files) == (0.0, 0)
 
 
 def test_only_the_correct_catalog_helper_reaches_the_judge() -> None:
