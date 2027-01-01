@@ -420,7 +420,7 @@ class ClaudeCode:
                 final, unloaded = self._verdict(events, bool(result.returncode), result.returncode, result.stderr, expected, builtin)
             trace = event_trace(events) + token_events(final) + ([] if candidate or case is None else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, started, trace, candidate) | {"latency_seconds": latency} | call_facts(final, events)
+                return not_loaded(workspace, latency, trace, candidate) | call_facts(final, events)
             return {"answer": restore(answer(final), names), "events": trace, "usage": usage(trace), "workspace": str(workspace),
                     "latency_seconds": latency, "output_files": snapshot_outputs(workspace, candidate), **call_facts(final, events)}
 
@@ -454,7 +454,7 @@ class ClaudeCode:
             results = [event for event in events if event.get("type") == "result"]
             trace = event_trace(events) + [token for result in results for token in token_events(result)] + ([] if candidate else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, started, trace, candidate) | {"transcript": transcript, "raw_events": events} | call_facts(final, events)
+                return not_loaded(workspace, time.monotonic() - started, trace, candidate) | {"transcript": transcript, "raw_events": events} | call_facts(final, events)
             marker = candidate.identity if candidate and marker_seen(events, candidate.identity) else ""
             return {"answer": {"result_json": transcript[-1]["text"], "load_marker": marker}, "events": trace,
                     "usage": usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
