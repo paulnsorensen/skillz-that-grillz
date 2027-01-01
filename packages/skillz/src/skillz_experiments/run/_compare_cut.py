@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import sys
-from contextlib import closing
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -17,7 +16,7 @@ from skillz_experiments._intake import check_helper_input
 from skillz_experiments._records import approval_digest, development_key, grader_fingerprint, read_text, write
 from skillz_experiments._seed import fixture_error, fixture_misses, seed_cases
 from skillz_experiments.evaluation import CheckMemo
-from skillz_experiments.harness import Configuration
+from skillz_experiments.harness import Configuration, stop_kind
 from skillz_experiments.run._baseline_pass import BASELINE_REPEATS
 from skillz_experiments.run._cut_evidence import pairs
 from skillz_experiments.run._design import load_design
@@ -55,7 +54,7 @@ def _tasks(target: Path, contract: Contract) -> tuple[list[Case], dict[str, obje
 
 def _cut(target: Path, path: Path, original: Candidate) -> tuple[Candidate, dict[str, int]]:
     """A line deletion is the only edit. Its meaning and the safeguards still need human review."""
-    if is_inside(path, target) or "SKILL.md" not in editable_files(original.files, original.contract, "prose", original.frozen):
+    if is_inside(path, target) or "SKILL.md" not in editable_files(original.files, original.contract, None, original.frozen):
         raise CodedError("comparison-cut", "stage the shorter, editable SKILL.md outside the target")
     try:
         text = read_text(path.parent, path.name, TEXT_FILE_LIMIT)
@@ -152,8 +151,9 @@ def compare_cut_once(target: Path, cut: Path, out: Path, contract: Contract, cho
 
     checkpoint()
     try:
-        with closing(chosen.create(model, budget, checkpoint, out, contract.surface, original.files,
-                                    graders={"task": contract.grader("task")})) as harness:
+        harness = chosen.create(model, budget, checkpoint, out, contract.surface, original.files,
+                                graders={"task": contract.grader("task")})
+        try:
             if harness.identity != identity:
                 raise CodedError("review-changed", "the approved harness changed before measurement")
             checks = CheckMemo()
@@ -177,6 +177,13 @@ def compare_cut_once(target: Path, cut: Path, out: Path, contract: Contract, cho
                       for arm, version in (("before", original), ("cut", candidate))], trials)
             check_trust()
             spent = harness.spend()
+        finally:
+            try:
+                harness.close()
+            except CodedError as error:
+                if stop_kind(error.code) != "notice":
+                    raise
+                details["close_warning"] = {"code": error.code, "message": str(error)}
         report = details | pairs(contract, cases, trials, original.identity, candidate.identity) | {
             "phase": "complete", "calls": budget.calls, "spend": spent, "retries": budget.retries}
         write(path, report | {"trials": trials, "preflight": flight})
