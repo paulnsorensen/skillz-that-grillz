@@ -33,13 +33,13 @@ Ask for a missing mode or target.
 | Mode | Aliases | Target | Analytics | Writes | Product |
 |---|---|---|---|---|---|
 | `add <name>` | none | a new skill name | no | creates `skills/<name>/` | a registered skill that passes the rubric |
-| `improve <path>` | `optimize`, `tighten` | a `SKILL.md` or agent file | yes, unless it reuses a current audit | the analytics cache; the target after approval | approved fixes + residual findings |
+| `improve <path>` | `optimize`, `tighten` | a `SKILL.md` or agent file | only for a fresh audit | cache on audit; target after approval | approved edits + remaining findings |
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, its helper tests, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
 | `need <path>` | none | a skill directory | no | `evals/grading.json` after review; `evals/need.json` | a measurement of the skill against no skill on its cases |
 
-Usage in `audit`, `improve`, and `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which refreshes the analytics cache.
+Usage in an audit or `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which refreshes the analytics cache.
 Skip Usage and the raw-log fallback write no cache.
 
 Only a live run tests instructions. Move fixed work into `scripts/` (see `references/fromargs.md`) and test that code offline.
@@ -85,7 +85,7 @@ Score each lens.
 | **Prompt quality** | Positive framing, why-over-what, one strong example, "What this never does" → «negation-heavy», «rules without reasons» | Judgment tasks use a scaffold, not always/never. |
 | **Calibration** | Judgment agents tag confidence × severity → «judgment without calibration» | `<certain>` / `<speculative>` / `<don't know>`; don't-know never surfaces. |
 | **Output format** | Summary first, tables for findings, clean-vs-issues signal → «no output format» | Format defined; summary and detail split. |
-| **Usage** *(audit, improve)* | Declared matches actual → «declared-vs-actual», «decay» | Declared tools are the used tools; error rate near baseline; usage not declining. |
+| **Usage** *(audit)* | Declared matches actual → «declared-vs-actual», «decay» | Declared tools are the used tools; error rate near baseline; usage not declining. |
 
 ### 3. Calibrate
 
@@ -153,50 +153,33 @@ Done means: the report shows the answer "on these cases", or says that no measur
    Place a repo-local skill per `references/harness-layout.md § Repo-local skills`.
 6. Run the prose check on `SKILL.md` and on each changed reference before you report the mode as done.
 7. Run `improve` on the new file once. Skip Usage, because a new skill has no sessions.
-   Skip its deploy step. Step 9 deploys after the report.
+   Skip its deploy step. Step 9 handles deployment.
 8. Run the `need` steps on the task cases (`references/need.md § After add`).
    Write the record to `evals/need.json` and show the report before the deploy step.
    If the user declines the approval, continue and report that no measurement ran.
 9. If the answer is `not-needed` or `harmful`, ask the user whether to deploy. Do not decide for the user.
-   Then run the repo's deploy step (a sync script, `npx skills add`, or a copy) when one exists.
+   Deploy only with separate approval of this version.
+   Use the repo's deploy step (a sync script, `npx skills add`, or a copy) when one exists.
 
 Done means: the file exists and the repo index names it, or every repo-local host path resolves.
 The evals meet step 3, and the user approved the set.
 `evals/need.json` holds the record of the run, or the report says that no measurement ran.
 The last `evals/` check of § Evals first prints nothing.
 Step 8 writes to `evals/` after that check.
-The deploy step exits 0 when one exists and the user did not refuse it. The Invocation lens passes.
+Any approved deploy step exits 0. The Invocation lens passes.
 The inspector reports an empty `long_sentences` list.
 
 ## Mode: improve
 
-1. Get a current audit of the target.
-   Reuse an audit report from this conversation when its target and content id match. Name the reused report.
-   An `unavailable` content id never matches.
-   Otherwise run `audit` steps 1-3. When Usage is absent, state why.
-2. Show the findings table before the first edit, with one recommendation per finding.
-   Recommend `apply` for a `<certain>` finding of severity medium or higher that does not change protocol semantics.
-   Use Find in `references/offload.md` before you recommend an offload.
-   Recommend `offload` or `decline` for a Deterministic offload finding. An offload changes protocol semantics, so it needs explicit approval.
-   Recommend `apply` or `decline` for every other finding. Give the reason.
-   For each offload, give the cost comparison and delivery plan. Request approval for dependency writes in step 3.
-3. Ask the user one approval question that covers every surfaced finding.
-   Before you apply an edit that changes protocol semantics or behavior, the parent writes or confirms its eval (§ Evals first).
-   Apply the approved findings. Implement each approved offload with `references/offload.md`.
-   Record the declined findings as residuals.
-   A delegated run returns the findings to its parent, and the parent asks.
-   A PR body or a report is not approval.
-   For an approved edit to an existing helper without an offload, follow [Verify helpers with pytest](references/offload.md#verify-helpers-with-pytest).
-4. Keep the target's voice and protocol semantics. Change them only for an approved item.
-5. Run the prose check on the target file and each changed reference before you report completion.
-6. Re-measure the body. Report before/after tokens and the residual findings.
-   After an approved behavior fix, offer to [check named cases](references/autoimprove-run.md#check-named-cases). Get case and call approval before running them.
-7. Run the repo's deploy step for distributed `skills/` or `agents/` targets. Confirm the copy matches source. A same-name vendored skill overwrites a local one (`harness-layout.md § Layout`).
+For a specific change, skip the audit and session analysis. For a general request, start with the audit.
+Follow `references/improve.md` for both paths, including a prompt shortcut after `need`.
+Before changing a skill's behavior or protocol, follow § Evals first.
 
-Done means: the report names the reused audit or states that the audit is fresh.
-The user saw every surfaced finding before the first edit and approved or declined each one.
-The run applies every approved finding. Each behavior change follows § Evals first.
-The body is ≤5k tok. The inspector reports an empty `long_sentences` list. The repo's quality gate exits 0.
+- For fixed work, use [Offload](references/offload.md). Get approval before dependency writes.
+- For a cut, use [Compare one instruction cut](references/autoimprove-run.md#compare-one-instruction-cut) for measurement only.
+  This check requires a new skill with exactly three original, reviewed, unreserved tasks.
+- For a behavior fix, use [Check named cases](references/autoimprove-run.md#check-named-cases) if the user accepts.
+- Before deployment, check [Layout](references/harness-layout.md#layout) for local overrides.
 
 ## Mode: audit
 
@@ -226,7 +209,7 @@ Follow `references/offload.md`.
    Combine outstanding requests in one question. Wait for the answers before writing.
 4. Follow § Evals first. Then run Implement, Deliver, and Wire for each selected candidate.
 5. Run the prose check on the target `SKILL.md`. Then run the repo's quality gate.
-6. Run `improve` step 7 for the target.
+6. Follow step 7 in `references/improve.md` for the target.
 
 Done means: every candidate cites a line and has all seven contract fields.
 Each selected CLI passes its contract tests through its invocation line.
@@ -240,7 +223,7 @@ Each CLI that is not wedged states the reason.
 
 - Type: agent | skill · Invocation: model | user-only · Tools: <N allowed, N disallowed> · Body: ~N tok (before → after for improve)
 - Harnesses reached: <list> · Findings: N surfaced, N below the bar
-- Target: <path> · Content id: <id | unavailable> · Usage: included | omitted (<reason>) · Audit: fresh | reused <content id> (improve only) · Read-only per Usage pack: host-enforced | prose-only
+- Target: <path> · Content id: <id | unavailable> · Usage: included | omitted (<reason>) · Audit: fresh | reused <content id> | skipped (direct edit) (improve only) · Read-only per Usage pack: host-enforced | prose-only
 
 | # | Severity | Confidence | Lens | Issue (line) | Fix | Recommendation (apply / decline / `/skillz wedge`) | Decision (approved / declined / pending / residual; improve only) |
 |---|---|---|---|---|---|---|---|
@@ -257,7 +240,7 @@ N findings were `<don't know>` or trivial.
 
 ## What this skill never does
 
-- `improve` never edits before the user answers its approval question, and it never changes protocol semantics without approval.
+- `improve` never edits without approval of the exact change. This includes changes to protocol semantics.
 - `add` never registers a skill whose description fails the Invocation lens.
 - It never exempts itself; a finding against `skillz` is filed normally.
 
@@ -268,8 +251,9 @@ N findings were `<don't know>` or trivial.
 ## References
 
 - `references/harness-layout.md` — Portability or Tool scoping lens fires, or `add`.
-- `references/need.md` — `need`, or `add` after its improve pass.
-- `references/analytics-ceremony.md` — `audit`, `improve` without a reusable audit, or `autoimprove` case drafting from past sessions.
+- `references/need.md` — when running `need`, or `add` after its improve pass.
+- `references/improve.md` — when running `improve` or deploying from `wedge`.
+- `references/analytics-ceremony.md` — when auditing or drafting `autoimprove` cases from past sessions.
 - `references/raw-log-fallback.md` — DuckDB is absent.
 - `references/anti-patterns.md` — a finding needs the expanded failure mode.
 - `references/offload.md` — when `wedge` runs or `improve` assesses offloads or edits helpers.

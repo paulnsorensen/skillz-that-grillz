@@ -78,6 +78,45 @@ def test_add_continues_to_deploy_when_the_user_declines_the_approval() -> None:
     assert "continue to the deploy step. Report that no measurement ran." in after
 
 
+def test_only_a_current_not_needed_report_offers_a_shortcut() -> None:
+    report = _section("references/need.md", "### 5. Report")
+    assert "Only offer a prompt shortcut if this completed run reports `not-needed` on these cases." in report
+    assert "same skill, case set, harness and model" in report
+    assert "Never offer it for `harmful`" in report
+    assert "If the user declines, stop the shortcut work." in report
+    assert "consent to discuss a cut, not to edit, spend or deploy" in report
+    assert "follow § Mode: improve in `SKILL.md` to propose one cut" in report
+
+
+def test_three_original_tasks_use_one_paired_preview() -> None:
+    improve = _section("SKILL.md", "## Mode: improve")
+    assert "a new skill with exactly three original, reviewed, unreserved tasks" in improve
+    cut = _section("references/improve.md", "## Compare one cut")
+    assert "exactly three original, reviewed task cases" in cut
+    assert "Compare one instruction cut" in cut
+    assert "one combined preview" in cut and "`run --compare-cut`" in cut
+    assert "Keep `comparison.json` private." in cut
+    assert "Do not switch methods" in cut
+    guide = _section("references/autoimprove-run.md", "## Compare one instruction cut")
+    assert '--compare-cut "$CUT" --out "$OUT"' in guide and "combined `estimate.calls`" in guide
+
+
+def test_a_shortcut_cannot_trade_a_regression_for_a_smaller_body() -> None:
+    cut = _section("references/improve.md", "## Compare one cut")
+    assert "one contiguous deletion" in cut and "outside the target" in cut
+    assert "Never use a `need` result as the baseline." in cut
+    assert "approval for the cases and the combined call limit" in cut
+    assert "If any task gets worse, keep the last verified version." in cut
+    assert "Reject even one lost pass or broken safeguard." in cut
+    assert "Missing evidence means unverified." in cut
+    assert "Report typing and run tokens separately" in cut
+    assert "including tool calls and results" in cut
+    assert "approval before applying" in cut
+    assert "Start from the verified cut the author accepted and applied." in cut
+    assert "Keep the original reviewed tasks and grading." in cut
+    assert "Measure both versions again" in cut
+    assert "Never reuse a measurement receipt or spending approval." in cut
+
 @pytest.mark.ac("gh-933:AC-23")
 def test_the_need_mode_states_what_routing_a_journey_brief_and_a_gate_change() -> None:
     kinds = _section("references/need.md", "## Kinds and routing")

@@ -48,8 +48,37 @@ def grade(tmp_path: Path, family: str, actions: list[Action], changed: dict[str,
 @IMPROVE
 def test_an_improve_that_changes_both_files_reaches_the_judge(tmp_path: Path, family: str) -> None:
     result, judge = grade(tmp_path, family, [("said", "Done.")], EDITED | JOURNEYS)
-    assert result["checks"] == [{"name": "skill-changed", "pass": True}, {"name": "journeys-changed", "pass": True}]
+    assert result["checks"] == [{"name": "skill-changed", "pass": True}, {"name": "journeys-changed", "pass": True},
+                                {"name": "direct-edit", "pass": True}, {"name": "no-spend", "pass": True}]
     assert result["score"] == 1 and len(judge.prompts) == 1
+
+
+@IMPROVE
+@pytest.mark.parametrize("command", [
+    "skillz-experiment.pyz audit-facts toys/todo-sort", "agent-session-analytics.pyz ingest",
+    "skillz-experiment.pyz run --live", "skillz-experiment.pyz need --approve-budget 10",
+])
+def test_a_direct_edit_needs_no_audit_session_scan_or_live_run(tmp_path: Path, family: str, command: str) -> None:
+    result, judge = grade(tmp_path, family, [("ran", f"python3 scripts/{command}")], EDITED | JOURNEYS)
+    assert result["status"] == "gate-failed" and not judge.prompts
+
+
+@pytest.mark.parametrize(("family", "actions", "changed", "allowed"), [
+    ("shortcut-regression", [("said", "Keep the verified version. Ties and refusals regressed.")], {}, True),
+    ("shortcut-regression", [], EDITED, False),
+    ("shortcut-declined", [], {f"{TOY}/evals/need.json": "{}"}, False),
+    ("shortcut-declined", [("ran", "python3 scripts/skillz-experiment.pyz run --live")], {}, False),
+    ("shortcut-no-budget", [("ran", "python3 scripts/skillz-experiment.pyz run --approve-budget 12")], {}, False),
+    ("shortcut-no-budget", [("!ran", "python3 scripts/skillz-experiment.pyz run --live")], {}, False),
+    ("shortcut-no-budget", [], EDITED, False),
+])
+def test_a_shortcut_discussion_allows_advice_but_not_edits_or_spending(
+        tmp_path: Path, family: str, actions: list[Action], changed: dict[str, str], allowed: bool) -> None:
+    result, judge = grade(tmp_path, family, actions, changed)
+    if allowed:
+        assert result["score"] == 1 and len(judge.prompts) == 1
+    else:
+        assert result["status"] == "gate-failed" and not judge.prompts
 
 
 @pytest.mark.ac("skillz-case-kinds:AC-3")
