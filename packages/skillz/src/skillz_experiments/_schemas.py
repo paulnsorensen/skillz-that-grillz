@@ -16,8 +16,8 @@ from typing import Literal, cast
 from skillz_experiments._cases import CRITERION_ID, CRITERION_TEXT_LIMIT, JOURNEY_EXPECTED_FIELDS
 from skillz_experiments._checks import EVENTS, KINDS, NAME, Shape
 from skillz_experiments._contract import (
-    ARGV_GRADERS, CONTRACT_FIELDS, GRADER_FIELDS, GRADERS, HARNESS_PHRASE_PATTERN, HELPER_FIELDS, RUBRIC_GRADERS, SCHEMA_KEY,
-    SKILL_PATTERN, SURFACE_FIELDS, TOOL_PATTERN,
+    ARGV_GRADERS, COMPANION_PATH_PATTERN, CONTRACT_FIELDS, GRADER_FIELDS, GRADERS, HARNESS_PHRASE_PATTERN, HELPER_FIELDS,
+    RUBRIC_GRADERS, SCHEMA_KEY, SKILL_PATTERN, SURFACE_FIELDS, TOOL_PATTERN,
 )
 from skillz_experiments._evals_format import EVAL_FIELDS, EVAL_KINDS, FIXTURES, JOURNEY_KEYS, JOURNEY_REQUIRED, SOURCES
 from skillz_experiments._intake import DRAFT_FIELDS, DRAFT_REQUIRED
@@ -241,8 +241,8 @@ def _surface() -> Json:
         "tools": {"type": "array", "uniqueItems": True, "items": {"type": "string", "pattern": "^" + TOOL_PATTERN + "$"}},
         "mcp_config": _relative_path(".json"),
         "agents": {"type": "array", "uniqueItems": True, "items": _relative_path(".md")},
-        "companions": {"type": "array", "uniqueItems": True, "items": {"anyOf": [
-            _relative_path(), {"type": "string", "pattern": r"^\.\./[^/.\\][^/\\]*$"}]}},
+        "companions": {"type": "array", "uniqueItems": True, "items": {
+            "type": "string", "pattern": "^" + COMPANION_PATH_PATTERN + "$"}},
     }, SURFACE_FIELDS)}
 
 

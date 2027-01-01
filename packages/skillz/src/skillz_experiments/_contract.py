@@ -34,6 +34,7 @@ HELPER_FIELDS = ("path", "input", "fixtures")
 SURFACE_FIELDS = ("tools", "mcp_config", "agents", "companions")
 SCHEMA_KEY = "$schema"
 SIBLING_PREFIX = "@sibling/"
+COMPANION_PATH_PATTERN = r"\.\./[^/.\\\x00][^/\\\x00]*"
 
 
 @dataclass(frozen=True)
@@ -65,11 +66,8 @@ class Helper:
 
 @dataclass(frozen=True)
 class Surface:
-    """The extra tool surface that a contract declares for the task role.
-
-    Each path is relative to the skill root and names a captured candidate file. `mcp_config` is a JSON file, an agent is a
-    Markdown file named by its stem, and a companion is a skill directory named by its last part, or `../<name>` for a sibling
-    directory, whose files sit under `@sibling/<name>/` in the candidate. Companions stay read-only.
+    """Agent and MCP config paths are relative to the skill root.
+    Each `../<name>` companion is a sibling. Its files stay read-only under `@sibling/<name>/`.
     """
 
     tools: tuple[str, ...] = ()
@@ -79,7 +77,7 @@ class Surface:
 
     @property
     def companion_keys(self) -> tuple[str, ...]:
-        return tuple(SIBLING_PREFIX + root[3:] if root.startswith("../") else root for root in self.companions)
+        return tuple(SIBLING_PREFIX + root[3:] for root in self.companions)
 
     def data(self) -> dict[str, object]:
         document = {"tools": list(self.tools), "mcp_config": self.mcp_config, "agents": list(self.agents), "companions": list(self.companions)}
@@ -257,16 +255,20 @@ def _surface_list(item: Mapping[str, object], field: str) -> list[object]:
     return cast(list[object], raw)
 
 
-def _surface_path(value: object, field: str, suffix: str = "") -> str:
+def _surface_path(value: object, field: str, suffix: str) -> str:
     try:
-        text = string(value, f"surface {field} entry")
-        sibling = field == "companions" and text.startswith("../") and "/" not in text[3:]
-        path = relative(text[3:] if sibling else text)
+        path = relative(string(value, f"surface {field} entry"))
     except ValueError:
-        raise _surface_error(f"{field} entry {value!r} must be a relative, non-hidden path inside the skill, or ../<name>") from None
+        raise _surface_error(f"{field} entry {value!r} must be a relative, non-hidden path inside the skill") from None
     if not path.endswith(suffix):
         raise _surface_error(f"{field} entry {path!r} must end with {suffix}")
-    return "../" + path if sibling else path
+    return path
+
+
+def _companion_path(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(COMPANION_PATH_PATTERN, value):
+        raise _surface_error(f"companions entry {value!r} must name a sibling directory as ../<name>")
+    return value
 
 
 def _surface(value: object) -> Surface:
@@ -281,13 +283,11 @@ def _surface(value: object) -> Surface:
         raise _surface_error("tools must be unique names of letters, digits, and underscores")
     config = _surface_path(item["mcp_config"], "mcp_config", ".json") if item.get("mcp_config") is not None else None
     agents = tuple(_surface_path(name, "agents", ".md") for name in _surface_list(item, "agents"))
-    companions = tuple(_surface_path(name, "companions") for name in _surface_list(item, "companions"))
+    companions = tuple(_companion_path(name) for name in _surface_list(item, "companions"))
     if len({PurePosixPath(name).stem for name in agents}) != len(agents):
         raise _surface_error("agents must have unique file names")
-    if len({PurePosixPath(name).name for name in companions}) != len(companions):
+    if len(set(companions)) != len(companions):
         raise _surface_error("companions must have unique directory names")
-    if any(a != b and a.startswith(b + "/") for a in companions for b in companions):
-        raise _surface_error("a companion must not sit inside another companion")
     surface = Surface(tuple(cast(list[str], tools)), config, agents, companions)
     if not surface.data():
         raise _surface_error("must declare tools, mcp_config, agents, or companions")

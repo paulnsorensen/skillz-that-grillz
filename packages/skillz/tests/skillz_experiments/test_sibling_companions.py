@@ -1,4 +1,4 @@
-"""A contract companion may be `../<name>`: a sibling directory of the target, staged as `.claude/skills/<name>`."""
+"""Each contract companion is a sibling directory, staged as `.claude/skills/<name>`."""
 from __future__ import annotations
 
 import json
@@ -38,9 +38,27 @@ def capture(target: Path) -> Candidate:
 def test_validate_accepts_a_sibling_companion(tmp_path: Path, make_target: Maker,
                                               capsys: pytest.CaptureFixture[str]) -> None:
     target = sibling_target(tmp_path, make_target, ["../sibling"])
-    _ = _cli.main(["validate", "--target", str(target)])
+    nested = target / "skills/helper"
+    nested.mkdir(parents=True)
+    _ = (nested / "SKILL.md").write_text(SIBLING_SKILL)
+    assert _cli.main(["validate", "--target", str(target)]) == 0
+    assert "skills/helper/SKILL.md" in capture(target).files
     report = cast(dict[str, list[dict[str, str]]], json.loads(capsys.readouterr().out))
     assert "contract-surface" not in {finding["code"] for finding in report["findings"]}
+
+
+@pytest.mark.parametrize("companions", [["helper"], ["skills/helper"], ["../sibling", "skills/helper"]])
+def test_validate_rejects_in_tree_companions(
+        tmp_path: Path, make_target: Maker, capsys: pytest.CaptureFixture[str], companions: list[str]) -> None:
+    target = sibling_target(tmp_path, make_target, companions)
+    for name in ("helper", "skills/helper"):
+        child = target / name
+        child.mkdir(parents=True)
+        _ = (child / "SKILL.md").write_text(SIBLING_SKILL)
+    assert _cli.main(["validate", "--target", str(target)]) != 0
+    report = cast(dict[str, list[dict[str, str]]], json.loads(capsys.readouterr().out))
+    assert any(finding["code"] == "contract-surface" and "../<name>" in finding["message"]
+               for finding in report["findings"])
 
 
 @pytest.mark.ac("gh-699:AC-2")
@@ -147,7 +165,7 @@ def test_malformed_sibling_forms_stop_with_contract_surface(companion: str) -> N
 
 @pytest.mark.ac("gh-699:AC-4")
 def test_two_companions_that_stage_to_one_name_stop_with_contract_surface() -> None:
-    assert refused(["../sibling", "skills/sibling"]) == "contract-surface"
+    assert refused(["../sibling", "../sibling"]) == "contract-surface"
 
 
 def missing_sibling(tmp_path: Path, make_target: Maker) -> Path:
