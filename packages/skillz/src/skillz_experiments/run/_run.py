@@ -12,17 +12,15 @@ from typing import cast, get_args
 from skillz_experiments._budget import BudgetUnapproved, approve
 from skillz_experiments._candidate import Candidate, store_frozen
 from skillz_experiments._cases import CodedError, digest
-from skillz_experiments._intake import (
-    DRAFT_NAME, check_criteria, freeze, intake_contract, load_draft, split_cases, too_few,
-)
+from skillz_experiments._intake import DRAFT_NAME, freeze, intake_contract, too_few
 from skillz_experiments._records import DEVELOPMENT, SCHEMA_VERSION, open_record, read, write
-from skillz_experiments._seed import check_draft
 from skillz_experiments.run._wedge_targets import seal, settle
 from skillz_experiments.gate import Statistics
-from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report, run_with, supporting
+from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
 from skillz_experiments.run._baseline_pass import BASELINE_REPEATS, baseline_preview, baseline_splits, check_reservations, measure_baseline
-from skillz_experiments.run._case_selection import check_selection_mode, draft_missing, select_cases
+from skillz_experiments.run._case_selection import check_captures, check_selection_mode, draft_missing, select_cases, split_draft
+from skillz_experiments.run._compare_cut import compare_cut_once
 from skillz_experiments.run._continuation import Objective, approve_search, check_objective_cases, check_pending_nomination, close_provider, default_token_eligible, search_objective
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
@@ -67,23 +65,8 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     resolved = resolve_statistics(contract, statistics_given or {})
     picked = search_objective({}, objective_for({}, review, objective, search), search, resolved, nominate_on)
     kinds = scored_kinds(contract, requested_kinds)
-    captures = configuration.judge_captures() if configuration is not None else adapter in supporting("capture")
-    for kind in kinds:
-        if contract.kinds[kind].capture and not captures:
-            raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and the judge role cannot "
-                             + f"show capture files to the judge; {run_with(supporting('capture'))}")
-    journeys = contract.journey_kinds()
-    extra = [] if requested_kinds else [kind for kind in journeys if kind not in kinds]
-    plain = [kind for kind in kinds if kind not in journeys]
-    drafted = load_draft(draft, journeys, bool(plain))
-    task_adapter = configuration.roles["task"].adapter if configuration is not None else adapter
-    if not Configuration.supports_conversation(task_adapter) and any(case.journey is not None and case.kind in (*kinds, *extra) for case in drafted):
-        retry = "; or pass --kind task" if "task" in contract.kinds and "task" not in journeys else ""
-        raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
-                         + f"{run_with(supporting('conversation'))}{retry}")
-    check_draft(contract, target, drafted)
-    cases = split_cases(drafted, split_seed, plain[0] if plain else None, [kind for kind in kinds if kind in journeys], extra)
-    check_criteria(contract, cases)
+    check_captures(contract, kinds, configuration, adapter)
+    cases = split_draft(target, draft, contract, kinds, not requested_kinds, split_seed, configuration, adapter)
     if unknown := sorted(set(resolved.family_budgets) - {case.family for case in cases}):
         raise CodedError("contract-family-unknown", f"the contract family_budgets names no draft family: {', '.join(unknown)}; "
                          + f"the draft families are {', '.join(sorted({case.family for case in cases}))}")
@@ -258,7 +241,8 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = No
         statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
         val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
-        review: str | None = None, case_ids: Sequence[str] = ()) -> dict[str, object]:
+        review: str | None = None, case_ids: Sequence[str] = (),
+        compare_cut: Path | None = None) -> dict[str, object]:
     """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters.
 
     A named check freezes only the selected development cases. An omitted selection on resume keeps those cases.
@@ -290,6 +274,22 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = No
     with open_lock(out) as lock:
         claim(lock, "run")
         require_run_directory(out)  # A `need` run can finish between the first check and the lock.
+        if compare_cut is not None:
+            if (search or case_ids or kinds or record_evidence or statistics_given
+                    or any(value is not None for value in (
+                        objective, edit, seed, repeats, history, val_policy, nominate_on, factory, ports))):
+                raise CodedError("partial-run", "--compare-cut takes only the authored tasks, two repeats and one "
+                                 + "harness configuration. Do not combine it with study or search options.")
+            selected = named_harness()
+            chosen = configured()
+            if chosen is None:
+                chosen = select_install(Configuration.split(selected, model, judge_model, requested), target)
+            chosen.check_read_roots(out)
+            contract = intake_contract(target)
+            check_captures(contract, scored_kinds(contract, ("task",)), chosen, selected)
+            return compare_cut_once(target, compare_cut, out, contract, chosen, model, live=live,
+                                    review=review, approve_cases=approve_cases, approve_budget=approve_budget)
+
         path = out / "run.json"
         record = open_record(path) if path.exists() else None
         check_selection_mode(record, case_ids, search, review, repeats, approve_budget)

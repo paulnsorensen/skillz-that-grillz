@@ -127,6 +127,8 @@ def require_private(out: Path) -> None:
     if status.st_uid != os.getuid() or status.st_mode & 0o077:
         raise CodedError("out-unsafe", f"{out} must be owned by you and closed to other users (mode 0700); "
                          + "use a private directory from `mktemp -d`")
+    if os.path.lexists(out / "comparison.json"):
+        raise CodedError("partial-run", "a cut comparison cannot resume or start a study; use a fresh directory")
 
 
 def require_run_directory(out: Path) -> None:
