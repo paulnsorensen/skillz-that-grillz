@@ -29,6 +29,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `control-prompt-names-skill` | A control prompt calls the measured skill. | Rewrite the prompt as the same task in plain words, with no `/name` and no `$name`. |
 | `grading-stale` | A grading row is for another input of its case. | Draft the row again for the reported input hash, and get the user's review. |
 | `grading-unreadable` | The grading file is not valid, or it holds criteria for a journey case. | Show the message. Fix the file with the user. |
+| `need-requires-skill` | A companion or selected journey check requires another skill. | Use outcome cases for one skill with `need`. Use `measure` or `improve` for handoffs. |
 | `case-fixture-missing` | A case refers to a fixture the runner cannot find. | Restore the named fixture or correct the case path. |
 | `case-unknown` | The named case is not in the draft. | Check the ID in the development draft before planning again. |
 | `case-holdout` | The named case belongs to holdout. | Select a development case. Do not move a reserved case or use its evidence for development. |

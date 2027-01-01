@@ -1,8 +1,10 @@
 # Measure the need for a skill
 
-`need` runs each task case with the skill and with no skill.
+`need` runs each selected case with one skill and with no skill.
 The answer is a measurement on these cases. The runner gives no verdict.
 Read this file for `need <path>`, and for `add` after its improve pass.
+
+Use cases with outcomes both arms can achieve. Use `measure` or `improve` for handoffs that need companion skills.
 
 In each command, `<need>` is `python3 <this-skill-directory>/scripts/skillz-experiment.pyz need`.
 The runner has no default harness. Pass `--harness <name>` to each `<need>` command. `need` accepts `claude` or `codex`.
@@ -113,13 +115,16 @@ Keep the same flags on every call of one run.
 - Only the opening request of a journey reaches the control arm as the reviewed text.
   A journey brief or a simulated user turn that names the skill reaches the control arm unchanged.
   The report cannot detect it.
-- Before you select a journey kind, check that the gate of the kind does not require the skill.
+- `need` rejects a selected journey check that requires another skill. A `before.first` check can still
+  offer a skill-free option, such as `said:ready`. Review criteria and gate commands yourself: they must not
+  require any skill. The runner does not infer requirements from text or commands.
 
 ## Stop codes
 
 | Stop | Fix |
 | --- | --- |
 | `harness-required` | Add `--harness <name>`. The message lists the supported harnesses. No model call ran. |
+| `need-requires-skill` | Use a single-skill contract and grade outcomes both arms can achieve. Use `measure` or `improve` for handoffs. |
 | `cases-unapproved` | Ask the approval of step 3. |
 | `budget-unapproved` | Pass `estimate.calls`, or more, to `--approve-budget`. |
 | `live-required` | Add `--live` after the approval. |

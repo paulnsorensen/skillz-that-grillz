@@ -85,7 +85,9 @@ def test_the_need_mode_states_what_routing_a_journey_brief_and_a_gate_change() -
     assert "Choose one form for a skill and keep it." in kinds
     assert "Only the opening request of a journey reaches the control arm as the reviewed text." in kinds
     assert "The report cannot detect it." in kinds
-    assert "check that the gate of the kind does not require the skill" in kinds
+    assert "rejects a selected journey check that requires another skill." in kinds
+    assert "Review criteria and gate commands yourself:" in kinds
+    assert "does not infer requirements from text or commands." in kinds
 
 
 @pytest.mark.ac("gh-933:AC-24")
