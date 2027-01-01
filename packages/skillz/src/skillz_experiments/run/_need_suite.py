@@ -91,6 +91,9 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
     changes the hash also when the skill has no such prompt.
     """
     contract = intake_contract(target)
+    if contract.surface and (companions := contract.surface.companions):
+        raise CodedError("need-requires-skill", f"`need` cannot stage companions ({', '.join(companions)}); "
+                         + "use measure or improve for handoffs, and use outcome cases for a single skill in need")
     selected_kinds = tuple(dict.fromkeys(kinds)) or (KIND,)
     if KIND in selected_kinds:
         _check_task_kind(contract)

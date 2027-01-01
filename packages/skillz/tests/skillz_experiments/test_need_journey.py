@@ -221,6 +221,7 @@ def _kept_checks(root: Path, check: dict[str, object]) -> list[str]:
     {"reply": {"has": r"\/skillz"}},
     {"reply": {"has": r"\$skillz"}},
     {"skill": {"needs": ["skillz"]}},
+    {"before": {"first": ["skill:plugin:/skillz"], "then": ["edit:app.py"]}},
 ])
 def test_a_check_that_names_the_skill_is_dropped(tmp_path: Path, check: dict[str, object]) -> None:
     assert _kept_checks(tmp_path, check) == []
@@ -232,10 +233,34 @@ def test_a_check_that_names_the_skill_is_dropped(tmp_path: Path, check: dict[str
     {"reply": {"has": r"\bmy-skillz"}},
     {"reply": {"has": r"my\-skillz"}},
     {"reply": {"has": r"\\bskillz"}},
-    {"skill": {"needs": ["my-skillz"]}},
+    {"skill": {"never": ["my-skillz"]}},
 ])
 def test_a_check_that_names_a_longer_word_is_kept(tmp_path: Path, check: dict[str, object]) -> None:
     assert _kept_checks(tmp_path, check) == ["measured"]
+
+
+@pytest.mark.ac("gh-933:AC-31")
+def test_a_skill_free_first_event_keeps_the_check(tmp_path: Path) -> None:
+    check = {"name": "peer-or-ready", "before": {"first": ["skill:cure", "said:ready"], "then": ["edit:app.py"]}}
+    target = write_journey_skill(tmp_path, checks=[check])
+    stop, fake = stopped(target, tmp_path / "run", kinds=("journey",))
+
+    assert stop.code == "cases-unapproved" and fake.opened == 0
+    plan = cast(dict[str, object], stop.data["trial_plan"])
+    graders = cast(dict[str, dict[str, object]], plan["graders"])
+    assert graders["journey"]["checks"] == [check]
+
+
+@pytest.mark.ac("gh-933:AC-31")
+def test_peer_checks_in_unselected_kinds_and_skipped_cases_do_not_stop_need(tmp_path: Path) -> None:
+    check = {"name": "peer", "skill": {"needs": ["cure"]}}
+    target = write_journey_skill(tmp_path, [journey(), journey("skipped", NAMED, checks=[check])], [check])
+    assert _need_suite.load(target).case_ids == ["c1"]
+
+    write_contract(target)
+    suite = _need_suite.load(target, ("journey",))
+    assert suite.case_ids == ["j1"]
+    assert [item["case_id"] for item in suite.skipped] == ["skipped"]
 
 
 @pytest.mark.ac("gh-933:AC-31")
