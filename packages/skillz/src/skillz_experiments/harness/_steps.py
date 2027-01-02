@@ -107,14 +107,14 @@ def _task_events(events: list[Step], agents: dict[str, int], steps: list[Step],
         last = position
         if len(terminals) == 1:
             steps[index]["task_status"], last = terminals.popitem()
-            # Mark a parent call still open at completion, not calls that already finished.
+            # Child activity can outlast the call. Keep it separate from the spans used by order checks.
             # Earlier open calls already overlap this last step in _mark_order.
             parent = bisect_left(spans, (last, 0), key=lambda span: span[0]) - 1
             closed = spans[parent][1]
             if parent > index and (closed is None or closed[0] > last):
-                steps[parent]["order"] = "overlap"
+                steps[parent]["_task_overlap"] = True
         if result is not None and index + 1 < len(spans) and spans[index + 1][0][0] < last:
-            steps[index]["order"] = "overlap"
+            steps[index]["_task_overlap"] = True
 
 
 def claude_steps(events: list[dict[str, object]]) -> list[Step]:

@@ -151,6 +151,10 @@ def judge_trace(steps: list[dict[str, object]]) -> list[dict[str, object]]:
     """Select only from the bounded, redacted steps that the judge is allowed to see."""
     kept = [{_cut(str(key)): "[redacted]" if is_credential_key(str(key)) else _bounded(value)
              for key, value in step.items()} for step in steps]
+    # Only the judge sees a background task's lifetime as part of the call.
+    for step in kept:
+        if step.pop("_task_overlap", False) is True:
+            _ = step.setdefault("order", "overlap")
     # For a nonempty list, its brackets cost the same two characters as one separator.
     sizes = [len(json.dumps(step)) + 2 for step in kept]
     return kept if sum(sizes) <= TRACE_CHARS else _window(kept, sizes)

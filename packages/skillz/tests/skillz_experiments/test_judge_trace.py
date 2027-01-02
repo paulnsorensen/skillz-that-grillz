@@ -3,18 +3,31 @@ from __future__ import annotations
 
 import json
 import shutil
+from copy import deepcopy
 from importlib.resources import files
 from pathlib import Path
 from typing import cast
 
 import pytest
-
+from skillz_experiments._checks import Check
 from skillz_experiments._contract import Grader
 from skillz_experiments._graders import judge
+from skillz_experiments.evaluation._gate_step import gate_step
 from skillz_experiments.evaluation._journey_run import journey_data
-from skillz_experiments.evaluation._trace import FIELD_CHARS, TRACE_CHARS, judge_data, judge_trace
-from skillz_experiments.harness._steps import Renderer, claude_steps, codex_steps, journey_steps
+from skillz_experiments.evaluation._trace import (
+    FIELD_CHARS,
+    TRACE_CHARS,
+    judge_data,
+    judge_trace,
+)
+from skillz_experiments.harness._steps import (
+    Renderer,
+    claude_steps,
+    codex_steps,
+    journey_steps,
+)
 from skillz_experiments.run._open import scoring_digest
+from test_check_rules import claude
 from test_judge_trace_order import CASE, Recorder, answer, use
 
 
@@ -196,12 +209,51 @@ def test_only_matching_host_records_can_confirm_an_agent_start_or_completion() -
     assert step["error"] is None and "tool_result_status" not in step
 
 
+@pytest.mark.parametrize("first, second, overlap, expected", [
+    ("git push", "just test", False, False),
+    ("just test", "git push", False, True),
+    ("just test", "git push", True, None),
+])
+def test_child_completions_do_not_change_the_command_order_gate(
+        first: str, second: str, overlap: bool, expected: bool | None) -> None:
+    events: list[dict[str, object]] = []
+    for child in ("a", "b"):
+        events.extend([use(child, "Agent"),
+                       {"type": "system", "subtype": "task_started", "task_id": child, "tool_use_id": child},
+                       answer(child) | {"tool_use_result": {"status": "async_launched", "agentId": child}}])
+
+    # Each child finishes inside a different command. Vary only the order of the two inner boundaries.
+    start_x, end_x, start_y, end_y = claude([("ran", first), ("ran", second)])
+    between = [start_y, end_x] if overlap else [end_x, start_y]
+    done: dict[str, object] = {"type": "system", "subtype": "task_notification", "status": "completed"}
+    events.extend([start_x, done | {"task_id": "a"}, *between, done | {"task_id": "b"}, end_y])
+    journey = journey_data({"raw_events": events, "transcript": []}, claude_steps)
+    steps = cast(list[dict[str, object]], journey["steps"])
+    original = deepcopy(steps)
+    check = Check("tested", "before", {"first": ["ran:just test"], "then": ["ran:git push"]})
+    result: dict[str, object] = {}
+    score = gate_step(None, Grader("journey", checks=(check,)), CASE, None, journey, result)
+    assert result["checks"] == [{"name": "tested", "pass": expected}]
+    assert score == (0.0 if expected is False else 1.0)
+
+    data = judge_data(CASE, journey, None)
+    assert data is not None
+    trace = cast(list[dict[str, object]], data["trace"])
+    assert [step.get("task_status") for step in trace] == ["completed", "completed", None, None]
+    assert [step.get("order") for step in trace] == ["overlap"] * 4
+    assert not any(key.startswith("_") for step in trace for key in step)
+    assert steps == original
+    mark = "overlap" if overlap else None
+    assert [step.get("order") for step in steps] == [None, None, mark, mark]
+
+
 def test_patch_only_completion_overlaps_the_parent_call_in_progress() -> None:
     start: dict[str, object] = {"type": "system", "subtype": "task_started", "task_id": "t", "tool_use_id": "a"}
     done: dict[str, object] = {"type": "system", "subtype": "task_updated", "task_id": "t", "patch": {"status": "completed"}}
     ack = answer("a") | {"tool_use_result": {"status": "async_launched", "agentId": "child"}}
-    agent, read, edit = claude_steps([use("a", "Agent"), start, ack, use("b", "Read"), done, answer("b"),
-                                      use("c", "Edit"), answer("c")])
+    steps = claude_steps([use("a", "Agent"), start, ack, use("b", "Read"), done, answer("b"),
+                          use("c", "Edit"), answer("c")])
+    agent, read, edit = judge_trace(steps)
     assert agent["task_started"] is True and agent["task_status"] == "completed"
     assert agent["order"] == read["order"] == "overlap" and "order" not in edit
 
@@ -213,7 +265,7 @@ def test_killed_update_and_stopped_notification_describe_one_stop() -> None:
     events = [use("a", "Task"), start, answer("a"), killed]
     agent, = claude_steps(events)
     assert agent["task_status"] == "stopped"
-    agent, read = claude_steps([*events, use("b", "Read"), stopped, answer("b")])
+    agent, read = judge_trace(claude_steps([*events, use("b", "Read"), stopped, answer("b")]))
     assert agent["task_status"] == "stopped" and "order" not in agent and "order" not in read
 
 
@@ -234,8 +286,9 @@ def test_background_completion_does_not_change_the_order_of_parent_steps() -> No
     start: dict[str, object] = {"type": "system", "subtype": "task_started", "task_id": "t", "tool_use_id": "a"}
     end: dict[str, object] = {"type": "system", "subtype": "task_notification", "task_id": "t", "status": "failed"}
     ack = answer("a") | {"tool_use_result": {"status": "async_launched", "agentId": "child"}}
-    agent, read, edit = claude_steps([use("a", "Agent"), start, ack, use("b", "Read"), answer("b"),
-                                      use("c", "Edit"), answer("c"), end])
+    steps = claude_steps([use("a", "Agent"), start, ack, use("b", "Read"), answer("b"),
+                          use("c", "Edit"), answer("c"), end])
+    agent, read, edit = judge_trace(steps)
     assert agent["tool_result_status"] == "async_launched" and agent["task_status"] == "failed"
     assert agent["order"] == "overlap" and "order" not in read and "order" not in edit
 
