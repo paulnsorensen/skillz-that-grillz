@@ -14,13 +14,14 @@ from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._cli import main
 from skillz_experiments._records import grader_fingerprint, read, write
 from test_command_cases import SCRIPT, command_target
+from test_run_search import MODEL
 
 pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
 Capture = pytest.CaptureFixture[str]
 
 
 def plan_review(target: Path, draft: Path, capsys: Capture, *, code: int = 0) -> dict[str, object]:
-    actual = main(["plan", "--multi-pass", "--target", str(target), "--draft", str(draft)])
+    actual = main(["plan", "--multi-pass", "--target", str(target), "--draft", str(draft), "--model", MODEL, "--harness", "claude"])
     result = capsys.readouterr()
     assert actual == code, result.err or result.out
     report = mapping(cast(object, json.loads(result.out)))

@@ -92,7 +92,7 @@ COMMAND_ROLE: dict[str, object] = {"adapter": "command", "identity": "fixture", 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-2")
 def test_the_offline_journey_stop_names_every_adapter_that_holds_a_conversation(tmp_path: Path) -> None:
     with pytest.raises(CodedError) as caught:
-        _ = Configuration.sizing_options_from_file(_role_file(tmp_path, COMMAND_ROLE), require_conversation=True)
+        _ = Configuration.preview_file(_role_file(tmp_path, COMMAND_ROLE), require_conversation=True)
     assert caught.value.code == "journey-unsupported"
     assert str(caught.value).endswith("run with --harness claude or codex")
     assert all(f" {name}" in str(caught.value) for name in supporting("conversation"))
@@ -129,12 +129,12 @@ def _declare(monkeypatch: pytest.MonkeyPatch, adapter: type[Codex] | type[Claude
 @pytest.mark.ac("autoimprove-harness-neutral:AC-3")
 def test_the_capture_stop_names_the_adapters_that_declare_capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(CodedError) as caught:
-        _ = Configuration.sizing_options_from_file(_role_file(tmp_path, COMMAND_ROLE), require_capture=True)
+        _ = Configuration.preview_file(_role_file(tmp_path, COMMAND_ROLE), require_capture=True)
     assert caught.value.code == "contract-capture-unsupported"
     assert str(caught.value).endswith("run with --harness claude")
     _declare(monkeypatch, Codex, capture=True)
     with pytest.raises(CodedError) as widened:
-        _ = Configuration.sizing_options_from_file(_role_file(tmp_path, COMMAND_ROLE), require_capture=True)
+        _ = Configuration.preview_file(_role_file(tmp_path, COMMAND_ROLE), require_capture=True)
     assert str(widened.value).endswith("run with --harness claude or codex")
 
 
@@ -234,8 +234,9 @@ def test_the_docs_capability_table_matches_the_declared_capabilities() -> None:
 
 @pytest.mark.ac("autoimprove-harness-neutral:AC-6")
 def test_no_run_example_hard_codes_one_harness() -> None:
-    lines = [line for line in (REFERENCES / "autoimprove-run.md").read_text().splitlines()
-             if 'skillz-experiment.pyz" run ' in line]
+    guide = (REFERENCES / "autoimprove-run.md").read_text().splitlines()
+    shared = next(line for line in guide if line.startswith("SHARED=("))
+    lines = [line.replace('"${SHARED[@]}"', shared) for line in guide if 'skillz-experiment.pyz" run ' in line]
     assert lines, "autoimprove-run.md has no run example"
     assert [line for line in lines if '"${HARNESS[@]}"' not in line or "--harness " in line] == []
 

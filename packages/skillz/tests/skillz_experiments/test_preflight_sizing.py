@@ -106,5 +106,6 @@ def test_a_preview_with_four_claude_roles_sizes_the_eight_call_preflight_that_se
     configured = _preview_calls(capsys, target, draft, *cap, "--harness-config", str(roles))
     base = Configuration.single("claude", MODEL)
     four = Configuration(base.roles | {"simulator": base.roles["judge"]})
-    assert Configuration.identity_from_file(roles) == {name: {"adapter": "claude"} for name in four.roles}
+    _, measurement = Configuration.preview_file(roles, MODEL)
+    assert measurement["roles"] == {name: {"adapter": "claude", "model": MODEL, "effort": None} for name in four.roles}
     assert configured - default == preflight_calls(four.identity()) - PREFLIGHT_CALLS == 2
