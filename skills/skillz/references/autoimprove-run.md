@@ -5,6 +5,10 @@ The user needs no contract or case manifest.
 
 Both `autoimprove` and `measure` use this guide. For `measure`:
 
+- Before the first preview, ask one question: might the user later compare an edit with this version, or search from this baseline?
+  If yes, [pin the runner](#compare-two-reviewed-baselines-privately) and use the reviewed plan of [step 1](#1-check-the-cases).
+  If no, use an ordinary baseline, unless a kind declares a probe. Tell the user that an ordinary baseline supports neither follow-up.
+  The answer approves no cases and no spending.
 - Follow steps 1 to 3. Report quality and token use.
 - To compare an edit with the previous version on the same cases, use [Compare two reviewed baselines](#compare-two-reviewed-baselines-privately).
 - For a shorter skill, use [Compare one instruction cut](#compare-one-instruction-cut). After a fix, use [Check named cases](#check-named-cases).

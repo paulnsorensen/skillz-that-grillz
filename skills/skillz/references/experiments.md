@@ -43,6 +43,7 @@ Never ask about keys, tokens, or manifests. The question under `No contract` is 
 
 Ask the user at most these three questions, in this order.
 The design choices of the cases come before them and do not count. Ask them as the eval design reference that `SKILL.md` lists says.
+For `measure`, the follow-up question of the run steps also comes before them and does not count.
 
 1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
 2. Baseline approval: give the path of the review `page`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.

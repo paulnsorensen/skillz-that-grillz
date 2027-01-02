@@ -125,11 +125,25 @@ def test_measure_runs_the_guide_once_without_an_edit() -> None:
 @pytest.mark.ac("skillz-measure-command:AC-4")
 def test_measure_links_each_comparison_of_the_guide() -> None:
     titles = cast(list[str], re.findall(r"^#{2,3} (.+)$", RUN_GUIDE.read_text(), re.M))
-    headings = {title.lower().replace(" ", "-") for title in titles}
+    headings = {title.lower().replace(" ", "-").replace(".", "") for title in titles}
     links = cast(list[str], re.findall(r"\]\(#([\w-]+)\)", _measure_rules()))
-    assert links == ["compare-two-reviewed-baselines-privately", "compare-one-instruction-cut", "check-named-cases"]
+    assert {"compare-two-reviewed-baselines-privately", "compare-one-instruction-cut", "check-named-cases"} <= set(links)
     assert set(links) <= headings
     assert "previous version on the same cases" in _measure_rules()
+
+
+@pytest.mark.ac("skillz-measure-command:AC-4")
+@pytest.mark.ac("skillz-measure-command:AC-6")
+def test_measure_asks_about_follow_ups_before_the_first_preview() -> None:
+    rules = _measure_rules()
+    asked = rules.partition("Before the first preview, ask one question")[2].partition("\n- ")[0]
+    assert "compare an edit with this version" in asked and "search from this baseline" in asked
+    yes, _, no = asked.partition("If yes, ")[2].partition("If no, ")
+    assert "[pin the runner](#compare-two-reviewed-baselines-privately)" in yes and "reviewed plan" in yes
+    assert "ordinary baseline supports neither follow-up" in no
+    assert "approves no cases and no spending" in no
+    assert rules.index("ask one question") < rules.index("Follow steps 1 to 3")
+    assert "follow-up question" in _section(EXPERIMENTS.read_text(), "Questions").split("\n1. ")[0]
 
 
 @pytest.mark.ac("skillz-measure-command:AC-6")
