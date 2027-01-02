@@ -1,6 +1,7 @@
 """A reviewed run must use the roles and options the author saw."""
 from __future__ import annotations
 
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Never
@@ -85,27 +86,40 @@ def test_stale_measurement_cannot_approve_different_roles(
 
 
 @pytest.mark.ac("gh-920:AC-2")
-@pytest.mark.parametrize("judge", ["different", "m"])
+@pytest.mark.parametrize("factory_preparation", [False, True])
+@pytest.mark.parametrize("change", ["same", "judge", "effort", "stale"])
 def test_first_resume_checks_the_prepared_builtin_before_creating_a_provider(
-        tmp_path: Path, capsys: Capture, monkeypatch: pytest.MonkeyPatch, judge: str) -> None:
-    target, out = review_suite(tmp_path)
-    offline_hosts(tmp_path, monkeypatch)
-    preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, "--model", "m", "--harness", "claude")["preview"])
-    review = str(preview["review_hash"])
-    with pytest.raises(Stop) as approval:
-        _ = run(target, out, "m", adapter="claude", review=review)
-    assert approval.value.code == "cases-unapproved"
-    details = approval.value.data
-    with pytest.raises(Stop) as prepared:
-        _ = run(target, out, "m", adapter="claude", review=review, live=False,
-                approve_cases=str(details["case_hash"]), approve_budget=int(str(mapping(details["estimate"])["calls"])))
-    assert prepared.value.code == "live-required"
-
+        tmp_path: Path, capsys: Capture, monkeypatch: pytest.MonkeyPatch, factory_preparation: bool, change: str) -> None:
     def offline_factory(*_args: object) -> Never:
         raise CodedError("provider-reached", "stop before creating any transport")
 
+    target, out = review_suite(tmp_path)
+    factory = offline_factory if factory_preparation else None
+    if factory_preparation:
+        (tmp_path / "python3").symlink_to(sys.executable)
+        monkeypatch.setenv("PATH", str(tmp_path))  # The grader is available but no host is installed.
+    else:
+        offline_hosts(tmp_path, monkeypatch)
+    preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, "--model", "m", "--harness", "claude")["preview"])
+    review = str(preview["review_hash"])
+    with pytest.raises(Stop) as approval:
+        _ = run(target, out, "m", adapter="claude", review=review, factory=factory)
+    assert approval.value.code == "cases-unapproved"
+    details = approval.value.data
+    with pytest.raises(Stop) as prepared:
+        _ = run(target, out, "m", adapter="claude", review=review, live=False, factory=factory,
+                approve_cases=str(details["case_hash"]), approve_budget=int(str(mapping(details["estimate"])["calls"])))
+    assert prepared.value.code == "live-required"
+
+    if factory_preparation:
+        offline_hosts(tmp_path, monkeypatch)
+    judge = "different" if change in ("judge", "stale") else "m"
+    options = ClaudeOptions(effort="low") if change == "effort" else None
+    supplied = Configuration.split("claude", "m", judge, options)
+    if change == "stale":
+        supplied = replace(Configuration.single("claude", "m"), roles=supplied.roles)
     with pytest.raises(CodedError) as resumed:
         _ = run(target, out, "m", adapter="claude", review=review, live=True, factory=offline_factory,
-                configuration=Configuration.split("claude", "m", judge))
-    assert resumed.value.code == ("provider-reached" if judge == "m" else "harness-changed")
+                configuration=supplied)
+    assert resumed.value.code == ("provider-reached" if change == "same" else "harness-changed")
     assert read(out / "run.json")["calls"] == 0
