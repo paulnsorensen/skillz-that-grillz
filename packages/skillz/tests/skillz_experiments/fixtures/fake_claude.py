@@ -573,7 +573,8 @@ def _answer(call: Call) -> int:
         ids = cast(list[str], cast(dict[str, object], properties["criteria"])["required"])
         structured = {"criteria": {name: {"level": 3, "reason": "fake judge"} for name in ids}}
     elif "reply" in properties:
-        structured = {"reply": "Weekly reports.", "done": True}
+        # `two-turns` ends a conversation after the second agent message.
+        structured = {"reply": "Weekly reports.", "done": mode != "two-turns" or prompt.count('"role": "assistant"') > 1}
     else:
         structured = {"result_json": "{}", "load_marker": marker.read_text() if marker.is_file() else ""}
     # `control` reads a skill file only when one is staged, `control-skill-tool` calls the Skill tool, and each billed mode

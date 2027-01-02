@@ -28,7 +28,7 @@ from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
 from skillz_experiments.run._multi_pass import objective_for, reviewed_inputs
 from skillz_experiments.run._plan import plan_estimate, preflight_calls, scored_kinds
 from skillz_experiments.run._prose_targets import capture_built
-from skillz_experiments.run._sizing import baseline_plan, budget_data, raised_cap
+from skillz_experiments.run._sizing import baseline_plan, budget_data, call_forecast, raised_cap
 from skillz_experiments.run._resume import (
     check_resume, check_statistics, check_statistics_flags, check_val_policy, claim, frozen_statistics, host_not_ready, open_lock, refuse_nono,
     refuse_terminated, require_run_directory, resolve_statistics, select_install)
@@ -94,7 +94,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     skeleton = capture_built(target, contract)  # A package size stop or a missing archive comes before any approval.
     preview = trial_plan(contract, scored, phase="partial" if partial else "baseline", repeats=trials, snapshot=skeleton.identity, record=out / "run.json",
                          configuration=chosen, adapter=adapter, model=model, judge_model=judge_model or model)
-    details: dict[str, object] = {"estimate": shown, "trial_plan": preview, "statistics": resolved.data(), **reviewed, **partial,
+    details: dict[str, object] = {"estimate": shown | call_forecast(contract, scored, plan, trials, preflight, out, frozen_hash), "trial_plan": preview, "statistics": resolved.data(), **reviewed, **partial,
                                   **({} if configuration is not None else {"harness_options": options.data()})}
     if approve_cases != expected:
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",

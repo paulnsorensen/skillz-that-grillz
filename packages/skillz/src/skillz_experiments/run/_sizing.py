@@ -5,15 +5,20 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from statistics import mean
+from typing import NamedTuple, cast
 
 from skillz_experiments._budget import APPROVED_CALLS, JOURNEY_CALLS, MAX_CONCURRENT_CALLS, Budget, estimate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments._contract import Contract
 from skillz_experiments._intake import IntakeCase
+from skillz_experiments._records import read
 from skillz_experiments.harness import ClaudeOptions
 from skillz_experiments.run._edit_plan import ReflectionNotes
 from skillz_experiments.run._plan import (MINIMUM_CANDIDATES, PREFLIGHT_CALLS, Plan, case_calls, command_seconds,
                                           plan_estimate, size_plan)
+from skillz_experiments.run._record_fields import int_field, record_outcomes
 from skillz_experiments.run._stop import Stop
 
 TABLE_REPEATS = (1, 2, 3)
@@ -28,6 +33,95 @@ def baseline_plan(contract: Contract, cases: Sequence[Case | IntakeCase], option
                      journey=any(case.journey is not None for case in cases), cap=cap)
     return Plan(0, 0, 0, 0, type(sized)(sized.calls, sized.seconds + sandbox_total, sized.journey, cap),
                 sandbox_total=sandbox_total, sandbox_seconds=sandbox)
+
+
+def trial_calls(item: Mapping[str, object], max_turns: int) -> int | None:
+    """Return the model calls of one finished trial, or None for a trial that has no result.
+
+    The simulator answers each agent turn except the last one of the turn limit. An outcome without a judge verdict made no judge call.
+    """
+    if item.get("status") in ("evaluation-failed", "candidate-contract-rejected"):
+        return None
+    judged = int(isinstance(item.get("judge_usage"), dict))
+    transcript = item.get("transcript")
+    if not isinstance(transcript, list):
+        return 1 + judged
+    turns = len(cast(list[object], transcript)) // 2
+    return turns + min(turns, max_turns - 1) + judged
+
+
+def _turn_limit(case: Case | IntakeCase) -> int:
+    return 1 if case.journey is None else case.journey.max_turns
+
+
+class _Evidence(NamedTuple):
+    """The finished trials of the same cases in the run directories beside this one."""
+
+    calls: dict[str, list[int]]
+    preflight: list[int]
+    runs: list[str]
+
+
+def _finished(path: Path, cases_hash: str) -> dict[str, object] | None:
+    """Return the record of a run that measured its seed on the cases of `cases_hash`, else None."""
+    if read(path.with_name("cases.json")).get("approved_hash") != cases_hash:
+        return None
+    record = read(path)
+    return record if isinstance(record.get("headroom"), dict) or record.get("partial_finished") is True else None
+
+
+def _evidence(out: Path, cases_hash: str, limits: Mapping[str, int]) -> _Evidence:
+    """Collect the seed trials of each finished sibling run. A sibling that the runner cannot read is no evidence."""
+    found = _Evidence({}, [], [])
+    for path in sorted(out.resolve().parent.glob("*/run.json")):
+        try:
+            record = None if path.parent == out.resolve() else _finished(path, cases_hash)
+            if record is None:
+                continue
+            # A search adds trials of other candidates to the same record.
+            rows = [(str(item["case_id"]), item) for item in record_outcomes(record)
+                    if item.get("case_id") in limits and item.get("candidate_hash") == record.get("seed_hash")]
+            preflight = int_field(record, "preflight_calls")
+        except (OSError, ValueError):
+            continue
+        counted = [(name, calls) for name, item in rows if (calls := trial_calls(item, limits[name])) is not None]
+        if counted:
+            found.preflight.append(preflight)
+            found.runs.append(path.parent.name)
+        for name, calls in counted:
+            found.calls.setdefault(name, []).append(calls)
+    return found
+
+
+def call_forecast(contract: Contract, cases: Sequence[Case | IntakeCase], plan: Plan, trials: int, preflight: int,
+                  out: Path, cases_hash: str) -> dict[str, object]:
+    """Return the expected calls of a seed measurement beside its ceiling, and say how each was derived.
+
+    The ceiling is the number that `--approve-budget` approves. The expected number is for the reader only: no check, cap,
+    or approval uses it, and the run record does not keep it.
+    """
+    evidence = _evidence(out, cases_hash, {case.identifier: _turn_limit(case) for case in cases})
+    spent = {case.identifier: mean(evidence.calls.get(case.identifier) or [_shortest(contract, case)]) for case in cases}
+    first = round(mean(evidence.preflight)) if evidence.preflight else preflight
+    missing = sum(case.identifier not in evidence.calls for case in cases)
+    path = ("its shortest path, where a journey ends after its first agent turn; "
+            + "each more turn adds an agent call and a simulator call")
+    if evidence.runs:
+        source = (f"{first} preflight calls, and {trials} trials of each case at its mean calls in "
+                  + f"{sum(map(len, evidence.calls.values()))} finished trials of {', '.join(evidence.runs)}"
+                  + (f"; {missing} cases have no finished trial and count {path}" if missing else ""))
+    else:
+        source = (f"{first} preflight calls, and {trials} trials of each case at {path}; "
+                  + "no finished run of the same cases is in a directory beside this run")
+    return {"expected_calls": min(plan.sized.calls, first + round(trials * sum(spent.values()))), "expected_from": source,
+            "ceiling_calls": plan.sized.calls,
+            "ceiling_from": f"{preflight} preflight calls, and {trials} trials of each case at its worst case, where a journey uses its "
+                            + "whole turn limit; --approve-budget approves this number, and the run cannot exceed it"}
+
+
+def _shortest(contract: Contract, case: Case | IntakeCase) -> int:
+    """Return the calls of a trial that ends after one agent turn. The simulator is not asked at the turn limit."""
+    return contract.calls(case.kind) - int(case.journey is not None and case.journey.max_turns == 1)
 
 
 def budget_data(budget: Budget) -> dict[str, object]:

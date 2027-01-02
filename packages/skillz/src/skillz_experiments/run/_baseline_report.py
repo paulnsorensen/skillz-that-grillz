@@ -9,11 +9,13 @@ from typing import cast
 
 from skillz_experiments._cases import Case, mapping
 from skillz_experiments._records import DEVELOPMENT, development_key, write
+from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.run._baseline import NOT_RUN, REPORT_NAME, unmet_criteria
 from skillz_experiments.run._export import criteria_flags, usage_by_role, zero_cases
 from skillz_experiments.run._headroom import saturated
 from skillz_experiments.run._observations import recording_identity
 from skillz_experiments.run._record_fields import field, int_field, journey_scores
+from skillz_experiments.run._sizing import trial_calls
 from skillz_experiments.search import unit_score
 
 
@@ -43,6 +45,13 @@ def _diagnostics(measured: dict[str, list[dict[str, object]]], seed: str) -> dic
     return {"criteria_flags": criteria_flags(rows), "zero_cases": zero_cases(rows)}
 
 
+def _cost_drivers(case: Case, items: Sequence[dict[str, object]]) -> dict[str, object]:
+    """Return the calls and the uncached task and judge tokens of each trial, in the order of its scores. None is unknown."""
+    limit = 1 if case.journey is None else case.journey.max_turns
+    return {"calls": [trial_calls(item, limit) for item in items], "task_tokens": [task_tokens(item) for item in items],
+            "judge_tokens": [task_tokens({"usage": item.get("judge_usage")}) for item in items]}
+
+
 def development_reliability(trials: Mapping[str, list[str]]) -> dict[str, int]:
     """Count the reviewed baseline pairs, not search samples or confirmation repeats."""
     repeats = 2
@@ -70,7 +79,8 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         "sharing": "private-local-only",
         "exposed": record["exposed"],
         "cases": {case.identifier: {"split": case.split, "family": case.family, "scores": scores[case.identifier],
-                                   "unmet": [unmet_criteria(item) for item in measured[case.identifier]]}
+                                   "unmet": [unmet_criteria(item) for item in measured[case.identifier]],
+                                   **_cost_drivers(case, measured[case.identifier])}
                   for case in cases},
         "family_means": _family_means(cases, scores),
         "calls": int_field(record, "calls"),
