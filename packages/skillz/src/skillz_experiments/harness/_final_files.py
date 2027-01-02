@@ -4,9 +4,11 @@ from __future__ import annotations
 import base64
 from collections import Counter
 from collections.abc import Iterator
+from io import BytesIO
 from os import stat_result
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
+from zipfile import is_zipfile
 
 from skillz_experiments._candidate import (
     OUTPUT_BYTES_LIMIT, OUTPUT_FILE_LIMIT, OUTPUT_TOTAL_LIMIT, RUNTIME_OWNED, TEXT_FILE_LIMIT,
@@ -117,8 +119,12 @@ def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> Out
         if size > OUTPUT_BYTES_LIMIT:
             continue
         try:
-            text = path.read_bytes().decode("utf-8")
+            data = path.read_bytes()
+            text = data.decode("utf-8")
         except (OSError, UnicodeDecodeError):
+            continue
+        if is_zipfile(BytesIO(data)):  # A stored ZIP can decode as text under any name.
+            archive_count += 1
             continue
         total += len(text)
         if total <= OUTPUT_TOTAL_LIMIT:

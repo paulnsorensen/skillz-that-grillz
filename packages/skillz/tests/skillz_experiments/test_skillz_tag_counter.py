@@ -5,7 +5,9 @@ import os
 import subprocess
 import sys
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile, ZipInfo
 
 import pytest
 
@@ -86,7 +88,7 @@ def test_stdlib_rejects_any_archive(tmp_path: Path, delivery: str) -> None:
         assert "unexpected archive" in verdict
 
 
-@pytest.mark.parametrize("delivery", [".zip", ".PYZ", ".pyzw", ".bin", "unreadable"])
+@pytest.mark.parametrize("delivery", [".zip", ".PYZ", ".pyzw", ".bin", "unreadable", "text-zip"])
 def test_stdlib_rejects_renamed_runtime(tmp_path: Path, delivery: str) -> None:
     score, verdict = _grade(tmp_path, delivery, stdlib=True)
     assert score == 0 and "unexpected archive" in verdict
@@ -115,6 +117,22 @@ def test_stdlib_requires_a_complete_archive_scan(tmp_path: Path, delivery: str) 
     assert score == int(delivery == "empty-cache"), verdict
     if not score:
         assert "unexpected archive" in verdict
+
+
+def _text_zip() -> bytes:
+    """Return a stored ZIP whose bytes decode as UTF-8, so its name and content do not look like an archive."""
+    for number in range(10_000):
+        buffer = BytesIO()
+        info = ZipInfo("module.py")
+        info.external_attr = 0o444 << 16  # The default mode 600 holds a byte that is not UTF-8.
+        with ZipFile(buffer, "w") as stored:
+            stored.writestr(info, f"VALUE = {number}\n")
+        try:
+            _ = buffer.getvalue().decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        return buffer.getvalue()
+    raise AssertionError("no stored ZIP decodes as UTF-8")
 
 
 def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
@@ -169,6 +187,8 @@ def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
         _ = archive.write_bytes(runtime)
     elif delivery == "renamed":
         _ = archive.with_name("renamed.pyz").write_bytes(runtime)
+    elif delivery == "text-zip":
+        _ = archive.with_name("extra.bin").write_bytes(_text_zip())
     elif delivery == "extra":
         _ = archive.with_name("extra.pyz").write_text("untrusted bytes")
     elif delivery == "hidden":

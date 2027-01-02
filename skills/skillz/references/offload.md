@@ -96,7 +96,8 @@ Check that each binary runs on the target host. In an existing `scripts/` direct
 `python3 -I "$SKILLZ/scripts/fromargs.pyz" runtime "$SKILL_DIR/scripts"`.
 Record the SHA-256. The command reuses identical bytes and refuses a different file.
 Track both files in Git, even if Git ignores archives. An experiment stops when `SKILL.md` names a runtime that is missing or that Git ignores.
-The check reads `SKILL.md` only. It accepts the path relative to the skill directory, also after `./`, `$SKILL_DIR/` or `$CLAUDE_SKILL_DIR/`, with or without braces.
+The check reads `SKILL.md` only. It accepts the path relative to the skill directory, also after `./`, `$SKILL_DIR/` or `$CLAUDE_SKILL_DIR/`.
+The variable can have braces, and a double quote can close before the slash.
 Test the delivered pair without Skillz, uv, network access or installed packages.
 
 “Do not bundle” rules out both a custom build and shipping the runtime.

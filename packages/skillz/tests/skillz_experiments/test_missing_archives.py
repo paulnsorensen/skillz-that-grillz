@@ -61,7 +61,8 @@ def test_need_asks_for_approval_only_with_every_archive(
 
 @pytest.mark.parametrize(("prefix", "code"), [
     ("${CLAUDE_SKILL_DIR}/", "target-not-built"), ('"$SKILL_DIR/', "target-not-built"), ("${SKILL_DIR}/", "target-not-built"),
-    ("$CLAUDE_SKILL_DIR/", "target-not-built"), ("$SKILLZ/", "cases-unapproved"), ("other/", "cases-unapproved"),
+    ("$CLAUDE_SKILL_DIR/", "target-not-built"), ('"$SKILL_DIR"/', "target-not-built"), ('"${CLAUDE_SKILL_DIR}"/', "target-not-built"),
+    ("$SKILLZ/", "cases-unapproved"), ('"$SKILLZ"/', "cases-unapproved"), ("other/", "cases-unapproved"),
 ])
 def test_a_path_from_the_skill_directory_names_the_runtime(
         tmp_path: Path, capsys: pytest.CaptureFixture[str], prefix: str, code: str) -> None:

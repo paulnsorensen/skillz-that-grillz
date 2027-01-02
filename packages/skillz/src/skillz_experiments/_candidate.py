@@ -33,7 +33,7 @@ HYPOTHESIS = "@hypothesis"
 NOTES = "@notes"
 RUNTIME_OWNED = {"home", "tmp", ".agents", "answer.json", "response-schema.json"}
 SHARED_RUNTIME = "scripts/fromargs.pyz"  # `fromargs.pyz runtime scripts` installs it in a skill that builds no archive.
-NAMES_RUNTIME = re.compile(rf"(?<![\w./-])(?:\./|\$(?:CLAUDE_)?SKILL_DIR/|\$\{{(?:CLAUDE_)?SKILL_DIR\}}/)?{re.escape(SHARED_RUNTIME)}(?![\w/-]|\.\w)")
+NAMES_RUNTIME = re.compile(rf"(?<![\w./-])(?:\./|\$(?:CLAUDE_)?SKILL_DIR\"?/|\$\{{(?:CLAUDE_)?SKILL_DIR\}}\"?/)?{re.escape(SHARED_RUNTIME)}(?![\w/-]|\.\w)")
 
 
 def is_skill_file(name: str) -> bool:
