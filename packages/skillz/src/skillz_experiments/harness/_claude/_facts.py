@@ -1,10 +1,13 @@
-"""What a finished Claude Code call reports beyond its answer: cost, model, CLI version, and, for a control call, tool uses."""
+"""What a finished Claude Code call reports beyond its answer: cost, model, CLI version, and what its agent did."""
 from __future__ import annotations
 
 import sys
 from typing import cast
 
-from skillz_experiments.harness._claude._pairs import tool_pairs
+from skillz_experiments._candidate import Candidate
+from skillz_experiments._cases import Case
+from skillz_experiments.evaluation import evaluate
+from skillz_experiments.harness._claude._pairs import blocks, tool_pairs
 
 
 def _amount(value: object) -> float | None:
@@ -76,3 +79,32 @@ def tool_uses(events: list[dict[str, object]]) -> list[dict[str, object]]:
     """Return one trace item for each tool use, with its input. `event_trace` keeps Bash calls only."""
     return [{"type": "item.completed", "item": {"type": "tool_use", "tool": use.get("name"), "input": use.get("input")}}
             for use, result in tool_pairs(events) if result is None]
+
+
+def trial_facts(final: dict[str, object], events: list[dict[str, object]], candidate: Candidate | None,
+                case: Case | None) -> dict[str, object]:
+    """Return the `call_facts`, and for a task call the `trace_summary` of what the agent did."""
+    return call_facts(final, events) | ({} if case is None else {"trace_summary": evaluate.trace_summary(
+        _calls(events), candidate, agent_turns=sum(event.get("type") == "result" for event in events),
+        model_turns=_model_turns(events))})
+
+
+def _model_turns(events: list[dict[str, object]]) -> int | None:
+    """Count the model messages by their IDs, or return None when one has no ID. One message can span several events."""
+    messages = [event.get("message") for event in events if event.get("type") == "assistant"]
+    found = [cast(dict[str, object], message).get("id") if isinstance(message, dict) else None for message in messages]
+    return len(set(found)) if found and all(isinstance(identifier, str) for identifier in found) else None
+
+
+def _calls(events: list[dict[str, object]]) -> list[dict[str, object]]:
+    """List each tool use with the text of its result. The text is None when there is no result or it is not only text."""
+    calls: dict[int, dict[str, object]] = {}
+    for use, result in tool_pairs(events):
+        call = calls.setdefault(id(use), {"tool": use.get("name"), "input": use.get("input"), "output": None, "error": None})
+        if result is not None:
+            content = result.get("content")
+            parts = [block.get("text") if block.get("type") == "text" else None for block in blocks(content)]
+            texts = [part for part in parts if isinstance(part, str)]
+            output = content if isinstance(content, str) else "\n".join(texts) if parts and len(texts) == len(parts) else None
+            call |= {"output": output, "error": result.get("is_error") is True}
+    return list(calls.values())

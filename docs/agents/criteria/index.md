@@ -197,6 +197,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [gh-820](./gh-820.md) — gh-820: Keep invocation arguments out of the Portability warning
 - [gh-821](./gh-821.md) — gh-821: report successful trials and cases passing every trial
 - [gh-859](./gh-859.md) — gh-859: mark unproven step order in the journey judge trace
+- [gh-917](./gh-917.md) — gh-917: each outcome holds a trace summary of the turns, the tool calls, and the skill files read
 - [gh-933](./gh-933.md) — gh-933: the `need` command measures a skill against no skill
 - [gh-952](./gh-952.md) — gh-952: the `need` report says what its dollars cover and gives the spend of the whole run
 - [gh-969](./gh-969.md) — gh-969: the journey checks accept a tried command and a turn between two events

@@ -17,6 +17,7 @@ from skillz_experiments._redact import redact
 from skillz_experiments._runtime import kill_group
 from skillz_experiments.evaluation import Reply, Transcript, usage
 from skillz_experiments.harness._codex_agents import AgentTree
+from skillz_experiments.harness._codex_events import trial_facts
 from skillz_experiments.harness._final_files import final_files
 
 # The wait for the turn of an idle sub-agent that got a message. Codex 0.180.0 starts that turn within 0.1 seconds.
@@ -274,6 +275,7 @@ def converse(request: str, candidate: Candidate | None, case: Case, holdout: boo
                         "workspace": str(workspace),
                         "latency_seconds": time.monotonic() - started, **final_files(workspace, case, candidate),
                         "transcript": transcript, "raw_events": server.raw,
+                        **trial_facts(server.raw, candidate, agent_turns=len(transcript) // 2),
                         **({"control_inputs": list(_control_inputs(server.raw))} if candidate is None else {})}
             except RuntimeError as error:
                 # Stdout EOF can precede process exit. Read available stderr without waiting for poll().

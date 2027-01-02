@@ -22,7 +22,7 @@ from skillz_experiments._cases import Case, CodedError, digest, loads_untrusted,
 from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._codex_config import CODEX_EFFORTS, check_effort, configuration
 from skillz_experiments.harness._discovery import discover
-from skillz_experiments.harness._codex_events import error_messages, last_turn_failed, parse_events
+from skillz_experiments.harness._codex_events import error_messages, last_turn_failed, parse_events, with_trial_facts
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo, CheckResult, Reply, Transcript, answer_schema, evaluate, helper_failure, usage
 from skillz_experiments._budget import Budget, BudgetExhausted, CallRateLimited
@@ -252,7 +252,7 @@ class Codex:
                     shutil.rmtree(workspace)
                     stage_task(make_workspace(workspace), candidate, case)
 
-                return self._attempts(prompt, command, workspace, output, restage, candidate)
+                return with_trial_facts(self._attempts(prompt, command, workspace, output, restage, candidate), candidate, case)
 
     def _attempts(self, prompt: str, command: list[str], workspace: Path, output: Path,
                   restage: Callable[[], None], candidate: Candidate | None) -> dict[str, object]:
