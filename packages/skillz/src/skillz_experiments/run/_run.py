@@ -74,12 +74,12 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         raise shortfall
     draft_cases, cases = cases, select_cases(cases, case_ids) if case_ids else cases
     partial = {"partial": True, "selected_cases": [case.identifier for case in cases]} if case_ids else {}
+    measurement = configuration.measurement if configuration else Configuration.measurement_flags(adapter, model, judge_model, options)
+    reviewed = reviewed_inputs(review, contract, draft_cases, measurement or {}, cases if partial else None)
     chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
     if chosen is not None:
         chosen.check_read_roots(out)
-    scored = [case for case in cases if case.scored]
-    check_objective_cases(picked, scored, nominate_on, val_policy)
-    reviewed = reviewed_inputs(review, contract, draft_cases, cases if partial else None)
+    check_objective_cases(picked, [case for case in cases if case.scored], nominate_on, val_policy)
     visible = baseline_preview(cases, baseline_splits(bool(reviewed)))
     scored = [case for case in visible if case.scored]
     trials = repeats if partial and repeats_given else BASELINE_REPEATS

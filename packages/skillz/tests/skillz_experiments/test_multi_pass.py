@@ -33,7 +33,7 @@ Drafter = Callable[..., list[str]]
 
 
 def _preview(target: Path, out: Path, capture: Capture) -> dict[str, object]:
-    return mapping(_plan(target, out / DRAFT_NAME, capture)["preview"])
+    return mapping(_plan(target, out / DRAFT_NAME, capture, "--model", MODEL, "--harness", "claude")["preview"])
 
 
 def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms(

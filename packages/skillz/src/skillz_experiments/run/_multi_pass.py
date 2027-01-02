@@ -21,14 +21,14 @@ def check_unreviewed(contract: Contract, kinds: Iterable[str]) -> None:
 
 
 def reviewed_inputs(review: str | None, contract: Contract, draft: Sequence[IntakeCase],
-                    selected: Sequence[IntakeCase] | None = None) -> dict[str, object]:
+                    measurement: Mapping[str, object], selected: Sequence[IntakeCase] | None = None) -> dict[str, object]:
     """Check the complete split first. A focused check pins only its own graders on resume."""
     if review is None:
         check_unreviewed(contract, (case.kind for case in selected or draft if case.scored))
         return {}
-    actual, graders = review_hash(contract, draft)
+    actual, graders = review_hash(contract, draft, measurement)
     if actual != review:
-        raise CodedError("review-changed", "the cases, split, contract or graders differ from the reviewed plan; "
+        raise CodedError("review-changed", "the measurement settings, cases, split, contract or graders differ from the reviewed plan; "
                          + "repeat plan --multi-pass and review the new plan")
     if selected is not None:
         graders = reviewed_graders(contract, (case.kind for case in selected))

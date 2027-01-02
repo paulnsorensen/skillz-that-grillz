@@ -79,7 +79,7 @@ class CaseProofs:
         return selected
 
     def review(self, drafted: Sequence[DraftCase], planned: Sequence[IntakeCase] | None,
-               preview: dict[str, object] | None, findings: list[dict[str, object]]) -> None:
+               preview: dict[str, object] | None, findings: list[dict[str, object]], measurement: dict[str, object]) -> None:
         if self.contract is None:
             return
         try:
@@ -87,7 +87,7 @@ class CaseProofs:
                 # Report unsafe grader paths even when there are too few families to split.
                 _ = reviewed_graders(self.contract, self._selected(drafted).values())
                 return
-            digest, _ = review_hash(self.contract, planned)
+            digest, _ = review_hash(self.contract, planned, measurement)
         except CodedError as error:
             findings.append(_review_finding(error))
             return

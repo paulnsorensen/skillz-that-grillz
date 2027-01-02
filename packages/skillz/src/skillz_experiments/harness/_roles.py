@@ -231,6 +231,14 @@ def role_values(path: Path | None) -> tuple[dict[str, dict[str, object]], Path]:
     return values, path.resolve().parent if path is not None else Path.cwd()
 
 
+def file_measurement(values: dict[str, dict[str, object]], root: Path, model: str | None) -> dict[str, object]:
+    """Bind the same role declarations we parsed, including the base for relative commands. Keep argv private."""
+    roles = {name: {"adapter": role["adapter"], "model": role.get("model", model), "effort": role.get("effort")}
+             for name, role in values.items()}
+    return {"harness": CONFIG_SELECTION, "model": model, "roles": roles,
+            "harness_config": digest({"root": str(root), "roles": values})}
+
+
 @dataclass(frozen=True)
 class OfflineRole:
     adapter: str

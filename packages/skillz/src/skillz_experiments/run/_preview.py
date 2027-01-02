@@ -79,7 +79,7 @@ def plan(target: Path, contract: Contract, cases: Sequence[IntakeCase] | None, *
         "edit": {"requested": edit, "resolved": None, "fallback_reason": None},
         "editable_files": None, "estimate": None, "inputs": inputs,
         "unavailable": {}, "warnings": warnings,
-        "not_checked": ["model selection", "executable availability", "resolved command boundaries", "host readiness",
+        "not_checked": ["model availability", "executable availability", "resolved command boundaries", "host readiness",
                         "provider behavior", "approval", "helper builds", "site layers"]}
     has_journey = journey is True or (cases is None and bool(set(kinds).intersection(contract.journey_kinds())))
     auto_cli = not has_journey and default_token_eligible(

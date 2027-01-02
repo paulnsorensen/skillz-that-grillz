@@ -37,12 +37,15 @@ def _suite(tmp_path: Path) -> tuple[Path, Path]:
     return target, out
 
 
-def _approval(tmp_path: Path, target: Path, out: Path, *flags: str) -> dict[str, object]:
+def _settings(tmp_path: Path) -> tuple[str, ...]:
     # Resolve a real, fail-closed executable. Approval stops before any harness call.
     config = tmp_path / "offline.json"
     write(config, {"schema_version": 1, "adapter": "claude", "command": ["false"]})
-    stop = run_installed(tmp_path, "run", "--target", str(target), "--out", str(out), "--model", "offline",
-                         "--harness-config", str(config), *flags)
+    return "--model", "offline", "--harness-config", str(config)
+
+
+def _approval(tmp_path: Path, target: Path, out: Path, *flags: str) -> dict[str, object]:
+    stop = run_installed(tmp_path, "run", "--target", str(target), "--out", str(out), *_settings(tmp_path), *flags)
     assert stop.returncode == 1 and mapping(loads_untrusted(stop.stderr))["code"] == "cases-unapproved", stop.stderr
     assert not (out / "run.json").exists()
     return mapping(loads_untrusted(stop.stdout))
@@ -51,7 +54,7 @@ def _approval(tmp_path: Path, target: Path, out: Path, *flags: str) -> dict[str,
 def test_review_command_and_journey_without_examples(tmp_path: Path) -> None:
     target, out = _suite(tmp_path)
     args = ("--target", str(target), "--draft", str(out / DRAFT_NAME), "--edit", "prose")
-    plan = run_installed(tmp_path, "plan", "--multi-pass", *args)
+    plan = run_installed(tmp_path, "plan", "--multi-pass", *args, *_settings(tmp_path))
     report = mapping(loads_untrusted(plan.stdout))
     codes = {row["code"] for row in cast(list[dict[str, object]], report["findings"])}
     assert (plan.returncode, report["ok"]) == (0, True), codes
@@ -88,7 +91,8 @@ def test_existing_suite_identity(tmp_path: Path) -> None:
 def test_review_refuses_changed_inputs_before_approval(tmp_path: Path, capsys: Capture, changed: str) -> None:
     target, out = _suite(tmp_path)
     draft = out / DRAFT_NAME
-    plan = plan_multi_pass(target, draft, capsys, "--edit", "prose")
+    flags = _settings(tmp_path)
+    plan = plan_multi_pass(target, draft, capsys, "--edit", "prose", *flags)
     review = str(mapping(plan["preview"])["review_hash"])
     if changed == "case":
         cases = cast(list[dict[str, object]], loads_untrusted(draft.read_text()))
@@ -99,10 +103,86 @@ def test_review_refuses_changed_inputs_before_approval(tmp_path: Path, capsys: C
         contract = read(path)
         mapping(mapping(contract["kinds"])["journey"])["rubric"] = "Check the order of the handoff."
         write(path, contract)
-    config = tmp_path / "offline.json"
-    write(config, {"schema_version": 1, "adapter": "claude", "command": ["false"]})
-    code = main(["run", "--target", str(target), "--out", str(out), "--model", "offline",
-                 "--harness-config", str(config), "--reviewed-plan", review])
+    code = main(["run", "--target", str(target), "--out", str(out), *flags, "--reviewed-plan", review])
     result = capsys.readouterr()
     assert code == 1 and mapping(loads_untrusted(result.err))["code"] == "review-changed", result.err
     assert not (out / "run.json").exists()
+
+
+@pytest.mark.ac("gh-920:AC-1")
+@pytest.mark.ac("gh-920:AC-2")
+def test_plan_shows_measurement_coverage_without_a_review_or_host(tmp_path: Path) -> None:
+    target, _ = _suite(tmp_path)
+    result = run_installed(tmp_path, "plan", "--target", str(target), "--kind", "journey", "--edit", "prose", "--seed", "42",
+                           "--model", "sonnet", "--judge-model", "opus", "--harness", "claude", "--effort", "medium")
+    assert result.returncode == 0, result.stderr
+    preview = mapping(mapping(loads_untrusted(result.stdout))["preview"])
+    assert preview["measurement"] == {"model": "sonnet", "judge_model": "opus", "harness": "claude", "effort": "medium"}
+    assert "review_hash" not in preview
+    assert preview["review_hash_covers"] == dict.fromkeys(
+        ("--model", "--judge-model", "--harness", "--harness-config", "--effort", "--command", "--sandbox-read", "--sandbox-seconds"), False)
+
+
+@pytest.mark.ac("gh-920:AC-2")
+@pytest.mark.parametrize(("flag", "replacement"), [
+    ("--model", "haiku"), ("--judge-model", "sonnet"), ("--harness", "codex"), ("--effort", "low"),
+])
+def test_measurement_drift_stops_before_approval(tmp_path: Path, capsys: Capture, flag: str, replacement: str) -> None:
+    target, out = _suite(tmp_path)
+    flags = ["--model", "sonnet", "--judge-model", "opus", "--harness", "claude", "--effort", "medium"]
+    preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, *flags)["preview"])
+    assert mapping(preview["review_hash_covers"])[flag] is True
+    flags[flags.index(flag) + 1] = replacement
+    code = main(["run", "--target", str(target), "--out", str(out), *flags, "--reviewed-plan", str(preview["review_hash"])])
+    result = capsys.readouterr()
+    assert code == 1 and mapping(loads_untrusted(result.err))["code"] == "review-changed", result.err
+    assert not (out / "run.json").exists()
+
+
+@pytest.mark.ac("gh-920:AC-1")
+@pytest.mark.ac("gh-920:AC-2")
+def test_role_file_review_preserves_approvals_and_catches_in_place_changes(tmp_path: Path, capsys: Capture) -> None:
+    target, out = _suite(tmp_path)
+    flags = _settings(tmp_path)
+    path = Path(flags[-1])
+    config = read(path) | {"roles": {"judge": {"model": "other", "effort": "medium"}}}
+    write(path, config)
+    preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, *flags)["preview"])
+    assert mapping(preview["review_hash_covers"])["--harness-config"] is True
+    roles = mapping(mapping(preview["measurement"])["roles"])
+    assert mapping(roles["task"])["model"] == "offline"
+    assert roles["judge"] == {"adapter": "claude", "model": "other", "effort": "medium"}
+    args = ["run", "--target", str(target), "--out", str(out), *flags, "--reviewed-plan", str(preview["review_hash"])]
+    assert main(args) == 1
+    approval = capsys.readouterr()
+    assert "cases-unapproved" in approval.err
+    args += ["--approve-cases", str(mapping(loads_untrusted(approval.out))["case_hash"])]
+    assert main(args) == 1
+    assert "budget-unapproved" in capsys.readouterr().err
+    write(path, config | {"command": ["true"]})
+    assert main(args) == 1
+    assert "review-changed" in capsys.readouterr().err
+    assert not (out / "run.json").exists()
+
+
+@pytest.mark.ac("gh-920:AC-2")
+def test_review_normalizes_defaults_and_pins_missing_choices(tmp_path: Path, capsys: Capture) -> None:
+    target, out = _suite(tmp_path)
+
+    def review(*args: str) -> str:
+        return str(mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, *args)["preview"])["review_hash"])
+
+    flags = ("--model", "sonnet", "--harness", "claude")
+    assert review(*flags) == review(*flags, "--judge-model", "sonnet")
+    assert review(*flags) != review(*flags, "--sandbox-seconds", "30")
+    assert review(*flags) != review(*flags, "--sandbox-read", str(tmp_path))
+    assert review(*flags) != review()
+
+
+@pytest.mark.ac("gh-920:AC-1")
+@pytest.mark.parametrize("flags", [("--harness", "claude"), ("--judge-model", "opus"), ("--effort", "medium")])
+def test_plan_rejects_mixed_role_and_flag_settings(tmp_path: Path, capsys: Capture, flags: tuple[str, str]) -> None:
+    target, out = _suite(tmp_path)
+    report = plan_multi_pass(target, out / DRAFT_NAME, capsys, *_settings(tmp_path), *flags, success=False)
+    assert "review_hash" not in mapping(report["preview"])
+    assert any(row["code"] == "usage" for row in cast(list[dict[str, object]], report["findings"]))
