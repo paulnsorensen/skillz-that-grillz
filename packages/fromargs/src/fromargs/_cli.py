@@ -6,10 +6,10 @@ import hashlib
 import io
 import keyword
 import re
-import runpy
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import CodeType, ModuleType
 from typing import cast
 from zipimport import zipimporter
 
@@ -205,7 +205,8 @@ def _split_run(tokens: list[str]) -> tuple[list[str], list[str]]:
         if token in GLOBAL_FLAGS:
             continue
         if seen_run:
-            return ["run", token], tokens[index + 1:]
+            end = index + (2 if token == "--" else 1)
+            return ["run", *tokens[index:end]], tokens[end:]
         if token != "run":
             break
         seen_run = True
@@ -217,23 +218,33 @@ def main(argv: list[str] | None = None) -> int:
     app = App("fromargs", help="Create or run a Python command with typed inputs and JSON output.")
     _ = app.command(init)
     _ = app.command(runtime)
-    selected: list[str] = []
+    selected: list[CodeType] = []
 
     @app.command
     def run(script: Path, /) -> None:
         """Run a trusted .py helper with this runtime. Pass all remaining arguments to it."""
-        if tokens[:1] != ["run"] or script.suffix != ".py" or not script.is_file():
-            raise CliError("use run followed by an existing .py file")
-        selected.append(str(script))
+        try:
+            if tokens[:1] != ["run"] or script.suffix != ".py" or not script.is_file():
+                raise CliError("use run followed by an existing .py file")
+            # Read once, without collapsing ".." across a symlink as runpy.run_path does.
+            with io.open_code(str(script.absolute())) as source:
+                selected.append(compile(source.read(), str(script), "exec", dont_inherit=True))
+        except (OSError, SyntaxError) as exc:
+            raise contract_error(exc, context=f"cannot load {script}") from exc
 
     # Only the helper parses its flags and reports its exit status.
     status = app.run(tokens)
     if status or not selected:
         return status
-    original = sys.argv
+    code = selected[0]
+    module = ModuleType("__main__")
+    module.__file__ = code.co_filename
+    module.__package__ = ""
+    original_argv, original_main = sys.argv, sys.modules["__main__"]
     try:
-        sys.argv = [*selected, *helper_args]
-        _ = runpy.run_path(selected[0], run_name="__main__")
+        sys.argv = [code.co_filename, *helper_args]
+        sys.modules["__main__"] = module
+        exec(code, vars(module))
     finally:
-        sys.argv = original
+        sys.argv, sys.modules["__main__"] = original_argv, original_main
     return 0

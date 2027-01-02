@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -138,6 +140,48 @@ def test_the_bundled_fromargs_pyz_init_writes_a_runnable_command(tmp_path: Path)
             assert "minimum" in run.stdout
         else:
             assert json.loads(run.stdout) == [{"value": "brie", "count": 2}, {"value": "edam", "count": 1}]
+
+
+def test_bundled_try_runs_the_helper_written_through_a_symlink(tmp_path: Path) -> None:
+    src = tmp_path / "project/src"
+    src.mkdir(parents=True)
+    (tmp_path / "src-link").symlink_to(src, target_is_directory=True)
+    _ = (tmp_path / "helper.py").write_text("raise AssertionError('ran the wrong helper')\n")
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    made = subprocess.run([sys.executable, "-I", "-S", bundle, "init", "src-link/../helper.py"],
+                          cwd=tmp_path, capture_output=True, text=True, check=True, timeout=15)
+    assert (src.parent / "helper.py").is_file()
+    argv = cast(list[str], json.loads(made.stdout)["try"])
+    tried = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=15)
+    assert tried.returncode == 0 and "minimum" in tried.stdout, tried.stderr
+
+
+def test_bundled_run_passes_literal_script_and_helper_arguments(tmp_path: Path) -> None:
+    script = "-docs/echoargs.py"
+    (tmp_path / "-docs").mkdir()
+    _ = (tmp_path / script).write_text("import json, sys\nprint(json.dumps(sys.argv))\nraise SystemExit(7)\n")
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    args = [script, "--full", "--", "--json"]
+    result = subprocess.run([sys.executable, "-I", "-S", bundle, "run", "--", *args], cwd=tmp_path,
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 7 and not result.stderr, result.stderr
+    assert json.loads(result.stdout) == args
+
+
+def test_bundled_run_reports_unreadable_source_once(tmp_path: Path) -> None:
+    script = tmp_path / "unreadable.py"
+    _ = script.write_text("raise AssertionError('should not run')\n")
+    script.chmod(0)
+    if os.access(script, os.R_OK):
+        pytest.skip("This account can read files with mode 000.")
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    result = subprocess.run([sys.executable, "-I", "-S", bundle, "run", script], cwd=tmp_path,
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 3 and not result.stdout, result.stderr
+    assert len(result.stderr.splitlines()) == 1
+    error = cast(dict[str, object], json.loads(result.stderr))
+    assert error["exit_code"] == 3
+    assert isinstance(error["error"], str) and script.name in error["error"]
 
 
 @pytest.fixture

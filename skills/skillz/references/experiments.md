@@ -268,7 +268,8 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `hidden-file` | The target skill holds a hidden file or directory. The stop comes before case approval. | Remove the hidden file, then run again. |
 | `frozen-file-too-large` | A frozen file is over 24 MiB, or the frozen files together are over 64 MiB. The message names the file. | Remove the file from the skill, or shrink it, then run again. |
 | `package-too-large` | The counted text of the skill is over 1,000,000 characters. Frozen files do not count. The message gives the total, the limit, and the five largest files. The stop comes before case approval. | Move large text out of the skill or into `evals/`, then run again. |
-| `target-not-built` | `wedge.toml` lists a target, and its `scripts/NAME.pyz` is missing, is a symlink, or is not a file. | Run `wedge bundle` for the skill, then run again. |
+| `target-not-built` | The skill or a companion lacks an archive that it runs. Either its `wedge.toml` lists a target and `scripts/NAME.pyz` is missing, or its `SKILL.md` names `scripts/fromargs.pyz` and that file is missing. A symlink counts as missing. The stop comes before case approval. | Run the command that the message names, then run again. |
+| `runtime-ignored` | The `SKILL.md` of the skill or a companion names `scripts/fromargs.pyz`, and Git ignores that file. The stop comes before case approval. | Track the file in Git, then run again. |
 | `wedge-config-invalid` | The `wedge.toml` of the skill is not a valid wedge config. The message gives the cause. | Fix `wedge.toml`, then run again. |
 | `editable-build-file` | The contract `editable` list names `wedge.toml`, `uv.lock`, or a `.pyz` file. | Remove the name from `editable`. |
 | `editable-needs-cli` | `--edit prose` meets explicit non-Markdown names in the contract `editable` list. | Run with `--edit prose+cli`, or remove those names from `editable`. |

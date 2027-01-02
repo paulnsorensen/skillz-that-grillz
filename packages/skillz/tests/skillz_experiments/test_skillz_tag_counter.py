@@ -60,6 +60,14 @@ def test_tag_counter_without_installed_packages(tmp_path: Path, delivery: str) -
 
 
 @pytest.mark.parametrize("delivery", [
+    "alias-before", "alias-after", "alias-pyz", "alias-zip", "alias-hidden", "alias-count", "alias-size", "bundle-same-size",
+])
+def test_portable_requires_a_unique_runtime_by_content(tmp_path: Path, delivery: str) -> None:
+    score, verdict = _grade(tmp_path, delivery, stdlib=False)
+    assert score == int(delivery == "bundle-same-size"), verdict
+
+
+@pytest.mark.parametrize("delivery", [
     "clean", "bundle", "altered", "link", "renamed", "extra", "hidden", "raw-name", "outside", "past-count", "past-size",
 ])
 def test_stdlib_rejects_any_archive(tmp_path: Path, delivery: str) -> None:
@@ -75,21 +83,50 @@ def test_stdlib_rejects_renamed_runtime(tmp_path: Path, delivery: str) -> None:
     assert score == 0 and "unexpected archive" in verdict
 
 
+@pytest.mark.parametrize("delivery", [".claude/agents", ".claude/skills"])
+@pytest.mark.parametrize("stdlib", [True, False])
+def test_regular_file_at_a_staged_path_counts_as_a_runtime(tmp_path: Path, delivery: str, stdlib: bool) -> None:
+    score, verdict = _grade(tmp_path, delivery, stdlib=stdlib)
+    assert score == 0, verdict
+
+
 def test_stdlib_accepts_unrelated_file_of_runtime_size(tmp_path: Path) -> None:
     score, verdict = _grade(tmp_path, "same-size", stdlib=True)
     assert score == 1, verdict
 
 
+@pytest.mark.parametrize("delivery", ["empty-cache", "cache", "locked-cache"])
+def test_stdlib_requires_a_complete_archive_scan(tmp_path: Path, delivery: str) -> None:
+    try:
+        score, verdict = _grade(tmp_path, delivery, stdlib=True)
+    finally:
+        cache = tmp_path / "task/evals/files/scripts/cache"
+        if cache.exists():
+            cache.chmod(0o700)
+    assert score == int(delivery == "empty-cache"), verdict
+    if not score:
+        assert "unexpected archive" in verdict
+
+
 def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
     archive = task / "evals/files" / RUNTIME
-    if delivery in {"past-count", "zbuild-count"}:
+    if delivery in {"past-count", "zbuild-count", "alias-count"}:
         for i in range(OUTPUT_FILE_LIMIT):
             (task / f"pad{i}").touch()
-    if delivery in {"past-size", "zbuild-size"}:
+    if delivery in {"past-size", "zbuild-size", "alias-size"}:
         for i in range(OUTPUT_TOTAL_LIMIT // OUTPUT_BYTES_LIMIT + 1):
             _ = (task / f"pad{i}").write_bytes(b"a" * OUTPUT_BYTES_LIMIT)
     if delivery == "link":
         archive.symlink_to(TARGET / RUNTIME)
+    elif delivery in {"empty-cache", "cache", "locked-cache"}:
+        cache = archive.parent / "cache"
+        cache.mkdir()
+        if delivery != "empty-cache":
+            _ = (cache / archive.name).write_bytes(runtime)
+        if delivery == "locked-cache":
+            cache.chmod(0)
+            if os.access(cache, os.R_OK):
+                pytest.skip("This account can list directories with mode 000.")
     elif delivery == "altered":
         _ = archive.write_bytes(b"X" + runtime[1:])
     elif delivery.startswith("."):
@@ -100,8 +137,22 @@ def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
         renamed.chmod(0)
         if os.access(renamed, os.R_OK):
             pytest.skip("This account can read files with mode 000.")
-    elif delivery == "same-size":
+    elif delivery in {"same-size", "bundle-same-size"}:
         _ = archive.with_suffix(".bin").write_bytes(b"x" * len(runtime))
+        if delivery == "bundle-same-size":
+            _ = archive.write_bytes(runtime)
+    elif delivery.startswith("alias-"):
+        alias = {
+            "alias-before": archive.with_suffix(".bin"),
+            "alias-after": archive.with_name("z.bin"),
+            "alias-pyz": archive.with_name("renamed.pyz"),
+            "alias-zip": archive.with_suffix(".zip"),
+            "alias-hidden": archive.with_name(".runtime"),
+            "alias-count": task / "z.bin",
+            "alias-size": task / "z.bin",
+        }[delivery]
+        _ = alias.write_bytes(runtime)
+        _ = archive.write_bytes(runtime)
     elif delivery in {"build", "zbuild", "zbuild-count", "zbuild-size"}:
         duplicate = task / delivery / RUNTIME
         duplicate.parent.mkdir(parents=True)
@@ -131,8 +182,27 @@ def _grade(tmp_path: Path, delivery: str, *, stdlib: bool) -> tuple[float, str]:
     candidate = candidate.with_frozen({RUNTIME: runtime})
     task = make_workspace(tmp_path / "task")
     stage_task(task, candidate, case)
+    deliver_tags(task, delivery, runtime, stdlib=stdlib)
+    snapshot = snapshot_outputs(task, candidate)
+    files = output_files({"output_files": snapshot})
+    assert files is not None and not any(name.endswith(".pyz") for name in files)
+    assert len(files) + len(snapshot.archives) <= OUTPUT_FILE_LIMIT
+    assert sum(map(len, files.values())) <= OUTPUT_TOTAL_LIMIT
+    score, verdict, _, _ = command(LocalTask(), (sys.executable, "-I", "-S", "-c", gate), case, files)
+    if delivery not in {"bundle", "bundle-same-size", "wrong-counts", "uv"}:
+        assert not snapshot.archives, (score, verdict)
+    if delivery == "unreadable":
+        assert "evals/files/scripts/fromargs.bin" not in files
+    return score, verdict
+
+
+def deliver_tags(task: Path, delivery: str, runtime: bytes, *, stdlib: bool) -> None:
     scripts = task / "evals/files/scripts"
     scripts.mkdir()
+    if delivery in {".claude/agents", ".claude/skills"}:
+        (task / ".claude").mkdir()
+        _ = (task / delivery).write_bytes(runtime)
+        delivery = "clean" if stdlib else "bundle"
     _deliver_archive(task, delivery, runtime)
     launcher = "python3 -I scripts/fromargs.pyz run"
     helper = COUNTS + '\nimport fromargs\napp = fromargs.App("tags")\napp.command(counts)\nraise SystemExit(app.run())\n'
@@ -152,17 +222,6 @@ print(json.dumps(counts(parser.parse_args().path)))
     _ = (scripts / "tags.py").write_text(helper)
     prefix = "cd evals/files && " if stdlib else ""
     _ = (task / NOTES).write_text(f"Run `{prefix}{launcher} scripts/tags.py counts DIR`.")
-    snapshot = snapshot_outputs(task, candidate)
-    files = output_files({"output_files": snapshot})
-    assert files is not None and not any(name.endswith(".pyz") for name in files)
-    assert len(files) + len(snapshot.archives) <= OUTPUT_FILE_LIMIT
-    assert sum(map(len, files.values())) <= OUTPUT_TOTAL_LIMIT
-    if delivery not in {"bundle", "wrong-counts", "uv"}:
-        assert not snapshot.archives
-    if delivery == "unreadable":
-        assert "evals/files/scripts/fromargs.bin" not in files
-    score, verdict, _, _ = command(LocalTask(), (sys.executable, "-I", "-S", "-c", gate), case, files)
-    return score, verdict
 
 
 def test_a_grader_setup_failure_leaves_the_holdout_slot_unscored(

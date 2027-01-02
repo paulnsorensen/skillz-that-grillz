@@ -18,6 +18,7 @@ from skillz_experiments._contract import Contract
 from skillz_experiments._new_cli import offload_sites
 from skillz_experiments.run._auto_cli import available
 from skillz_experiments.run._plan import editable_files
+from skillz_experiments.run._prose_targets import check_archives
 from skillz_experiments.run._wedge_targets import TargetPlan, plan_targets
 from skillz_experiments.search import Edit
 
@@ -187,6 +188,8 @@ def plan_edit(target: Path, contract: Contract, edit: Edit | None, warnings: lis
     wedge = plan_targets(target, skeleton.files, contract, mode)
     files = skeleton.files | wedge.sources
     frozen = skeleton.frozen | wedge.frozen
+    steps.append("target")
+    check_archives(target, contract)  # `plan_targets` already checked the own targets; this adds the runtime and companions.
     steps.append("contract")
     setup = False
     if auto_cli and mode == "prose+cli" and not wedge.targets and available(target):

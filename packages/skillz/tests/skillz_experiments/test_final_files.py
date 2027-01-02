@@ -9,7 +9,7 @@ import pytest
 
 from skillz_experiments._candidate import OUTPUT_BYTES_LIMIT, OUTPUT_FILE_LIMIT, make_workspace, stage_task
 from skillz_experiments._cases import Case
-from skillz_experiments.harness._final_files import final_files
+from skillz_experiments.harness._final_files import final_files, snapshot_outputs
 
 PNG = b"\x89PNG\r\n\x1a\n\0\0\xff"
 LARGE = "x" * (OUTPUT_BYTES_LIMIT + 1)
@@ -64,3 +64,36 @@ def test_a_file_over_the_count_limit_is_named(tmp_path: Path) -> None:
         _ = (workspace / f"out{number:03}.txt").write_text("")
     unread = final_files(workspace, case)["unread_files"]
     assert isinstance(unread, dict) and unread[f"out{OUTPUT_FILE_LIMIT - 1:03}.txt"] == {"changed": True, "text": True}
+
+
+def test_archive_scan_skips_runner_paths_and_does_not_follow_directory_links(tmp_path: Path) -> None:
+    workspace, _ = staged(tmp_path)
+    outside = tmp_path / "outside"
+    (workspace / "linked").symlink_to(outside, target_is_directory=True)
+    excluded = [workspace / path for path in ("tmp", ".agents", ".claude/skills", ".claude/agents", "repo/.git")]
+    for directory in [outside, *excluded]:
+        directory.mkdir(parents=True, exist_ok=True)
+        _ = (directory / "archive.pyz").write_bytes(PNG)
+    try:
+        for directory in excluded:
+            directory.chmod(0)
+        files = snapshot_outputs(workspace)
+    finally:
+        for directory in excluded:
+            directory.chmod(0o700)
+    assert files == {"input.txt": "hello\n"}
+    assert not files.omitted_pyz
+
+
+def test_archive_scan_cannot_assume_an_inaccessible_staged_path_is_a_directory(tmp_path: Path) -> None:
+    workspace, _ = staged(tmp_path)
+    claude = workspace / ".claude"
+    claude.mkdir()
+    _ = (claude / "agents").write_bytes(PNG)
+    try:
+        claude.chmod(0o400)  # The name is visible, but lstat requires search permission.
+        if os.access(claude, os.X_OK):
+            pytest.skip("This account can search directories with mode 400.")
+        assert snapshot_outputs(workspace).omitted_pyz
+    finally:
+        claude.chmod(0o700)

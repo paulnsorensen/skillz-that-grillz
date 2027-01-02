@@ -5,6 +5,7 @@ import hashlib
 import re
 import subprocess
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
@@ -29,6 +30,8 @@ HYPOTHESIS = "@hypothesis"
 # The reflection schema key of the proposer's own notes. A contract cannot make it an editable component.
 NOTES = "@notes"
 RUNTIME_OWNED = {"home", "tmp", ".agents", "answer.json", "response-schema.json"}
+SHARED_RUNTIME = "scripts/fromargs.pyz"  # `fromargs.pyz runtime scripts` installs it in a skill that builds no archive.
+NAMES_RUNTIME = re.compile(rf"(?<![\w./-])(?:\./)?{re.escape(SHARED_RUNTIME)}(?![\w/-]|\.\w)")
 
 
 def is_skill_file(name: str) -> bool:
@@ -137,7 +140,8 @@ class Candidate:
                 exclude: tuple[str, ...] = ()) -> Candidate:
         """Read the skill files under `root`. Skip git-ignored files, VCS metadata, bytecode caches, `evals/`, and `exclude`.
 
-        Keep declared wedge archives. Freeze binary files, non-UTF-8 files, oversized text, and tests other than declared surface files.
+        Keep declared wedge archives. Reject an ignored shared runtime named by the guide.
+        Freeze binary files, non-UTF-8 files, oversized text, and tests other than declared surface files.
         """
         if root.is_symlink():
             raise ValueError("candidate must not contain symlinks")
@@ -170,6 +174,8 @@ class Candidate:
                         frozen[name] = data
                     else:
                         files[name] = text
+            if SHARED_RUNTIME in ignored and NAMES_RUNTIME.search(files.get(prefix + "SKILL.md", "")):
+                raise CodedError("runtime-ignored", f"Git ignores {tree / SHARED_RUNTIME}; track it in Git before running the skill")
         if "SKILL.md" not in files or not set(editable) <= files.keys():
             raise ValueError("candidate needs SKILL.md and existing editable components")
         return cls(files, tuple(editable), contract, frozen=frozen)
@@ -266,6 +272,10 @@ def stage_task(workspace: Path, candidate: Candidate | None, case: Case | None) 
             path = workspace / name
             path.parent.mkdir(parents=True, exist_ok=True)
             _ = path.write_text(content, encoding="utf-8") if isinstance(content, str) else path.write_bytes(base64.b64decode(content["base64"]))
+
+
+# A need control stages no candidate. Only the post-task snapshot reads this trial's reference.
+control_archives: ContextVar[tuple[tuple[str, bytes], ...]] = ContextVar("control_archives", default=())
 
 
 class OutputFiles(dict[str, str]):

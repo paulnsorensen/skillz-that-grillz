@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import base64
+from collections import Counter
+from collections.abc import Iterator
+from os import stat_result
 from pathlib import Path
+from stat import S_ISDIR, S_ISREG
 
 from skillz_experiments._candidate import (
     OUTPUT_BYTES_LIMIT, OUTPUT_FILE_LIMIT, OUTPUT_TOTAL_LIMIT, RUNTIME_OWNED, TEXT_FILE_LIMIT,
-    Candidate, OutputFiles, as_text,
+    Candidate, OutputFiles, as_text, control_archives,
 )
 from skillz_experiments._cases import Case, Fixture
 from skillz_experiments.harness._claude._git import PLACEHOLDERS
@@ -43,21 +47,25 @@ def _not_the_agent(path: Path, name: str, parts: tuple[str, ...]) -> bool:
             or (name in PLACEHOLDERS and path.is_file() and path.stat().st_size == 0))
 
 
-def _renamed_runtime(path: Path, sizes: set[int], runtimes: set[bytes]) -> bool:
-    """Count matching copies and unreadable files of a frozen runtime's size, even beyond text limits."""
-    if not sizes or path.is_symlink() or not path.is_file():
-        return False
-    try:
-        size = path.stat().st_size
-    except OSError:
-        return False
-    if size not in sizes:
-        return False
-    try:
-        with path.open("rb") as stream:
-            return stream.read(size + 1) in runtimes
-    except OSError:
-        return True
+def _output_entries(workspace: Path, files: OutputFiles) -> Iterator[tuple[Path, Path, stat_result]]:
+    """Visit entries in path order without following links. A partial scan cannot prove absence or uniqueness."""
+    pending = [workspace]
+    while pending:
+        path = pending.pop()
+        relative = path.relative_to(workspace)
+        parts = relative.parts
+        if parts and (parts[0] in RUNTIME_OWNED or ".git" in parts):
+            continue
+        try:
+            info = path.lstat()
+            if S_ISDIR(info.st_mode):
+                if relative.as_posix() + "/" in _STAGED:
+                    continue
+                pending.extend(sorted(path.iterdir(), reverse=True))
+            elif parts:
+                yield path, relative, info
+        except OSError:
+            files.omitted_pyz = True
 
 
 def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> OutputFiles:
@@ -67,55 +75,52 @@ def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> Out
     even when the workspace itself sits under a symlink.
     """
     files = OutputFiles()
-    frozen = {} if candidate is None else dict(candidate.frozen)
-    runtimes = {data for key, data in frozen.items() if key.endswith(".pyz")}
+    frozen = dict(candidate.frozen if candidate is not None else control_archives.get())
+    # Index by content so counts and deliveries retain only the frozen bytes, not a second copy.
+    runtimes = {data: data for key, data in frozen.items() if key.endswith(".pyz")}
     sizes = {len(data) for data in runtimes}
-    delivered: dict[str, str] = {}
+    copies: Counter[bytes] = Counter()
+    delivered: dict[bytes, str] = {}
     total = archive_count = 0
-    for path in sorted(workspace.rglob("*")):
-        parts = path.relative_to(workspace).parts
-        name = "/".join(parts)
-        if parts[0] in RUNTIME_OWNED or name.startswith(_STAGED) or ".git" in parts:
-            continue
-        # Count archive names even after the snapshot fills. Never replay omitted names or bytes.
-        archive_name = name.lower().endswith((".pyz", ".pyzw", ".zip"))
-        if archive_name and (path.is_symlink() or not path.is_dir()):
+    for path, relative, info in _output_entries(workspace, files):
+        name = relative.as_posix()
+        regular = S_ISREG(info.st_mode)
+        size = info.st_size
+        # Look for copies under any name, even in hidden files and beyond the text limits.
+        runtime = None
+        if regular and size in sizes:
+            try:
+                with path.open("rb") as stream:
+                    runtime = runtimes.get(stream.read(size + 1))
+            except OSError:
+                files.omitted_pyz = True
+                continue
+        if runtime is not None:
+            copies[runtime] += 1
+        archive = runtime is not None or name.lower().endswith((".pyz", ".pyzw", ".zip"))
+        if archive:
             archive_count += 1
-        elif not archive_name and _renamed_runtime(path, sizes, runtimes):
-            archive_count += 1
-            continue
-        # A late duplicate can invalidate a delivery, but must not free a slot for more output.
+        # A late duplicate must not free a slot for more output.
         full = len(files) + len(delivered) >= OUTPUT_FILE_LIMIT or total > OUTPUT_TOTAL_LIMIT
-        if full and not archive_name:
+        if full or not regular or any(part.startswith(".") for part in relative.parts):
             continue
-        if any(part.startswith(".") for part in parts) or path.is_symlink() or not path.is_file() or any(
-                workspace.joinpath(*parts[:depth]).is_symlink() for depth in range(1, len(parts))):
+        if archive:
+            if (runtime is not None and path.parent.name == "scripts" and name.endswith(".pyz")
+                    and frozen.get("scripts/" + path.name) == runtime):
+                _ = delivered.setdefault(runtime, name)
+            continue
+        if size > OUTPUT_BYTES_LIMIT:
             continue
         try:
-            size = path.stat().st_size
-            if archive_name:
-                source = "scripts/" + path.name
-                if full and source not in delivered:
-                    continue
-                archive = frozen.get(source) if path.parent.name == "scripts" and name.endswith(".pyz") else None
-                if archive is not None and size == len(archive) and path.read_bytes() == archive:
-                    # Multiple matching deliveries are ambiguous, regardless of traversal order.
-                    if source in delivered:
-                        del files.archives[delivered[source]]
-                        del frozen[source]
-                    else:
-                        delivered[source] = name
-                        files.archives[name] = archive
-                continue
-            if size > OUTPUT_BYTES_LIMIT:
-                continue
             text = path.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError):
             continue
         total += len(text)
         if total <= OUTPUT_TOTAL_LIMIT:
             files[name] = text
-    files.omitted_pyz = archive_count > len(files.archives)
+    if not files.omitted_pyz:
+        files.archives = {name: data for data, name in delivered.items() if copies[data] == 1}
+    files.omitted_pyz |= archive_count > len(files.archives)
     return files
 
 

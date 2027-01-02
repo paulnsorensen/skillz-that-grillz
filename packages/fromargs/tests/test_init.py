@@ -119,6 +119,31 @@ def test_run_preserves_helper_argv_and_restores_the_callers(tmp_path: Path, caps
         assert json.loads(capsys.readouterr().err)["exit_code"] == 2
 
 
+def test_run_marker_only_ends_wrapper_options(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.chdir(tmp_path)
+    script = Path("-docs/echoargs.py")
+    script.parent.mkdir()
+    _ = script.write_text("import json, sys\nprint(json.dumps(sys.argv))\n")
+    args = ["--full", "--", "--json", "--help", "two words"]
+    assert main(["--json", "run", "--full", "--", str(script), *args]) == 0
+    assert json.loads(capsys.readouterr().out) == [str(script), *args]
+    assert main(["run", "--"]) == 2
+    assert json.loads(capsys.readouterr().err)["exit_code"] == 2
+    assert main(["run", "--help", "--", str(script)]) == 0
+    assert "Usage" in capsys.readouterr().out
+
+
+def test_run_does_not_report_the_helpers_own_file_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    script = tmp_path / "fails.py"
+    _ = script.write_text("import sys\nprint('helper', file=sys.stderr)\nraise PermissionError('helper failed')\n")
+    original = sys.argv, sys.modules["__main__"]
+    with pytest.raises(PermissionError, match="helper failed"):
+        _ = main(["run", str(script)])
+    assert capsys.readouterr().err == "helper\n"
+    assert sys.argv is original[0] and sys.modules["__main__"] is original[1]
+
+
 def test_runtime_only_reuses_an_identical_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                              capsys: pytest.CaptureFixture[str]) -> None:
     archive = tmp_path / "fromargs.pyz"

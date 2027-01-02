@@ -95,7 +95,7 @@ To install a new runtime, the file system that holds `scripts/` must support har
 Check that each binary runs on the target host. In an existing `scripts/` directory, run:
 `python3 -I "$SKILLZ/scripts/fromargs.pyz" runtime "$SKILL_DIR/scripts"`.
 Record the SHA-256. The command reuses identical bytes and refuses a different file.
-Verify that the delivered skill includes both files, even if Git ignores archives.
+Track both files in Git, even if Git ignores archives. An experiment stops when Git ignores the runtime.
 Test the delivered pair without Skillz, uv, network access or installed packages.
 
 “Do not bundle” rules out both a custom build and shipping the runtime.
