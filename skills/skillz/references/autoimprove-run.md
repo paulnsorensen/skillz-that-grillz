@@ -3,16 +3,18 @@
 Check the cases and cost before any live measurement. Measure once, then ask about search only when the user requests it.
 The user needs no contract or case manifest.
 
-Both `autoimprove` and `measure` use this guide. For `measure`:
+Both `autoimprove` and `measure` use this guide. In each reference, a rule for an `autoimprove` run also applies to a `measure` run.
+For `measure`:
 
 - Before the first preview, ask one question: might the user later compare an edit with this version, or search from this baseline?
-  If yes, [pin the runner](#compare-two-reviewed-baselines-privately) and use the reviewed plan of [step 1](#1-check-the-cases).
+  If yes, use the reviewed plan of [step 1](#1-check-the-cases). Also [pin the runner](#compare-two-reviewed-baselines-privately). An installation update can invalidate the baseline.
   If no, use an ordinary baseline, unless a kind declares a probe. Tell the user that an ordinary baseline supports neither follow-up.
   The answer approves no cases and no spending.
 - Follow steps 1 to 3. Report quality and token use.
 - To compare an edit with the previous version on the same cases, use [Compare two reviewed baselines](#compare-two-reviewed-baselines-privately).
+  Compare before you search. You can no longer compare a baseline after a search starts from it.
 - For a shorter skill, use [Compare one instruction cut](#compare-one-instruction-cut). After a fix, use [Check named cases](#check-named-cases).
-- Never edit the skill. Stop after the report.
+- Never edit the skill, even where step 1 offers a fix. Stop after the report.
 - Search only when the user asks. It needs a reviewed baseline and separate approval of the search budget.
   Then continue at step 4 from that baseline.
 

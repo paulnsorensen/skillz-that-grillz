@@ -117,7 +117,8 @@ def _measure_rules() -> str:
 def test_measure_runs_the_guide_once_without_an_edit() -> None:
     assert "`references/autoimprove-run.md`, not the shared protocol. `measure` stops after step 3" in SKILL.read_text()
     rules = _measure_rules()
-    assert "steps 1 to 3" in rules and "Never edit the skill" in rules
+    assert "steps 1 to 3" in rules and "Never edit the skill, even where step 1 offers a fix" in rules
+    assert "a rule for an `autoimprove` run also applies to a `measure` run" in RUN_GUIDE.read_text().split("\n## 1. ")[0]
     step = _section(RUN_GUIDE.read_text(), "3. Measure once")
     assert "`$OUT/report.json`" in step and "--search" not in step
 
@@ -130,6 +131,9 @@ def test_measure_links_each_comparison_of_the_guide() -> None:
     assert {"compare-two-reviewed-baselines-privately", "compare-one-instruction-cut", "check-named-cases"} <= set(links)
     assert set(links) <= headings
     assert "previous version on the same cases" in _measure_rules()
+    assert "Compare before you search" in _measure_rules()
+    row = next(line for line in EVAL_MODEL.read_text().splitlines() if line.startswith("| Did my edit help?"))
+    assert "both baselines are reviewed" in row
 
 
 @pytest.mark.ac("skillz-measure-command:AC-4")
