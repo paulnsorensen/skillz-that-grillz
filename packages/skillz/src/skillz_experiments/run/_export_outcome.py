@@ -18,7 +18,8 @@ def export_outcome(item: dict[str, object]) -> dict[str, object]:
         if key in item:
             value = item[key]
             result[key] = None if value is None else {
-                name: mapping(value).get(name) for name in ("input_tokens", "cached_input_tokens", "output_tokens")}
+                name: mapping(value).get(name)
+                for name in ("input_tokens", "cached_input_tokens", "cache_creation_tokens", "output_tokens")}
     if isinstance(item.get("gate_diagnostic"), str):
         result["gate_diagnostic"] = redact(cast(str, item["gate_diagnostic"]))
     criteria = item.get("criteria")

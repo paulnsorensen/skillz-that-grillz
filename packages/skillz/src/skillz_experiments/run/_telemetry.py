@@ -13,13 +13,14 @@ import os
 import secrets
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import cast, final
 
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments.evaluation import CheckMemo, CheckResult
 from skillz_experiments.run._otlp import Attribute, Exporter, Span, exporter_from_environment
+from skillz_experiments.run._spend import Receipt, receipts_of
 from skillz_experiments.run._state import Provider
 
 FLUSH_SPANS = 256
@@ -265,3 +266,6 @@ class _Traced:
 
     def check_candidate(self, candidate: Candidate) -> CheckResult:
         return self._inner.check_candidate(candidate)
+
+    def receipts(self) -> Sequence[Receipt]:
+        return receipts_of(self._inner)

@@ -132,7 +132,7 @@ def test_converse_stream_loop_sends_the_stream_json_argv_and_user_message_lines(
     assert [row["line"] for row in log] == [{"type": "user", "message": {"role": "user", "content": text}}
                                             for text in ("PREFIX " + REQUEST, "second")]
     assert cast(dict[str, object], result["answer"])["result_json"] == "agent-2"
-    assert result["usage"] == {"input_tokens": 70, "cached_input_tokens": 40, "output_tokens": 14}
+    assert result["usage"] == {"input_tokens": 70, "cached_input_tokens": 40, "cache_creation_tokens": 10, "output_tokens": 14}
 
 
 def test_converse_stream_loop_keeps_one_workspace_and_removes_it_after_the_journey(tmp_path: Path) -> None:

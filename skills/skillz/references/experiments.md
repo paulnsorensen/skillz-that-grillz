@@ -1570,7 +1570,8 @@ A resumed run merges them back, so the counts cover the whole run.
 The runner rebuilds the denylist from the frozen cases on every open and never writes it.
 
 `summary` and `report.json` carry `usage_by_role` for the roles `task`, `reflection`, `judge`, and `simulator`.
-Each role shows `outcomes`, `model`, `input_tokens`, `cached_tokens`, `output_tokens`, and `latency_seconds`.
+Each role shows `outcomes`, `model`, `input_tokens`, `cached_tokens`, `cache_creation_tokens`, `output_tokens`, and `latency_seconds`.
+`input_tokens` includes the cached tokens and the cache-creation tokens. Only the `claude` adapter reports `cache_creation_tokens`. Each outcome usage also holds the count when every call reports it, or `null` when one does not.
 `outcomes` counts the outcomes whose usage value for the role is a mapping. The sums cover only those outcomes.
 An exact-json outcome has no `task_usage`, so its `usage` counts as task usage.
 A `candidate-contract-rejected` outcome ran no task call, so it counts for no role.
@@ -1582,7 +1583,13 @@ A `candidate-contract-rejected` outcome made no call, so it adds nothing to the 
 A run record from before `preflight_calls` has a `null` bound and no `usage_gap`.
 When `calls` exceeds the bound, they add `usage_gap`: `calls` minus the bound. This flags calls that no outcome explains.
 The bound counts each replay outcome with `case_calls`, like a holdout outcome.
-`cost_usd` stays `null`. The run prices no spend.
+`run.json`, `summary`, and `report.json` carry `spend`: what the harness says that the calls cost. The runner has no price table.
+`spend` holds `usd`, `calls`, `priced_calls`, `note`, and `by_role`. It covers every claimed call of every session, with the preflight and failed calls.
+`priced_calls` counts the calls that reported a cost. `usd` is `null` unless every call did, because a part of the spend is not the spend. `note` then says how many calls reported one.
+`by_role` has one row for each role of `calls_by_role`, with `usd`, `calls`, `priced_calls`, and `models`. The simulator turns count for `judge` unless the run has a simulator role.
+`models` lists the resolved model IDs that answered the calls. `usage_by_role` shows the requested name, which can be an alias.
+Only the `claude` adapter reports a cost and a resolved model. With another adapter, `usd` is `null` and `models` is empty.
+`cost_usd` in an export stays `null`. Read `spend.usd`.
 
 Run records contain private local inputs.
 Exports contain a candidate patch and measurements, not requests or expected answers.

@@ -444,7 +444,8 @@ def test_export_keeps_only_allowed_fields_and_the_grader_scores(
     outcomes = cast(list[dict[str, object]], json.loads(text)["outcomes"])
     scored = [item for item in outcomes if "scores" in item]
     assert scored and all(item["scores"] == {"exact": 1.0, "judge": None} for item in scored)
-    assert all(item["usage"] == {"input_tokens": 5, "cached_input_tokens": 1, "output_tokens": 2} for item in scored)
+    assert all(item["usage"] == {"input_tokens": 5, "cached_input_tokens": 1, "cache_creation_tokens": None, "output_tokens": 2}
+               for item in scored)
 
 
 def test_the_deadline_is_checked_before_the_first_holdout_call(
@@ -1175,14 +1176,15 @@ def test_the_summary_reports_spend_per_role_with_the_model_each_role_used() -> N
     harness = {name: {"model": model} for name, model in
                (("task", "task-m"), ("reflection", "task-m"), ("judge", "judge-m"))}
     roles = cast(dict[str, dict[str, object]], summary(_spend_record(harness=harness))["usage_by_role"])
-    assert roles["task"] == {"outcomes": 2, "input_tokens": 20, "cached_tokens": 8, "output_tokens": 6,
-                             "latency_seconds": 3.0, "model": "task-m"}
-    assert roles["judge"] == {"outcomes": 1, "input_tokens": 1, "cached_tokens": 4, "output_tokens": 3,
-                              "latency_seconds": 0.5, "model": "judge-m"}
+    unknown = {"cache_creation_tokens": None}  # These outcomes do not hold the count.
+    assert roles["task"] == unknown | {"outcomes": 2, "input_tokens": 20, "cached_tokens": 8, "output_tokens": 6,
+                                       "latency_seconds": 3.0, "model": "task-m"}
+    assert roles["judge"] == unknown | {"outcomes": 1, "input_tokens": 1, "cached_tokens": 4, "output_tokens": 3,
+                                        "latency_seconds": 0.5, "model": "judge-m"}
     assert roles["simulator"]["input_tokens"] == 7 and roles["simulator"]["latency_seconds"] is None
     assert roles["simulator"]["model"] == "judge-m"
-    assert roles["reflection"] == {"outcomes": 1, "input_tokens": 10, "cached_tokens": 4, "output_tokens": 3,
-                                   "latency_seconds": 4.0, "model": "task-m"}
+    assert roles["reflection"] == unknown | {"outcomes": 1, "input_tokens": 10, "cached_tokens": 4, "output_tokens": 3,
+                                             "latency_seconds": 4.0, "model": "task-m"}
 
 
 def test_a_role_without_usage_shows_null_tokens_and_no_model() -> None:
@@ -1196,8 +1198,8 @@ def test_a_role_without_usage_shows_null_tokens_and_no_model() -> None:
     assert all(roles["task"][name] is None for name in ("input_tokens", "cached_tokens", "output_tokens"))
     assert roles["reflection"]["outcomes"] == 1 and roles["reflection"]["input_tokens"] is None
     empty = cast(dict[str, dict[str, object]], summary({"model": "m", "outcomes": []})["usage_by_role"])
-    assert empty["judge"] == {"outcomes": 0, "input_tokens": None, "cached_tokens": None, "output_tokens": None,
-                              "latency_seconds": None, "model": None}
+    assert empty["judge"] == {"outcomes": 0, "input_tokens": None, "cached_tokens": None, "cache_creation_tokens": None,
+                              "output_tokens": None, "latency_seconds": None, "model": None}
 
 
 def test_an_outcome_without_usage_or_without_a_task_call_does_not_count_for_a_role() -> None:

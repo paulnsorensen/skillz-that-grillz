@@ -11,8 +11,8 @@ from skillz_experiments._candidate import Candidate
 from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._cases import CodedError, loads_untrusted, mapping
 from skillz_experiments._frontmatter import read_frontmatter
-from skillz_experiments.evaluation import usage
 from skillz_experiments.harness._claude._constants import AUTH_FAILED, HOST_FILE, PROBE_PREFIX
+from skillz_experiments.harness._claude._facts import call_usage
 from skillz_experiments.harness._claude._pairs import blocks, tool_pairs
 from skillz_experiments.harness._claude._sandbox import sandbox_fix, SandboxUnavailable
 from skillz_experiments.harness._claude._settings import Declared
@@ -155,7 +155,7 @@ def failure(returncode: int, stderr: str, events: list[dict[str, object]], skill
 
 def not_loaded(workspace: Path, latency: float, trace: list[dict[str, object]], candidate: Candidate | None) -> dict[str, object]:
     """Return the result of a run in which Claude Code never registered the candidate: an empty answer and no events."""
-    return {"answer": {"result_json": "", "load_marker": ""}, "events": [], "usage": usage(trace), "workspace": str(workspace),
+    return {"answer": {"result_json": "", "load_marker": ""}, "events": [], "usage": call_usage(trace), "workspace": str(workspace),
             "latency_seconds": latency, "output_files": snapshot_outputs(workspace, candidate)}
 
 
@@ -215,7 +215,7 @@ def token_events(final: dict[str, object]) -> list[dict[str, object]]:
     total = input_tokens + created + cached if (input_tokens is not None and created is not None
                                                  and cached is not None) else None
     return [{"type": "turn.completed", "usage": {
-        "input_tokens": total, "cached_input_tokens": cached, "output_tokens": count("output_tokens")}}]
+        "input_tokens": total, "cached_input_tokens": cached, "output_tokens": count("output_tokens"), "cache_creation_tokens": count("cache_creation_input_tokens")}}]
 
 
 def declares(text: str, skill: str) -> bool:

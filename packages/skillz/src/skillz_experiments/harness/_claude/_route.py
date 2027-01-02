@@ -40,7 +40,7 @@ def route_call(claude: ClaudeCode, prompt: str, candidate: Candidate, stubs: Map
         _stage(workspace / ".agents/skills", candidate, stubs)
         command, environment = claude._start(workspace, None, expected, stream=True)  # pyright: ignore[reportPrivateUsage]
         ended, lines, returncode, stderr = _probe(claude, prompt, workspace, command, environment)
-    events = priced(claude.prices, parse_events("".join(lines)))  # A child that is stopped at a tool use reports no cost.
+    events = priced(claude.receipts, claude.role, parse_events("".join(lines)))  # A child that is stopped at a tool use reports no cost.
     builtin = claude.late.adopt(events, expected, claude.inventory(), claude.declared).builtin
     use = next((use for use, _ in tool_pairs(events)), None)
     final = final_event(events)

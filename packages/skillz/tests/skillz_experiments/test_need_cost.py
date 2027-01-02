@@ -13,7 +13,7 @@ from claude_need import need
 from in_process_claude import in_process_claude
 from skillz_experiments.evaluation import Reply
 from skillz_experiments.harness import Configuration
-from skillz_experiments.harness._claude._facts import priced
+from skillz_experiments.harness._claude._facts import Receipt, priced
 from skillz_experiments.run import Stop, _need
 from test_journey import fake_claude
 from test_journey import run as converse
@@ -130,11 +130,11 @@ def test_a_conversation_costs_its_last_running_total_and_not_the_sum_of_its_turn
         "invalid-session", "out-of-range", "crash", "no-result"])
 def test_a_conversation_with_no_whole_total_stays_unpriced(
         results: list[dict[str, object]], prices: list[tuple[int, float]]) -> None:
-    found: list[tuple[int, float]] = []
+    receipts: list[Receipt] = []
 
-    _ = priced(found, [{"type": "result"} | result for result in results], 2)
+    _ = priced(receipts, "task", [{"type": "result"} | result for result in results], 2)
 
-    assert found == prices
+    assert [(receipt.calls, receipt.usd) for receipt in receipts if receipt.usd is not None] == prices
 
 
 @pytest.mark.ac("gh-952:AC-5")

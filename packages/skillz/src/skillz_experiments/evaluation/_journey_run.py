@@ -6,6 +6,7 @@ from typing import cast
 
 from skillz_experiments import _audit
 from skillz_experiments.evaluation._trace import blind_steps
+from skillz_experiments.evaluation._usage import with_cache_creation
 
 
 def journey_data(result: dict[str, object], steps: Callable[[list[dict[str, object]]], list[dict[str, object]]] | None,
@@ -30,4 +31,4 @@ def simulated_usage(spent: Sequence[dict[str, object]]) -> dict[str, object]:
     total: dict[str, object] = {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
     for used in spent:
         total = dict(_audit.combined_usage(total, used))
-    return total
+    return with_cache_creation(total, spent)

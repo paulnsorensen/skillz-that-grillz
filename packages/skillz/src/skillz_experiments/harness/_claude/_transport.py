@@ -15,7 +15,7 @@ from typing import cast, ClassVar, final
 from skillz_experiments._candidate import Candidate, make_workspace, stage_task
 from skillz_experiments._cases import Case, CodedError, digest, relative, string
 from skillz_experiments._contract import Surface
-from skillz_experiments.evaluation import answer_schema, CheckResult, helper_failure, Reply, Transcript, usage
+from skillz_experiments.evaluation import answer_schema, CheckResult, helper_failure, Reply, Transcript
 from skillz_experiments._graders import CAPTURE_DIRECTORY, with_capture_files
 from skillz_experiments._budget import Budget, BudgetExhausted
 from skillz_experiments._runtime import live, model_call, process, sandboxed
@@ -37,7 +37,7 @@ from skillz_experiments.harness._claude._constants import (
     SANDBOX_STDERR,
 )
 from skillz_experiments.harness._claude._keys import restore, safe_keys
-from skillz_experiments.harness._claude._facts import call_facts, priced, tool_uses
+from skillz_experiments.harness._claude._facts import Receipt, call_facts, call_usage, priced, tool_uses
 from skillz_experiments.harness._claude._events import (
     answer,
     declared_commands,
@@ -117,7 +117,7 @@ class ClaudeCode:
         self.executable = Path(installed_cli("claude", found)).absolute()
         self.model = string(model, "explicit model")
         self.budget = budget
-        self.prices: list[tuple[int, float]] = []  # The claimed calls and the dollars of each process that reported a cost.
+        self.receipts: list[Receipt] = []  # One for each finished process, also for one whose result is then refused.
         self.checkpoint = checkpoint
         self.owns_login = login is None
         self.login = ClaudeLogin() if login is None else login
@@ -250,7 +250,7 @@ class ClaudeCode:
         command, environment = self._start(workspace, None, expected)
         with claimed(self, workspace, "preflight") as ready:
             result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt, ready=ready)
-        return result.returncode, result.stderr, priced(self.prices, parse_events(result.stdout))
+        return result.returncode, result.stderr, priced(self.receipts, "preflight", parse_events(result.stdout))
 
     def _list(self, workspace: Path, overrides: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
         """Send one `initialize` control request and return the built-in and other command names. No model turn runs."""
@@ -414,14 +414,14 @@ class ClaudeCode:
             with claimed(self, workspace, self.role, holdout=holdout) as ready, self.budget.timed(self.role):
                 started = time.monotonic()
                 result = model_call(self.budget, command, cwd=workspace, environment=environment, input_text=prompt, ready=ready)
-                events = priced(self.prices, parse_events(result.stdout))
+                events = priced(self.receipts, self.role, parse_events(result.stdout))
                 latency = time.monotonic() - started
                 builtin = self.late.adopt(events, expected, self.inventory(), self.declared).builtin
                 final, unloaded = self._verdict(events, bool(result.returncode), result.returncode, result.stderr, expected, builtin)
             trace = event_trace(events) + token_events(final) + ([] if candidate or case is None else tool_uses(events))
             if unloaded:
                 return not_loaded(workspace, latency, trace, candidate) | call_facts(final, events)
-            return {"answer": restore(answer(final), names), "events": trace, "usage": usage(trace), "workspace": str(workspace),
+            return {"answer": restore(answer(final), names), "events": trace, "usage": call_usage(trace), "workspace": str(workspace),
                     "latency_seconds": latency, "output_files": snapshot_outputs(workspace, candidate), **call_facts(final, events)}
 
     def converse(self, request: str, candidate: Candidate | None, case: Case, holdout: bool,
@@ -449,7 +449,7 @@ class ClaudeCode:
                                     max_turns=case.journey.max_turns, holdout=holdout, simulate=simulate)
                 outcome = runner.run()
                 returncode, stderr = child.close(), child.stderr
-            events, transcript = priced(self.prices, runner.events, len(runner.transcript) // 2), runner.transcript
+            events, transcript = priced(self.receipts, self.role, runner.events, len(runner.transcript) // 2), runner.transcript
             final, unloaded = self._verdict(events, outcome is Exit.PROCESS_DIED, returncode, stderr, expected, runner.builtin)
             results = [event for event in events if event.get("type") == "result"]
             trace = event_trace(events) + [token for result in results for token in token_events(result)] + ([] if candidate else tool_uses(events))
@@ -457,7 +457,7 @@ class ClaudeCode:
                 return not_loaded(workspace, time.monotonic() - started, trace, candidate) | {"transcript": transcript, "raw_events": events} | call_facts(final, events)
             marker = candidate.identity if candidate and marker_seen(events, candidate.identity) else ""
             return {"answer": {"result_json": transcript[-1]["text"], "load_marker": marker}, "events": trace,
-                    "usage": usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
+                    "usage": call_usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
                     **final_files(workspace, case, candidate), **call_facts(final, events), "transcript": transcript, "raw_events": events}
 
     def _verdict(self, events: list[dict[str, object]], crashed: bool, returncode: int, stderr: str, expected: list[str],
