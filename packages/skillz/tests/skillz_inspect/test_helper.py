@@ -21,7 +21,8 @@ def test_helper_reports_facts_and_rejects_escape(tmp_path: Path) -> None:
     _ = target.write_text("---\nname: example\n---\n[Private](../secret)\n")
     run = subprocess.run([sys.executable, "-I", str(HELPER), str(target)], capture_output=True, text=True)
     assert run.returncode == 3 and run.stdout == ""
-    assert json.loads(run.stderr)["error"] == "inspect: link escapes package"
+    assert json.loads(run.stderr)["error"] == (
+        "inspect: link escapes package: `../secret` on line 4 is not an existing path in a sibling skill")
 
 
 def test_helper_without_a_path_exits_two_with_a_json_error() -> None:
@@ -48,7 +49,9 @@ def test_helper_reports_two_sentence_tiers(tmp_path: Path) -> None:
     _ = target.write_text("---\nname: x\n---\n[Private](../secret)\n")
     run = subprocess.run([sys.executable, "-I", str(HELPER), str(target)], capture_output=True, text=True)
     assert (run.returncode, run.stdout) == (3, "")
-    assert json.loads(run.stderr) == {"error": "inspect: link escapes package", "exit_code": 3}
+    assert json.loads(run.stderr) == {
+        "error": "inspect: link escapes package: `../secret` on line 4 is not an existing path in a sibling skill",
+        "exit_code": 3}
 
 
 def test_helper_tiers_split_at_twenty_and_twenty_five_words(tmp_path: Path) -> None:

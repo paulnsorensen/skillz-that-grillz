@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -82,6 +83,11 @@ def new_outcome(path: Path) -> Outcome:
     return _archive_outcome(run_pyz(str(path)))
 
 
+def _without_link_name(message: str) -> str:
+    """Cut the link and line that the new inspector adds to an escape in a skill (gh-911). test_sibling_links.py checks them."""
+    return re.sub(r"(?s)^(link escapes package): `.+` on line \d+ is not an existing path in a sibling skill$", r"\1", message)
+
+
 def _archive_outcome(run: subprocess.CompletedProcess[str]) -> Outcome:
     if run.returncode == 0:
         document = cast(dict[str, object], json.loads(run.stdout))
@@ -91,7 +97,7 @@ def _archive_outcome(run: subprocess.CompletedProcess[str]) -> Outcome:
     assert run.returncode == 3 and run.stdout == "" and "Traceback" not in run.stderr, run
     message = str(single_json_line(run.stderr)["error"])
     assert message.startswith("inspect: ")
-    return "error", message.removeprefix("inspect: ")
+    return "error", _without_link_name(message.removeprefix("inspect: "))
 
 
 FENCED = f"{FRONT}```\n{LONG}\n```\n{LONG}\n~~~~\n{LONG}\n~~~\n{LONG}\n~~~~\n"
@@ -249,7 +255,7 @@ def _outcome(inspect: Callable[[Path], dict[str, object]], path: Path) -> object
     try:
         return inspect(path) | {"schema_version": 4}
     except ValueError as error:
-        return str(error)
+        return _without_link_name(str(error))
 
 
 def _without_links(facts: object) -> tuple[object, set[str]]:
@@ -368,7 +374,8 @@ def test_every_failure_kind_exits_three_with_one_json_line_on_stderr_and_nothing
 
 
 def test_the_escape_fixture_error_is_byte_exact_on_stderr(tmp_path: Path) -> None:
-    path = write(tmp_path / "SKILL.md", cast(str, BAD["input"]))
+    assert _HELPER is not None
+    path = write(tmp_path / _HELPER.input, cast(str, BAD["input"]))
     run = run_pyz(str(path))
     assert (run.returncode, run.stdout) == (3, "")
     assert json.loads(run.stderr) == BAD["error"]

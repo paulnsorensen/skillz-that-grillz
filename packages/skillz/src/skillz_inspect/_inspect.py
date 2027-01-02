@@ -154,10 +154,12 @@ def _code_spans(paragraph: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _code_free_body(lines: list[str], start: int) -> str:
+def _code_free_body(lines: list[str], start: int) -> tuple[str, str]:
     """Join the lines from index `start`. Blank code fences and mask code spans, so a sample link in code is no link.
 
     A code span is inline, so it never crosses a blank line, a heading, a list item, or a table row.
+    Return the masked text, then the text before the span mask. Both have the same offsets, and only the second
+    keeps the line breaks inside a code span.
     """
     segments: list[list[str]] = []
     for _number, line, kind in _body_lines(lines, start):
@@ -167,21 +169,40 @@ def _code_free_body(lines: list[str], start: int) -> str:
         if boundary or single or not segments or not segments[-1][0].strip():
             segments.append([])
         segments[-1].append(line)
+    paragraphs = ["\n".join(segment) for segment in segments]
     masked: list[str] = []
-    for segment in segments:
-        paragraph = "\n".join(segment)
+    for paragraph in paragraphs:
         pieces: list[str] = []
         last = 0
         for begin, end in _code_spans(paragraph):
             pieces += [paragraph[last:begin], " " * (end - begin)]
             last = end
         masked.append("".join(pieces) + paragraph[last:])
-    return "\n".join(masked)
+    return "\n".join(masked), "\n".join(paragraphs)
 
 
-def _local_links(package: Path, body: str) -> set[str]:
-    """Collect relative link targets. Reject a target that escapes `package` or crosses a symlink."""
+def _in_sibling_skill(package: Path, target: str) -> bool:
+    """Tell whether `target` is an existing path `../<skill>/...` in a directory beside `package` that has a SKILL.md.
+
+    The path crosses no symlink. A package that is the repository root has no siblings: they are outside the repository.
+    """
+    parts = Path(os.path.normpath(target)).parts
+    if len(parts) < 2 or parts[0] != ".." or parts[1] == ".." or (package / ".git").exists():
+        return False
+    destination = os.path.normpath(package / target)
+    return ((package.parent / parts[1] / "SKILL.md").is_file() and os.path.exists(destination)
+            and os.path.realpath(package / target) == destination)
+
+
+def _local_links(package: Path, lines: list[str], start: int) -> tuple[set[str], list[dict[str, object]]]:
+    """Collect the relative link targets from index `start`: those in `package`, then those in a sibling skill.
+
+    Reject a target that leaves the skill collection or crosses a symlink.
+    """
     links: set[str] = set()
+    outside: list[dict[str, object]] = []
+    is_skill = (package / "SKILL.md").is_file()
+    body, unmasked = _code_free_body(lines, start)
     for match in MARKDOWN_LINK.finditer(body):
         parsed = urlsplit(match["bare"] or match["angle"])
         if parsed.scheme or parsed.netloc or not parsed.path:
@@ -190,12 +211,19 @@ def _local_links(package: Path, body: str) -> set[str]:
         destination = package / target
         # Path.resolve raises RuntimeError on a symlink loop before Python 3.13; realpath does not on any version.
         if not Path(os.path.realpath(destination)).is_relative_to(package):
-            raise ValueError("link escapes package")
+            if not is_skill:  # Only a skill has siblings. The approved helper fixture pins this exact message.
+                raise ValueError("link escapes package")
+            number = start + 1 + unmasked.count("\n", 0, max(match.start("bare"), match.start("angle")))
+            if not _in_sibling_skill(package, target):
+                raise ValueError(f"link escapes package: `{target}` on line {number} "
+                                 + "is not an existing path in a sibling skill")
+            outside.append({"line": number, "target": target})
+            continue
         if any(parent.is_symlink() for parent in (destination, *destination.parents)
                if parent.is_relative_to(package)):
             raise ValueError("package must not contain symlinks")
         links.add(target)
-    return links
+    return links, outside
 
 
 def inspect(path: Path) -> dict[str, object]:
@@ -210,9 +238,11 @@ def inspect(path: Path) -> dict[str, object]:
     end = _frontmatter_end(lines)
     body = lines[end + 1:]
     keys = sorted({match[1] for line in lines[1:end] if (match := FRONTMATTER_KEY.match(line))})
-    links = _local_links(path.parent, _code_free_body(lines, end + 1))
+    links, outside = _local_links(path.parent, lines, end + 1)
     hits = prose_sentences(lines, end + 1)
-    return {"schema_version": SCHEMA_VERSION, "frontmatter_keys": keys,
-            "advisory_sentences": [hit for hit in hits if hit["words"] <= MAX_WORDS],
-            "body_line_count": len(body), "local_link_targets": sorted(links),
-            "long_sentences": [hit for hit in hits if hit["words"] > MAX_WORDS]}
+    report: dict[str, object] = {
+        "schema_version": SCHEMA_VERSION, "frontmatter_keys": keys,
+        "advisory_sentences": [hit for hit in hits if hit["words"] <= MAX_WORDS],
+        "body_line_count": len(body), "local_link_targets": sorted(links),
+        "long_sentences": [hit for hit in hits if hit["words"] > MAX_WORDS]}
+    return report | {"outside_links": outside} if outside else report

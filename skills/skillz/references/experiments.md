@@ -1623,7 +1623,8 @@ Success returns exit zero and one JSON object on stdout. Only the parsed JSON is
 - `schema_version`: `4`.
 - `frontmatter_keys`: sorted unique, unindented lexical keys.
 - `body_line_count`: lines after the closing frontmatter delimiter.
-- `local_link_targets`: sorted local inline Markdown link paths.
+- `local_link_targets`: sorted local inline Markdown link paths inside the package.
+- `outside_links`: inline links to a sibling skill, in file order, each as `{line, target}`. The key is absent when no link leaves the package.
 - `long_sentences`: prose sentences over 25 words, each as `{line, words}`.
 - `advisory_sentences`: prose sentences of 21 to 25 words, each as `{line, words}`.
 
@@ -1632,6 +1633,10 @@ The helper measures fence indent from list-item content, as CommonMark does.
 The helper reports facts. It does not parse full YAML or compute task fitness.
 It ignores external links and fragment-only links.
 It rejects package escapes and symlinks without reading linked contents.
+One outside link is not an escape: an existing path `../<skill>/...` in a directory beside the package that has a `SKILL.md`.
+The package must have its own `SKILL.md`, and it must not be the repository root.
+An escape error in a skill names the link and its line: ``link escapes package: `<target>` on line <n> ...``.
+A file outside a skill gets only `link escapes package`, because the approved helper fixture pins that text.
 Failure returns exit three and an empty stdout.
 The last non-empty stderr line is a fromargs error: `{"error": "inspect: <reason>", "exit_code": 3}`.
 A missing argument returns exit two.
