@@ -223,6 +223,19 @@ def test_the_experiments_reference_puts_a_required_order_in_a_check_and_a_strict
     assert "reads the raw events in `trace/events.jsonl`" in text
 
 
+def test_the_experiments_reference_states_the_completion_order_of_the_claude_trace() -> None:
+    """The calls are requested as open, a, b. They end as b, a, and `open` gets no result."""
+    steps = claude_steps([use("open", "Agent"), use("a", "Skill"), use("b", "Edit"), answer("b"), answer("a"),
+                          {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}}])
+    assert [step.get("tool", step.get("text")) for step in steps] == ["Edit", "Skill", "done", "Agent"]
+    root = next(parent for parent in Path(__file__).resolve().parents if (parent / "skills/skillz").is_dir())
+    text = (root / "skills/skillz/references/experiments.md").read_text(encoding="utf-8")
+    assert "The trace lists each Claude or Codex step at its completion position, not at its request position." in text
+    assert "The trace lists that call after every completed step." in text
+    assert "When a rule needs the request order of Claude calls, put it in a gate file." in text
+    assert "The trace shows the request position of a Claude step" not in text
+
+
 @pytest.mark.ac("gh-859:AC-5")
 def test_the_trace_limits_and_a_fully_ordered_trace_do_not_change() -> None:
     assert (FIELD_CHARS, TRACE_CHARS) == (4000, 48000)
