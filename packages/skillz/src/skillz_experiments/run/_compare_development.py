@@ -113,9 +113,19 @@ def _arm(trials: list[_Trial], per_case: bool) -> dict[str, object]:
     return result
 
 
+def _difference(pairs: list[tuple[float, float]]) -> str:
+    """Describe the change against the wider repeat spread of the two arms. It is not an equivalence test."""
+    change = abs(sum(b - a for a, b in pairs) / len(pairs))
+    before, after = [a for a, _ in pairs], [b for _, b in pairs]
+    spread = max(max(before) - min(before), max(after) - min(after))
+    return "no detectable difference" if change <= spread or math.isclose(change, spread) else "exceeds repeat spread"
+
+
 def _summary(pairs: list[tuple[_Trial, _Trial]], *, per_case: bool) -> dict[str, object]:
-    differences = [b.tokens - a.tokens for a, b in pairs if a.tokens is not None and b.tokens is not None]
-    return {
+    tokens: list[tuple[float, float]] = [(a.tokens, b.tokens) for a, b in pairs
+                                         if a.tokens is not None and b.tokens is not None]
+    complete = len(tokens) == len(pairs)
+    result: dict[str, object] = {
         "base": _arm([a for a, _ in pairs], per_case),
         "candidate": _arm([b for _, b in pairs], per_case),
         "improvements": sum(not a.correct and b.correct for a, b in pairs),
@@ -123,8 +133,12 @@ def _summary(pairs: list[tuple[_Trial, _Trial]], *, per_case: bool) -> dict[str,
         "mandatory_improvements": sum(not a.passed and b.passed for a, b in pairs),
         "mandatory_regressions": sum(a.passed and not b.passed for a, b in pairs),
         "delta_mean_score": sum(b.score - a.score for a, b in pairs) / len(pairs),
-        "delta_mean_task_tokens": sum(differences) / len(pairs) if len(differences) == len(pairs) else None,
+        "delta_mean_task_tokens": sum(b - a for a, b in tokens) / len(pairs) if complete else None,
     }
+    if per_case:
+        result.update(score_difference=_difference([(a.score, b.score) for a, b in pairs]),
+                      task_tokens_difference=_difference(tokens) if complete else None)
+    return result
 
 
 def _compare(base: Baseline, candidate: Baseline, *, complete: bool) -> dict[str, object]:

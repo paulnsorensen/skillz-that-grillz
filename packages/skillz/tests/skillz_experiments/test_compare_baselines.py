@@ -86,6 +86,8 @@ def test_bundled_comparison(pair: tuple[Path, Path], tmp_path: Path, capsys: pyt
     row = mapping(cases[train])
     assert row["improvements"] == row["regressions"] == 1
     assert row["delta_mean_score"] == 0 and row["delta_mean_task_tokens"] == 1
+    assert row["score_difference"] == row["task_tokens_difference"] == "no detectable difference"
+    assert mapping(cases[worse])["score_difference"] == "exceeds repeat spread"
     for name, spread in (("base", 4), ("candidate", 2)):
         arm = mapping(row[name])
         assert arm["trials"] == 2 and arm["failed_trials"] == arm["correct"] == 1
@@ -123,3 +125,5 @@ def _check_missing_usage(candidate_dir: Path, args: list[str], report: dict[str,
     candidate = mapping(totals["candidate"])
     assert candidate["usage_trials"] == 11 and candidate["task_usage"] is candidate["tokens_per_correct"] is None
     assert totals["delta_mean_task_tokens"] is None and totals["base"] == total["base"]
+    unknown = [row for row in map(mapping, mapping(partial["cases"]).values()) if row["task_tokens_difference"] is None]
+    assert len(unknown) == 1 and unknown[0]["score_difference"] is not None

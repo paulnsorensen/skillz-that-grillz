@@ -261,8 +261,10 @@ Never substitute a report, export or score history.
   Read `loaded`, `helper_executed` and handoff `decision_counts` separately from graded `delivery`. Null means no evidence.
 - Check `usage_trials` against `trials`. `tokens_per_correct` divides task input minus cached input plus output **across all trials** by `correct`.
   It is null with incomplete usage or no correct results. Never substitute judge usage or infer whole-run savings or dollars.
-- Compare each case's `delta_mean_score` and `delta_mean_task_tokens` (candidate minus base) with each side's `score_spread` and `task_tokens_spread` (maximum minus minimum).
-  If the change fits inside the observed spread, say so. Two repeats cannot establish equivalence or a reliable saving.
+- For each case, report `score_difference` and `task_tokens_difference`. They compare `delta_mean_score` and `delta_mean_task_tokens` (candidate minus base)
+  with the larger `score_spread` or `task_tokens_spread` (maximum minus minimum) of the two sides. Null means incomplete usage.
+  `no detectable difference` means that the change fits inside that spread. Still report the case's `regressions`.
+  Two repeats cannot establish equivalence or a reliable saving.
 - The separate top-level `task_tokens` and `latency_seconds` totals use only matched pairs with valid values on both sides. Check `pairs` for each.
 - For a journey, latency is elapsed conversation time, including the simulated user's response time. Do not report it as agent work time.
 
