@@ -216,23 +216,24 @@ def schema_command(name: SchemaName) -> None:
     """Print the JSON Schema of a skill file: evals, journeys, contract, draft, grading, or need. Python stays the source of truth."""
     _ = sys.stdout.write(render_schema(name))
 
+@app.command(name="compare")
+def compare_command(base: Path, candidate: Path, *, base_seed: str, candidate_seed: str) -> dict[str, object]:
+    """Compare two finished development baselines offline. Supply each skill's independently saved seed hash."""
+    from skillz_experiments.run import run
+    with _coded():
+        return run.compare(base, candidate, base_seed=base_seed, candidate_seed=candidate_seed)
 
 @app.command(name="need")
 def need_command(*, target: Path, out: Path, model: str, harness: Harness | None = None, judge_model: str | None = None,
                  effort: Effort | None = None, live: bool = False, approve_cases: str | None = None,
-                 approve_budget: int | None = None, kind: list[str] | None = None,
-                 routing: bool = False, keep: bool = True) -> dict[str, object]:
+                 approve_budget: int | None = None, kind: list[str] | None = None, routing: bool = False, keep: bool = True) -> dict[str, object]:
     """Score a skill with the skill and with no skill. Approve the cases and the calls first. With no --kind, run task.
-
     --routing also probes which skill each trigger and near-miss prompt starts.
-    The complete run writes its record into evals/need.json of the skill. --no-keep leaves the skill unchanged.
-    """
+    The complete run writes its record into evals/need.json of the skill. --no-keep leaves the skill unchanged."""
     from skillz_experiments.run import run
     with _coded():
         return run.need(target, out, model, adapter=harness, judge_model=judge_model, effort=effort, live=live,
-                        approve_cases=approve_cases, approve_budget=approve_budget, kinds=kind or (), routing=routing,
-                        keep=keep)
-
+                        approve_cases=approve_cases, approve_budget=approve_budget, kinds=kind or (), routing=routing, keep=keep)
 
 @app.command(name="self-test")
 def self_test(*, model: str | None = None, preflight_only: bool = False, simulate: bool = False,
@@ -240,8 +241,7 @@ def self_test(*, model: str | None = None, preflight_only: bool = False, simulat
               max_invocations: int = 20, max_seconds: float = 1200) -> dict[str, object] | int | float:
     """Check the harness without a run (--preflight-only) or print the gate's false-promotion rates and power (--simulate).
     With --simulate, --metric NAME prints only that number, so `ratchet.py measure` can read it.
-    --preflight-only needs --harness, which runs every role on it, or --harness-config.
-    """
+    --preflight-only needs --harness, which runs every role on it, or --harness-config."""
     if preflight_only == simulate:
         raise ValueError("choose exactly one of --preflight-only or --simulate")
     if metric is not None and not simulate:
