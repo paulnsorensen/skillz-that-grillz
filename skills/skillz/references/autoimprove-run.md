@@ -207,6 +207,18 @@ Verify the original digest before using the new path. Never substitute the lates
 If recovery fails or either the review hash or the case hash changes, stop.
 For a fresh pair, repeat the review and get separate case and budget approval for each version.
 
+After the digest passes, check the pinned comparison tool **before either preview**. Use Python 3.11 or newer:
+
+```bash
+COMPARE_HELP=$(
+  PYTHONPATH="$SKILLZ/scripts/skillz-experiment.pyz/site-packages" python3 -P -S -m skillz_experiments.run._compare_development --help
+) || exit 1
+[[ $COMPARE_HELP == *" --base-seed "* && $COMPARE_HELP == *" --candidate-seed "* ]] || exit 1
+```
+
+If the tool fails to load or either seed option is missing, report **comparison unavailable**.
+Do not preview or spend. Pin a different build only for a fresh pair.
+
 Before the second run, compare both setups. The runner, harness executable, options, model, effort, tools, grader and approved cases must match.
 The review hash alone does not bind the model, harness or effort. An update to the harness executable alone can make two paid runs impossible to compare.
 
