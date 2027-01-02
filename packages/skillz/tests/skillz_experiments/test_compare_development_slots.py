@@ -21,12 +21,12 @@ def _compare(args: list[str], capture: pytest.CaptureFixture[str]) -> dict[str, 
     return mapping(loads_untrusted(result.out))
 
 
-def _attempts(record: dict[str, object], name: str) -> list[dict[str, object]]:
+def attempts(record: dict[str, object], name: str) -> list[dict[str, object]]:
     return sorted((item for item in record_outcomes(record) if item["case_id"] == name),
                   key=lambda row: int(str(row.get("repeat", 0))))
 
 
-def _usage(tokens: int) -> dict[str, int]:
+def usage(tokens: int) -> dict[str, int]:
     return {"input_tokens": tokens, "cached_input_tokens": 3, "output_tokens": 2}
 
 
@@ -39,17 +39,17 @@ def test_pair_by_slot_not_order_or_average(pair: tuple[Path, Path], capsys: pyte
         development = mapping(read(out / DEVELOPMENT))
         trials = mapping(mapping(record["passes"])["trials"])
         for item in record_outcomes(record):
-            item.update(usage=_usage(500), judge_latency_seconds=500, latency_seconds=None)
+            item.update(usage=usage(500), judge_latency_seconds=500, latency_seconds=None)
             _ = item.pop("task_usage")
         for name, slot in ((train, side), (first, 0), (worse if side else fixed, 0)):
-            failed = _attempts(record, name)[slot]
+            failed = attempts(record, name)[slot]
             failed.update(score=0, scores={"judge": 0}, criteria={"answer": {"level": 1, "reason": "PRIVATE"}})
             cast(list[str], trials[name])[slot] = "fail"
             case = mapping(mapping(development["cases"])[name])
             cast(list[int], case["scores"])[slot] = 0
-        left, right = _attempts(record, train)
-        left.update(task_usage=_usage(10 - side), latency_seconds=True if side else 9)
-        right.update(task_usage=_usage(2 if side else 8), latency_seconds=2 + side)
+        left, right = attempts(record, train)
+        left.update(task_usage=usage(10 - side), latency_seconds=True if side else 9)
+        right.update(task_usage=usage(2 if side else 8), latency_seconds=2 + side)
         write(out / "run.json", record)
         write(out / DEVELOPMENT, development)
 
@@ -79,10 +79,10 @@ def test_pair_by_slot_not_order_or_average(pair: tuple[Path, Path], capsys: pyte
     write(candidate / DEVELOPMENT, development)
     assert report == _compare(comparison_args(*pair), capsys)
 
-    record_outcomes(record).remove(_attempts(record, first)[1])
-    _ = _attempts(record, second)[0].pop("criteria")
-    _ = _attempts(record, second)[1].pop("loaded")
-    _attempts(record, opened)[0]["checks"] = [{"pass": None}]
+    record_outcomes(record).remove(attempts(record, first)[1])
+    _ = attempts(record, second)[0].pop("criteria")
+    _ = attempts(record, second)[1].pop("loaded")
+    attempts(record, opened)[0]["checks"] = [{"pass": None}]
     write(candidate / "run.json", record)
     incomplete = _compare(comparison_args(*pair), capsys)
     assert incomplete["counts"] == {

@@ -128,7 +128,8 @@ simulated user say “no” and checks whether the agent stops. See both case
 files in the [eval guide](docs/research/skillz-eval-model.md).
 
 - **Did my edit help?** Use `/skillz autoimprove skills/my-skill` to measure
-  a baseline. Compare the original and edited versions on the same cases.
+  a baseline. [Compare the original and edited versions](skills/skillz/references/autoimprove-run.md#compare-two-reviewed-baselines-privately)
+  on the same cases without making more model calls.
 - **Do I need the skill?** Use `/skillz need skills/my-skill` to compare
   the same tasks with and without the skill. You decide whether to keep it.
 

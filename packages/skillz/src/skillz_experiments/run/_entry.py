@@ -1,6 +1,7 @@
-"""The `run` entry point, with the `need` measurement and the one-trial rerun attached to it."""
+"""The measurement entry point and its related commands."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import final
 
 from skillz_experiments.run._need import need as _measure_need
@@ -21,6 +22,12 @@ class _Run:
     need = staticmethod(_measure_need)
     file_schema = staticmethod(file_schema)
     rerun = staticmethod(_rerun)
+
+    @staticmethod
+    def compare(base: Path, candidate: Path, *, base_seed: str, candidate_seed: str) -> dict[str, object]:
+        """Compare completed baselines without opening a session."""
+        from skillz_experiments.run._compare_development import compare
+        return compare(base, candidate, base_seed, candidate_seed)
 
 
 run = _Run()
