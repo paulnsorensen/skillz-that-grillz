@@ -358,17 +358,15 @@ def test_the_record_names_each_surface_part_that_only_the_skill_arm_has(tmp_path
     _ = (target / "mcp.json").write_text(json.dumps({"mcpServers": {"docs": {"command": "docs"}}}))
     (target / "agents").mkdir()
     _ = (target / "agents/reviewer.md").write_text("---\nname: reviewer\n---\nReview.\n")
-    (tmp_path / "helper").mkdir()
-    _ = (tmp_path / "helper/SKILL.md").write_text("---\nname: helper\ndescription: help\n---\nHelp.\n")
     write_json(target / "evals/autoimprove.json", {
         "schema_version": 1, "status": "approved", "skill": "skillz", "invocation": "/skillz",
         "kinds": {"task": {"grader": "judge", "rubric": "Grade it."}}, "editable": [],
-        "surface": {"mcp_config": "mcp.json", "agents": ["agents/reviewer.md"], "companions": ["../helper"]}})
+        "surface": {"mcp_config": "mcp.json", "agents": ["agents/reviewer.md"]}})
 
     result = measured(target, tmp_path / "run", FakeNeed())
 
-    assert record_of(result)["skill_only"] == ["companion helper", "agent reviewer", "mcp server docs"]
-    assert ("the skill arm also had: companion helper, agent reviewer, mcp server docs; the control arm had none"
+    assert record_of(result)["skill_only"] == ["agent reviewer", "mcp server docs"]
+    assert ("the skill arm also had: agent reviewer, mcp server docs; the control arm had none"
             in cast(str, result["report"]).splitlines())
 
 

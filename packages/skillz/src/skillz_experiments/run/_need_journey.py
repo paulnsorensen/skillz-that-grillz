@@ -6,8 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import cast
 
-from skillz_experiments._cases import Case, Fixture, case_criteria, journey_of
-from skillz_experiments._checks import KINDS, Check
+from skillz_experiments._cases import Case, CodedError, Fixture, case_criteria, journey_of
+from skillz_experiments._checks import KINDS, Check, bare_skill_name
 from skillz_experiments._contract import Contract
 
 # One regex escape: a character code in hexadecimal, a group or an octal number, or one other character.
@@ -59,13 +59,26 @@ def _kept(checks: Sequence[Check], skill: re.Pattern[str]) -> tuple[Check, ...]:
 
 def without_skill_checks(contract: Contract, cases: Sequence[Case], kinds: Sequence[str], skill: re.Pattern[str]
                          ) -> tuple[Contract, tuple[Case, ...], tuple[dict[str, str], ...]]:
-    """Drop each check that names the measured skill, so that the compared score of neither arm counts it.
+    """Reject peer requirements before dropping checks that name the measured skill from both arms.
 
-    Such a check asks for the skill itself, and the control arm has no skill. The last value names each dropped check
-    of the selected `kinds` and of their cases.
+    The last value names each dropped check of the selected kinds and cases.
     """
     declared = [(kind, check) for kind in kinds for check in contract.grader(kind).checks]
     declared += [(case.kind, check) for case in cases if case.journey is not None for check in case.journey.checks]
+    for kind, check in declared:
+        if check.kind == "skill":
+            names = cast(list[str], check.options.get("needs", []))
+        elif check.kind == "before":
+            first = cast(list[str], check.options["first"])
+            if not all(event.startswith("skill:") for event in first):
+                continue
+            names = [event.removeprefix("skill:") for event in first]
+        else:
+            continue
+        peer = next((name for name in names if bare_skill_name(name) != contract.skill), None)
+        if peer is not None:
+            raise CodedError("need-requires-skill", f"{kind}/{check.name} requires a skill load (includes {peer!r}); "
+                             + "use an outcome check that does not require a skill")
     dropped = dict.fromkeys((kind, check.name) for kind, check in declared if _names(check, skill))
     graders = {name: replace(grader, checks=_kept(grader.checks, skill)) for name, grader in contract.kinds.items()}
     kept = tuple(case if case.journey is None else

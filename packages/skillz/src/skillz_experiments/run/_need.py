@@ -269,8 +269,7 @@ def _skill_only(suite: Suite, candidate: Candidate) -> list[str]:
     surface = suite.contract.surface
     if surface is None:
         return []
-    parts = [f"companion {PurePosixPath(path).name}" for path in surface.companions]
-    parts += [f"agent {PurePosixPath(path).stem}" for path in surface.agents]
+    parts = [f"agent {PurePosixPath(path).stem}" for path in surface.agents]
     if surface.mcp_config is not None:
         config = mapping(loads_untrusted(candidate.files[surface.mcp_config]))
         parts += [f"mcp server {name}" for name in mapping(config.get("mcpServers", {}))]

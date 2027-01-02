@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from skillz_experiments._cases import CodedError, journey_of, mapping, text_map
+from skillz_experiments._cases import CodedError, journey_of, mapping, string, text_map
 from skillz_experiments._contract import LOCATION, Contract, parse, read_contract
 from skillz_experiments._evals_format import TASK_FIXTURE
 from skillz_experiments._gate_files import expand_gates, probe_gates
@@ -17,7 +17,7 @@ from skillz_experiments._intake import (
 )
 from skillz_experiments._seed import (EVALS, JOURNEYS, SEED_LIMIT, check_coverage, fixture_error, fixture_misses,
                                       seed_cases, seed_family, seed_projection, seed_size)
-from skillz_experiments.harness import ClaudeOptions, Configuration
+from skillz_experiments.harness import ClaudeOptions, Configuration, configured_selection
 from skillz_experiments.proof import CaseProofs
 from skillz_experiments.run import DEFAULT_SEED, frozen_targets, plan, resolve_statistics, scored_kinds
 from skillz_experiments.search import Edit
@@ -116,7 +116,9 @@ def _gate_findings(target: Path, raw: object, journeys: Sequence[str], drafted: 
 def validate(target: Path, draft: Path | None = None, seed: int | None = None,
              kinds: Sequence[str] = (), edit: Edit | None = None, *, preview: bool = False,
              repeats: int | None = None, planning_call_cap: int | None = None, multi_pass: bool = False,
-             harness_config: Path | None = None, sandbox_seconds: int | None = None, nominate_on: str | None = None) -> dict[str, object]:
+             model: str | None = None, judge_model: str | None = None, harness: str | None = None,
+             harness_config: Path | None = None, command: list[str] | None = None, effort: str | None = None,
+             sandbox_read: list[Path] | None = None, sandbox_seconds: int | None = None, nominate_on: str | None = None) -> dict[str, object]:
     """Report eval problems and the projected split. Trusted gate probes can write files."""
     if draft is None and (multi_pass or nominate_on is not None):
         raise ValueError("plan --multi-pass needs --draft to review the cases for this run" if multi_pass else "plan --nominate-on needs --draft to check criterion coverage")
@@ -183,13 +185,12 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
                                 "train_minimum": TRAIN_MINIMUM, "train_families_minimum": TRAIN_FAMILIES_MINIMUM}
     planned: list[IntakeCase] | None = None
     if contract is not None and chosen is not None and drafted is not None:
-        names = set(contract.journey_kinds())
-        plain = [kind for kind in chosen if kind not in names]
-        extra = [] if kinds else [kind for kind in names if kind not in chosen]
+        plain = [kind for kind in chosen if kind not in journeys]
+        extra = [] if kinds else [kind for kind in journeys if kind not in chosen]
         where = str(draft) if draft is not None else EVALS
         try:
             planned = split_cases(drafted, split_seed, plain[0] if plain else None,
-                                  [kind for kind in chosen if kind in names], extra)
+                                  [kind for kind in chosen if kind in journeys], extra)
         except FAILURES as error:
             findings.append(_failure(error, where))
         else:
@@ -219,28 +220,36 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
     unavailable_reason = "valid-draft-required" if draft is None else blocking or "sizing-prerequisite-failed"
     # Without --kind, run also evaluates every journey kind.
     evaluated = tuple(dict.fromkeys((*(chosen or ()), *(() if kinds or chosen is None else journeys))))
+    measurement: dict[str, object] = {}
     if contract is not None:
-        options, roles = ClaudeOptions(), None
+        options = ClaudeOptions()
         try:
-            if harness_config is not None and sandbox_seconds is not None:
-                raise CodedError("usage", "--harness-config cannot combine with --sandbox-seconds")
+            adapter = configured_selection(harness, harness_config, command)
+            for name, value in (("--model", model), ("--judge-model", judge_model)):
+                if value is not None:
+                    _ = string(value, name)
+            flags = {"effort": effort, "sandbox_seconds": sandbox_seconds,
+                     "sandbox_read": None if sandbox_read is None else list(map(str, sandbox_read))}
+            given = {key: value for key, value in flags.items() if value is not None}
+            if (harness_config or command) and (given or judge_model is not None):
+                raise CodedError("usage", "judge model, effort and sandbox flags apply only to built-in harnesses")
+            capture_kinds = set(chosen or ()) | {case.kind for case in planned or () if case.scored}
+            required = {"require_conversation": any(case.journey is not None and case.kind in evaluated for case in drafted or []),
+                        "require_capture": any(contract.kinds[kind].capture for kind in capture_kinds)}
             if harness_config is not None:
                 if harness_config.resolve().is_relative_to(target.resolve()):
                     raise ValueError("harness configuration must stay outside the candidate")
-                conversation = drafted is not None and any(case.journey is not None and case.kind in evaluated for case in drafted)
-                capture = chosen is not None and any(contract.kinds[kind].capture for kind in chosen)
-                options = Configuration.sizing_options_from_file(harness_config, require_conversation=conversation,
-                                                                 require_capture=capture)
-                roles = Configuration.identity_from_file(harness_config)
-            elif sandbox_seconds is not None:
-                options = ClaudeOptions.parse({"sandbox_seconds": sandbox_seconds})
+                options, measurement = Configuration.preview_file(harness_config, model, **required)
+            else:
+                options = Configuration.options(adapter, given, flags=True) if adapter else ClaudeOptions.parse(given)
+                measurement = Configuration.measurement_flags(adapter, model, judge_model, options, command, **required)
         except FAILURES as error:
             findings.append(_failure(error, str(harness_config) if harness_config is not None else ""))
             sizing_ready = False
             unavailable_reason = "configuration-invalid"
         try:
             preview_data = plan(target, contract, planned if sizing_ready else None, edit=edit, repeats=repeats, options=options,
-                                planning_call_cap=planning_call_cap, kinds=evaluated, harness=roles, multi_pass=multi_pass, nominate_on=nominate_on)
+                                planning_call_cap=planning_call_cap, kinds=evaluated, harness=measurement.get("roles"), multi_pass=multi_pass, nominate_on=nominate_on)
             if failure := preview_data.pop("_failure", None):
                 detail = cast(dict[str, str], failure)
                 findings.append(_finding(detail["code"], "error", detail.get("file", ""), detail["message"]))
@@ -258,7 +267,7 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
     if contract is not None and document is not None:
         findings.extend(_gate_findings(target, document, journeys, drafted))
     if multi_pass:
-        checks.review(drafted or [], planned, preview_data, findings)
+        checks.review(drafted or [], planned, preview_data, findings, measurement)
     used = None if seeded is None else seed_size(seeded)
     capacity = None if used is None else {"bytes": used, "limit": SEED_LIMIT, "remaining": SEED_LIMIT - used}
     if capacity is not None and capacity["remaining"] * 10 < SEED_LIMIT:
@@ -276,6 +285,9 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             "edit": {"requested": edit, "resolved": None, "fallback_reason": None}, "editable_files": None,
             "estimate": None, "inputs": {}, "unavailable": unavailable, "not_checked": []})
         shown = cast(dict[str, object], report["preview"])
+        shown["measurement"] = measurement
+        shown["review_hash_covers"] = dict.fromkeys(("--model", "--judge-model", "--harness", "--harness-config", "--effort",
+                                                     "--command", "--sandbox-read", "--sandbox-seconds"), "review_hash" in shown)
         shown["seed"] = None if seeded is None else {"count": len(seeded),
                                                      "split": seed_projection(seeded, chosen or (), journeys), **(capacity or {})}
         if seeded is None:

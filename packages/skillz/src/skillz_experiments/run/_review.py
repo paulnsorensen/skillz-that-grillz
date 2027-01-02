@@ -56,7 +56,7 @@ def _grader_files(contract: Contract) -> dict[str, str]:
     return {part: sha256(Path(part).read_bytes()).hexdigest() for part in sorted(named) if Path(part).is_file()}
 
 
-def _set_hash(cases: Sequence[Case], contract: Contract, design: Design) -> str:
+def review_set_hash(cases: Sequence[Case], contract: Contract, design: Design) -> str:
     """Hash all that the page shows: the cases with their fixtures, how each kind is graded, and the design file."""
     ordered = sorted(cases, key=lambda case: str(case["id"]))
     files = _grader_files(contract)
@@ -100,7 +100,7 @@ def review(target: Path, contract: Contract, out: Path, approve_cases: str | Non
         raise CodedError("evals-missing", f"{target} has no evals/evals.json and no evals/journeys.json; write the cases first")
     design = load_design(target)
     names = _family_names(cases, design, DESIGN)
-    found = _set_hash(cases, contract, design)
+    found = review_set_hash(cases, contract, design)
     if approve_cases == found:
         _record(target, found)
     approved = found if approve_cases == found else design.approved

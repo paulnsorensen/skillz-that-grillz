@@ -21,14 +21,14 @@ def check_unreviewed(contract: Contract, kinds: Iterable[str]) -> None:
 
 
 def reviewed_inputs(review: str | None, contract: Contract, draft: Sequence[IntakeCase],
-                    selected: Sequence[IntakeCase] | None = None) -> dict[str, object]:
+                    measurement: Mapping[str, object], selected: Sequence[IntakeCase] | None = None) -> dict[str, object]:
     """Check the complete split first. A focused check pins only its own graders on resume."""
     if review is None:
         check_unreviewed(contract, (case.kind for case in selected or draft if case.scored))
         return {}
-    actual, graders = review_hash(contract, draft)
+    actual, graders = review_hash(contract, draft, measurement)
     if actual != review:
-        raise CodedError("review-changed", "the cases, split, contract or graders differ from the reviewed plan; "
+        raise CodedError("review-changed", "the measurement settings, cases, split, contract or graders differ from the reviewed plan; "
                          + "repeat plan --multi-pass and review the new plan")
     if selected is not None:
         graders = reviewed_graders(contract, (case.kind for case in selected))
@@ -72,6 +72,11 @@ def _grade(case: Case, item: dict[str, object], contract: Contract) -> str:
     return required_result(required or list(levels.values()), mapping(item.get("decision_counts", {})))
 
 
+def development_grade(case: Case, item: dict[str, object], contract: Contract) -> str:
+    grade = _grade(case, item, contract)
+    return "unknown" if grade == "pass" and open_check(item) else grade
+
+
 def development_pass(contract: Contract, cases: Sequence[Case], measured: Mapping[str, list[dict[str, object]]],
                      *, saving: float | None) -> dict[str, object]:
     """Summarize both observations, including the second training observation not used by search."""
@@ -79,8 +84,7 @@ def development_pass(contract: Contract, cases: Sequence[Case], measured: Mappin
     tokens: dict[str, list[int | None]] = {}
     for case in cases:
         pair = measured[case.identifier]
-        grades = [_grade(case, item, contract) for item in pair]
-        trials[case.identifier] = ["unknown" if grade == "pass" and open_check(item) else grade for grade, item in zip(grades, pair)]
+        trials[case.identifier] = [development_grade(case, item, contract) for item in pair]
         tokens[case.identifier] = [task_tokens(item) for item in pair]
     unknown = sorted(name for name, pair in trials.items() if "unknown" in pair)
     failed = sorted(name for name, pair in trials.items() if "fail" in pair)

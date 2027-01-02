@@ -15,7 +15,7 @@ from support import BUNDLE, Scenario, call_cli, cli_error, make_vendor_bin, read
 
 def test_reuse_checks_the_whole_split_before_selecting_a_case(tmp_path: Path, local_cli: CaseCli) -> None:
     scenario, args = setup(tmp_path)
-    review = plan_review(scenario, local_cli)
+    review = plan_review(scenario, args, local_cli)
     full = [*args, "--reviewed-plan", review]
     preview = stopped(tmp_path, full, "cases-unapproved", local_cli)
     named = [*full, "--case", "t4"]
@@ -28,6 +28,7 @@ def test_reuse_checks_the_whole_split_before_selecting_a_case(tmp_path: Path, lo
     _ = stopped(tmp_path, [*full, "--case", held, "--live"], "case-holdout", local_cli)
     _ = stopped(tmp_path, [*named, "--search", "--live"], "partial-run", local_cli)
     _ = stopped(tmp_path, [*named, "--seed", "1"], "review-changed", local_cli)
+    _ = stopped(tmp_path, [*named, "--command", "other"], "review-changed", local_cli)
     # Drift outside the requested case must also invalidate the review.
     scenario.draft[10]["request"] = "Produce a different result."
     write(draft, scenario.draft)
@@ -40,7 +41,7 @@ def test_probe_failure_is_not_a_score(tmp_path: Path, role: str, local_cli: Case
     scenario, args = setup(tmp_path)
     fail = "import sys; sys.exit('private diagnostic')"
     set_probes(scenario, fail if role == "task" else "pass", fail if role == "grader" else "pass")
-    reviewed = [*args, "--reviewed-plan", plan_review(scenario, local_cli)]
+    reviewed = [*args, "--reviewed-plan", plan_review(scenario, args, local_cli)]
     preview = stopped(tmp_path, reviewed, "cases-unapproved", local_cli)
     calls = str(mapping(preview["estimate"])["calls"])
     status, _, error = call_cli([*reviewed, "--live", "--approve-cases", str(preview["case_hash"]),
@@ -76,7 +77,7 @@ def test_external_script_must_still_match_the_review_on_resume(
     named = [*args, "--case", "t4"]
     if field != "capture":
         _ = stopped(tmp_path, [*named, "--live"], "review-changed", local_cli)
-    reviewed = [*named, "--reviewed-plan", plan_review(scenario, local_cli)]
+    reviewed = [*named, "--reviewed-plan", plan_review(scenario, args, local_cli)]
     preview = stopped(tmp_path, reviewed, "cases-unapproved", local_cli)
     cap = str(mapping(preview["estimate"])["calls"])
     grant = [*reviewed, "--approve-cases", str(preview["case_hash"]), "--approve-budget", cap]

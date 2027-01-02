@@ -70,6 +70,10 @@ class Check:
         return f"{self.name} | {self.kind} | {' | '.join(shown)}"
 
 
+def bare_skill_name(name: object) -> str:
+    return name.rsplit(":", 1)[-1].lstrip("/") if isinstance(name, str) else ""
+
+
 def hidden_character(value: str) -> str | None:
     """Return the first hidden character of `value` as `U+XXXX at position N`, or None.
 

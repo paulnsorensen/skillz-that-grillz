@@ -218,9 +218,9 @@ def test_the_report_starts_with_the_family_rows_and_the_answer_line() -> None:
 
 @pytest.mark.ac("gh-933:AC-6")
 def test_the_report_names_what_only_the_skill_arm_had_on_one_line() -> None:
-    text = report.render(record(skill_only=["companion alpha", "agent beta"]), None)
+    text = report.render(record(skill_only=["agent beta", "mcp server docs"]), None)
 
-    assert "the skill arm also had: companion alpha, agent beta; the control arm had none" in text.splitlines()
+    assert "the skill arm also had: agent beta, mcp server docs; the control arm had none" in text.splitlines()
     assert "the skill arm also had" not in report.render(record(), None)
 
 

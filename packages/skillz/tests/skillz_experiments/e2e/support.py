@@ -166,9 +166,9 @@ def call_cli(args: list[str], home: Path, *, cli: Path = CLI, bin_dirs: Sequence
     return result.returncode, data, result.stderr
 
 
-def command_adapter(scenario: Scenario, **settings: object) -> list[str]:
+def command_adapter(scenario: Scenario, *, settings_dir: Path | None = None, **settings: object) -> list[str]:
     """Write the fixture settings and return the `--command` arguments that run the adapter."""
-    path = scenario.out / "vendor-settings.json"
+    path = (settings_dir or scenario.out) / "vendor-settings.json"
     _ = path.write_text(json.dumps({"mode": "normal", "log": str(scenario.out / "vendor.jsonl")} | settings))
     return [item for value in (str(PYTHON), str(FIXTURES / "command.py"), str(path))
             for item in ("--command", value)]

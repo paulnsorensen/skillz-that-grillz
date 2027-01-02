@@ -276,16 +276,17 @@ def surface_contract(surface: object = None, **extra: object) -> dict[str, objec
 
 def test_contract_surface_parses_every_declared_field() -> None:
     contract = parse(surface_contract({"tools": ["WebFetch", "mcp__docs__search"], "mcp_config": "mcp/docs.json",
-                                       "agents": ["agents/reviewer.md"], "companions": ["skills/helper-skill"]}), "skill")
+                                       "agents": ["agents/reviewer.md"], "companions": ["../helper-skill"]}), "skill")
     assert contract.surface == Surface(("WebFetch", "mcp__docs__search"), "mcp/docs.json", ("agents/reviewer.md",),
-                                       ("skills/helper-skill",))
-    assert contract.in_companion("skills/helper-skill/SKILL.md") and not contract.in_companion("skills/helper-skill-2/a.md")
+                                       ("../helper-skill",))
+    assert contract.in_companion("@sibling/helper-skill/SKILL.md")
+    assert not contract.in_companion("@sibling/helper-skill-2/a.md")
 
 
 @pytest.mark.parametrize(("surface", "message"), [
     ({"tool": ["Bash"]}, "unknown fields: tool"),
-    ({"companions": ["../a/b"]}, "relative, non-hidden"),
-    ({"companions": ["/abs/skill"]}, "relative, non-hidden"),
+    ({"companions": ["../a/b"]}, "sibling directory as"),
+    ({"companions": ["/abs/skill"]}, "sibling directory as"),
     ({"agents": [".hidden/a.md"]}, "relative, non-hidden"),
     ({"mcp_config": "mcp.yaml"}, "must end with .json"),
     ({"agents": ["agents/a.txt"]}, "must end with .md"),
@@ -295,8 +296,8 @@ def test_contract_surface_parses_every_declared_field() -> None:
     ({"tools": ["Bash", "Bash"]}, "unique names"),
     ({"tools": ["bad name"]}, "unique names"),
     ({"agents": ["a/x.md", "b/x.md"]}, "unique file names"),
-    ({"companions": ["a/x", "b/x"]}, "unique directory names"),
-    ({"companions": ["a", "a/b"]}, "inside another companion"),
+    ({"companions": ["../x", "../x"]}, "unique directory names"),
+    ({"companions": "../x"}, "companions must be a list"),
     ("tools", "must be an object"),
 ])
 def test_contract_surface_rejects_a_malformed_block(surface: object, message: str) -> None:
@@ -308,7 +309,7 @@ def test_contract_surface_rejects_a_malformed_block(surface: object, message: st
 @pytest.mark.parametrize(("surface", "editable", "message"), [
     ({"agents": ["agents/reviewer.md"]}, ["SKILL.md", "agents/reviewer.md"], "agents are read-only"),
     ({"mcp_config": "mcp/docs.json"}, ["SKILL.md", "mcp/docs.json"], "host-run commands"),
-    ({"companions": ["skills/helper"]}, ["SKILL.md", "skills/helper/SKILL.md"], "companions are read-only"),
+    ({"companions": ["../helper"]}, ["SKILL.md", "@sibling/helper/SKILL.md"], "companions are read-only"),
 ], ids=["agent", "mcp-config", "companion"])
 def test_contract_surface_rejects_an_editable_surface_file(surface: dict[str, object], editable: list[str],
                                                            message: str) -> None:
@@ -328,14 +329,14 @@ def test_contract_surface_unset_keeps_the_old_data_and_identity() -> None:
 
 def test_contract_surface_round_trips_through_data() -> None:
     contract = parse(surface_contract({"tools": ["WebFetch"], "mcp_config": "m.json", "agents": ["a.md"],
-                                       "companions": ["c"]}), "skill")
+                                       "companions": ["../c"]}), "skill")
     again = parse(contract.data(), "skill")
     assert again == contract and again.identity == contract.identity
 
 
 def test_contract_surface_default_editable_set_excludes_companion_files() -> None:
-    contract = parse(surface_contract({"companions": ["skills/helper"]}), "skill")
-    files = {"SKILL.md": "a", "references/r.md": "b", "skills/helper/SKILL.md": "c", "skills/helper/scripts/x.py": "d"}
+    contract = parse(surface_contract({"companions": ["../helper"]}), "skill")
+    files = {"SKILL.md": "a", "references/r.md": "b", "@sibling/helper/SKILL.md": "c", "@sibling/helper/scripts/x.py": "d"}
     assert editable_files(files, contract, "prose") == ["SKILL.md", "references/r.md"]
 
 
@@ -348,7 +349,7 @@ def test_contract_surface_default_editable_set_excludes_agents_and_the_mcp_confi
 
 
 def test_contract_surface_helper_path_inside_a_companion_is_read_only() -> None:
-    document = surface_contract({"companions": ["skills/helper"]}, helper={"path": "skills/helper/scripts/x.py"})
+    document = surface_contract({"companions": ["../helper"]}, helper={"path": "@sibling/helper/scripts/x.py"})
     with pytest.raises(CodedError, match="companions are read-only") as caught:
         _ = parse(document, "skill")
     assert caught.value.code == "contract-surface"

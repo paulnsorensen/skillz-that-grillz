@@ -112,7 +112,7 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
 | Mode | What it does |
 | --- | --- |
 | `add <name>` | Creates a new skill that passes the rubric, with trigger and task evals. |
-| `improve <path>` | Reuses or runs an audit, shows every finding, and applies only the ones that you approve. Also accepts `optimize` and `tighten`. |
+| `improve <path>` | Applies a specific change you approve without an audit or session analysis. For a general request, it audits first and asks which fixes to apply. Also accepts `optimize` and `tighten`. |
 | `audit <path>` | Scores a skill or sub-agent file against the rubric and reports calibrated findings. It never modifies the target. |
 | `wedge <path>` | Finds fixed computation, writes a behavior contract for each candidate, and builds the ones that you select as `fromargs` CLIs. |
 | `autoimprove <path>` | [Measures the current skill](skills/skillz/references/autoimprove-run.md) without editing it. Search for edits requires a separate request and budget approval. Also accepts `experiment`. |
@@ -131,6 +131,14 @@ files in the [eval guide](docs/research/skillz-eval-model.md).
   a baseline. Compare the original and edited versions on the same cases.
 - **Do I need the skill?** Use `/skillz need skills/my-skill` to compare
   the same tasks with and without the skill. You decide whether to keep it.
+
+For example, `/skillz improve skills/todo-sort Ask which list to sort when there are several`
+goes straight to the requested change. You still approve the behavior and its cases.
+
+If a new `need` result says `not-needed` on these cases, a short command may still save typing.
+You can decline or [compare a shorter version](skills/skillz/references/improve.md#compare-one-cut).
+Keep the last verified version if any task gets worse. Less typing does not prove lower token use.
+Live calls and deployment need separate approval.
 
 ## Requirements
 

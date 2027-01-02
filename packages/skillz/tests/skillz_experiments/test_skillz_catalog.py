@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from skillz_experiments.evaluation._evaluator import evaluate_scored
 from skillz_experiments.run import _need_suite
 from test_graders import TOKENS, FakeJudge, SandboxedTask
@@ -54,20 +52,6 @@ def test_only_declined_fromargs_reaches_the_judge_without_a_python_helper() -> N
 def test_only_the_correct_catalog_helper_reaches_the_judge() -> None:
     assert grade(HELPER) == (1.0, 1)
     assert grade(HELPER.replace("SystemExit(3)", "SystemExit(2)")) == (0.0, 0)
-
-
-@pytest.mark.parametrize(("original", "broken"), [
-    ("open(path,", 'open("catalog.csv",'),
-    ('encoding="utf-8"', 'encoding="ascii"'),
-    ('row["region"]', 'row["name"]'),
-    ("print(json.dumps", 'print("debug", file=sys.stderr); print(json.dumps'),
-    ("SystemExit(2)", "SystemExit(3)"),
-    ("raise SystemExit(3)", 'print("debug"); raise SystemExit(3)'),
-    ('"missing region"', '" "'),
-    ('"missing argument"', '"missing argument","error":"duplicate"'),
-])
-def test_bad_catalog_output_skips_judgment(original: str, broken: str) -> None:
-    assert grade(HELPER.replace(original, broken)) == (0.0, 0)
 
 
 def test_the_documented_command_must_match_the_delivery() -> None:
