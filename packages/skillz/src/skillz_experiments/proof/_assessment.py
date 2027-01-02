@@ -97,8 +97,16 @@ class CaseProofs:
         preview["command_cases"] = len(commands)
         preview["manual_cases"] = sum(case.scored and (case.identifier not in commands or self.contract.judged(case.kind))
                                       for case in planned)
-        if not any(item["severity"] == "error" for item in findings):
-            preview["review_hash"] = digest
+        if any(item["severity"] == "error" for item in findings):
+            return
+        missing = [flag for key, flag in (("model", "--model"), ("harness", "a harness (--harness or --harness-config)"))
+                   if measurement.get(key) is None]
+        if missing:
+            findings.append({"code": "review-settings-missing", "severity": "warning", "file": "", "pointer": "",
+                             "message": "The plan shows sizing only. A review needs the run settings.",
+                             "fix": "repeat plan --multi-pass with " + " and ".join(missing)})
+            return
+        preview["review_hash"] = digest
 
     def validate(self, cases: Sequence[DraftCase]) -> list[dict[str, object]]:
         selected = self._selected(cases)

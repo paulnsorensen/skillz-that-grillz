@@ -65,7 +65,6 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     resolved = resolve_statistics(contract, statistics_given or {})
     picked = search_objective({}, objective_for({}, review, objective, search), search, resolved, nominate_on)
     kinds = scored_kinds(contract, requested_kinds)
-    check_captures(contract, kinds, configuration, adapter)
     cases = split_draft(target, draft, contract, kinds, not requested_kinds, split_seed, configuration, adapter)
     if unknown := sorted(set(resolved.family_budgets) - {case.family for case in cases}):
         raise CodedError("contract-family-unknown", f"the contract family_budgets names no draft family: {', '.join(unknown)}; "
@@ -73,6 +72,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     if (shortfall := too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))) is not None:
         raise shortfall
     draft_cases, cases = cases, select_cases(cases, case_ids) if case_ids else cases
+    check_captures(contract, [case.kind for case in cases if case.scored and case.kind not in kinds], configuration, adapter)
     partial = {"partial": True, "selected_cases": [case.identifier for case in cases]} if case_ids else {}
     measurement = configuration.measurement if configuration else Configuration.measurement_flags(adapter, model, judge_model, options)
     reviewed = reviewed_inputs(review, contract, draft_cases, measurement or {}, cases if partial else None)

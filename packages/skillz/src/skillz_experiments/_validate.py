@@ -185,13 +185,12 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
                                 "train_minimum": TRAIN_MINIMUM, "train_families_minimum": TRAIN_FAMILIES_MINIMUM}
     planned: list[IntakeCase] | None = None
     if contract is not None and chosen is not None and drafted is not None:
-        names = set(contract.journey_kinds())
-        plain = [kind for kind in chosen if kind not in names]
-        extra = [] if kinds else [kind for kind in names if kind not in chosen]
+        plain = [kind for kind in chosen if kind not in journeys]
+        extra = [] if kinds else [kind for kind in journeys if kind not in chosen]
         where = str(draft) if draft is not None else EVALS
         try:
             planned = split_cases(drafted, split_seed, plain[0] if plain else None,
-                                  [kind for kind in chosen if kind in names], extra)
+                                  [kind for kind in chosen if kind in journeys], extra)
         except FAILURES as error:
             findings.append(_failure(error, where))
         else:
@@ -234,8 +233,9 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             given = {key: value for key, value in flags.items() if value is not None}
             if (harness_config or command) and (given or judge_model is not None):
                 raise CodedError("usage", "judge model, effort and sandbox flags apply only to built-in harnesses")
+            capture_kinds = set(chosen or ()) | {case.kind for case in planned or () if case.scored}
             required = {"require_conversation": any(case.journey is not None and case.kind in evaluated for case in drafted or []),
-                        "require_capture": any(contract.kinds[kind].capture for kind in chosen or ())}
+                        "require_capture": any(contract.kinds[kind].capture for kind in capture_kinds)}
             if harness_config is not None:
                 if harness_config.resolve().is_relative_to(target.resolve()):
                     raise ValueError("harness configuration must stay outside the candidate")

@@ -45,6 +45,7 @@ def check_captures(contract: Contract, kinds: Sequence[str], configuration: Conf
 def split_draft(target: Path, draft: Path, contract: Contract, kinds: Sequence[str], include_journeys: bool,
                 split_seed: int, configuration: Configuration | None, adapter: str) -> list[IntakeCase]:
     """Validate the whole draft and assign every split before any named selection."""
+    check_captures(contract, kinds, configuration, adapter)
     journeys = contract.journey_kinds()
     extra = [kind for kind in journeys if kind not in kinds] if include_journeys else []
     plain = [kind for kind in kinds if kind not in journeys]

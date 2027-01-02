@@ -15,7 +15,7 @@ from test_journey_kinds import journeys, task_and_journey, tasks
 from test_journey_progress import journey_expected
 from test_reviewed_plan import Capture, plan_multi_pass
 
-ARGS = ("--kind", "journey", "--seed", "20261006", "--edit", "prose")
+ARGS = ("--model", "offline", "--harness", "claude", "--kind", "journey", "--seed", "20261006", "--edit", "prose")
 
 
 def _preview(target: Path, draft: Path, capsys: Capture, *args: str) -> dict[str, object]:
@@ -153,7 +153,7 @@ def test_plan_checks_the_nominated_criterion_before_measurement(
     else:
         assert mapping(report["preview"])["estimate"] is not None
 
-    run = ["run", "--target", str(target), "--out", str(out), "--harness", "claude", "--model", "offline", *ARGS]
+    run = ["run", "--target", str(target), "--out", str(out), *ARGS]
     if error is not None:
         assert main([*run, "--search", "--nominate-on", target_id]) == 1
         assert error in capsys.readouterr().err

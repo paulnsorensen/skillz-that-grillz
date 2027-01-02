@@ -80,7 +80,8 @@ class Configuration:
             raise ValueError("harness must be claude or codex")
         role = parse_role({"adapter": adapter, **({} if options is None else options.data())}, model, Path.cwd(),
                           path_only=True)
-        return cls({name: role for name in ROLES}).for_target(target)
+        measurement = cls.measurement_flags(role.adapter, role.model, None, role.options)
+        return cls({name: role for name in ROLES}, measurement=measurement).for_target(target)
 
     @classmethod
     def command(cls, argv: list[str], model: str) -> Configuration:
@@ -100,7 +101,8 @@ class Configuration:
         if judge_model is None or judge_model == model:
             return configuration
         judge = replace(configuration.roles["judge"], model=string(judge_model, "role model"))
-        return cls(configuration.roles | {"judge": judge})
+        measurement = cls.measurement_flags(judge.adapter, model, judge.model, judge.options)
+        return cls(configuration.roles | {"judge": judge}, measurement=measurement)
 
     def for_target(self, target: Path | None) -> Configuration:
         """Without a candidate, keep the launcher inert. Check every role before running a manager."""
