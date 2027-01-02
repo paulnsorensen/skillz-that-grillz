@@ -11,8 +11,10 @@ from skillz_experiments._candidate import TEXT_FILE_LIMIT
 
 @pytest.mark.ac("gh-306:AC-3")
 @pytest.mark.ac("gh-306:AC-4")
-def test_previews_new_winner_from_ordinary_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    check_reserved_slot(tmp_path, monkeypatch, new_winner=True)
+def test_previews_new_winner_from_ordinary_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_cli: CaseCli,
+) -> None:
+    check_reserved_slot(tmp_path, monkeypatch, new_winner=True, cli=local_cli)
 
 
 @pytest.mark.ac("gh-306:AC-3")
