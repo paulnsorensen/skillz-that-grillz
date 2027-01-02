@@ -46,7 +46,7 @@ Lazy command imports stay lazy.
 
 Do not add unrelated dependencies to a shared project to make packaging pass.
 Do not change the `packages/fromargs` closure of the skillz-that-grillz repository.
-When the layout or a dependency is not supported, ship the CLI unpackaged and state the reason.
+For unsupported builds, follow § 4 of the offload reference. A fromargs helper can share the portable runtime.
 Installing the wedge command alone does not create the required project.
 
 ## Manifest and source
@@ -119,7 +119,8 @@ The experiments reference describes the component.
 
 Keep reusable source inside the packaged skill when possible.
 Ship source, manifest, and archive together.
-Never hand-copy an archive into a skill. Build it with `wedge bundle`, so `bundle --check` can compare it with its source.
+Never hand-copy a helper archive. Build it with `wedge bundle`, so `bundle --check` can compare it with its source.
+The shared fromargs runtime is a dependency, not a build of the helper.
 
 ## Local verification
 

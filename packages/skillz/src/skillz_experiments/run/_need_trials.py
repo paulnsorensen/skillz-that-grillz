@@ -8,7 +8,7 @@ from threading import Event
 from typing import Protocol, TypeVar, cast
 
 from skillz_experiments._budget import MAX_CONCURRENT_CALLS, Budget
-from skillz_experiments._candidate import Candidate
+from skillz_experiments._candidate import Candidate, control_archives
 from skillz_experiments._cases import Case
 from skillz_experiments._contract import Contract
 from skillz_experiments.evaluation import CheckMemo, CheckResult, task_tokens
@@ -37,7 +37,9 @@ class NeedHarness(Protocol):
                  blind: bool = False) -> dict[str, object]: ...
 
     def control(self, case: Case, *, contract: Contract, prompt: str | None = None,
-                checks: CheckMemo) -> dict[str, object]: ...
+                checks: CheckMemo) -> dict[str, object]:
+        """Run `case` without the skill. Set `control_archives` first, or the snapshot marks a delivered runtime as omitted."""
+        ...
 
     def route(self, prompt: str, catalog: tuple[Candidate, Mapping[str, str]]) -> dict[str, object]: ...
 
@@ -59,12 +61,14 @@ def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: l
     """
     stopped = Event()
     cut: list[dict[str, object]] = []
+    archives = tuple((name, data) for name, data in candidate.frozen.items() if name.endswith(".pyz"))
 
     def trial(case: Case, arm: str, repeat: int) -> dict[str, object]:
         if arm == "skill":
             return _row(case, arm, repeat, harness.evaluate(candidate, case, checks=checks, blind=True))
         attempts: list[dict[str, object]] = []
         while True:
+            token = control_archives.set(archives)
             try:
                 row = _row(case, arm, repeat, harness.control(
                     case, contract=suite.contract, prompt=suite.control_prompts.get(case.identifier), checks=checks))
@@ -72,6 +76,8 @@ def run_trials(harness: NeedHarness, candidate: Candidate, suite: Suite, rows: l
                 if attempts:
                     cut.append(_after(attempts[-1], attempts[:-1]))
                 raise
+            finally:
+                control_archives.reset(token)
             if row["status"] != CONTAMINATED or len(attempts) == CONTROL_RETRIES or stopped.is_set():
                 return _after(row, attempts)
             attempts.append(row)

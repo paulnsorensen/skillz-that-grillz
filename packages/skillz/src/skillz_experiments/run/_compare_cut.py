@@ -25,6 +25,7 @@ from skillz_experiments.run._need_suite import check_rows, graded_case, read_gra
 from skillz_experiments.run._need_trials import run_pool
 from skillz_experiments.run._open import engine_hash
 from skillz_experiments.run._plan import editable_files, plan_estimate, preflight_calls
+from skillz_experiments.run._prose_targets import capture_built
 from skillz_experiments.run._review import review_set_hash, trial_plan
 from skillz_experiments.run._sizing import baseline_plan
 from skillz_experiments.run._stop import Stop
@@ -115,7 +116,7 @@ def compare_cut_once(target: Path, cut: Path, out: Path, contract: Contract, cho
         raise CodedError("partial-run", "use a fresh private directory without drafts, studies or earlier evidence")
     path = out / "comparison.json"
     cases, inputs = _tasks(target, contract)
-    original = Candidate.capture(target, [], contract)
+    original = capture_built(target, contract)
     candidate, deletion = _cut(target, cut, original)
     identity = chosen.identity()
     trust = _trust(contract)

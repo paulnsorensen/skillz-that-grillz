@@ -11,14 +11,15 @@ The bundled command needs no install. With the new fromargs CLI installed, `from
 
 ```bash
 python3 -I "$SKILLZ/scripts/fromargs.pyz" init "$SKILL_DIR/line_counts.py" --limit 20
-uv run --script "$SKILL_DIR/line_counts.py" --help
-uv run --script "$SKILL_DIR/line_counts.py" "$INPUT" --minimum 2 --full
+python3 -I "$SKILLZ/scripts/fromargs.pyz" run "$SKILL_DIR/line_counts.py" --help
+python3 -I "$SKILLZ/scripts/fromargs.pyz" run "$SKILL_DIR/line_counts.py" "$INPUT" --minimum 2 --full
 ```
 
 The starter counts nonempty lines. It has **no subcommand**. Change the typed handler, not the parser.
 For a named subcommand such as `counts PATH`, use `@app.command` as in `assets/records.py` instead.
 `init` adds dependency metadata, a default command and a `main` entry point. It does not install or build anything.
-Running the script with uv can fetch dependencies. For an existing locked project, use the project invocation below.
+Review the script before `run`. It executes Python with the caller's permissions. It does not install dependencies.
+Use the Skillz archive during development only. For delivery, follow § 4 of the offload reference.
 
 ### Wrap a function you already wrote
 
@@ -50,7 +51,7 @@ def pick(path: Path, *, key: str) -> list[str]:
 
 ```bash
 python3 -I "$SKILLZ/scripts/fromargs.pyz" init "$SKILL_DIR/selected.py" --handler pick.py
-uv run --script "$SKILL_DIR/selected.py" findings.json --key ship
+python3 -I "$SKILLZ/scripts/fromargs.pyz" run "$SKILL_DIR/selected.py" findings.json --key ship
 ```
 
 Expect `["threshold","boundary"]`, never `"excluded"`. An empty evidence list returns `[]`.
@@ -167,10 +168,13 @@ The second returns all three values.
 The third exits 2 with no stdout.
 An empty file returns `[]`; an unreadable or invalid UTF-8 file exits 3.
 
-Without a uv project, the template's PEP 723 metadata supplies fromargs:
+Without a build project, put the source in the target's `scripts/` directory.
+Install the shared runtime there once. Keep the reported SHA-256 with the delivery record.
+Test from outside the target. The installed skill needs Python 3.11 or later, not Skillz or uv.
 
 ```bash
-uv run --script "$SKILL_DIR/records.py" counts "$INPUT"
+python3 -I "$SKILLZ/scripts/fromargs.pyz" runtime "$SKILL_DIR/scripts"
+python3 -I "$SKILL_DIR/scripts/fromargs.pyz" run "$SKILL_DIR/scripts/records.py" counts "$INPUT"
 ```
 
 ## Sources

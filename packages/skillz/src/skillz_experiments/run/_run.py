@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import cast, get_args
 
 from skillz_experiments._budget import BudgetUnapproved, approve
-from skillz_experiments._candidate import Candidate, store_frozen
+from skillz_experiments._candidate import store_frozen
 from skillz_experiments._cases import CodedError, digest
 from skillz_experiments._intake import DRAFT_NAME, freeze, intake_contract, too_few
 from skillz_experiments._records import DEVELOPMENT, SCHEMA_VERSION, open_record, read, write
@@ -27,11 +27,11 @@ from skillz_experiments.run._history_store import Loaded
 from skillz_experiments.run._edit_plan import plan_edit, seed_or_prose
 from skillz_experiments.run._multi_pass import objective_for, reviewed_inputs
 from skillz_experiments.run._plan import plan_estimate, preflight_calls, scored_kinds
+from skillz_experiments.run._prose_targets import capture_built
 from skillz_experiments.run._sizing import baseline_plan, budget_data, raised_cap
 from skillz_experiments.run._resume import (
-    check_resume, check_statistics, check_statistics_flags, check_val_policy, claim, frozen_statistics,
-    host_not_ready, open_lock, refuse_nono, refuse_terminated, require_run_directory, resolve_statistics, select_install,
-)
+    check_resume, check_statistics, check_statistics_flags, check_val_policy, claim, frozen_statistics, host_not_ready, open_lock, refuse_nono,
+    refuse_terminated, require_run_directory, resolve_statistics, select_install)
 from skillz_experiments.run._review import case_page, run_approval, trial_plan
 from skillz_experiments.run._open import check_engine, engine_hash, validation_policy
 from skillz_experiments.run._ports import HistoryStore, Ports
@@ -91,7 +91,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     preflight = preflight_calls(harness.identity() if harness else None, partial=bool(partial))
     plan = baseline_plan(contract, scored, sizing, cap, preflight, repeats=trials)
     shown = plan_estimate(plan, trials, sum(case.split == "holdout" for case in scored))
-    skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
+    skeleton = capture_built(target, contract)  # A package size stop or a missing archive comes before any approval.
     preview = trial_plan(contract, scored, phase="partial" if partial else "baseline", repeats=trials, snapshot=skeleton.identity, record=out / "run.json",
                          configuration=chosen, adapter=adapter, model=model, judge_model=judge_model or model)
     details: dict[str, object] = {"estimate": shown, "trial_plan": preview, "statistics": resolved.data(), **reviewed, **partial,

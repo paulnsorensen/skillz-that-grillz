@@ -1,12 +1,15 @@
 """The engine hash covers every module of the package, and the CLI entry points still start after the layout move."""
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -82,20 +85,103 @@ def test_the_bundled_pyz_help_exits_zero_with_usage(tmp_path: Path) -> None:
     assert "usage" in (result.stdout + result.stderr).lower() and "Traceback" not in result.stderr
 
 
+def test_failed_runtime_write_allows_retry(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("the subprocess file-size limit requires Unix")
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    if not bundle.is_file():
+        pytest.skip("bundle not built")
+    # Limit only the installer subprocess, not pytest or the subsequent retry.
+    limited = tmp_path / "limited.py"
+    _ = limited.write_text("""import resource, runpy, sys
+resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+""")
+    args = [str(bundle), "runtime", str(tmp_path)]
+    failed = subprocess.run([sys.executable, "-I", "-S", limited, *args], check=False,
+                            capture_output=True, text=True, timeout=15)
+    assert failed.returncode == 3 and "cannot install runtime" in failed.stderr
+    runtime = tmp_path / bundle.name
+    assert not runtime.exists()
+    _ = subprocess.run([sys.executable, "-I", "-S", *args], check=True, capture_output=True, timeout=15)
+    assert runtime.read_bytes() == bundle.read_bytes()
+
+
 def test_the_bundled_fromargs_pyz_init_writes_a_runnable_command(tmp_path: Path) -> None:
     bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
     if not bundle.is_file():
         pytest.skip("bundle not built")
-    out, rows = tmp_path / "line_counts.py", tmp_path / "rows.txt"
-    made = subprocess.run([sys.executable, "-I", str(bundle), "init", str(out)], cwd=tmp_path,
+    scripts = tmp_path / "my skill" / "scripts"
+    scripts.mkdir(parents=True)
+    runtime = scripts / "fromargs.pyz"
+    out, rows = scripts / "line_counts.py", tmp_path / "rows.txt"
+    python = [sys.executable, "-I", "-S"]
+    install = [*python, str(bundle), "runtime", str(scripts)]
+    for _ in range(2):
+        result = subprocess.run(install, cwd=tmp_path, env={"PATH": ""}, capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["sha256"] == hashlib.sha256(bundle.read_bytes()).hexdigest()
+    assert runtime.read_bytes() == bundle.read_bytes()
+    made = subprocess.run([*python, str(runtime), "init", str(out), "--limit", "1"], cwd=tmp_path,
                           capture_output=True, text=True, check=False, timeout=60)
     assert made.returncode == 0, made.stderr
     assert json.loads(made.stdout)["entry"] == "line_counts:main"
+    assert json.loads(made.stdout)["try"] == [sys.executable, "-I", str(runtime), "run", str(out), "--help"]
     _ = rows.write_text("brie\nedam\nbrie\n")
-    run = subprocess.run([sys.executable, "-I", str(out), str(rows)], cwd=tmp_path,
-                         capture_output=True, text=True, check=False, timeout=60)
-    assert run.returncode == 0, run.stderr
-    assert json.loads(run.stdout) == [{"value": "brie", "count": 2}, {"value": "edam", "count": 1}]
+    moved = scripts.rename(tmp_path / "elsewhere")
+    command = [*python, str(moved / runtime.name), "run", str(moved / out.name)]
+    for args, status in [(["--help"], 0), ([str(rows), "--full"], 0), ([str(rows), "--minimum", "0"], 2)]:
+        run = subprocess.run([*command, *args], cwd=tmp_path, env={"PATH": ""}, capture_output=True, text=True, timeout=60)
+        assert run.returncode == status, run.stderr
+        if status:
+            assert not run.stdout and json.loads(run.stderr)["exit_code"] == status
+        elif "--help" in args:
+            assert "minimum" in run.stdout
+        else:
+            assert json.loads(run.stdout) == [{"value": "brie", "count": 2}, {"value": "edam", "count": 1}]
+
+
+def test_bundled_try_runs_the_helper_written_through_a_symlink(tmp_path: Path) -> None:
+    src = tmp_path / "project/src"
+    src.mkdir(parents=True)
+    (tmp_path / "src-link").symlink_to(src, target_is_directory=True)
+    _ = (tmp_path / "helper.py").write_text("raise AssertionError('ran the wrong helper')\n")
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    made = subprocess.run([sys.executable, "-I", "-S", bundle, "init", "src-link/../helper.py"],
+                          cwd=tmp_path, capture_output=True, text=True, check=True, timeout=15)
+    assert (src.parent / "helper.py").is_file()
+    argv = cast(list[str], json.loads(made.stdout)["try"])
+    tried = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=15)
+    assert tried.returncode == 0 and "minimum" in tried.stdout, tried.stderr
+
+
+def test_bundled_run_passes_literal_script_and_helper_arguments(tmp_path: Path) -> None:
+    script = "-docs/echoargs.py"
+    (tmp_path / "-docs").mkdir()
+    _ = (tmp_path / script).write_text("import json, sys\nprint(json.dumps(sys.argv))\nraise SystemExit(7)\n")
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    args = [script, "--full", "--", "--json"]
+    result = subprocess.run([sys.executable, "-I", "-S", bundle, "run", "--", *args], cwd=tmp_path,
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 7 and not result.stderr, result.stderr
+    assert json.loads(result.stdout) == args
+
+
+def test_bundled_run_reports_unreadable_source_once(tmp_path: Path) -> None:
+    script = tmp_path / "unreadable.py"
+    _ = script.write_text("raise AssertionError('should not run')\n")
+    script.chmod(0)
+    if os.access(script, os.R_OK):
+        pytest.skip("This account can read files with mode 000.")
+    bundle = REPO / "skills/skillz/scripts/fromargs.pyz"
+    result = subprocess.run([sys.executable, "-I", "-S", bundle, "run", script], cwd=tmp_path,
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 3 and not result.stdout, result.stderr
+    assert len(result.stderr.splitlines()) == 1
+    error = cast(dict[str, object], json.loads(result.stderr))
+    assert error["exit_code"] == 3
+    assert isinstance(error["error"], str) and script.name in error["error"]
 
 
 @pytest.fixture

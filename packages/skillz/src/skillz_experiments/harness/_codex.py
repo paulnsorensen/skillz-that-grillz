@@ -16,7 +16,8 @@ from typing import ClassVar, TypeAlias, cast, final
 
 from tenacity import RetryCallState, Retrying
 
-from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
+from skillz_experiments._candidate import Candidate, make_workspace, stage_task
+from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._cases import Case, CodedError, digest, loads_untrusted, mapping, string
 from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._codex_config import CODEX_EFFORTS, check_effort, configuration
@@ -251,10 +252,10 @@ class Codex:
                     shutil.rmtree(workspace)
                     stage_task(make_workspace(workspace), candidate, case)
 
-                return self._attempts(prompt, command, workspace, output, restage)
+                return self._attempts(prompt, command, workspace, output, restage, candidate)
 
     def _attempts(self, prompt: str, command: list[str], workspace: Path, output: Path,
-                  restage: Callable[[], None]) -> dict[str, object]:
+                  restage: Callable[[], None], candidate: Candidate | None) -> dict[str, object]:
         """Run one claimed call. Each attempt gets the per-call timeout; a rate limit retries within the remaining time."""
         started = time.monotonic()
         def attempt() -> _Attempt:
@@ -301,8 +302,7 @@ class Codex:
             raise RuntimeError(f"Codex fails: {evidence['reason']} (exit {result.returncode}); the invocation counts against the budget; private evidence: {filename}")
         answer = mapping(loads_untrusted(output.read_text()))
         return {"answer": answer, "events": events, "usage": usage(events), "workspace": str(workspace),
-                "latency_seconds": time.monotonic() - started,
-                "output_files": snapshot_outputs(workspace)}
+                "latency_seconds": time.monotonic() - started, "output_files": snapshot_outputs(workspace, candidate)}
 
     def _retry_delay(self, retries: int, evidence: dict[str, object]) -> float | None:
         """Return the seconds to wait before the next retry, or None when the retries or the remaining time run out."""

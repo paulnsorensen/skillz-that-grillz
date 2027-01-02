@@ -65,7 +65,14 @@ These records explain the design of `fromargs`, an independent Python distributi
 - **Decision:** The installed `fromargs init` command and the archive that skillz bundles share one entry point. Keep the five library exports unchanged. Write one new script with a typed default handler. Accept a starter or a source file. Validate the syntax without importing the file. Leave dependencies, caller edits and packaging to the author.
 - **Consequences:** A generated script can run without a project through its inline dependency metadata. It still needs review and behavior tests. A list preview is optional; default to complete output for transfers between skills.
 
-_Source: .cheese/age/fromargs-cli-library.md:18-31, the Cure fixes, the 2026-09-26 release-lane decision, and PR #823 for ADR-007 (`packages/fromargs/src/fromargs/_cli.py`, `packages/fromargs/tests/test_init.py`) · Updated: 2026-12-18_
+### ADR-008: Run portable helpers with the bundled runtime  [status: accepted]
+
+- **Context:** Inline metadata declares dependencies but does not provide them. A clean, offline Python host could not run the helper that `init` produced.
+- **Decision:** Reuse the pure-Python dependencies in Skillz's fromargs archive. `runtime` installs one identified copy in the target. `run` executes reviewed source with the helper's own arguments and exit status. `init` still writes only the source and never runs it.
+- **Alternatives:** Installing uv or mounting a cache changes the host, not the delivered skill. Copying a prebuilt helper loses the source check. A custom wedge build is still preferable in a supported locked project.
+- **Consequences:** Ship one runtime per skill. It adds archive bytes but needs no setup on the destination. The command grader accepts only a delivered, byte-identical copy of a frozen archive, and only when the output holds no second copy under any name. Neither a missing archive nor a changed archive gets replaced from the candidate. An experiment stops before approval when the skill or a companion lacks an archive that it runs (`target-not-built`), or when the `SKILL.md` of either names a shared runtime that Git ignores (`runtime-ignored`). The check reads only `SKILL.md`, where each call site belongs, not the reference files.
+
+_Source: .cheese/age/fromargs-cli-library.md:18-31, the Cure fixes, the 2026-09-26 release-lane decision, PR #823 for ADR-007 and PR #990 for ADR-008 (`packages/fromargs/src/fromargs/_cli.py`, `packages/fromargs/tests/test_init.py`) · Updated: 2027-01-02_
 
 [^1]: packages/fromargs/src/fromargs/_argv.py:27-38; packages/fromargs/tests/test_argv.py:33-49
 [^2]: packages/fromargs/src/fromargs/_run.py:121-135
