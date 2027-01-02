@@ -91,7 +91,7 @@ def judge_kind(contract: Contract) -> GraderKind:
 def frozen_inputs(record: dict[str, object], out: Path, configuration: Configuration | None) -> tuple[Contract, list[Case]]:
     """Check the frozen harness, contract, and dataset of `record`. Return the contract and all its cases.
 
-    A first open freezes the harness identity. `Session` and `approve_search` both call this one owner.
+    Only an unreviewed built-in waits until first open to pin its identity. Both `Session` and `approve_search` check it.
     """
     if configuration is not None:
         identity = configuration.identity()

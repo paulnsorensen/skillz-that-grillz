@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import shutil
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import cast, final
@@ -34,6 +34,12 @@ class Configuration:
     roles: dict[str, Role]
     source: Path | None = None
     measurement: dict[str, object] | None = None
+    _binding: tuple[dict[str, Role], str] | None = field(default=None, kw_only=True, repr=False, compare=False)
+
+    @classmethod
+    def _measured(cls, roles: dict[str, Role], measurement: dict[str, object] | None, source: Path | None = None) -> Configuration:
+        # Roles are frozen, but both dictionaries can change independently after construction.
+        return cls(roles, source, measurement, _binding=(roles.copy(), digest(measurement)))
 
     @classmethod
     def load(cls, path: Path | None, model: str | None, *, target: Path | None = None) -> Configuration:
@@ -45,7 +51,7 @@ class Configuration:
             raise CodedError("usage", f"the harness configuration names no valid model for role {', '.join(blank)}; "
                              + "set a nonempty model for each role in the file, or remove invalid model entries and pass --model")
         roles = {name: parse_role(value, model or "", root) for name, value in values.items()}
-        return cls(roles, path.resolve() if path is not None else None, file_measurement(values, root, model)).for_target(target)
+        return cls._measured(roles, file_measurement(values, root, model), path.resolve() if path is not None else None).for_target(target)
 
     @staticmethod
     def preview_file(path: Path, model: str | None = None, *, require_conversation: bool = False,
@@ -74,35 +80,31 @@ class Configuration:
     @classmethod
     def single(cls, adapter: str | None, model: str, options: ClaudeOptions | None = None, *,
                target: Path | None = None) -> Configuration:
-        """Return a configuration that runs every role on `claude` or `codex`, with the same `options`.
-        The simulator role is absent: a journey case then uses the judge role as its simulator."""
+        """Use one built-in for all roles. The judge also simulates journey replies."""
         if (adapter := require_harness(adapter, BUILTIN_ADAPTERS)) not in BUILTIN_ADAPTERS:
             raise ValueError("harness must be claude or codex")
         role = parse_role({"adapter": adapter, **({} if options is None else options.data())}, model, Path.cwd(),
                           path_only=True)
         measurement = cls.measurement_flags(role.adapter, role.model, None, role.options)
-        return cls({name: role for name in ROLES}, measurement=measurement).for_target(target)
+        return cls._measured({name: role for name in ROLES}, measurement).for_target(target)
 
     @classmethod
     def command(cls, argv: list[str], model: str) -> Configuration:
         """Use one command for every role. The run identity also pins the resolved executable."""
         role = parse_role({"adapter": "command", "command": argv, "identity": f"command-{Path(argv[0] if argv else '').name}"},
                           model, Path.cwd())
-        return cls({name: role for name in ROLES}, measurement=cls.measurement_flags("command", model, None, role.options, argv))
+        return cls._measured({name: role for name in ROLES}, cls.measurement_flags("command", model, None, role.options, argv))
 
     @classmethod
     def split(cls, adapter: str, model: str, judge_model: str | None,
               options: ClaudeOptions | None = None, *, target: Path | None = None) -> Configuration:
-        """Return `single(...)`, with the judge role on `judge_model` when it names another model than `model`.
-
-        The task and reflection roles keep `model`. Every role uses the same adapter.
-        """
+        """Use one built-in for all roles, with an optional separate judge model."""
         configuration = cls.single(adapter, model, options, target=target)
         if judge_model is None or judge_model == model:
             return configuration
         judge = replace(configuration.roles["judge"], model=string(judge_model, "role model"))
         measurement = cls.measurement_flags(judge.adapter, model, judge.model, judge.options)
-        return cls(configuration.roles | {"judge": judge}, measurement=measurement)
+        return cls._measured(configuration.roles | {"judge": judge}, measurement)
 
     def for_target(self, target: Path | None) -> Configuration:
         """Without a candidate, keep the launcher inert. Check every role before running a manager."""
@@ -118,7 +120,9 @@ class Configuration:
         commands = {(adapter, path): (installed_cli(adapter, path),) for adapter, path in self.host_selections()}
         roles = {name: replace(role, command=commands[role.adapter, role.command[0]])
                  if role.adapter in BUILTIN_ADAPTERS else role for name, role in self.roles.items()}
-        return replace(self, roles=roles)
+        # Only command resolution can change the measured roles without invalidating the review.
+        measurement = self.measurement if self._binding == (self.roles, digest(self.measurement)) else None
+        return self._measured(roles, measurement, self.source)
 
     def check_boundary(self, target: Path) -> None:
         paths = [Path(argument) for role in self.roles.values() for argument in command_paths(role.command)]
@@ -158,11 +162,7 @@ class Configuration:
 
     @staticmethod
     def claude_preflight_calls(identity: object) -> int:
-        """Return the budgeted calls that a first preflight claims for the Claude roles of a frozen role identity.
-
-        Each Claude role runs a Bash sandbox check and a Read file-access check (gh-176), `PREFLIGHT_CALLS` in all.
-        A Codex or Command role claims none. The count follows the `ClaudeCode` class, not a declared capability.
-        """
+        """Budget the Bash and Read probes per Claude role (gh-176), not per declared capability."""
         roles = cast(Mapping[str, object], identity).values() if isinstance(identity, Mapping) else ()
         adapters = [cast(Mapping[str, object], role).get("adapter") for role in roles if isinstance(role, Mapping)]
         claude = sum(1 for adapter in adapters if adapter in BUILTIN_ADAPTERS and runs_claude_preflight(cast(str, adapter)))

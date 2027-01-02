@@ -124,7 +124,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "seconds_by_role": {}, "model": model, "adapter": adapter,
         "judge_model_flag": judge_model,
         **({"harness_options": options.data()} if resolve_harness else {}),
-        **({"harness": configuration.identity()} if configuration is not None else {}),
+        **({"harness": chosen.identity()} if chosen is not None and (reviewed or configuration is not None) else {}),
         "edit": mode, "repeats": trials if partial else repeats, "split_seed": split_seed, "cases_hash": expected,
         "target_root": str(target.resolve()), "dataset_hash": digest(read(out / "cases.json")),
         "seed_hash": seed_candidate.identity, "seed": seed_candidate.files, "editable": list(seed_candidate.editable),
