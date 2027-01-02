@@ -61,7 +61,7 @@ def test_need_asks_for_approval_only_with_every_archive(
 
 @pytest.mark.parametrize(("prefix", "code"), [
     ("${CLAUDE_SKILL_DIR}/", "target-not-built"), ('"$SKILL_DIR/', "target-not-built"), ("${SKILL_DIR}/", "target-not-built"),
-    ("$SKILLZ/", "cases-unapproved"), ("other/", "cases-unapproved"),
+    ("$CLAUDE_SKILL_DIR/", "target-not-built"), ("$SKILLZ/", "cases-unapproved"), ("other/", "cases-unapproved"),
 ])
 def test_a_path_from_the_skill_directory_names_the_runtime(
         tmp_path: Path, capsys: pytest.CaptureFixture[str], prefix: str, code: str) -> None:
@@ -94,3 +94,13 @@ def test_a_companion_needs_its_archive_too(tmp_path: Path, make_target: Callable
     assert caught.value.code == "target-not-built"
     _ = (sibling / RUNTIME).write_bytes(ARCHIVE)
     assert ARCHIVE in plan_edit(target, load_contract(target), "prose").seed.frozen.values()
+
+
+def test_a_companion_guide_that_is_not_utf8_still_names_the_runtime(tmp_path: Path, make_target: Callable[..., Path]) -> None:
+    target = make_target(tmp_path, surface={"companions": ["../sibling"]})
+    sibling = tmp_path / "sibling"
+    sibling.mkdir()
+    _ = (sibling / "SKILL.md").write_bytes(b"---\nname: sibling\ndescription: caf\xe9\n---\n" + CALL.encode())
+    with pytest.raises(CodedError, match=f"../sibling/{RUNTIME} is missing") as caught:
+        _ = capture_built(target, load_contract(target))
+    assert caught.value.code == "target-not-built"

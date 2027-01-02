@@ -47,22 +47,27 @@ def _not_the_agent(path: Path, name: str, parts: tuple[str, ...]) -> bool:
             or (name in PLACEHOLDERS and path.is_file() and path.stat().st_size == 0))
 
 
+def _owned(parts: tuple[str, ...]) -> bool:
+    """Return whether the name belongs to the runner or Git."""
+    return bool(parts) and (parts[0] in RUNTIME_OWNED or ".git" in parts)
+
+
 def _output_entries(workspace: Path, files: OutputFiles) -> Iterator[tuple[Path, Path, stat_result]]:
-    """Visit entries in path order without following links. A partial scan cannot prove absence or uniqueness."""
+    """Visit entries in path order without following links. A partial scan cannot prove absence or uniqueness.
+
+    Skip a directory that the runner, Git, or the staged skill owns. A regular file of such a name is still an entry.
+    """
     pending = [workspace]
     while pending:
         path = pending.pop()
         relative = path.relative_to(workspace)
-        parts = relative.parts
-        if parts and (parts[0] in RUNTIME_OWNED or ".git" in parts):
-            continue
         try:
             info = path.lstat()
             if S_ISDIR(info.st_mode):
-                if relative.as_posix() + "/" in _STAGED:
+                if _owned(relative.parts) or relative.as_posix() + "/" in _STAGED:
                     continue
                 pending.extend(sorted(path.iterdir(), reverse=True))
-            elif parts:
+            elif relative.parts:
                 yield path, relative, info
         except OSError:
             files.omitted_pyz = True
@@ -100,9 +105,9 @@ def snapshot_outputs(workspace: Path, candidate: Candidate | None = None) -> Out
         archive = runtime is not None or name.lower().endswith((".pyz", ".pyzw", ".zip"))
         if archive:
             archive_count += 1
-        # A late duplicate must not free a slot for more output.
+        # A late duplicate must not free a slot for more output. An owned name can hold a copy, but it is never output.
         full = len(files) + len(delivered) >= OUTPUT_FILE_LIMIT or total > OUTPUT_TOTAL_LIMIT
-        if full or not regular or any(part.startswith(".") for part in relative.parts):
+        if full or not regular or _owned(relative.parts) or any(part.startswith(".") for part in relative.parts):
             continue
         if archive:
             if (runtime is not None and path.parent.name == "scripts" and name.endswith(".pyz")

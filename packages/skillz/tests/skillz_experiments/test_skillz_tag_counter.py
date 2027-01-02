@@ -43,6 +43,9 @@ def test_only_the_runtime_constraint_changes_the_decision() -> None:
         "You may ship a bundled runtime.", "Use only the standard library.") == pair[STDLIB]["request"]
 
 
+# The scan skips a directory of this name. It still checks a regular file of this name for a runtime copy.
+PRUNED = [".claude/agents", ".claude/skills", "out/.git", "answer.json"]
+
 class LocalTask:
     def sandbox(self, workspace: Path, argv: list[str]) -> tuple[int, str, str]:
         run = subprocess.run(argv, cwd=workspace, capture_output=True, text=True, timeout=20, env={"PATH": ""})
@@ -89,9 +92,9 @@ def test_stdlib_rejects_renamed_runtime(tmp_path: Path, delivery: str) -> None:
     assert score == 0 and "unexpected archive" in verdict
 
 
-@pytest.mark.parametrize("delivery", [".claude/agents", ".claude/skills"])
+@pytest.mark.parametrize("delivery", PRUNED)
 @pytest.mark.parametrize("stdlib", [True, False])
-def test_regular_file_at_a_staged_path_counts_as_a_runtime(tmp_path: Path, delivery: str, stdlib: bool) -> None:
+def test_regular_file_at_a_pruned_path_counts_as_a_runtime(tmp_path: Path, delivery: str, stdlib: bool) -> None:
     score, verdict = _grade(tmp_path, delivery, stdlib=stdlib)
     assert score == 0, verdict
 
@@ -208,8 +211,8 @@ def _grade(tmp_path: Path, delivery: str, *, stdlib: bool) -> tuple[float, str]:
 def deliver_tags(task: Path, delivery: str, runtime: bytes, *, stdlib: bool) -> None:
     scripts = task / "evals/files/scripts"
     scripts.mkdir()
-    if delivery in {".claude/agents", ".claude/skills"}:
-        (task / ".claude").mkdir()
+    if delivery in PRUNED:
+        (task / delivery).parent.mkdir(exist_ok=True)
         _ = (task / delivery).write_bytes(runtime)
         delivery = "clean" if stdlib else "bundle"
     _deliver_archive(task, delivery, runtime)

@@ -229,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
             # Read once, without collapsing ".." across a symlink as runpy.run_path does.
             with io.open_code(str(script.absolute())) as source:
                 selected.append(compile(source.read(), str(script), "exec", dont_inherit=True))
-        except (OSError, SyntaxError) as exc:
+        except (OSError, SyntaxError, RecursionError, MemoryError) as exc:  # Deep nesting overflows the parser.
             raise contract_error(exc, context=f"cannot load {script}") from exc
 
     # Only the helper parses its flags and reports its exit status.

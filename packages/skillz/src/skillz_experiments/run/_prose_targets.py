@@ -66,7 +66,9 @@ def check_archives(target: Path, contract: Contract) -> None:
     for root, label in [(target, ""), *((path, f"../{name}/") for path, name in sibling_trees(target, companions))]:
         _ = _built_names(root, label)
         guide = root / "SKILL.md"
-        if _missing(root / SHARED_RUNTIME) and guide.is_file() and NAMES_RUNTIME.search(guide.read_text(encoding="utf-8")):
+        # A companion guide that is not UTF-8 must not stop the check. The runtime name is ASCII.
+        if (_missing(root / SHARED_RUNTIME) and guide.is_file()
+                and NAMES_RUNTIME.search(guide.read_text(encoding="utf-8", errors="replace"))):
             raise CodedError("target-not-built", f"{label}{SHARED_RUNTIME} is missing, and SKILL.md names it; "
                              + "run `python3 -I \"$SKILLZ/scripts/fromargs.pyz\" runtime scripts` in the skill, then run again")
 

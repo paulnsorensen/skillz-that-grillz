@@ -144,6 +144,13 @@ def test_run_does_not_report_the_helpers_own_file_error(tmp_path: Path, capsys: 
     assert sys.argv is original[0] and sys.modules["__main__"] is original[1]
 
 
+def test_run_reports_source_that_python_cannot_compile(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    script = tmp_path / "deep.py"
+    _ = script.write_text("-" * 100_000 + "1\n")
+    assert main(["run", str(script)]) == 3
+    assert json.loads(capsys.readouterr().err)["exit_code"] == 3
+
+
 def test_a_helper_thread_keeps_its_main_module_after_the_last_line(tmp_path: Path) -> None:
     script = tmp_path / "late.py"
     _ = script.write_text("import sys, threading, time\nVALUE = 'helper'\n"
