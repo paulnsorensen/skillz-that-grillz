@@ -38,8 +38,6 @@ class Observation:
 
 @dataclass(frozen=True)
 class Baseline:
-    run_id: str
-    settings: str
     contract: Contract
     slots: dict[Slot, Observation | None]
 
@@ -138,7 +136,7 @@ def _check_roles(record: dict[str, object], harness: dict[str, object]) -> None:
             raise ValueError("inconsistent role evidence")
 
 
-def _settings(record: dict[str, object], contract: Contract, cases: dict[str, Case]) -> str:
+def _check_settings(record: dict[str, object], contract: Contract, cases: dict[str, Case]) -> None:
     harness = mapping(record["harness"])
     _check_roles(record, harness)
     if any(contract.judged(case.kind) for case in cases.values()):
@@ -156,7 +154,7 @@ def _settings(record: dict[str, object], contract: Contract, cases: dict[str, Ca
             or fields["task_model"] != string(task["model"], "model") or fields["adapter"] != string(task["adapter"], "adapter")
             or any(fields[key] != record[key] for key in same)):
         raise ValueError("inconsistent compatibility receipt")
-    for key in ("reviewed_plan", "engine_hash"):
+    for key in ("reviewed_plan", "engine_hash", "cases_hash"):
         _ = _hash(record, key)
     for key in ("scoring_digest", "leakage_digest"):
         _ = _hash(fields, key)
@@ -165,9 +163,45 @@ def _settings(record: dict[str, object], contract: Contract, cases: dict[str, Ca
     if (options != record.get("harness_options", options) or options.get("effort") != efforts["task"]
             or fields.get("role_efforts") != (efforts if len(set(efforts.values())) > 1 else None)):
         raise ValueError("inconsistent harness options")
-    return digest([recording_identity(record), _hash(record, "cases_hash"), record["dataset_hash"], record["split_seed"],
-                   record.get("reviewed_graders"), string(record["model"], "model"), string(record["adapter"], "adapter"),
-                   record["judge_model_flag"], record.get("harness_options"), record["target_edit"]])
+    for key in ("model", "adapter"):
+        _ = string(record[key], key)
+
+
+class Mismatch(ValueError):
+    """A fixed field name, never a value or a key supplied by the run."""
+
+
+def _settings(record: dict[str, object]) -> dict[str, object]:
+    # Compare specific settings before the fingerprints they affect. The target itself may change.
+    roles = {name: mapping(role) for name, role in mapping(record["harness"]).items()}
+    options = mapping(record.get("harness_options", {}))
+    efforts = {name: role["effort"] for name, role in roles.items() if "effort" in role}
+    return {
+        "split_seed": record["split_seed"],
+        "model": (record["model"], roles["task"]["model"]),
+        "judge_model": (record.get("judge_model"), roles["judge"]["model"]),
+        "judge_model_flag": record["judge_model_flag"],
+        "adapter": (record["adapter"], roles["task"]["adapter"]),
+        "effort": (options.get("effort"), efforts), "harness_options": record.get("harness_options"),
+        "reviewed_graders": record.get("reviewed_graders"), "contract_hash": record["contract_hash"],
+        "cases_hash": record["cases_hash"], "dataset_hash": record["dataset_hash"],
+        "target_edit": record["target_edit"], "engine_hash": record["engine_hash"], "harness": roles,
+        "judge": record.get("judge"), "environment_hash": record["environment_hash"],
+        "reviewed_plan": record["reviewed_plan"], "compatibility": record["compatibility"],
+    }
+
+
+def read_pair(base: Path, candidate: Path, base_seed: str, candidate_seed: str) -> tuple[Baseline, Baseline]:
+    require_run_directory(base)
+    require_run_directory(candidate)
+    left, right = _read(base, "run.json"), _read(candidate, "run.json")
+    if base_seed == candidate_seed or left["run_id"] == right["run_id"] or left["target_hash"] == right["target_hash"]:
+        raise ValueError("expected two different versions")
+    before, after = _settings(left), _settings(right)
+    for key in before:
+        if digest(before[key]) != digest(after[key]):
+            raise Mismatch(key)
+    return _baseline(base, left, base_seed), _baseline(candidate, right, candidate_seed)
 
 
 def _pair(value: object) -> list[object]:
@@ -176,13 +210,12 @@ def _pair(value: object) -> list[object]:
     return cast(list[object], value)
 
 
-def read_baseline(out: Path, expected: str) -> Baseline:
-    require_run_directory(out)
-    record, index = _read(out, "run.json"), _read(out, DEVELOPMENT)
+def _baseline(out: Path, record: dict[str, object], expected: str) -> Baseline:
+    index = _read(out, DEVELOPMENT)
     contract = _bind(out, record, index, expected)
     cases = _cases(out, record, contract)
     _check_plan(record, contract, cases)
-    settings = _settings(record, contract, cases)
+    _check_settings(record, contract, cases)
     rows, trials = mapping(index["cases"]), mapping(mapping(record["passes"])["trials"])
     if not cases.keys() == rows.keys() == trials.keys():
         raise ValueError("unindexed cases")
@@ -206,7 +239,7 @@ def read_baseline(out: Path, expected: str) -> Baseline:
             if item and "score" in item and item["score"] != score:
                 raise ValueError("different indexed score")
             slots[slot] = Observation(case, item, str(stored or "unknown")) if item else None
-    return Baseline(text_field(record, "run_id"), settings, contract, slots)
+    return Baseline(contract, slots)
 
 
 def _outcomes(record: dict[str, object], cases: dict[str, Case]) -> dict[tuple[str, str, int | None], dict[str, object]]:

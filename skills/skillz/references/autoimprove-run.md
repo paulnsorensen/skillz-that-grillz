@@ -185,6 +185,8 @@ Otherwise both versions run on the reserved cases before replay. Never reuse exp
 
 ### Compare two reviewed baselines privately
 
+For example: “Compare these two runs, `/private/before` and `/private/after`. Did my edit cost less? Which cases got worse?”
+Use the saved run notes to identify each version. Do not start a run to answer this question.
 Use this offline comparison only on two finished, separately approved baselines of the same skill, before search or confirmation.
 Use the same reviewed cases, split seed and development attempts for both versions. Never use a named-case recheck, a `need` result or a search run.
 Before you pay for either run, set a fault policy. One attempt without a provider response leaves that run incomplete. For example, if a run plans 12 attempts, 11 answers are not enough. Attempt counts vary.
@@ -222,7 +224,7 @@ After the digest passes, check the pinned comparison tool **before either previe
 
 ```bash
 COMPARE_HELP=$(
-  PYTHONPATH="$SKILLZ/scripts/skillz-experiment.pyz/site-packages" python3 -P -S -m skillz_experiments.run._compare_development --help
+  python3 -I "$SKILLZ/scripts/skillz-experiment.pyz" compare --help
 ) || exit 1
 [[ $COMPARE_HELP == *" --base-seed "* && $COMPARE_HELP == *" --candidate-seed "* ]] || exit 1
 ```
@@ -241,22 +243,29 @@ If you cannot verify which skill ran, report **comparison unavailable**.
 Use the verified `SKILLZ` path and Python 3.11 or newer. Set `BASE` and `CANDIDATE` to the two absolute run directory paths.
 
 ```bash
-PYTHONPATH="$SKILLZ/scripts/skillz-experiment.pyz/site-packages" python3 -P -S -m skillz_experiments.run._compare_development \
-  "$BASE" "$CANDIDATE" --base-seed "$BASE_SEED" --candidate-seed "$CANDIDATE_SEED"
+python3 -I "$SKILLZ/scripts/skillz-experiment.pyz" compare "$BASE" "$CANDIDATE" \
+  --base-seed "$BASE_SEED" --candidate-seed "$CANDIDATE_SEED" --json
 ```
 
 Keep the JSON local. The tool checks each development index against its run, frozen skill, contract and cases.
 It compares the frozen dataset and the case approval separately. It also compares the recorded engine, role fingerprints, models, options, grader and preflight evidence.
 It does not run the grader or contact a provider. Report any unrecorded tool versions or provider defaults as unverified. Matching records cannot prove they stayed the same.
-It rejects incompatible, duplicate or reserved observations with **comparison unavailable**. The message does not name the cause. Keep any diagnosis private.
+`comparison-mismatch` names the first differing setting in `data.field`, not its private values.
+`comparison-unavailable` means the evidence or seed pins could not be verified. This includes duplicate, reserved, missing or unresolved trials.
 Never substitute a report, export or score history.
 
-- Match `key` to `development.json`. Read both slots: training uses search without a repeat and baseline repeat 1. Validation uses search repeats 0 and 1.
-- Read `loaded`, `helper_executed` and handoff `decision_counts` separately from graded `delivery`. False means not confirmed. Null means no evidence, not a skipped step or a success.
-- Count a fix or regression only for opposite known verdicts. Report each change by development key, even when the mean stays the same. Equal verdicts count as both passed or both failed. An unresolved pair counts once as unknown.
-- A row missing from a finished record counts once as missing. This count is a defensive check. It does not make a partial run usable.
-- Read `pairs` separately for uncached task tokens and task latency in seconds. Each total uses only pairs with valid values on both sides. `delta` is candidate minus base. No pairs means unknown totals.
-  Never report a task token delta as whole-run savings. It excludes cached input, judging, preflight and coordination. Do not infer dollars.
+- Read `total`, then `cases` by the private development key in `development.json`. State each side's trial count and mean score.
+- `passed_trials` and `failed_trials` use mandatory checks. `correct` also requires every criterion to be met on that trial.
+  Report `improvements` and `regressions` in correctness, even when the means match. Report mandatory changes separately.
+- Match the original attempts in `slots`. Training uses search without a repeat and baseline repeat 1. Validation uses search repeats 0 and 1.
+  Read `loaded`, `helper_executed` and handoff `decision_counts` separately from graded `delivery`. Null means no evidence.
+- Check `usage_trials` against `trials`. `tokens_per_correct` divides task input minus cached input plus output **across all trials** by `correct`.
+  It is null with incomplete usage or no correct results. Never substitute judge usage or infer whole-run savings or dollars.
+- For each case, report `score_difference` and `task_tokens_difference`. They compare `delta_mean_score` and `delta_mean_task_tokens` (candidate minus base)
+  with the larger `score_spread` or `task_tokens_spread` (maximum minus minimum) of the two sides. Null means incomplete usage.
+  `no detectable difference` means that the change fits inside that spread. Still report the case's `regressions`.
+  Two repeats cannot establish equivalence or a reliable saving.
+- The separate top-level `task_tokens` and `latency_seconds` totals use only matched pairs with valid values on both sides. Check `pairs` for each.
 - For a journey, latency is elapsed conversation time, including the simulated user's response time. Do not report it as agent work time.
 
 This is development evidence only. It does not change `/skillz test` history checks or confirm an improvement.
