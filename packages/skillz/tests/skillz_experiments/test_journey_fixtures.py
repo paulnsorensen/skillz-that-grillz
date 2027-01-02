@@ -354,7 +354,9 @@ def test_journey_baseline_budget_estimate_has_its_own_journey_line(tmp_path: Pat
     result = run(target, out, MODEL, live=True, approve_cases=approved, approve_budget=calls, factory=factory)
     assert result["search"] == "not-run"
     record = read(out / "run.json")
-    assert record["plan_mode"] == "baseline" and record["estimate"] == estimate
+    saved = cast(dict[str, object], record["estimate"])
+    assert record["plan_mode"] == "baseline" and saved.items() <= estimate.items()
+    assert set(estimate) - set(saved) == {"expected_calls", "expected_from", "ceiling_calls", "ceiling_from"}
     budget = cast(dict[str, object], record["budget"])
     assert (budget["maximum"], budget["seconds"], budget["journey"]) == (calls, JOURNEY_SECONDS, True)
     assert cast(int, record["calls"]) <= calls

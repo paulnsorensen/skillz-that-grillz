@@ -197,7 +197,8 @@ def test_measurement_resumes_only_missing_slots_and_reports_all_splits(
 
     reports = mapping(report["cases"])
     assert sorted(reports) == ids
-    assert reports[failure] == {"split": "holdout", "family": zero_family, "scores": [0, 0],
+    unknown = {"calls": [2, 2], "task_tokens": [None, None], "judge_tokens": [None, None]}
+    assert reports[failure] == {"split": "holdout", "family": zero_family, "scores": [0, 0], **unknown,
                                 "unmet": [{failure: {"level": 1, "reason": "Missing redo. [redacted]"}}] * 2}
     for case in session.cases_for("validation"):
         detail = mapping(reports[case.identifier])
@@ -205,7 +206,7 @@ def test_measurement_resumes_only_missing_slots_and_reports_all_splits(
         assert sorted(cast(list[float], detail["scores"])) == [0.25, 0.75]
     first_passing = next(case for case in holdout if case.family != zero_family)
     assert reports[first_passing.identifier] == {"split": "holdout", "family": first_passing.family, "scores": [1, 1],
-                                                  "unmet": [{}, {}]}
+                                                  **unknown, "unmet": [{}, {}]}
     train = session.cases_for("train")
     validation = session.cases_for("validation")
     assert report["family_means"] == {"train": {case.family: train_score for case in train},
