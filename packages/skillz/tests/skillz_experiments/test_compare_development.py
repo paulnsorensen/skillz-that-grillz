@@ -40,7 +40,8 @@ def pair(tmp_path: Path, make_target: Callable[..., Path], write_draft: Callable
         if out == candidate:
             skill = target / "SKILL.md"
             _ = skill.write_text(skill.read_text() + "\nCheck the answer.\n")
-        preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys)["preview"])
+        preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, "--model", "task-model",
+                                          "--harness-config", str(config))["preview"])
         review = str(preview["review_hash"])
         with pytest.raises(Stop) as approval:
             _ = run(target, out, "task-model", review=review, adapter="command", configuration=harness)

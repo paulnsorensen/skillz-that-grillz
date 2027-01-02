@@ -23,7 +23,7 @@ from skillz_experiments.run._multi_pass import check_unreviewed
 from skillz_experiments.run._plan import VALIDATION_REPEATS, plan_estimate, preflight_calls, size_plan
 from skillz_experiments.run._sizing import baseline_plan
 from skillz_experiments.run._record_fields import (
-    POST_GATE_PHASES, count_map, field, int_field, number_field, phase, text_field,
+    POST_GATE_PHASES, count_map, field, int_field, judge_flag, number_field, phase, text_field,
 )
 from skillz_experiments.run._stop import Stop
 
@@ -91,9 +91,17 @@ def judge_kind(contract: Contract) -> GraderKind:
 def frozen_inputs(record: dict[str, object], out: Path, configuration: Configuration | None) -> tuple[Contract, list[Case]]:
     """Check the frozen harness, contract, and dataset of `record`. Return the contract and all its cases.
 
-    A first open freezes the harness identity. `Session` and `approve_search` both call this one owner.
+    A factory can prepare a reviewed run without an executable. Check the frozen settings before
+    accepting the first resolved harness, whether opened by `Session` or `approve_search`.
     """
+    reviewed = "reviewed_plan" in record or "case_review" in record
     if configuration is not None:
+        if reviewed and "harness" not in record:
+            adapter = text_field(record, "adapter")
+            options = Configuration.options(adapter, mapping(record.get("harness_options", {})))
+            expected = Configuration.measurement_flags(adapter, text_field(record, "model"), judge_flag(record), options)
+            if configuration.measurement != expected:
+                raise CodedError("harness-changed", "harness settings differ from the reviewed plan; create a new run")
         identity = configuration.identity()
         if record.setdefault("harness", identity) != identity:
             raise CodedError("harness-changed", "harness configuration differs from the frozen record; create a new run")
@@ -110,7 +118,7 @@ def frozen_inputs(record: dict[str, object], out: Path, configuration: Configura
             or sorted(case.identifier for case in cases) != record.get("selected_cases")):
         raise CodedError("run-record-tampered", "the frozen cases or phase differ from this named check")
     kinds = {case.kind for case in cases if case.eligible}
-    if "reviewed_plan" in record or "case_review" in record:
+    if reviewed:
         if record.get("reviewed_graders") != reviewed_graders(contract, kinds):
             raise CodedError("review-changed", "grader or probe differs from the reviewed plan; create a new reviewed run")
     else:

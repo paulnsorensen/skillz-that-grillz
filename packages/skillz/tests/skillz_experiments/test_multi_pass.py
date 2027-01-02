@@ -30,10 +30,10 @@ from test_search_objective import TOKENS
 pytestmark = pytest.mark.usefixtures("host_login", "cheap_record_writes")
 Maker = Callable[..., Path]
 Drafter = Callable[..., list[str]]
-
+MEASUREMENT = ("--model", MODEL, "--harness", "claude")
 
 def _preview(target: Path, out: Path, capture: Capture) -> dict[str, object]:
-    return mapping(_plan(target, out / DRAFT_NAME, capture)["preview"])
+    return mapping(_plan(target, out / DRAFT_NAME, capture, *MEASUREMENT)["preview"])
 
 
 def test_reviewed_run_prices_and_scores_development_once_then_confirms_both_arms(
@@ -96,17 +96,17 @@ def test_review_prices_a_short_search_before_any_baseline(
     target, out = make_target(tmp_path), tmp_path / "run"
     _ = write_draft(out)
     draft = out / DRAFT_NAME
-    preview = mapping(_plan(target, draft, capsys, "--repeats", "12")["preview"])
+    preview = mapping(_plan(target, draft, capsys, *MEASUREMENT, "--repeats", "12")["preview"])
     decision = mapping(preview["search"])
     assert decision["status"] == "search-underpowered"
     assert decision["minimum_candidates"] == 6
     assert 0 < int(str(mapping(preview["estimate"])["expected_candidates"])) < 6
     assert preview["review_hash"] and mapping(preview["development"])["trials"] == 12
     cap = str(decision["smallest_approval"])
-    retry = mapping(_plan(target, draft, capsys, "--repeats", "12", "--planning-call-cap", cap)["preview"])
+    retry = mapping(_plan(target, draft, capsys, *MEASUREMENT, "--repeats", "12", "--planning-call-cap", cap)["preview"])
     assert mapping(retry["search"])["status"] == "sized"
     assert int(str(mapping(retry["estimate"])["expected_candidates"])) >= 6
-    blocked = mapping(_plan(target, draft, capsys, "--repeats", "100")["preview"])
+    blocked = mapping(_plan(target, draft, capsys, *MEASUREMENT, "--repeats", "100")["preview"])
     assert mapping(blocked["search"]) == {"status": "budget-unapproved", "minimum_candidates": 6,
                                            "smallest_approval": None}
     assert blocked["estimate"] is None and blocked["development"] == preview["development"]
@@ -304,7 +304,7 @@ def test_review_checks_journeys_alongside_tasks_and_blocks_unobserved_handoffs(
     chain = journeys("journey", "j", families=6)
     draft = out / DRAFT_NAME
     write(draft, tasks(6) + chain)
-    task_only = mapping(_plan(target, draft, capsys, "--kind", "task")["preview"])
+    task_only = mapping(_plan(target, draft, capsys, *MEASUREMENT, "--kind", "task")["preview"])
     assert task_only["command_cases"] == 0 and task_only["manual_cases"] == 12 and "review_hash" in task_only
     preview = _preview(target, out, capsys)
     assert preview["command_cases"] == 12 and preview["manual_cases"] == 24
@@ -415,7 +415,7 @@ def test_review_checks_development_budget_before_search(tmp_path: Path, make_tar
         (target / "evals/evals.json").unlink()
         write(draft, tasks(families))
         args = ("--sandbox-seconds", seconds, "--repeats", "100")
-    report = _plan(target, draft, capsys, *args, success=fits)
+    report = _plan(target, draft, capsys, *MEASUREMENT, *args, success=fits)
     preview = mapping(report["preview"])
     assert ("review_hash" in preview) is fits
     assert preview["estimate"] is None
@@ -437,7 +437,7 @@ def test_review_sizes_development_without_the_holdout_journey(
     draft = tmp_path / DRAFT_NAME
     write(draft, tasks(75) + [journey])
     args = () if cap is None else ("--planning-call-cap", cap)
-    report = _plan(target, draft, capsys, "--edit", "prose", *args, success=error is None)
+    report = _plan(target, draft, capsys, *MEASUREMENT, "--edit", "prose", *args, success=error is None)
     preview = mapping(report["preview"])
     assert ("review_hash" in preview) is (error is None)
     assert mapping(preview["inputs"])["effective_ceiling_calls"] == 1000

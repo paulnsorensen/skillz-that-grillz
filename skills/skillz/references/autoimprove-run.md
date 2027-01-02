@@ -15,11 +15,11 @@ Choose the harness flags once. Pass `"${HARNESS[@]}"` on every run call.
 - Your own command: `HARNESS=(--harness command --command /absolute/path/to/wrapper)`.
   Repeat `--command` for each argument. For a Python script, use `HARNESS=(--harness command --command=python3 --command=/absolute/path/to/script.py)`.
 
-The `claude` and `codex` adapters take `--effort`. Only the `claude` adapter takes `--sandbox-read` and `--sandbox-seconds`. Add them to `HARNESS`.
-A role file sets them per role instead. The adapter capability table in the harness reference lists what each adapter runs.
+For a built-in adapter, add any judge model and effort to `HARNESS`, for example `HARNESS+=(--judge-model opus --effort medium)`.
+The judge defaults to `MODEL`. Only `claude` takes `--sandbox-read` and `--sandbox-seconds`. A role file sets options per role instead.
 
 Run `mktemp -d` in a separate tool call. Save the path it prints and reuse it for the whole run.
-Invoke each `run` in its own tool call. Start each call with the assignments below, using the saved values.
+Invoke each `plan` or `run` in its own tool call. Start each call with the assignments below, using the saved values.
 Set any other variables the command needs in that call too. A fresh shell does not keep variables from earlier calls.
 Keep the archive name visible and the JSON output intact so the journey check can match the result to the command.
 
@@ -28,14 +28,18 @@ SKILLZ=/absolute/path/to/skillz  # For two reviewed baselines, use the pinned di
 TARGET=/absolute/path/to/target-skill
 MODEL=your-selected-model
 HARNESS=(--harness claude)  # Replace with the flags of the selected harness.
+SHARED=(--target "$TARGET" --model "$MODEL" "${HARNESS[@]}")
 OUT=/absolute/path/printed/by/mktemp
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}"
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run "${SHARED[@]}" --out "$OUT"
 ```
 
 **Reuse reviewed cases** when you have a valid draft. Copy the complete `cases.draft.json` and its `cases.design.json`, if present, to a fresh private `OUT`.
 Keep the same kinds and split seed. Keep the criteria, fixtures and family assignments intact. Do not copy run records, results or approvals.
 You can use a committed draft or one from a previous private run. Do not edit the target to measure it.
-If you have its reviewed hash, set `REVIEW` and go straight to the `run --reviewed-plan` preview. It rechecks the inputs offline.
+Reuse `REVIEW` only with the same pinned runner. Verify the archive's SHA-256 digest against the private notes for that hash.
+Check that the saved preview shows that hash and sets `preview.review_hash_covers` to `true` for every measurement flag.
+If both checks pass, use the `run --reviewed-plan` preview to recheck the inputs offline.
+Otherwise, repeat the offline `plan --multi-pass` before spending. Use a verified runner and review the new preview.
 Use the named-case procedure below for a focused rerun.
 
 Shipped `evals/evals.json` is not a draft. If you have no draft, start from `cases.seed.json` when `cases-missing` names it.
@@ -65,23 +69,30 @@ Use the reviewed plan below for improvement or when a kind declares a probe. It 
 For a first baseline without probes, use the ordinary full measurement unless the user chooses development only.
 For an ordinary baseline, rerun the preparation command with the draft in place, then check the cost.
 
-Run the reviewed plan only after you review and trust the local graders. Match the run's kinds, edit mode, seed and sizing options.
+Review and trust the local graders first. Use the same Bash array for the free plan, approval preview and measurement.
+Add any kind, edit mode and split seed to `SHARED` in every call, for example `SHARED+=(--kind journey --edit prose --seed 42)`.
 Do not ask for a sign-off on each case. A passing command does not verify a judge.
 Do not weaken a criterion or drop a difficult case to get a review hash.
 
 ```bash
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" plan --multi-pass --target "$TARGET" --draft "$OUT/cases.draft.json"
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" plan --multi-pass "${SHARED[@]}" --draft "$OUT/cases.draft.json"
 ```
 
+If the runner rejects a shared flag or omits `preview.review_hash_covers`, stop before spending. Never drop flags to make the plan pass.
+Also stop if any measurement flag is missing from coverage or is not `true`. Use a trusted runner that supports the full plan and repeat the offline review.
 Show `preview.development` (two trials per training and validation case) separately from `preview.estimate` (optional search and confirmation).
 Neither amount is approved. If `preview.search.status` is not `sized`, show the stop and the minimum candidate count.
 A null `smallest_approval` means a larger budget alone cannot fix it under the ceiling.
 For journeys, check `preview.nomination` before proposing `--nominate-on` (see Experimental nomination below).
 If search does not fit, show the development estimate on its own. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Resolve the review issues and repeat the offline plan.
-Set `REVIEW` to `preview.review_hash` after review. Save it with the draft. This is not the case hash.
-You can reuse that hash after a skill-only edit. It binds the cases, split, contract, resolved executables and directly invoked absolute Python scripts.
-If inputs change, review the new plan. Never silently substitute a new hash.
+Check `preview.measurement` and `preview.review_hash_covers`. After review, set `REVIEW` to `preview.review_hash`. This is not the case hash.
+For reuse, save the preview and the pinned archive's SHA-256 digest together in private notes.
+The review hash binds the models, harness, role settings, command arguments, effort and sandbox options.
+It also binds the cases, split, contract, resolved grader executables and directly invoked absolute Python scripts.
+For an inline command with relative paths, use the same working directory for the plan and run.
+After a skill-only edit, follow **Reuse reviewed cases** above. An omitted setting is not a wildcard.
+On `review-changed`, repeat the offline plan and review it. Never silently substitute a new hash.
 A review hash is not a live score, an approval of the cases, or permission to spend. The user approves the whole set once, on `cases-unapproved`.
 Relative paths in the command, Python script or executable lookup must stay within the grading workspace.
 The review does not bind imports, modules run with `-m`, or other files the grader opens.
@@ -97,7 +108,7 @@ Each probe gets a fresh workspace without cases or answers. A grader probe also 
 A failed probe stops the run with `prerequisite-unavailable`. Report an environment problem, not a wrong answer. Never widen sandbox access.
 
 ```bash
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --reviewed-plan "$REVIEW"
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run "${SHARED[@]}" --out "$OUT" --reviewed-plan "$REVIEW"
 ```
 
 ## 2. Check the cost
@@ -123,7 +134,7 @@ The CLI still requires both approvals.
 Add `--live` only after the approval above. For a reviewed baseline:
 
 ```bash
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT" --model "$MODEL" "${HARNESS[@]}" --live \
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run "${SHARED[@]}" --out "$OUT" --live \
   --reviewed-plan "$REVIEW" --approve-cases "$CASE_HASH" --approve-budget "$BASELINE_CALLS"
 ```
 
@@ -220,7 +231,7 @@ If the tool fails to load or either seed option is missing, report **comparison 
 Do not preview or spend. Pin a different build only for a fresh pair.
 
 Before the second run, compare both setups. The runner, harness executable, options, model, effort, tools, grader and approved cases must match.
-The review hash alone does not bind the model, harness or effort. An update to the harness executable alone can make two paid runs impossible to compare.
+The review hash binds the measurement settings, not the runner archive or harness executable. An executable update can invalidate the comparison.
 
 Keep both original private run directories intact. Use the first authorized measurement of each version, or both runs of an approved fresh pair. Never pick a better retry.
 For each measurement, record its `seed_hash` from `run.json` privately with the intended version.
@@ -317,7 +328,7 @@ Repeat `--case ID` for each case. Keep the harness, models, seed, grading rules 
 Reuse `--reviewed-plan "$REVIEW"` to check the complete split before scoring only the selected IDs. Unknown IDs and holdout IDs stop before any model call.
 
 ```bash
-python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$CHECK_OUT" --model "$MODEL" "${HARNESS[@]}" \
+python3 "$SKILLZ/scripts/skillz-experiment.pyz" run "${SHARED[@]}" --out "$CHECK_OUT" \
   --reviewed-plan "$REVIEW" --case first --case second --repeats 4
 ```
 
