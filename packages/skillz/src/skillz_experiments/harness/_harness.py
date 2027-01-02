@@ -4,7 +4,7 @@ import contextlib
 import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import cast, final
 
@@ -23,7 +23,7 @@ from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES
                                                parse_role_offline, require_harness, role_options, role_values,
                                                runs_claude_preflight, surface_hint, unsupported_surface)
 from skillz_experiments.harness._routing import route_trial
-from skillz_experiments.harness._spend import run_spend
+from skillz_experiments.harness._spend import run_receipts, run_spend
 from skillz_experiments.harness._steps import journey_steps
 from skillz_experiments.harness._stops import EnvironmentDiffers, severity
 from skillz_experiments.harness._transport import Transport
@@ -193,6 +193,7 @@ class Harness:
         self.configuration = configuration
         self.identity = configuration.identity()
         self.transports: dict[str, Transport] = {}
+        self.receipts = partial(run_receipts, self.transports)
         self.login: ClaudeLogin | None = None
         self.run_facts: dict[str, object] = {}
         try:
@@ -274,9 +275,8 @@ class Harness:
         grader = candidate.contract.kinds.get(case.kind)
         check_capabilities(task, self.configuration.roles["judge"].adapter, conversation=case.journey is not None,
                            capture=grader is not None and bool(grader.capture))
-        return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,
-                        simulator=self.transports.get("simulator"), checks=checks, blind=blind,
-                        steps=journey_steps(capabilities(task).steps if task in ADAPTERS else None))
+        return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout, checks=checks, blind=blind,
+                        simulator=self.transports.get("simulator"), steps=journey_steps(capabilities(task).steps if task in ADAPTERS else None))
 
     def route(self, prompt: str, catalog: tuple[Candidate, Mapping[str, str]]) -> dict[str, object]:
         """Run one routing trial. See `route_trial`."""

@@ -10,10 +10,11 @@ from typing import cast
 from skillz_experiments._cases import Case, mapping
 from skillz_experiments._records import DEVELOPMENT, development_key, write
 from skillz_experiments.run._baseline import NOT_RUN, REPORT_NAME, unmet_criteria
-from skillz_experiments.run._export import criteria_flags, usage_by_role, zero_cases
+from skillz_experiments.run._export import criteria_flags, zero_cases
 from skillz_experiments.run._headroom import saturated
 from skillz_experiments.run._observations import recording_identity
 from skillz_experiments.run._record_fields import field, int_field, journey_scores
+from skillz_experiments.run._usage import usage_by_role
 from skillz_experiments.search import unit_score
 
 
@@ -80,6 +81,7 @@ def write_baseline_report(out: Path, record: dict[str, object], cases: Sequence[
         "estimate": {key: estimate[key] for key in ("calls", "seconds")},
         "calls_by_role": record.get("calls_by_role"),
         "seconds_by_role": record.get("seconds_by_role"),
+        "spend": record.get("spend"),
         "usage_by_role": usage_by_role(record),
     } | _diagnostics(measured, seed)
     if headroom is None:

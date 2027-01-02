@@ -13,7 +13,9 @@ from typing_extensions import override
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError
 from skillz_experiments.evaluation import CheckMemo
+from skillz_experiments.harness._claude._facts import Receipt
 from skillz_experiments.run._otlp import OtlpJson, Span, encode, exporter_from_environment
+from skillz_experiments.run._spend import receipts_of
 from skillz_experiments.run._state import Provider
 from skillz_experiments.run._telemetry import Telemetry
 from fake_provider import FakeRunProvider
@@ -301,3 +303,14 @@ def test_the_wrapped_provider_passes_a_task_invoke_and_the_checks_through_untrac
     provider.check_name(CANDIDATE)
     assert provider.check_candidate(CANDIDATE).passed and provider.preflight() == {"isolation": "test-provider"}
     assert inner.prompts == [PROMPT] and memory.spans == []
+
+
+@pytest.mark.ac("gh-916:AC-3")
+def test_the_wrapped_provider_gives_the_receipts_of_the_inner_provider() -> None:
+    given, inner = [Receipt("task", 1, 0.25, "m")], Scripted(SCORED)
+    provider = Telemetry(Memory(), RECORD).wrap(inner)
+    assert receipts_of(provider) == ()
+
+    setattr(inner, "receipts", lambda: given)
+
+    assert receipts_of(provider) == given

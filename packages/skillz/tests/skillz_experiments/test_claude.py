@@ -518,7 +518,7 @@ def test_argv_or_settings_or_usage_usage_comes_from_the_json_result(tmp_path: Pa
         result = session.transports["task"].invoke("hello")
     finally:
         session.close()
-    assert result["usage"] == {"input_tokens": 35, "cached_input_tokens": 20, "output_tokens": 7}
+    assert result["usage"] == {"input_tokens": 35, "cached_input_tokens": 20, "cache_creation_tokens": 5, "output_tokens": 7}
     assert result["answer"] == {"result_json": "{}", "load_marker": ""}
 
 

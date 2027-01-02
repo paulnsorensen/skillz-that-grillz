@@ -102,7 +102,7 @@ class Session:
     def checkpoint(self) -> None:
         with self.lock:
             spent = self.budget.snapshot()
-            self._prior.write(self.record, spent, self._checks.retries)
+            self._prior.write(self.record, spent, self._checks.retries, getattr(self, "provider", None))  # A constructor can checkpoint.
             self.record["leakage_rejected"] = {rule: sorted(keys)
                                                for rule, keys in sorted(self._searching.leak_rejections.items())}
             write(self.out / "run.json", self.record)

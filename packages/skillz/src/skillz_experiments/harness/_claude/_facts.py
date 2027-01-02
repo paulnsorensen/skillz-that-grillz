@@ -2,9 +2,20 @@
 from __future__ import annotations
 
 import sys
-from typing import cast
+from typing import NamedTuple, cast
 
+from skillz_experiments._cases import mapping
+from skillz_experiments.evaluation import usage
 from skillz_experiments.harness._claude._pairs import tool_pairs
+
+
+class Receipt(NamedTuple):
+    """What one finished Claude Code process reports of its spend. `usd` and `model` are None when it does not report them."""
+
+    role: str
+    calls: int
+    usd: float | None
+    model: str | None
 
 
 def _amount(value: object) -> float | None:
@@ -35,41 +46,56 @@ def reported_cost(events: list[dict[str, object]]) -> float | None:
     return None if crashed or known != sorted(known) else last
 
 
-def priced(prices: list[tuple[int, float]], events: list[dict[str, object]], calls: int = 1) -> list[dict[str, object]]:
-    """Add the reported cost of one process that made `calls` claimed calls to `prices`. Return `events`.
+def priced(receipts: list[Receipt], role: str, events: list[dict[str, object]], calls: int = 1) -> list[dict[str, object]]:
+    """Add the receipt of one process that made `calls` claimed calls for `role`. Return `events`.
 
-    A process with no known cost adds nothing, so its calls stay unpriced. Price before any check that can raise.
+    Price before any check that can raise.
     """
-    if (cost := reported_cost(events)) is not None:
-        prices.append((calls, cost))
+    results = [event for event in events if event.get("type") == "result"]
+    receipts.append(Receipt(role, calls, reported_cost(events), resolved_model(results[-1]) if results else None))
     return events
+
+
+def resolved_model(final: dict[str, object]) -> str | None:
+    """Return the model ID that answered, or None. `final` is the last `result` event.
+
+    `modelUsage` can list a small side model too, so this is the model with the highest cost, then output tokens.
+    """
+    reported = final.get("modelUsage")
+    if not isinstance(reported, dict) or not reported:
+        return None
+    models = cast(dict[str, object], reported)
+
+    def weight(name: str) -> tuple[float, float]:
+        row = models[name]
+        counts = cast(dict[str, object], row) if isinstance(row, dict) else {}
+        return _amount(counts.get("costUSD")) or 0.0, _amount(counts.get("outputTokens")) or 0.0
+
+    return max(models, key=weight)
 
 
 def call_facts(final: dict[str, object], events: list[dict[str, object]]) -> dict[str, object]:
     """Return `cost_usd`, `model`, and `cli_version`, each only when Claude Code reports it.
 
     The `result` events hold the cost, and the final one holds `modelUsage`. The `init` event holds the Claude Code version.
-    `modelUsage` can list a small side model too, so `model` is the one with the highest cost, then output tokens.
     """
     facts: dict[str, object] = {}
     for event in events:
         version = event.get("claude_code_version")
         if event.get("type") == "system" and event.get("subtype") == "init" and isinstance(version, str) and version:
             facts["cli_version"] = version
-    cost = reported_cost(events)
-    if cost is not None:
-        facts["cost_usd"] = cost
-    reported = final.get("modelUsage")
-    if isinstance(reported, dict) and reported:
-        models = cast(dict[str, object], reported)
+    reported = {"cost_usd": reported_cost(events), "model": resolved_model(final)}
+    return facts | {name: value for name, value in reported.items() if value is not None}
 
-        def weight(name: str) -> tuple[float, float]:
-            row = models[name]
-            counts = cast(dict[str, object], row) if isinstance(row, dict) else {}
-            return _amount(counts.get("costUSD")) or 0.0, _amount(counts.get("outputTokens")) or 0.0
 
-        facts["model"] = max(models, key=weight)
-    return facts
+def call_usage(trace: list[dict[str, object]]) -> dict[str, int | None]:
+    """Return the token counts of a trace, with the cache-creation tokens that its input count holds.
+
+    `cache_creation_tokens` is None when a turn does not report the count.
+    """
+    turns = [mapping(event["usage"]).get("cache_creation_tokens") for event in trace if event.get("type") == "turn.completed"]
+    counts = [count for count in turns if type(count) is int]
+    return usage(trace) | {"cache_creation_tokens": sum(counts) if counts and len(counts) == len(turns) else None}
 
 
 def tool_uses(events: list[dict[str, object]]) -> list[dict[str, object]]:

@@ -121,7 +121,7 @@ def test_the_skill_arm_reports_the_cost_and_model_and_keeps_its_keys(tmp_path: P
     with claude_session(tmp_path, "billed") as (session, _):
         result = session.evaluate(SEED, CASE, checks=CheckMemo())
     assert result["cost_usd"] == 0.25 and result["model"] == "claude-observed"
-    assert result["usage"] == {"input_tokens": 35, "cached_input_tokens": 20, "output_tokens": 7}
+    assert result["usage"] == {"input_tokens": 35, "cached_input_tokens": 20, "cache_creation_tokens": 5, "output_tokens": 7}
 
 
 def test_a_skill_call_that_did_not_load_the_skill_keeps_its_cost_and_model(tmp_path: Path) -> None:
