@@ -12,44 +12,48 @@ from typing import cast
 
 from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments._records import write_bytes
-from skillz_experiments.run._need_report import model_key
+from skillz_experiments.run._need_report import model_key, selection_key
 from skillz_experiments.run._need_suite import FILE_LIMIT, RECORDS, read_records
 
 LOCK_SECONDS = 10.0
 _RETRY_SECONDS = 0.05
 
 
+def check_writable(target: Path) -> None:
+    """Stop when `keep_record` cannot write into `target`. A run calls it before it spends."""
+    directory = (target / RECORDS).parent
+    if not os.access(directory, os.W_OK | os.X_OK):
+        raise CodedError("need-records-read-only", f"cannot write {target / RECORDS}; make {directory} writable, "
+                         + "or call need again with --no-keep")
+
+
 def keep_record(target: Path, result: Mapping[str, object]) -> dict[str, object]:
-    """Write the record of `result` in place of the record of its harness and model, and name the file in `kept`.
+    """Replace the record of the same harness, model, kinds, and case set. Name the file in `kept`.
 
     Every other record and the `decision` object stay. A newer record stays, and the call stops. A record with no
-    `routing`, or with a failed probe over a probe that did not fail, keeps the replaced `routing`. `replaced_kinds`
-    names the kinds of the replaced record when they differ.
+    `routing`, or with a failed probe over a probe that did not fail, keeps the replaced `routing`.
     """
     record = mapping(result["record"])
-    report: dict[str, object] = {"kept": str(target / RECORDS)}
     with _locked((target / RECORDS).parent):
         document = read_records(target)
         records = cast(list[Mapping[str, object]], document["records"])
-        place = next((index for index, old in enumerate(records) if _key(old) == _key(record)), None)
+        key = _key(record)
+        place = next((index for index, old in enumerate(records) if _key(old) == key), None)
         if place is None:
             records.append(record)
         else:
             old = records[place]
             if str(old["date"]) > str(record["date"]):
                 raise CodedError("need-record-newer", f"{target / RECORDS} holds a record of {old['date']} for this "
-                                 + f"harness and model, and this run is older ({record['date']}); nothing changed")
+                                 + f"harness, model, kinds, and case set, and this run is older ({record['date']}); "
+                                 + "nothing changed; call need again with --no-keep to read the result of this run")
             records[place] = _merged(old, record)
-            replaced = old.get("kinds")
-            if isinstance(replaced, list) and set(map(str, cast(list[object], replaced))) != set(
-                    cast(list[str], record["kinds"])):
-                report["replaced_kinds"] = cast(list[object], replaced)
         data = (json.dumps(document, sort_keys=True, indent=2) + "\n").encode()
         if len(data) > FILE_LIMIT:
             raise CodedError("need-records-too-large", f"{target / RECORDS} would exceed {FILE_LIMIT} bytes; "
-                             + "archive older records and retry with `--keep`; nothing changed")
+                             + "archive older records and retry the same completed run; nothing changed")
         _ = write_bytes(target / RECORDS, data, mode=0o644)  # The skill commits this file.
-    return dict(result) | report
+    return dict(result) | {"kept": str(target / RECORDS)}
 
 
 def _merged(old: Mapping[str, object], record: Mapping[str, object]) -> Mapping[str, object]:
@@ -74,12 +78,12 @@ def _locked(directory: Path) -> Generator[None]:
             except BlockingIOError:
                 if monotonic() >= deadline:
                     raise CodedError("need-records-locked", f"another keep holds {directory / Path(RECORDS).name}; "
-                                     + "call need again with --keep after it ends") from None
+                                     + "call need again after it ends, or with --no-keep to read the result") from None
                 sleep(_RETRY_SECONDS)
         yield
     finally:
         os.close(descriptor)
 
 
-def _key(record: Mapping[str, object]) -> tuple[object, str]:
-    return record["harness"], model_key(record)
+def _key(record: Mapping[str, object]) -> tuple[object, str, frozenset[str], frozenset[str]]:
+    return record["harness"], model_key(record), *selection_key(record)

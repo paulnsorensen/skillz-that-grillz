@@ -82,6 +82,17 @@ The parser handles types; the handler still validates semantic constraints.
 Prefer the standard library and existing helpers.
 Do not add a second argument parser.
 
+### Let the handler decide fixed routes
+
+Pass the original shorthand and only the trusted state the rule needs. Let the handler apply the default.
+
+- **Do:** Suppose `A7` means `show A7`. In `plan A7 --catalog PATH`, the handler checks the exact entry and its readiness.
+  Return `{"next":"show","id":"A7"}` if ready, `ask` for an ambiguous request or `blocked` for an unavailable entry.
+- **Avoid:** `plan --next show --id A7` only formats the model's decision as JSON. The model still does the lookup.
+
+An explicit user choice, such as the approved key above, remains an input.
+Count the cost of supplying state. Copying the catalog into the call instead of passing its path can erase the savings.
+
 ## Output and errors
 
 | Event | stdout | stderr | Status |

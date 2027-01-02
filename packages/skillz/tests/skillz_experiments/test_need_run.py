@@ -33,8 +33,8 @@ def approvals(target: Path, out: Path) -> dict[str, object]:
     return {"approve_cases": data["suite_hash"], "approve_budget": cast(dict[str, int], data["estimate"])["calls"]}
 
 
-def measured(target: Path, out: Path, fake: FakeNeed) -> dict[str, object]:
-    return need(target, out, MODEL, live=True, factory=fake.open, **approvals(target, out))  # pyright: ignore[reportArgumentType]
+def measured(target: Path, out: Path, fake: FakeNeed, **arguments: object) -> dict[str, object]:
+    return need(target, out, MODEL, live=True, factory=fake.open, **approvals(target, out), **arguments)  # pyright: ignore[reportArgumentType]
 
 
 def record_of(result: Mapping[str, object]) -> dict[str, object]:
@@ -84,7 +84,14 @@ def test_a_live_run_scores_each_case_twice_per_arm_and_leaves_the_skill_alone(tm
     target, out, fake = write_skill(tmp_path), tmp_path / "run", FakeNeed()
     before = tree_digest(target)
 
-    result = measured(target, out, fake)
+    preview = stop_of(target, out, fake, keep=False).data
+    result = measured(target, out, fake, keep=False)
+    plan = cast(dict[str, object], preview["trial_plan"])
+    assert result["trial_plan"] == plan and "trial_plan" not in record_of(result)
+    assert plan["private_record"] == str(out / "need.json") and "kept_record" not in plan
+    assert plan["repeats"] == 2 and plan["arms"] == ["skill", "control"]
+    assert set(cast(dict[str, object], plan["cases"])) == {row["case_id"] for row in rows_of(result)}
+    assert plan["skill_hash"] == record_of(result)["skill_hash"]
 
     assert sorted((row["arm"], row["repeat"], row["score"], row["status"], row["task_tokens"]) for row in rows_of(result)) == [
         ("control", 0, 0.0, "scored", 25), ("control", 1, 0.0, "scored", 25),
@@ -225,7 +232,13 @@ def test_each_arm_gets_its_own_prompt_and_a_skipped_case_runs_in_neither(tmp_pat
     entries = [entry("named", "Run /skillz on this."), entry("skipped", "Run /skillz on that.")]
     target = write_skill(tmp_path, entries, prompts={"named": "Report on this."})
     fake = FakeNeed()
-
+    preview = stop_of(target, tmp_path / "run", fake).data
+    budget = stop_of(target, tmp_path / "run", fake, approve_cases=preview["suite_hash"])
+    plan = cast(dict[str, object], preview["trial_plan"])
+    assert budget.code == "budget-unapproved" and budget.data["trial_plan"] == plan
+    assert plan["kept_record"] == str(target / "evals/need.json")
+    cases = cast(dict[str, dict[str, object]], plan["cases"])
+    assert set(cases) == {"named"} and cases["named"]["control_prompt"] == "Report on this."
     result = measured(target, tmp_path / "run", fake)
 
     assert {(arm, case, sent) for arm, case, sent, _ in fake.calls} == {
@@ -275,7 +288,8 @@ def test_the_record_holds_each_field_with_no_model_or_dollars_when_none_is_repor
     assert set(record) == {
         "harness", "cli_version", "engine_hash", "requested_model", "observed_model", "judge_model", "effort", "suite_hash",
         "skill_hash", "date", "trials_per_arm", "families", "answer", "reason", "skipped", "cost", "controls", "skill_only",
-        "kinds", "dropped_checks"}
+        "kinds", "case_ids", "dropped_checks"}
+    assert record["case_ids"] == ["c1"]
     assert (record["harness"], record["requested_model"], record["observed_model"], record["effort"]) == ("claude", MODEL, None, None)
     assert record["judge_model"] is None  # A supplied factory chooses its own judge.
     assert (record["trials_per_arm"], record["skill_only"]) == (2, [])
@@ -344,17 +358,15 @@ def test_the_record_names_each_surface_part_that_only_the_skill_arm_has(tmp_path
     _ = (target / "mcp.json").write_text(json.dumps({"mcpServers": {"docs": {"command": "docs"}}}))
     (target / "agents").mkdir()
     _ = (target / "agents/reviewer.md").write_text("---\nname: reviewer\n---\nReview.\n")
-    (tmp_path / "helper").mkdir()
-    _ = (tmp_path / "helper/SKILL.md").write_text("---\nname: helper\ndescription: help\n---\nHelp.\n")
     write_json(target / "evals/autoimprove.json", {
         "schema_version": 1, "status": "approved", "skill": "skillz", "invocation": "/skillz",
         "kinds": {"task": {"grader": "judge", "rubric": "Grade it."}}, "editable": [],
-        "surface": {"mcp_config": "mcp.json", "agents": ["agents/reviewer.md"], "companions": ["../helper"]}})
+        "surface": {"mcp_config": "mcp.json", "agents": ["agents/reviewer.md"]}})
 
     result = measured(target, tmp_path / "run", FakeNeed())
 
-    assert record_of(result)["skill_only"] == ["companion helper", "agent reviewer", "mcp server docs"]
-    assert ("the skill arm also had: companion helper, agent reviewer, mcp server docs; the control arm had none"
+    assert record_of(result)["skill_only"] == ["agent reviewer", "mcp server docs"]
+    assert ("the skill arm also had: agent reviewer, mcp server docs; the control arm had none"
             in cast(str, result["report"]).splitlines())
 
 

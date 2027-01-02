@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import cast
 
 from skillz_experiments._cases import Case, CodedError, Split, digest, mapping
 from skillz_experiments._contract import Contract
+from skillz_experiments._intake import SPLITS, IntakeCase
 from skillz_experiments.evaluation import task_tokens
 from skillz_experiments.run._baseline_report import write_baseline_report
 from skillz_experiments.run._headroom import score_seed_slots, seed_headroom
@@ -16,10 +18,20 @@ from skillz_experiments.run._reproduce import reproduction_entry
 from skillz_experiments.run._signals import warn
 from skillz_experiments.run._state import RunState
 
-_SPLITS: tuple[Split, ...] = ("train", "validation", "holdout")
+BASELINE_REPEATS = 2
 
 
-def _slots(case: Case) -> tuple[tuple[str, int | None], tuple[str, int]]:
+def baseline_splits(reviewed: bool) -> tuple[Split, ...]:
+    """A reviewed baseline leaves the holdout untouched until confirmation."""
+    return tuple(split for split in SPLITS if not reviewed or split != "holdout")
+
+
+def baseline_preview(cases: Sequence[IntakeCase], splits: Sequence[Split]) -> list[IntakeCase]:
+    """Keep deferred cases visible for review without promising to run them."""
+    return [case if case.split in splits else replace(case, scored=False) for case in cases]
+
+
+def baseline_slots(case: Case) -> tuple[tuple[str, int | None], tuple[str, int]]:
     if case.split == "train":
         return ("search", None), ("baseline", 1)
     arm = "baseline" if case.split == "holdout" else "search"
@@ -39,7 +51,7 @@ def development_tokens(record: dict[str, object], cases: Sequence[Case]) -> floa
     for case in cases:
         if case.split not in ("train", "validation"):
             continue
-        for arm, repeat in _slots(case):
+        for arm, repeat in baseline_slots(case):
             item = scored.get((arm, case.identifier, repeat))
             counts.append(None if item is None else task_tokens(item))
     return mean_tokens(counts, positive_only=True)
@@ -63,7 +75,7 @@ def check_development(record: dict[str, object], contract: Contract, cases: Sequ
     visible = [case for case in cases if case.split != "holdout"]
     scored = _scored(record_outcomes(record), text_field(record, "seed_hash"))
     try:
-        measured = {case.identifier: [scored[arm, case.identifier, repeat] for arm, repeat in _slots(case)]
+        measured = {case.identifier: [scored[arm, case.identifier, repeat] for arm, repeat in baseline_slots(case)]
                     for case in visible}
     except KeyError:
         raise CodedError("run-record-tampered", "missing development observation") from None
@@ -84,9 +96,9 @@ def measure_baseline(state: RunState) -> dict[str, object]:
     """Resume missing seed slots, then publish the report before marking the measurement complete."""
     reviewed = "reviewed_plan" in state.record
     partial = state.record.get("partial") is True
-    trials = int_field(state.record, "repeats") if partial else 2
-    cases = [case for split in _SPLITS if not reviewed or split != "holdout" for case in state.cases_for(split)]
-    slots = {case.identifier: ([("baseline", repeat) for repeat in range(trials)] if partial else _slots(case))
+    trials = int_field(state.record, "repeats") if partial else BASELINE_REPEATS
+    cases = [case for split in baseline_splits(reviewed) for case in state.cases_for(split)]
+    slots = {case.identifier: ([("baseline", repeat) for repeat in range(trials)] if partial else baseline_slots(case))
              for case in cases}
     with state.lock:
         scored = _scored(state.outcomes, state.seed.identity)

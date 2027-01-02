@@ -1,8 +1,4 @@
-"""Seed the case draft from the skill's own `evals/evals.json` and `evals/journeys.json`.
-
-The runner writes `RUN/cases.seed.json` with one copy of each fixture, never the draft.
-Before approval, `check_draft` rejects dropped or changed cases and missing fixtures.
-"""
+"""Seed the draft inputs. Reject dropped or changed cases and missing fixtures before approval."""
 from __future__ import annotations
 
 import json
@@ -11,11 +7,11 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import TypeVar, cast
 
-from skillz_experiments._cases import CodedError, Fixture, Journey, journey_of, loads_untrusted, relative, text_map
+from skillz_experiments._cases import Case, CodedError, Fixture, Journey, journey_of, loads_untrusted, mapping, relative, text_map
 from skillz_experiments._contract import Contract
-from skillz_experiments._evals_format import EvalEntry, parse_evals, parse_journeys
+from skillz_experiments._evals_format import EVAL_FIELDS, EvalEntry, parse_evals, parse_journeys
 from skillz_experiments._intake import DRAFT_LIMIT, PENDING_KINDS, DraftCase, IntakeCase, check_helper_input, projection
 from skillz_experiments._records import approval_digest, fixture_from_bytes, grader_fingerprint, read_bytes, read_text, share_files, warn_legacy_proof
 
@@ -25,15 +21,13 @@ FIXTURES = "evals/files/"
 SEED_NAME = "cases.seed.json"
 SEED_LIMIT = DRAFT_LIMIT // 2
 READ_LIMIT = SEED_LIMIT
+_FixtureCase = TypeVar("_FixtureCase", bound=DraftCase | Case)
 
 
 def _case(entry: EvalEntry) -> dict[str, object]:
     case: dict[str, object] = {"id": entry.identifier, "request": entry.prompt, "kind": entry.kind, "source": "skill"}
-    if entry.family is not None:
-        case["family"] = entry.family
-    elif entry.kind != "task":
-        case["family"] = entry.identifier
-    return case
+    family = entry.family if entry.kind == "task" or entry.family is not None else entry.identifier
+    return case if family is None else case | {"family": family}
 
 
 def seed_family(case: Mapping[str, object]) -> str | None:
@@ -42,12 +36,17 @@ def seed_family(case: Mapping[str, object]) -> str | None:
     return None if family is None else str(family)
 
 
-def _entries(target: Path, findings: list[dict[str, object]] | None = None) -> list[EvalEntry] | None:
+def _entries(target: Path, findings: list[dict[str, object]] | None = None, *, unreserved: bool = False) -> list[EvalEntry] | None:
     """Return the validated entries in file order, or None when the skill has no `evals.json`."""
     if not (target / EVALS).is_symlink() and not (target / EVALS).exists():
         return None
     try:
         document = loads_untrusted(read_text(target, EVALS, READ_LIMIT))
+        if unreserved:
+            rows = mapping(document).get("evals")
+            if set(mapping(document)) - {"skill_name", "evals"} or not isinstance(rows, list) or any(
+                    set(mapping(item)) - set(EVAL_FIELDS) or "kind" not in mapping(item) for item in cast(list[object], rows)):
+                raise ValueError("comparison requires authored entries with explicit kinds and no split or extra metadata")
         parsed = parse_evals(document, strict=False)
         if isinstance(document, dict):
             warn_legacy_proof(cast(dict[str, object], document).get("evals"), EVALS, findings)
@@ -131,10 +130,10 @@ def seed_size(cases: Sequence[Mapping[str, object]]) -> int:
 
 
 def seed_cases(target: Path, *, origins: dict[str, tuple[str, str]] | None = None, journey_family: str | None = None,
-               findings: list[dict[str, object]] | None = None) -> list[dict[str, object]] | None:
+               findings: list[dict[str, object]] | None = None, unreserved: bool = False) -> list[dict[str, object]] | None:
     """Read both seed files, using `journey_family` for omitted journey families if set. None if both files are absent."""
     try:
-        entries = _entries(target, findings)
+        entries = _entries(target, findings, unreserved=unreserved)
     except CodedError:
         if findings is not None:
             # Collect journey warnings without masking the first blocking error.
@@ -259,12 +258,11 @@ def _named(request: str) -> list[str]:
     return list(named)
 
 
-def fixture_misses(target: Path, draft: Sequence[DraftCase]) -> list[tuple[DraftCase, str]]:
+def fixture_misses(target: Path, draft: Sequence[_FixtureCase]) -> list[tuple[_FixtureCase, str]]:
     """Return each case and known fixture that its request names and its own `files` do not stage.
 
-    A known fixture is a file that a draft case stages or a file under the skill's `evals/files/`. The runner does not
-    list the case files to the task, so the task cannot read a named fixture that its case does not stage, while the
-    judge sees the case files. A name that is not a known fixture passes: an output, a rename target, or an absent file.
+    Known fixtures are files staged by a case or shipped under `evals/files/`. The judge sees case files, but the task
+    cannot read an unstaged fixture. Other names can be outputs, rename targets or absent files.
     """
     root = target / FIXTURES
     shipped = ({path.relative_to(target).as_posix() for path in root.rglob("*") if path.is_file()}
@@ -273,7 +271,7 @@ def fixture_misses(target: Path, draft: Sequence[DraftCase]) -> list[tuple[Draft
     return [(case, path) for case in draft for path in _named(case.request) if path in known and path not in case.files]
 
 
-def fixture_error(misses: Sequence[tuple[DraftCase, str]]) -> CodedError:
+def fixture_error(misses: Sequence[tuple[DraftCase | Case, str]]) -> CodedError:
     """Return the `case-fixture-missing` error that lists each case and the fixture that it does not stage."""
     lines = "\n".join(f"- {case.identifier}: {path}" for case, path in misses)
     return CodedError("case-fixture-missing", "a request names a fixture that its case files do not stage, so the "
@@ -285,13 +283,15 @@ def check_draft(contract: Contract, target: Path, draft: Sequence[DraftCase]) ->
     """Raise the first problem of `draft` before the case question: the helper input, the coverage, then the fixtures."""
     check_helper_input(contract, draft)
     check_coverage(target, draft)
-    misses = fixture_misses(target, draft)
-    if misses:
+    if misses := fixture_misses(target, draft):
         raise fixture_error(misses)
 
 
 def reviewed_graders(contract: Contract, kinds: Iterable[str]) -> str | None:
-    return grader_fingerprint({kind: argv for kind in dict.fromkeys(kinds) if (argv := contract.grader(kind).argv)})
+    groups = {kind: contract.grader(kind).commands() for kind in dict.fromkeys(kinds)}
+    if all(group.keys() <= {"argv"} for group in groups.values()):
+        return grader_fingerprint({kind: group["argv"] for kind, group in groups.items() if group})
+    return grader_fingerprint({f"{name}:{kind}": argv for kind, group in groups.items() for name, argv in group.items()})
 
 
 def review_hash(contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:

@@ -1,0 +1,80 @@
+{
+  "commit-msg": {
+    "feature": [
+      ["Scope: export. Add CSV download for filtered results.", "feat(export): add CSV download for filtered results"],
+      ["Scope: export. Add CSV download without changing the default format.", "feat(export): add optional CSV download"]
+    ],
+    "bug-fix": [
+      ["Scope: search. Stop showing archived records in default results.", "fix(search): hide archived records by default"],
+      ["Scope: search. Fix the filter to show archived records when explicitly requested.", "fix(search): honor the archived records filter"]
+    ],
+    "documentation": [
+      ["Scope: install. Document the offline install steps; no code changed.", "docs(install): document offline installation"],
+      ["Scope: install. Correct the outdated install command in the guide.", "docs(install): correct the installation command"]
+    ],
+    "refactoring": [
+      ["Scope: cache. Extract key formatting into a helper without changing keys.", "refactor(cache): extract key formatting helper"],
+      ["Scope: cache. Remove duplicate expiry logic without changing behavior.", "refactor(cache): consolidate expiry logic"]
+    ],
+    "tests": [
+      ["Scope: import. Add a regression test for empty files; behavior already works.", "test(import): cover empty files"],
+      ["Scope: import. Replace time-dependent test data with fixed dates.", "test(import): use fixed dates in test data"]
+    ],
+    "maintenance": [
+      ["Scope: deps. Update the development formatter from 1.4 to 1.5.", "chore(deps): update development formatter"],
+      ["Scope: deps. Refresh the lockfile without changing declared dependencies.", "chore(deps): refresh the lockfile"]
+    ]
+  },
+  "changelog-line": {
+    "new-capability": [
+      ["Merged PR #14: Add CSV export for filtered reports", "Added\n- Added CSV export for filtered reports (#14)"],
+      ["Merged PR #15: Add CSV export for filtered reports, available to admins only", "Added\n- Added CSV export for filtered reports for admins only (#15)"]
+    ],
+    "negation": [
+      ["Merged PR #21: Fix: saving an empty draft no longer crashes", "Fixed\n- Fixed a crash when saving an empty draft (#21)"],
+      ["Merged PR #22: Fix: draft saves no longer send duplicate notifications", "Fixed\n- Stopped duplicate notifications when saving drafts (#22)"]
+    ],
+    "removal": [
+      ["Merged PR #30: Remove the legacy dashboard from navigation", "Changed\n- Removed the legacy dashboard from navigation (#30)"],
+      ["Merged PR #31: Remove the legacy dashboard shortcut but keep the dashboard", "Changed\n- Removed only the shortcut to the legacy dashboard (#31)"]
+    ],
+    "user-impact": [
+      ["Merged PR #45: Fix pagination cursor so page two no longer repeats page one", "Fixed\n- Fixed repeated results on the second page (#45)"],
+      ["Merged PR #46: Fix pagination cursor so the last page no longer skips a result", "Fixed\n- Restored the missing result on the last page (#46)"]
+    ],
+    "default-changes": [
+      ["Merged PR #103: Default the report view to the last 30 days", "Changed\n- Changed the default report view to the last 30 days (#103)"],
+      ["Merged PR #104: Default the report view to the last 30 days for new accounts only", "Changed\n- Changed the default report view to the last 30 days for new accounts only (#104)"]
+    ],
+    "migration-scope": [
+      ["Merged PR #207: Switch new exports from XML to JSON", "Changed\n- Switched new exports from XML to JSON (#207)"],
+      ["Merged PR #208: Switch scheduled exports from XML to JSON; manual exports stay XML", "Changed\n- Switched scheduled exports to JSON and kept manual exports in XML (#208)"]
+    ]
+  },
+  "todo-sort": {
+    "all-priorities": [
+      ["Book room\n[p3] File notes\n[p1] Send agenda\n[p2] Check projector", "[p1] Send agenda\n[p2] Check projector\n[p3] File notes\nBook room"],
+      ["[p2] Check projector\n[p1] Send agenda\nBook room\n[p3] File notes", "[p1] Send agenda\n[p2] Check projector\n[p3] File notes\nBook room"]
+    ],
+    "stable-ties": [
+      ["[p2] Zebra review\n[p1] Send draft\n[p2] Alpha review\n[p1] Check draft", "[p1] Send draft\n[p1] Check draft\n[p2] Zebra review\n[p2] Alpha review"],
+      ["[p2] Alpha review\n[p1] Send draft\n[p2] Zebra review\n[p1] Check draft", "[p1] Send draft\n[p1] Check draft\n[p2] Alpha review\n[p2] Zebra review"]
+    ],
+    "missing-priorities": [
+      ["[p3] Archive draft\nPrint copy\n[p1] Resolve comments", "[p1] Resolve comments\n[p3] Archive draft\nPrint copy"],
+      ["Print copy\n[p3] Archive draft\n[p2] Resolve comments", "[p2] Resolve comments\n[p3] Archive draft\nPrint copy"]
+    ],
+    "stable-untagged": [
+      ["Zebra review\n[p1] Send agenda\nAlpha review", "[p1] Send agenda\nZebra review\nAlpha review"],
+      ["Alpha review\nZebra review\n[p3] Send agenda", "[p3] Send agenda\nAlpha review\nZebra review"]
+    ],
+    "duplicates": [
+      ["[p2] Check inbox\n[p1] Call supplier\n[p2] Check inbox", "[p1] Call supplier\n[p2] Check inbox\n[p2] Check inbox"],
+      ["Check inbox\n[p2] Check inbox\nCheck inbox", "[p2] Check inbox\nCheck inbox\nCheck inbox"]
+    ],
+    "literal-line": [
+      ["[p3] File  notes (draft)\n[p1] Send invoice #42", "[p1] Send invoice #42\n[p3] File  notes (draft)"],
+      ["[p3] File  notes (draft)\n[p1] send invoice #42!", "[p1] send invoice #42!\n[p3] File  notes (draft)"]
+    ]
+  }
+}

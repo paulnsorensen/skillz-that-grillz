@@ -330,7 +330,7 @@ def test_a_sandbox_timeout_kills_the_named_container(
     directory = fake_bin(tmp_path)
     _ = (directory / "docker.mode").write_text("hang")
     monkeypatch.setitem(_gemini.TIMEOUTS, "sandbox", HANG_SECONDS)
-    ready = clock_at_marker(directory / "docker.log")
+    ready = clock_at_marker(directory / "docker.ready")
     with pytest.raises(RuntimeError, match=f"timed out after {HANG_SECONDS} s"):
         _ = respond(request("sandbox", workspace(tmp_path), argv=["true"]), bin_dir=directory)
     assert ready
@@ -364,10 +364,15 @@ def test_a_termination_signal_kills_the_named_container(tmp_path: Path) -> None:
     wrapper.stdin.close()
     wrapper.stdin = None
     deadline = time.monotonic() + 20
-    while not (directory / "docker.log").exists() and time.monotonic() < deadline:
-        time.sleep(0.05)
-    wrapper.send_signal(signal.SIGTERM)
-    _ = wrapper.communicate(timeout=30)
+    ready = directory / "docker.ready"
+    try:
+        while not ready.exists():
+            if wrapper.poll() is not None or time.monotonic() >= deadline:
+                pytest.fail("fake docker did not finish logging the run before termination")
+            time.sleep(0.05)
+    finally:
+        wrapper.send_signal(signal.SIGTERM)
+        _ = wrapper.communicate(timeout=30)
     run, kill = docker_calls(directory)
     assert kill == ["kill", run[run.index("--name") + 1]]
 
@@ -383,7 +388,7 @@ def test_the_runner_deadline_runs_the_wrapper_stopper_before_it_kills_the_group(
     root = workspace(tmp_path)
     command = [sys.executable, "-c", MAIN, "harness-wrapper", "gemini", "--bin-dir", str(directory)]
     # The limit starts when the fake docker logs its run, so the wrapper has its SIGTERM handler at the deadline.
-    _ = clock_at_marker(directory / "docker.log")
+    _ = clock_at_marker(directory / "docker.ready")
     with pytest.raises(BudgetExhausted):
         _ = process(command, cwd=root.parent, timeout=0.5, environment={"PATH": "/usr/bin:/bin"},
                     input_text=request("sandbox", root, argv=["true"]))

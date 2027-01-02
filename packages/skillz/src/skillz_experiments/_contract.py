@@ -29,19 +29,18 @@ _TOOL = re.compile(TOOL_PATTERN)
 HARNESS_PHRASE_PATTERN = r"\w[\s\S]*\s[\s\S]*\w"
 _HARNESS_PHRASE = re.compile(HARNESS_PHRASE_PATTERN, re.ASCII)
 CONTRACT_FIELDS = ("schema_version", "status", "skill", "invocation", "kinds", "helper", "editable", "surface", "statistics", "harness_phrases")
-GRADER_FIELDS = ("grader", "argv", "gate", "checks", "rubric", "capture")
+GRADER_FIELDS = ("grader", "argv", "gate", "checks", "rubric", "capture", "task_probe", "grader_probe")
 HELPER_FIELDS = ("path", "input", "fixtures")
 SURFACE_FIELDS = ("tools", "mcp_config", "agents", "companions")
 SCHEMA_KEY = "$schema"
 SIBLING_PREFIX = "@sibling/"
+COMPANION_PATH_PATTERN = r"\.\./[^/.\\\x00][^/\\\x00]*"
 
 
 @dataclass(frozen=True)
 class Grader:
-    """One kind's grader.
-
-    `capture` is an argv that runs after the task, in the command grader workspace, and saves files under
-    `capture/` for the judge to view. `checks` apply to every case of a journey kind, and need no argv.
+    """A kind's grader. Probes check the environment, never an answer. Capture saves files for the judge.
+    Journey checks apply to every case of the kind, with or without a command.
     """
 
     type: GraderType
@@ -49,6 +48,13 @@ class Grader:
     rubric: str = ""
     capture: tuple[str, ...] = ()
     checks: tuple[Check, ...] = ()
+    task_probe: tuple[str, ...] = ()
+    grader_probe: tuple[str, ...] = ()
+
+    def commands(self) -> dict[str, tuple[str, ...]]:
+        commands = {"argv": self.argv, "capture": self.capture,
+                    "task_probe": self.task_probe, "grader_probe": self.grader_probe}
+        return {key: argv for key, argv in commands.items() if argv}
 
 
 @dataclass(frozen=True)
@@ -60,11 +66,8 @@ class Helper:
 
 @dataclass(frozen=True)
 class Surface:
-    """The extra tool surface that a contract declares for the task role.
-
-    Each path is relative to the skill root and names a captured candidate file. `mcp_config` is a JSON file, an agent is a
-    Markdown file named by its stem, and a companion is a skill directory named by its last part, or `../<name>` for a sibling
-    directory, whose files sit under `@sibling/<name>/` in the candidate. Companions stay read-only.
+    """Agent and MCP config paths are relative to the skill root.
+    Each `../<name>` companion is a sibling. Its files stay read-only under `@sibling/<name>/`.
     """
 
     tools: tuple[str, ...] = ()
@@ -74,7 +77,7 @@ class Surface:
 
     @property
     def companion_keys(self) -> tuple[str, ...]:
-        return tuple(SIBLING_PREFIX + root[3:] if root.startswith("../") else root for root in self.companions)
+        return tuple(SIBLING_PREFIX + root[3:] for root in self.companions)
 
     def data(self) -> dict[str, object]:
         document = {"tools": list(self.tools), "mcp_config": self.mcp_config, "agents": list(self.agents), "companions": list(self.companions)}
@@ -125,10 +128,7 @@ class Contract:
         return self.grader(kind).type in JUDGED
 
     def calls(self, kind: str, max_turns: int = 1) -> int:
-        """Return the worst-case invocation count for one evaluation of this kind.
-
-        A journey costs one agent call and one simulator call per turn, plus one judge call.
-        """
+        """Worst-case calls: a journey costs an agent and simulator call per turn plus one judge call."""
         if self.grader(kind).type == "journey":
             return max_turns * 2 + 1
         return 2 if self.judged(kind) else 1
@@ -137,12 +137,9 @@ class Contract:
         kinds: dict[str, object] = {}
         for kind, grader in self.kinds.items():
             entry: dict[str, object] = {"grader": grader.type}
-            if grader.argv:
-                entry["argv"] = list(grader.argv)
+            entry.update({name: list(argv) for name, argv in grader.commands().items()})
             if grader.rubric:
                 entry["rubric"] = grader.rubric
-            if grader.capture:
-                entry["capture"] = list(grader.capture)
             if grader.checks or (grader.type == "journey" and not grader.argv):
                 entry["checks"] = [check.data() for check in grader.checks]
             kinds[kind] = entry
@@ -191,12 +188,13 @@ def _grader(value: object, kind: str) -> Grader:
     needs_argv = kind_type in ARGV_GRADERS and "checks" not in item
     argv = _argv(item.get("argv"), f"kind {kind}") if needs_argv or "argv" in item else ()
     rubric = string(item.get("rubric"), f"kind {kind} rubric") if kind_type in RUBRIC_GRADERS else ""
-    capture = _argv(item["capture"], f"kind {kind} capture") if "capture" in item else ()
+    capture, task_probe, grader_probe = (_argv(item[key], f"kind {kind} {key}") if key in item else ()
+                                         for key in ("capture", "task_probe", "grader_probe"))
     try:
         checks = parse_checks(item.get("checks", []))
     except ValueError as error:
         raise CodedError("contract-checks-invalid", f"kind {kind}: {error}") from None
-    return Grader(kind_type, argv, rubric, capture, checks)
+    return Grader(kind_type, argv, rubric, capture, checks, task_probe, grader_probe)
 
 
 def _helper(value: object) -> Helper:
@@ -257,16 +255,20 @@ def _surface_list(item: Mapping[str, object], field: str) -> list[object]:
     return cast(list[object], raw)
 
 
-def _surface_path(value: object, field: str, suffix: str = "") -> str:
+def _surface_path(value: object, field: str, suffix: str) -> str:
     try:
-        text = string(value, f"surface {field} entry")
-        sibling = field == "companions" and text.startswith("../") and "/" not in text[3:]
-        path = relative(text[3:] if sibling else text)
+        path = relative(string(value, f"surface {field} entry"))
     except ValueError:
-        raise _surface_error(f"{field} entry {value!r} must be a relative, non-hidden path inside the skill, or ../<name>") from None
+        raise _surface_error(f"{field} entry {value!r} must be a relative, non-hidden path inside the skill") from None
     if not path.endswith(suffix):
         raise _surface_error(f"{field} entry {path!r} must end with {suffix}")
-    return "../" + path if sibling else path
+    return path
+
+
+def _companion_path(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(COMPANION_PATH_PATTERN, value):
+        raise _surface_error(f"companions entry {value!r} must name a sibling directory as ../<name>")
+    return value
 
 
 def _surface(value: object) -> Surface:
@@ -281,13 +283,11 @@ def _surface(value: object) -> Surface:
         raise _surface_error("tools must be unique names of letters, digits, and underscores")
     config = _surface_path(item["mcp_config"], "mcp_config", ".json") if item.get("mcp_config") is not None else None
     agents = tuple(_surface_path(name, "agents", ".md") for name in _surface_list(item, "agents"))
-    companions = tuple(_surface_path(name, "companions") for name in _surface_list(item, "companions"))
+    companions = tuple(_companion_path(name) for name in _surface_list(item, "companions"))
     if len({PurePosixPath(name).stem for name in agents}) != len(agents):
         raise _surface_error("agents must have unique file names")
-    if len({PurePosixPath(name).name for name in companions}) != len(companions):
+    if len(set(companions)) != len(companions):
         raise _surface_error("companions must have unique directory names")
-    if any(a != b and a.startswith(b + "/") for a in companions for b in companions):
-        raise _surface_error("a companion must not sit inside another companion")
     surface = Surface(tuple(cast(list[str], tools)), config, agents, companions)
     if not surface.data():
         raise _surface_error("must declare tools, mcp_config, agents, or companions")

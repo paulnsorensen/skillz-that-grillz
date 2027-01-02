@@ -1,8 +1,10 @@
 # Measure the need for a skill
 
-`need` runs each task case with the skill and with no skill.
+`need` runs each selected case with one skill and with no skill.
 The answer is a measurement on these cases. The runner gives no verdict.
 Read this file for `need <path>`, and for `add` after its improve pass.
+
+Use cases with outcomes both arms can achieve. Use `measure` or `improve` for handoffs that need companion skills.
 
 In each command, `<need>` is `python3 <this-skill-directory>/scripts/skillz-experiment.pyz need`.
 The runner has no default harness. Pass `--harness <name>` to each `<need>` command. `need` accepts `claude` or `codex`.
@@ -47,8 +49,14 @@ Stop when the stop is `cases-unapproved` and no `not-applicable` case lacks a `c
 ### 3. Ask one approval
 
 Show the `question`, the `suite_hash`, and the `estimate` of the stop.
+Read `trial_plan` at either approval stop. It lists the cases by ID, the effective grading rules, control prompts,
+roles, skill snapshot, arms, repeats and record paths. Routing prompts are separate from the scored cases.
+The private `RUN/need.json` keeps this plan. Only the summary goes into the skill. With `--no-keep` the plan has no `kept_record`.
+The suite hash covers the selection and grading rules. It does not lock the model, skill files or record paths.
+Confirm those choices before spending.
 The estimate holds `control_retries`: a control trial that touches a skill runs again one time.
 Those calls run only in that event, and the budget must cover them.
+The question also names the file that the run writes in the skill.
 Ask ONE approval for the suite and the call budget. Do not start a live run before the user approves.
 The approval does not lock the skill snapshot.
 If the user declines, stop the mode. Report that no measurement ran.
@@ -56,22 +64,21 @@ If the user declines, stop the mode. Report that no measurement ran.
 ### 4. Run
 
 ```sh
-<need> --target <path> --out RUN --model <model> --harness <name> --live --approve-cases HASH --approve-budget CALLS --keep
+<need> --target <path> --out RUN --model <model> --harness <name> --live --approve-cases HASH --approve-budget CALLS
 ```
 
 `HASH` is the `suite_hash`. `CALLS` is `estimate.calls`.
-`--keep` writes the `record` object into `evals/need.json`.
-It replaces only the record of the same harness and model. The model is the observed model, or else the requested model.
+A complete run writes its `record` object into `evals/need.json`.
+The record lists the sorted IDs of the cases that ran in `case_ids`. Skipped cases are not in this list.
+It replaces only the record of the same harness, model, kinds, and exact case set, with or without `--routing`.
+The model is the observed model, or else the requested model.
 Claude reports the observed model. Codex reports none, so a Codex record uses the requested model.
-It replaces that record whatever its `kinds` and whatever the `--routing` selection.
-For example, a `--keep` of a journey kind replaces a kept `task` record.
-Tell the user this before a keep that replaces a record with other `kinds`.
 A record never replaces a newer record.
 It keeps the other records and the `decision` object. A record with no `routing` keeps the earlier `routing`.
 A failed probe does not replace an earlier `measured` or `not-applicable` `routing`.
 An earlier measurement keeps its own date, prompt hash, and catalog hash. It is not a new measurement.
 Do not write `evals/need.json` by hand.
-If the run completed without `--keep`, run the same command again with `--keep`. It makes no model call.
+Add `--no-keep` to each `<need>` command only when the user wants no change in the skill directory.
 
 ### 5. Report
 
@@ -84,9 +91,9 @@ Show these items from the output:
   An `unknown` run cost means that some calls reported no cost. Codex reports none.
   A routing trial that starts a tool reports none. Do not estimate the missing part.
   The dollars are an estimate by the host CLI, not a bill.
-- The `comparison` with the earlier record, or that no earlier record exists.
+- The `comparison` with the newest record for another model on the same harness, kinds, and exact case set,
+  or that no such record exists. A model change also requires the same suite and skill hashes.
 - The path in `kept`.
-- The `replaced_kinds`, when the output has it. The replaced record held these `kinds`.
 - The `touched` list of each trial in `trials` with the status `control-contaminated`.
   Each entry names the `tool` and the `input` that touched a skill. The run directory keeps the list in `need.json`.
 - The `voided` list of a trial, when it has one. The control touched a skill in its first attempt and ran again one time.
@@ -95,6 +102,16 @@ Show these items from the output:
 Tell the user that they can record `keep`, `shorten`, or `retire` in the `decision` object.
 Its keys are `choice`, `reason`, and `revisit`.
 Only a person writes `decision`. Never write or change it.
+
+Only offer a prompt shortcut if this completed run reports `not-needed` on these cases.
+Confirm the result still covers the same skill, case set, harness and model.
+Never offer it for `harmful`, an uncertain answer, a preview, a declined run or an old record.
+For `harmful`, show which tasks got worse. Do not present a failure as a convenience.
+
+Ask: “Would you still use a short command to avoid typing the full request?”
+If the user declines, stop the shortcut work. A yes gives consent to discuss a cut, not to edit, spend or deploy.
+Keep `need` read-only apart from its agreed records.
+If the user accepts, follow § Mode: improve in `SKILL.md` to propose one cut.
 
 ## Kinds and routing
 
@@ -108,13 +125,16 @@ Keep the same flags on every call of one run.
 - Only the opening request of a journey reaches the control arm as the reviewed text.
   A journey brief or a simulated user turn that names the skill reaches the control arm unchanged.
   The report cannot detect it.
-- Before you select a journey kind, check that the gate of the kind does not require the skill.
+- `need` rejects a selected journey check that requires another skill. A `before.first` check can still
+  offer a skill-free option, such as `said:ready`. Review criteria and gate commands yourself: they must not
+  require any skill. The runner does not infer requirements from text or commands.
 
 ## Stop codes
 
 | Stop | Fix |
 | --- | --- |
 | `harness-required` | Add `--harness <name>`. The message lists the supported harnesses. No model call ran. |
+| `need-requires-skill` | Use a single-skill contract and grade outcomes both arms can achieve. Use `measure` or `improve` for handoffs. |
 | `cases-unapproved` | Ask the approval of step 3. |
 | `budget-unapproved` | Pass `estimate.calls`, or more, to `--approve-budget`. |
 | `live-required` | Add `--live` after the approval. |
@@ -122,9 +142,10 @@ Keep the same flags on every call of one run.
 | `case-criteria-invalid` | Fix the named criterion. Follow the criteria drafting reference. |
 | `control-prompt-names-skill` | Remove `/name` and `$name` from the control prompt. |
 | `grading-unreadable`, `need-records-unreadable` | Show the message. Fix the file with the user. |
-| `need-record-newer` | Show the message. Keep the newer record, or run `need` again in a new `RUN`. |
+| `need-record-newer` | Show the message. Keep the newer record. Add `--no-keep` to read the result of this `RUN`, or run `need` again in a new `RUN`. |
 | `need-records-locked` | Wait for the other keep to end. Then run the same command again. |
-| `need-records-too-large` | The kept file did not change. Ask the user to archive older records. Retry `--keep` with the same completed `RUN`. It makes no model call. |
+| `need-records-read-only` | Make the `evals/` directory writable with the user, or add `--no-keep`. No model call ran. |
+| `need-records-too-large` | The kept file did not change. Ask the user to archive older records. Retry `need` with the same completed `RUN`. It makes no model call. |
 | `cases-missing` | Do step 2 for each `not-applicable` skip. Move the case files of a `files-under-skills` skip out of `skills/`. Or add cases of the selected kinds. |
 | `expected-missing`, `expected-invalid` | Give the case a valid expected value. For `exact-json`, set `expected_output` to JSON text, for example `"null"` for a JSON null. |
 | `contract-kinds` | Name a declared kind, or change the contract with the user. |
@@ -150,5 +171,6 @@ Report any other stop with its message. Do not retry a failed live run without a
    Do not decide for the user.
 5. If the user declines the approval of step 3, continue to the deploy step.
    Report that no measurement ran.
+6. Deploy only the version the user separately approves. Declining a shortcut does not decide deployment.
 
 Done means: `evals/need.json` holds the record of the run, or the report says that no measurement ran.

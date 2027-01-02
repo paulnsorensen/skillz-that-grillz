@@ -15,11 +15,12 @@ from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
-from skillz_experiments._cases import CodedError, mapping
+from skillz_experiments._cases import Case as TrialCase, CodedError, mapping
 from skillz_experiments._contract import LOCATION, Contract, read_contract
-from skillz_experiments._intake import IntakeCase, case_hash
+from skillz_experiments._intake import IntakeCase, approval_question, case_hash
 from skillz_experiments._records import approval_digest, read_text, write_bytes
 from skillz_experiments._seed import seed_cases
+from skillz_experiments.harness import Configuration
 from skillz_experiments.run._design import DESIGN, Design, load_design
 from skillz_experiments.run._export import is_inside
 from skillz_experiments.run._review_page import Page, State, families, render
@@ -55,7 +56,7 @@ def _grader_files(contract: Contract) -> dict[str, str]:
     return {part: sha256(Path(part).read_bytes()).hexdigest() for part in sorted(named) if Path(part).is_file()}
 
 
-def _set_hash(cases: Sequence[Case], contract: Contract, design: Design) -> str:
+def review_set_hash(cases: Sequence[Case], contract: Contract, design: Design) -> str:
     """Hash all that the page shows: the cases with their fixtures, how each kind is graded, and the design file."""
     ordered = sorted(cases, key=lambda case: str(case["id"]))
     files = _grader_files(contract)
@@ -99,7 +100,7 @@ def review(target: Path, contract: Contract, out: Path, approve_cases: str | Non
         raise CodedError("evals-missing", f"{target} has no evals/evals.json and no evals/journeys.json; write the cases first")
     design = load_design(target)
     names = _family_names(cases, design, DESIGN)
-    found = _set_hash(cases, contract, design)
+    found = review_set_hash(cases, contract, design)
     if approve_cases == found:
         _record(target, found)
     approved = found if approve_cases == found else design.approved
@@ -114,12 +115,12 @@ def review(target: Path, contract: Contract, out: Path, approve_cases: str | Non
 
 
 def run_approval(out: Path, target: Path, draft: Sequence[IntakeCase], cases: Sequence[IntakeCase], seed: int,
-                 statistics: Mapping[str, object]) -> tuple[Design, str, str]:
+                 statistics: Mapping[str, object], contract: Contract, scope: Mapping[str, object]) -> tuple[Design, str, str]:
     """Return the design behind a run's cases, the hash that freezes them, and the hash that the user approves.
 
     The design comes from `RUN/cases.design.json`, or from the skill when the run has none. The run's own file must fit the
     whole draft. A run of named cases takes fewer cases than the draft, so the page and the approved hash keep only the
-    wrong answers of the families that the run takes. A run with no choice and no wrong answer keeps the case hash.
+    wrong answers of the families that the run takes. Approval also binds the grading contract.
     """
     own = os.path.lexists(out / RUN_DESIGN)
     design = load_design(out, RUN_DESIGN) if own else load_design(target)
@@ -128,12 +129,40 @@ def run_approval(out: Path, target: Path, draft: Sequence[IntakeCase], cases: Se
     shown = families(case.data() for case in cases)
     design = replace(design, wrong_answers={name: text for name, text in design.wrong_answers.items() if name in shown})
     frozen = case_hash(cases, seed, statistics)
-    noted = design.choices or design.wrong_answers
-    return design, frozen, approval_digest({"cases": frozen, "design": design.data()}) if noted else frozen
+    notes = {"design": design.data()} if design.choices or design.wrong_answers else {}
+    approved = approval_digest({"cases": frozen, "contract": contract.identity, **notes, **scope})
+    return design, frozen, approved
 
 
-def case_page(out: Path, target: Path, contract: Contract, cases: Sequence[IntakeCase], design: Design, approval: str) -> str:
-    """Write the page of a run's draft cases beside the draft. Return its path for the `cases-unapproved` stop."""
+def case_page(out: Path, target: Path, contract: Contract, cases: Sequence[IntakeCase], design: Design, approval: str,
+              seed: int, statistics: Mapping[str, object], snapshot: str) -> dict[str, object]:
+    """Show the same selected cases and approval hash in the question and the page."""
     path = out / RUN_PAGE
     _write_page(path, target, contract, [case.data() for case in cases], design, approval, "run")
-    return str(path)
+    question = approval_question(cases, seed, contract, statistics, approval)
+    return {"question": f"Skill snapshot (not locked): {snapshot}\n{question}", "case_hash": approval,
+            "seed": seed, "page": str(path)}
+
+
+def trial_plan(contract: Contract, cases: Sequence[IntakeCase | TrialCase], *, repeats: int, phase: str,
+               snapshot: str, record: Path, configuration: Configuration | None, adapter: str, model: str,
+               judge_model: str | None, controls: Mapping[str, str] | None = None) -> dict[str, object]:
+    """Describe the selected trials without copying expected answers or simulator briefs into run records."""
+    rows: dict[str, dict[str, object]] = {}
+    for case in cases:
+        row: dict[str, object] = {"kind": case.kind, "family": case.family}
+        if isinstance(case, IntakeCase):
+            row["split"] = case.split
+        if case.journey is not None:
+            row["max_turns"] = case.journey.max_turns
+            row["checks"] = [check.data() for check in case.journey.checks]
+        if controls and case.identifier in controls:
+            row["control_prompt"] = controls[case.identifier]
+        rows[case.identifier] = row
+    kinds = _kinds(contract)
+    roles = ({"task": {"adapter": adapter, "model": model}, "judge": {"adapter": adapter, "model": judge_model}}
+             if configuration is None else {name: {"adapter": role.adapter, "model": role.model}
+                                             for name, role in configuration.roles.items()})
+    return {"cases": rows, "graders": {case.kind: kinds[case.kind] for case in cases}, "skill_hash": snapshot,
+            "contract_hash": contract.identity, "roles": roles, "phase": phase, "repeats": repeats,
+            "private_record": str(record)}

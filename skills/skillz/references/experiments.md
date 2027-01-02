@@ -46,12 +46,19 @@ The design choices of the cases come before them and do not count. Ask them as t
 
 1. Harness and model: ask which harness and model to use. Skip this when the user already named both.
 2. Baseline approval: give the path of the review `page`, the full `case_hash`, and the `estimate` in calls and seconds from `cases-unapproved`.
-   Normally, ask the user to approve the whole set and the baseline calls together.
-   Use the shortcut only if the valid draft is committed in Git, reused unchanged, and the contract is approved.
-   In that case, ask only for the baseline call count. Record and pass the full case hash yourself.
+   Ask the user to approve the whole set and the baseline calls together.
+   This applies even when the valid draft is committed in Git, reused unchanged, and the contract is approved.
+   Pass the full case hash and call cap only after explicit approval.
 3. Search budget approval: ask only when the user requests a search. Show the search `estimate` from `budget-unapproved`.
    Show any `reflection_warning` or `reflection_time_warning`. Include `estimate.reflection.seconds` when present.
    Reflection calls run one at a time. Do not add that time to `estimate.seconds`, which already includes an allowance for reflection.
+
+At either baseline approval stop, `trial_plan` shows the selected cases by ID, grading rules, roles, skill snapshot,
+repeats and private record path. Read it with `estimate` for the limits. The plan in `run.json` describes the initial baseline,
+not a later search. A reviewed baseline marks the deferred holdout as not scored. Switching to a full baseline or changing
+the repeat count for named cases needs a new case approval.
+A case approval covers the cases and grading contract, not the model or skill files.
+Use `--reviewed-plan` to check external grader files too. Review a changed plan before spending.
 
 ## Procedure
 
@@ -140,7 +147,7 @@ Without `--kind`, the kind that drives the split is `task` when the contract dec
 Without `--kind`, a default run also evaluates the other journey kinds. Journey cases take a seeded split and do not size the task holdout.
 With `--kind`, a drafted case of an unselected kind shows as `not scored` in the question and stays out of `cases.json` `cases`.
 The first run freezes the choice, and a resume ignores `--kind`.
-A default `run` on `skills/skillz` evaluates the checked-in journeys beside the tasks, so its estimate grows. Pass `--kind task` for a task-only run. Pass `--kind autoimprove-journey` for a run of the autoimprove journeys only. The other journeys, of kind `journey`, are too few for a run of their own.
+A default `run` on `skills/skillz` evaluates the checked-in journeys beside the tasks. Pass `--kind task` for tasks or `--kind journey` for all 25 journeys. The 21 autoimprove cases, two improve cases and two need cases share a rubric. Each case has its own checks.
 The contract helper applies to task cases only. A journey case gets no helper instruction and needs no helper credit.
 Run journeys from a copy of the skill with `--edit prose`. A frozen helper stops only `--edit prose+cli`.
 `--edit prose` reads only the target names from the skill's own `wedge.toml`. The copy needs no parent `wedge.toml` and no source path, but each `scripts/<name>.pyz` must exist.
@@ -178,10 +185,14 @@ It gives no review hash. Resolve the change and repeat the plan before asking fo
 On a new run, `--reviewed-plan HASH` takes the review hash, not the case hash. The baseline scores training and validation cases twice and defers holdout.
 It writes the two scores of each training and validation case to `RUN/development.json`. On a resume, any review hash you pass must match the recorded hash.
 `--record-evidence` saves the judge input of each eligible training and validation journey in a private `RUN/observation-*.json` file.
+It records the seed trials of a baseline and of a named-case check (`run --case ID`). The input includes the redacted, bounded tool trace that the judge sees.
 It records only the trials that run after you add it. A resume cannot recover the input of a trial that already has a score.
+A search trial or a holdout trial gets no file. A case that is not a journey gets no file.
 An attempt gets no file when its gate fails, its kind declares `capture`, or one of its checks is open.
 A file holds only the grades when the input is longer than 65,536 characters, or contains a URL or a credential-like word.
-Ask permission before adding it to the baseline command. The input can include the user conversation, case files and instructions.
+A baseline lists the file keys of each case in `observations` in `RUN/development.json`. A named-case check writes no `development.json`.
+There, read `case_id` and `repeat` in each file, or `observation` in each `outcomes` row of `RUN/run.json`.
+Ask permission before adding it to the baseline command or the named-case command. The input can include the user conversation, case files and instructions.
 Do not upload it or include it in an issue. No command reads these files.
 `--search --objective journey-progress` uses required levels on training journeys to break score ties. It does not change validation or the final gate.
 `--search --nominate-on ID` can nominate a repair of one required journey criterion for confirmation.
@@ -196,7 +207,7 @@ Map each coded stop to its next step:
 |---|---|---|
 | `host-not-ready` | `ok`, `harness`, `checks` (each with `check`, `status`, `detail`, and `fix` on a failure) | Show the user each failed check and its fix. Run again after the fix. No model call ran. |
 | `cases-missing` | `draft` (path), `facts` (skill name, description, files), `seed_file` (the path of `RUN/cases.seed.json`) and `seed_summary` (`cases`, `journeys` (the journey case count), and the case count of each kind and each family; a task case with no family is in no family count; both only when `evals/evals.json` or `evals/journeys.json` exists), `doctor` (the host checks) | Write the case draft. Start from the `seed_file` when it is present. Then run again. |
-| `cases-unapproved` | `question`, `page` (the path of `RUN/cases.review.html`), `case_hash`, `estimate`, `seed`, `statistics` | Give the user the page, the hash, and the baseline estimate together. Use the baseline approval rules under Questions. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
+| `cases-unapproved` | `question`, `page` (the path of `RUN/cases.review.html`), `case_hash`, `trial_plan`, `estimate`, `seed`, `statistics` | Give the user the page, the hash, and the baseline estimate together. Use the baseline approval rules under Questions. After approval, pass `--approve-cases HASH` and `--approve-budget CALLS` with `--live`. Keep the review and threshold options for this baseline. |
 | `budget-unapproved` | `estimate` (calls, seconds, search calls, repeats, holdout cases, holdout retry calls, `replay_calls`, `headroom` with `calls` and `outcomes`; `journey` with `calls`, `seconds`, `ceiling_calls`, `ceiling_seconds` when a case is a journey; `reflection` with `calls`, `editable_chars`, and `seconds`; for a search, `expected_candidates` and the gate `reserve`), `statistics`, `objective` and `objective_warning` (only for the token objective with the prose edit mode; the `search-underpowered` stop carries it too) for a search, `search_warnings` (only when a search is weak: the editable share or the saturated families under the token objective, or fewer than 30 train and validation cases; the `search-underpowered` stop carries it too), `reflection_warning` (only when the editable text exceeds 200000 characters), `reflection_time_warning` (only when the reflection time takes the run past its seconds cap), `repeats_table` (only without `--repeats`: one row each for repeats 1, 2, and 3, with `fits`, and either the plan's calls and seconds or the stop text), `smallest_approval` (only when the plan does not fit the cap: the smallest `--approve-budget` up to 1000 that fits; `estimate` then shows the plan at that number) | If only the case hash was approved, show the baseline estimate again and wait for budget approval. For search, ask for separate budget approval. Pass the approved `--approve-budget CALLS` on the next call. |
 | `cases-unscorable` | `next`, and `cases` (each case id, its split, its family, and the cause of the setup fault) | Report each case and its cause. Fix the setup (the gate, the activation, or the capture) in a new run directory. No search call ran. A resume of this run returns the same stop. |
 | `cases-too-easy` | `suite` (`mixed` or `all-saturated`), `family_groups` (`passing` and `failing` family names by train and validation split), `next`, and the saved `baseline` | Report the baseline and both groups. For a mixed suite, advise moving the passing families into their own regression suite. Do not call `export`. Do not ask a new question. When the user asks to optimize, draft harder cases in a new run directory. Then apply the baseline approval rules under Questions. No search call ran. A resume of this run returns the same stop. |
@@ -273,7 +284,7 @@ These other codes arrive on stderr as `code`, with no data on stdout:
 | `prompt-components-missing` | The target has no editable Markdown file. | Add an editable Markdown file, then run again. |
 | `contract-kinds` | The skill contract has no `task` kind, is not all journey kinds, and has more than one kind, so `--kind` is needed. Or `--kind` names an undeclared kind. Or the kind named `journey` does not use the `journey` grader. | Pass `--kind KIND`, or read `The autoimprove contract` and `Journeys` below. |
 | `brief-missing` | A journey case has no nonempty `brief`. | Add the brief to the case, then run again. |
-| `contract-surface` | The contract `surface` block is malformed, or `editable` names the MCP config, an agent, or a companion file. An agent file also needs a frontmatter `name` equal to its file stem. A candidate also stops when it changes the MCP config text or an agent name. | Fix the surface or `editable` in the contract, or fix the agent name. Then run again. |
+| `contract-surface` | The contract `surface` block is malformed, or `editable` names the MCP config, an agent, or a companion file. An agent file also needs a frontmatter `name` equal to its file stem. A candidate also stops when it changes the MCP config text or an agent name. | Fix the surface or `editable` in the contract, or fix the agent name. Declare companions only as `../<name>`. Then run again. |
 | `contract-surface-missing` | A file that the `surface` block names is missing from the skill, or the MCP config is not a JSON object with an `mcpServers` object. | Restore the file or fix the contract, then run again. |
 | `contract-surface-unsupported` | The contract `surface` declares a part that the task role cannot run. A Codex task role runs only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools, and `Agent` only in a journey case. A command task role runs no part. The message names each part. The run stops when the session opens, after the case and budget approvals, or before the first call of a case that is not a journey. | Run with an adapter that the message names, remove the named parts from the `surface` block, or make the case a journey. |
 | `journey-unsupported` | A scored or also-evaluated kind uses the journey grader, and the task transport cannot hold a conversation. The run stops at prepare time, before the case approval. The message names each adapter that holds a conversation. | Run with an adapter that the message names, or pass `--kind task`. |
@@ -807,7 +818,7 @@ A frozen file is a file that no proposal edits. The runner keeps its bytes as th
 A file is frozen when it is binary, holds a NUL byte, is not UTF-8, or is over 262144 bytes.
 A test file is frozen too: `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, or a file below `tests/` or `__tests__/`.
 The sandbox copy of the skill keeps each test file, so the skill can run its tests. No proposal edits a test file.
-A declared agent, MCP config, or companion `SKILL.md` on a test path stays counted, read-only text.
+A declared agent or MCP config on a test path stays counted, read-only text.
 A frozen test that passes the text size and encoding checks still supplies vocabulary for the proposal leakage check.
 A valid UTF-8 file with a NUL byte is frozen. This changes the identity of such a file from earlier runs, by intent.
 A `.pyz` file is never editable. A binary `.pyz` is frozen, including one the skill does not own.
@@ -1335,6 +1346,11 @@ The runner records `evaluation-failed` with reason `grader-setup`, skips the jud
 Never forward the candidate's output or exit code as this signal. Exit 75 without the marker still scores 0.
 A `judge` or `hybrid` grader needs a `rubric`.
 
+For `run`, a kind can declare `task_probe` and `grader_probe` as nonempty argument arrays. Inspect and trust them before using `--reviewed-plan`.
+The runner checks the selected kinds before paid preflight, including on resume. It never runs the grader on a dummy answer.
+A launcher check does not test imports or fixture scripts. Use the probe to exercise the required operation and return zero only on success.
+The record lists completed checks under `preflight.prerequisites`. A missing entry is not evidence of readiness.
+
 A `judge` or `hybrid` grader can also declare these fields:
 
 - `capture`: a nonempty argv that shows the output to the judge as files.
@@ -1418,11 +1434,11 @@ A contract declares the tool surface in a `surface` block. Every field is option
 - `tools`: extra tool names for the task role.
 - `mcp_config`: a `.json` file with the MCP servers.
 - `agents`: `.md` files. The frontmatter `name` of each file must equal the file stem.
-- `companions`: skill directories that the runner stages read-only. Search never edits them. An entry `../<name>` names a sibling directory of the skill. The runner stages it at `.claude/skills/<name>`. The files of a sibling enter every hash that the files of the skill enter. A sibling that is missing, is not a directory, is a symlink, or has the name of the skill stops with `contract-surface`.
+- `companions`: sibling skill directories. Declare each one as `../<name>`, with one non-hidden directory name. The runner rejects bare or nested paths with `contract-surface`. It also rejects duplicates, missing directories, symlinks, and the skill itself. The runner stages each companion read-only at `.claude/skills/<name>`. Its files enter every hash that the files of the skill enter.
 
 Search never edits an agent file or the MCP config either. The contract cannot list them in `editable`.
 
-Paths are relative to the skill root.
+Agent and MCP config paths are relative to the skill root.
 The Claude task role runs every surface part.
 The Codex task role runs only the `Agent`, `Write`, `Edit`, and `MultiEdit` tools. Its native file edit grants the last three, and `Agent` works only in a journey case.
 Any other surface part on a Codex task role, and any surface part on a command task role, stops with `contract-surface-unsupported`.
@@ -1481,7 +1497,7 @@ The run stops with `contract-surface` when `editable` or the helper names such a
 The default editable set leaves it out.
 The check matches each file name in the config text, so it is best-effort.
 It does not see a file that the config reaches through `cwd` and a bare name, or through an import.
-Keep server scripts in a companion, or out of the skill.
+Keep server scripts in a sibling companion, or out of the skill.
 A manifest that mixes task and journey cases pays for each journey case only once, not for every case.
 A run with any journey case shows a separate journey estimate line, with `calls`, `seconds`, `ceiling_calls`, and `ceiling_seconds`.
 The runner asks for approval once. It stops with `budget-exhausted` at 1000 calls or 28800 seconds.

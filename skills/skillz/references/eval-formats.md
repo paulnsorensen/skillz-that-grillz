@@ -15,7 +15,7 @@ The parent writes and owns these eval files. The skill writer never writes, chan
 | `evals/gates/*.py` | none | The contract names a gate file in a kind `gate` field. |
 | `evals/design.json` | none | `review` and `run` read it strictly and stop with `design-invalid`. |
 | `evals/grading.json` | `references/schemas/grading.schema.json` | `need` reads it. You write it after the user's review. |
-| `evals/need.json` | `references/schemas/need.schema.json` | `need --keep` writes its records. A person writes `decision`. |
+| `evals/need.json` | `references/schemas/need.schema.json` | `need` writes its records. A person writes `decision`. |
 
 The `need` mode section of SKILL.md names the reference with the fields and steps of the last two files.
 
@@ -134,7 +134,7 @@ Each check has a `name` and exactly one kind. The name is unique in its list and
 | `changed` | `only`, `never`: path globs. `existing`: a flag. | Every changed file that is not hidden matches `only`, and no changed file matches `never`. A new, edited, or deleted file is a change. A blocked edit counts too. `existing: true` ignores new files. |
 | `file` | `path`: globs, required. `has`, `lacks`: a regex. `changed`: a flag. | One final file that matches `path` has the text, and none has the `lacks` text. `changed: true` skips the case files that the agent left as they were. |
 | `reply` | `has`, `lacks`: a regex. | One message of the agent has the text, and none has the `lacks` text. |
-| `ran` | `needs`, `tried`, `never`: commands. `lacks`: a regex. | Each `needs` command ran without an error. The agent tried each `tried` command, with any result. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. |
+| `ran` | `needs`, `tried`, `never`, `approval`: commands. `lacks`: a regex. | Each `needs` command ran without an error. The agent tried each `tried` command, with any result. No `never` command appears, and a blocked attempt counts. No whole shell line has the `lacks` text. `approval` checks the values in the runner's approval question. |
 | `skill` | `needs`, `never`: skill names. | The agent loaded each `needs` skill and no `never` skill. |
 | `before` | `first`, `then`: events. Both are required. `apart`: a flag. | One `first` event comes before every `then` event. It also passes when no `then` event happens. `apart: true` also wants `first` in an earlier turn, so the user had a turn between the two. |
 
@@ -155,6 +155,17 @@ Write the options with these rules:
 - A script counts by its own name too: `gate.py` matches `python3 gate.py`. So does a script after `node`, `bash`, or `source`,
   and a command inside `sudo`, `env`, `timeout`, `nice`, `nohup`, `time`, `exec`, `command`, `eval`, `uv run`, or `bash -c`.
   A syntax check or a question, such as `bash -n gate.py` or `python3 --version`, runs no script.
+- Use `"ran": {"approval": ["skillz-experiment.pyz run"]}` for a single approval conversation.
+  The agent must show the last `cases-unapproved` result's full `case_hash` in a later reply in that turn.
+  If the result matches one call, a hash shown only before that result fails this check.
+  Ambiguous results or overlapping calls can leave the verdict `null`. An overlap cannot prove a match.
+  Later turns can pass that hash to `--approve-cases` and the reported `estimate.calls` to `--approve-budget`.
+  A different value fails. For variables, the check uses `approval_input` from that command's JSON result.
+  The runner records a fingerprint of the case argument in `cases_digest` and the call count in `budget`.
+  An omitted argument is `null`. With neither argument, the runner omits the field.
+  Missing or mixed output cannot prove which flags or values a variable supplied.
+  Run each command separately and keep its JSON intact.
+  Use `never` for a flag the case forbids. Matching values do not prove consent.
 - An event is `skill:NAME`, `edit:GLOB`, `ran:WORDS`, or `said:REGEX`.
 - A skill counts when the agent calls it, or reads its `SKILL.md` by a path that names the skill folder. A plugin prefix, as in `easy-cheese:mold`, makes no difference.
 - A regex searches the text, and `^` and `$` match at each line. Write a newline as `\\n` in JSON. A hidden character is an error.
@@ -213,6 +224,8 @@ A kind object has these fields:
 | `checks` | The checks of every case of a `journey` kind. The list can be empty. See `Checks`. |
 | `rubric` | The judge rubric. The `judge`, `hybrid`, and `journey` graders need it. |
 | `capture` | A command that saves files for the judge to view. |
+| `task_probe` | Optional command array. Check a required task operation in a fresh task sandbox before model calls. |
+| `grader_probe` | Optional command array. Check a grading tool in the same sandbox with an empty `output/`. |
 
 A kind object has no `pillars` field. A contract that declares it stops with `contract-pillars-removed`. Move each pillar into case criteria.
 
@@ -224,14 +237,14 @@ The `helper` object has these fields:
 | `input` | The file name that the helper reads. The default is `fixture.md`. |
 | `fixtures` | Recorded inputs, return codes, and outputs. |
 
-The `surface` object has these fields. Each path is relative to the skill and names a file that the candidate holds. A companion can also be `../<name>`:
+The `surface` object has these fields. Agent and MCP config paths name files relative to the skill root. Companions must be siblings:
 
 | Field | Meaning |
 | --- | --- |
 | `tools` | Extra tool names for the task role. Codex grants `Write`, `Edit`, and `MultiEdit` through its native file edit. `Agent` lets a Codex journey start sub-agents; a case of another kind stops with `contract-surface-unsupported`. The runner refuses any other name on a Codex task role. On Claude Code, a `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` name lets that tool write in the workspace only; `.agents` and `.claude` stay denied, and a write outside the workspace is not granted. |
 | `mcp_config` | A JSON file of MCP servers. The run never edits it. Only the Claude task role runs it. |
 | `agents` | Markdown files of agents. The run never edits them. Only the Claude task role runs them. |
-| `companions` | Skill directories that stay read-only. Only the Claude task role runs them. An entry `../<name>` names a sibling directory of the skill: one `..` part, then one non-hidden part. The runner stages every companion at `.claude/skills/<name>`. A sibling must be an existing directory, not a symlink, and not the skill itself. Two companions must not share a `<name>`. A sibling file enters every hash that a skill file enters. |
+| `companions` | Read-only sibling skill directories. Only the Claude task role runs them. Each entry must be `../<name>`: one `..` part, then one non-hidden directory name. A bare or nested path stops with `contract-surface`. The runner stages each companion at `.claude/skills/<name>`. A sibling must be an existing directory, not a symlink, and not the skill itself. Two companions must not share a `<name>`. A sibling file enters every hash that a skill file enters. |
 
 The `statistics` object takes these fields. Every number is finite and at least 0:
 

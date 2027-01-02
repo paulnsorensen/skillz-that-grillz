@@ -9,7 +9,7 @@ import pytest
 from skillz_experiments._cli import main
 from skillz_experiments._cases import loads_untrusted, mapping
 from skillz_experiments._intake import DRAFT_NAME
-from skillz_experiments._records import read, write
+from skillz_experiments._records import approval_digest, read, write
 from test_bundle import run_installed
 from test_contract import echo_skill, set_contract
 from test_journey_kinds import RUBRIC_B, ZERO_GATE, journeys, tasks
@@ -63,12 +63,24 @@ def test_review_command_and_journey_without_examples(tmp_path: Path) -> None:
     assert _approval(tmp_path, target, out, "--reviewed-plan", review)["reviewed_plan"] == review
 
 
+def test_a_changed_rubric_requires_fresh_case_approval(tmp_path: Path) -> None:
+    target, out = _suite(tmp_path)
+    before = _approval(tmp_path, target, out)
+    path = target / "evals/autoimprove.json"
+    contract = read(path)
+    mapping(mapping(contract["kinds"])["journey"])["rubric"] = "Check the order of the handoff."
+    write(path, contract)
+    after = _approval(tmp_path, target, out, "--approve-cases", str(before["case_hash"]))
+    assert before["case_hash"] != after["case_hash"]
+
+
 def test_existing_suite_identity(tmp_path: Path) -> None:
     target, out = _suite(tmp_path)
     validation = run_installed(tmp_path, "validate", "--target", str(target), "--draft", str(out / DRAFT_NAME))
     contract = mapping(mapping(loads_untrusted(validation.stdout))["contract"])
     # Recorded with the packaged runner at 7d40cb8d, before removing grader examples.
-    assert _approval(tmp_path, target, out)["case_hash"] == "c4a0abf4ddf844e507fcb63dcdb9a314a2827bac447b9302c247baba181f738f"
+    frozen = "c4a0abf4ddf844e507fcb63dcdb9a314a2827bac447b9302c247baba181f738f"
+    assert _approval(tmp_path, target, out)["case_hash"] == approval_digest({"cases": frozen, "contract": contract["hash"]})
     assert contract["hash"] == "256031d09b3ccaf33c6db155b4fed1cd1b0817a81eafe46ccb7dd8adc7c15fae"
 
 

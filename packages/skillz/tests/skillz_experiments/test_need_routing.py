@@ -72,6 +72,10 @@ def test_the_estimate_holds_three_calls_for_each_routing_prompt_and_the_budget_c
     estimate = cast(dict[str, object], data["estimate"])
 
     assert "routing" not in plain
+    plan = cast(dict[str, object], data["trial_plan"])
+    assert set(cast(dict[str, object], plan["cases"])) == {"c1"}
+    routing = cast(dict[str, object], plan["routing"])
+    assert routing["repeats"] == 3 and len(cast(list[object], routing["prompts"])) == 3
     assert estimate["routing"] == {"calls": 9}
     assert estimate["calls"] == cast(int, plain["calls"]) + 9
     assert "3 routing prompts" in cast(str, data["question"])
@@ -283,8 +287,8 @@ def test_a_failed_probe_keeps_the_answer_of_the_arms(tmp_path: Path, error: Exce
     target, fake = write(tmp_path), BrokenProbe(error)
 
     result = run(target, tmp_path / "one", fake)
-    without = run(target, tmp_path / "two", FakeNeed(), routing=False)
     again = need(target, tmp_path / "one", MODEL, factory=FakeNeed().open, routing=True)
+    without = run(target, tmp_path / "two", FakeNeed(), routing=False)
 
     assert result["phase"] == "complete" and again == result and fake.closed == 1
     for key in ("families", "answer", "reason"):

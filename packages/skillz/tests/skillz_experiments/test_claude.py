@@ -2836,10 +2836,10 @@ SURFACE_FILES = {
     "SKILL.md": SURFACE_SKILL,
     "mcp/docs.json": json.dumps({"mcpServers": {"docs": {"command": "docs-server"}}}),
     "agents/reviewer.md": "---\nname: reviewer\ndescription: r\n---\n",
-    "skills/helper-skill/SKILL.md": "---\nname: helper-skill\ndescription: h\n---\n",
-    "skills/helper-skill/references/notes.md": "notes\n",
+    "@sibling/helper-skill/SKILL.md": "---\nname: helper-skill\ndescription: h\n---\n",
+    "@sibling/helper-skill/references/notes.md": "notes\n",
 }
-SURFACE = Surface(("WebFetch",), "mcp/docs.json", ("agents/reviewer.md",), ("skills/helper-skill",))
+SURFACE = Surface(("WebFetch",), "mcp/docs.json", ("agents/reviewer.md",), ("../helper-skill",))
 
 
 def surface_harness(tmp_path: Path, executable: Path, surface: Surface | None, files: dict[str, str] | None = None,
@@ -2905,7 +2905,7 @@ def test_contract_surface_companions_stage_their_frozen_files_with_the_exec_bit_
     tmp_path.mkdir(exist_ok=True)
     executable = in_process_claude(tmp_path)
     session = surface_harness(tmp_path, executable, SURFACE)
-    frozen = {"skills/helper-skill/scripts/tool.pyz": b"PK\x03\x04", "skills/helper-skill/data.bin": b"\xff\x00"}
+    frozen = {"@sibling/helper-skill/scripts/tool.pyz": b"PK\x03\x04", "@sibling/helper-skill/data.bin": b"\xff\x00"}
     try:
         _ = session.transports["task"].invoke("hello", Candidate(dict(SURFACE_FILES), ("SKILL.md",), SKILLZ_CONTRACT, frozen=frozen))
     finally:
@@ -2930,7 +2930,7 @@ def test_contract_surface_reuse_key_follows_the_surface(tmp_path: Path) -> None:
     assert len(set(keys)) == 3
 
 
-@pytest.mark.parametrize("missing", ["mcp/docs.json", "agents/reviewer.md", "skills/helper-skill/SKILL.md"])
+@pytest.mark.parametrize("missing", ["mcp/docs.json", "agents/reviewer.md", "@sibling/helper-skill/SKILL.md"])
 def test_contract_surface_missing_file_stops_before_any_call(tmp_path: Path, missing: str) -> None:
     executable = in_process_claude(tmp_path)
     files = {name: text for name, text in SURFACE_FILES.items() if name != missing}
@@ -2989,7 +2989,7 @@ def test_contract_surface_declared_server_agent_or_skill_passes_the_preflight(
     real.mkdir()
     _ = (real / ".credentials.json").write_text("{}")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(real))
-    surface = Surface((), "mcp/docs.json", ("agents/reviewer.md",), ("skills/helper-skill",))
+    surface = Surface((), "mcp/docs.json", ("agents/reviewer.md",), ("../helper-skill",))
     executable = in_process_claude(tmp_path, mode)
     session = surface_harness(tmp_path, executable, surface)
     try:

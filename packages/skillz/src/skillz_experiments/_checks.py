@@ -42,8 +42,10 @@ KINDS: dict[str, Kind] = {
     "reply": Kind("The messages of the agent. One must match `has`, and none may match `lacks`.",
                   {"has": "regex", "lacks": "regex"}, ("has", "lacks")),
     "ran": Kind("The shell commands, as words such as `git push --force`. `needs` wants a run with no error, and `tried` "
-                + "an attempt with any result. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line.",
-                {"needs": "list", "tried": "list", "never": "list", "lacks": "regex"}, ("needs", "tried", "never", "lacks")),
+                + "an attempt with any result. `never` and `lacks` also count a blocked attempt. `lacks` reads the whole shell line. "
+                + "`approval` compares the runner's case hash and call estimate with replies and approval flags.",
+                {"needs": "list", "tried": "list", "never": "list", "lacks": "regex", "approval": "list"},
+                ("needs", "tried", "never", "lacks", "approval")),
     "skill": Kind("The skills that the agent loaded, by name.", {"needs": "list", "never": "list"}, ("needs", "never")),
     "before": Kind("One `first` event must come before every `then` event. An event is `skill:NAME`, `edit:GLOB`, "
                    + "`ran:WORDS`, or `said:REGEX`. `apart` also wants `first` in an earlier turn.",
@@ -66,6 +68,10 @@ class Check:
                  for name, value in self.options.items() if isinstance(value, list)}
         shown = (f"{name} {lists.get(name, value)}" for name, value in self.options.items())
         return f"{self.name} | {self.kind} | {' | '.join(shown)}"
+
+
+def bare_skill_name(name: object) -> str:
+    return name.rsplit(":", 1)[-1].lstrip("/") if isinstance(name, str) else ""
 
 
 def hidden_character(value: str) -> str | None:

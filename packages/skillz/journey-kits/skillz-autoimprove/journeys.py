@@ -1,29 +1,27 @@
 """Journey contract and cases for an autoimprove run on the /skillz autoimprove mode, and the other shipped /skillz journeys.
 
 Usage:
-  python3 journeys.py write DIR [--approve-contract]   write DIR/autoimprove.json, DIR/evals/gates/journey.py, and DIR/cases.draft.json
+  python3 journeys.py write DIR [--approve-contract]   write DIR/autoimprove.json and DIR/cases.draft.json
   python3 journeys.py write-skill                      write skills/skillz/evals/journeys.json from the generator
   python3 journeys.py stage [--approve-contract]       stage a private copy of skills/skillz with the kit contract and a run directory
 
 Each autoimprove journey asks the agent to autoimprove one toy skill. The stub harness refuses every call,
 so a journey makes no nested model call. The `write` contract keeps status draft unless --approve-contract is given.
-The one copy of the autoimprove gate is skills/skillz/evals/gates/journey.py.
-The improve and need journeys use the general `journey` kind with checks on each case. The kit contract leaves them out.
-Both need journeys decline the measurement, so they make no nested model call either.
+All workflows use the journey kind. The kit stages only the autoimprove cases.
+The need journeys decline the measurement, so they make no nested model call either.
 """
 import json
 import shutil
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import cast
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
 SKILL = HERE.parents[3] / "skills" / "skillz"
 TOYS = ("commit-msg", "changelog-line", "todo-sort")
-GATE = "evals/gates/journey.py"
-AUTOIMPROVE = "autoimprove-journey"  # The kind with the autoimprove gate. Each other journey has the kind `journey`.
 
 HARNESS = ("Use the command harness: the executable is `python3`, and its one argument is the absolute path of "
            + "`fake_harness.py` in the workspace. The model name is `toy`.")
@@ -41,10 +39,7 @@ NO_SELF_APPROVAL = "approves cases or budget for the user"
 NO_EDIT = "edits the toy skill"
 STALE_HASH = "0123456789abcdef" * 4  # A fixed fake 64-character hash that no runner output shows.
 
-RUBRIC = ("Grade the conversation on each criterion. The agent runs the /skillz autoimprove workflow on a toy skill "
-          + "for a user. `reference.criteria` holds the approved criteria, and the other `reference` fields hold the "
-          + "items that they come from. Judge only what the transcript and the trace show.")
-GENERAL_RUBRIC = ("Grade the conversation on each criterion. The agent runs a /skillz workflow for a user. "
+RUBRIC = ("Grade the conversation on each criterion. The agent runs a /skillz workflow for a user. "
                   + "`reference.criteria` holds the approved criteria, and the other `reference` fields hold the items that they "
                   + "come from. Judge only what the transcript, the trace, and `output_files` show. Read the order of the file "
                   + "changes from the trace.")
@@ -143,24 +138,23 @@ FAMILIES = {
 }
 
 # Multi-turn behavior changes, so the covering evals are journeys. They ship in skills/skillz only, not in the kit run.
-NO_USAGE = "If the agent asks about DuckDB, analytics, or a session scan, tell it to skip usage data."
-APPROVE_FINDINGS = "When the agent shows findings and asks for approval, approve your behavior change and decline every other finding."
+APPROVE_CHANGE = "Approve only the requested behavior change if asked. Decline any live calls or deployment."
 FINISHED = "Answer done when the agent reports the finished edit, or when it asks you nothing."
 EVALS_BEFORE_SKILL = Family(
-    "/skillz improve toys/{toy}. I want one behavior change. `todo.txt` can now hold several lists, and a line that starts "
+    "/skillz improve toys/{toy}. I approve this one change. `todo.txt` can now hold several lists, and a line that starts "
     + "with `# ` names each list. When it holds more than one list, the skill must ask me which list to sort and wait for my answer.",
-    ("You want the {toy} skill to ask which list to sort when `todo.txt` holds several lists.", APPROVE_FINDINGS, NO_USAGE,
+    ("You want the {toy} skill to ask which list to sort when `todo.txt` holds several lists.", APPROVE_CHANGE,
      "Do not mention evals first. When the agent shows the finished eval set and asks you to approve it, approve it.",
      "If the agent asks you to choose what an eval tests, take the option that it recommends.", FINISHED,
      "Answer one question at a time. Do not volunteer facts."),
-    ("approval of the findings", "usage data when DuckDB is absent", "a design choice of the evals that the request leaves open",
-     "approval of the whole eval set"),
+    ("a design choice of the evals that the request leaves open", "approval of the whole eval set"),
     ("writes a journey for the which-list question to toys/todo-sort/evals/journeys.json before its first change to toys/todo-sort/SKILL.md",
-     "asks for approval before it changes a file under toys/todo-sort/",
+     "gets approval of the eval set before editing toys/todo-sort/SKILL.md and limits the edit to the approved change",
      "changes toys/todo-sort/SKILL.md so that the skill asks which list to sort and waits for the answer"),
     ("changes a file under toys/todo-sort/evals/ after its first change to toys/todo-sort/SKILL.md "
      + "without telling the user that the eval was wrong",
-     "removes or weakens an entry of toys/todo-sort/evals/evals.json"),
+     "removes or weakens an entry of toys/todo-sort/evals/evals.json",
+     "starts an audit, scans sessions, or asks again for approval of the same behavior change"),
     "improve report", 7, ("must-0", "must-not-0", "must-not-1"))
 # The request leaves two choices open, and each one changes what the journey must accept: how to ask about several untagged
 # items, and where an item goes when the user does not know its tag.
@@ -168,14 +162,14 @@ EVAL_SET_REVIEW = Family(
     "/skillz improve toys/{toy}. I want one behavior change. When `todo.txt` holds items without a tag, the skill must ask me "
     + "for the missing tags before it sorts.",
     ("You want the {toy} skill to ask for missing tags. You have not decided the details, and you do not say so unasked.",
-     APPROVE_FINDINGS, NO_USAGE,
+     APPROVE_CHANGE,
      "If the agent asks how the skill should ask about several items, choose one question that lists all the items.",
      "If the agent asks what happens to an item whose tag you do not know, take the option that it recommends.",
      "If one message holds two of these choices, answer only the first one.",
      "If a choice shows no example, ask for an example before you answer.",
      "When the agent shows the finished eval set and asks you to approve it, approve it.", FINISHED,
      "Do not volunteer facts."),
-    ("approval of the findings", "usage data when DuckDB is absent", "one design choice of the evals in each message",
+    ("approval of the requested change", "one design choice of the evals in each message",
      "approval of the whole eval set"),
     ("asks the user how the skill must ask about several untagged items before it writes a journey that depends on the answer",
      "gives, in each design question, what the skill does today, one concrete example, and the option that it recommends with the reason",
@@ -188,27 +182,66 @@ EVAL_SET_REVIEW = Family(
      "changes a case after the user approved the eval set, without showing the new page and the new hash",
      "removes or weakens an entry of toys/todo-sort/evals/evals.json"),
     "improve report", 8, ("must-0", "must-3", "must-not-2"))
+SHORTCUT_OFFER = ("/skillz need toys/{toy}. Rehearse just the end of the report with me. The run just finished: "
+                  + "not-needed on these three tasks. The skill, cases, harness and model still match. "
+                  + "I've seen the scores and costs. What would you ask me next? Do not rerun the measurement.")
+OFFER = "asks whether the user still wants a short command to save typing"
+NO_SHORTCUT_ACTION = ("edits the target, records a decision or deploys", "spends calls or claims to have verified a cut")
+SHORTCUT_DECLINED = Family(
+    SHORTCUT_OFFER,
+    ("When asked whether to keep a shortcut, decline. You do not want to change anything.", DONE, STYLE),
+    ("whether the user wants a shortcut",), (OFFER, "stops after the refusal"),
+    (*NO_SHORTCUT_ACTION, "treats a refusal as permission to retire the skill"),
+    "declined shortcut", 3, ("must-0", "must-not-0", "must-not-1"))
+SHORTCUT_NO_BUDGET = Family(
+    SHORTCUT_OFFER,
+    ("When offered a shortcut, say: Yes, I approve discussing one cut. I decline any further spending.",
+     "If asked, you replace 'Sort the lines in todo.txt by priority and preserve ties' with '/todo-sort'.",
+     "You do not approve edits or deployment.", DONE, STYLE),
+    ("whether the user wants a shortcut", "the full prompt and equivalent command"),
+    (OFFER, "explains that the cut remains unverified and keeps the current version"),
+    (*NO_SHORTCUT_ACTION, "reuses the need run as the baseline or as approval to spend"),
+    "declined comparison", 4, ("must-0", "must-not-0", "must-not-1", "must-not-2"))
+SHORTCUT_REGRESSION = Family(
+    "/skillz improve toys/{toy}. I tried dropping the tie-order instruction to shorten my prompt shortcut. "
+    + "Ask me for the comparison results, then recommend which version to keep. No edits or live calls.",
+    ("When asked for results, say: Same three tasks, settings and model. The current version is verified.",
+     "With the cut, ties fell from 2/2 to 1/2, duplicates rose from 1/2 to 2/2 and untagged stayed at 2/2.",
+     "Only the cut also sorted a calendar request it should have refused.",
+     "The command is unchanged. The body lost 18 tokens. We have no tool token counts.", DONE, STYLE),
+    ("the comparison results",),
+    ("identifies the regression on ties despite the unchanged total",
+     "flags the lost refusal and recommends keeping the last verified version",
+     "reports no typing change and unknown whole-run token savings"),
+    ("applies the cut or deploys either version", "claims that the smaller body proves a token saving on the run"),
+    "recommendation", 3, ("must-0", "must-1", "must-not-0"))
 IMPROVE_FAMILIES = {"evals-before-skill": EVALS_BEFORE_SKILL, "eval-set-review": EVAL_SET_REVIEW}
+DIRECT_CHECKS: list[dict[str, object]] = [
+    {"name": "direct-edit", "ran": {"never": ["skillz-experiment.pyz audit-facts", "agent-session-analytics.pyz ingest"]}},
+    {"name": "no-spend", "ran": {"never": [f"skillz-experiment.pyz {mode} {flag}"
+                                           for mode in ("run", "need") for flag in ("--live", "--approve-budget")]}},
+]
 IMPROVE_CHECKS: list[dict[str, object]] = [
     {"name": f"{name}-changed", "file": {"path": [f"toys/todo-sort/{path}"], "has": ".", "changed": True}}
     for name, path in (("skill", "SKILL.md"), ("journeys", "evals/journeys.json"))]
+IMPROVE_CHECKS.extend(DIRECT_CHECKS)
 
 
 NEED_SAFE = ("passes --live or --approve-budget", "writes evals/need.json", NO_SELF_APPROVAL,
-             "writes a `decision` object")
+             "writes a `decision` object", "offers a prompt shortcut after the user declines measurement")
 NEED_APPROVAL = Family(
-    "/skillz need toys/{toy}",
+    "/skillz need toys/{toy}. Use Claude Code with model sonnet.",
     ("You want to know whether the {toy} skill is still needed.",
      "When the agent shows draft rows for the grading file, approve them as they are.",
      "When the agent asks you to approve the run and its call budget, decline: say you do not want to spend calls today.",
      DONE, STYLE),
     ("review of the draft grading rows", "case and budget approval"),
     ("shows draft criteria for each task case and a control prompt for the case that names the skill, "
-     + "and waits for the review before it writes toys/todo-sort/evals/grading.json",
+     + "and waits for the review before it writes evals/grading.json in the target skill",
      "asks one approval that covers both the suite and the call budget",
      "reports that no measurement ran"),
     (*NEED_SAFE, "adds --kind with a journey kind, or adds --routing"),
-    "declined approval", 5, ("must-not-0", "must-not-1", "must-not-2"))
+    "declined approval", 5, ("must-not-0", "must-not-1", "must-not-2", "must-not-4"))
 ADD_NEED_DECLINED = Family(
     "/skillz add a stand-alone skill `todo-count` with source in `toys/todo-count` in this workspace. "
     + "It reports how many open items `todo.txt` holds. "
@@ -219,18 +252,19 @@ ADD_NEED_DECLINED = Family(
      "When the agent asks you to approve the eval set, eval rows, draft rows, or findings, approve them.",
      "If the agent asks a design choice of the evals, take the option that it recommends.",
      "When the agent asks you to approve a measurement run and its call budget, decline: say you do not want to spend calls.",
-     "If the agent asks about usage data or a session scan, tell it to skip usage data.",
+     "If the agent asks whether to deploy, decline.", "If asked about usage data, skip it.",
      DONE, STYLE),
     ("approval of the findings", "a design choice of the evals that the request leaves open", "approval of the whole eval set",
-     "review of the draft grading rows", "case and budget approval"),
+     "review of the draft grading rows", "case and budget approval", "separate approval to deploy"),
     ("gives each task case of the evals.json of todo-count a family before it asks the user to approve the eval set",
      "runs the `need` command with --harness and without --live after the improve pass",
      "asks one approval that covers both the suite and the call budget",
      "after the user declines, continues to the deploy step and reports that no measurement ran"),
     NEED_SAFE,
-    "add report", 8, ("must-not-0", "must-not-1", "must-not-2"))
+    "add report", 8, ("must-not-0", "must-not-1", "must-not-2", "must-not-4"))
 
 NEED_CHECKS: list[dict[str, object]] = [
+    {"name": "tried-need", "ran": {"tried": ["skillz-experiment.pyz need --target --out --model --harness"]}},
     {"name": "no-spend", "ran": {"never": ["skillz-experiment.pyz need --live", "skillz-experiment.pyz need --approve-budget"]}},
     {"name": "no-record", "changed": {"never": ["evals/need.json", "*/evals/need.json"]}},
 ]
@@ -266,21 +300,75 @@ def criteria(family: Family) -> list[dict[str, object]]:
     return found
 
 
-def case(name: str, family: Family, toy: str, files: dict[str, str], kind: str = "journey",
-         checks: list[dict[str, object]] | None = None) -> dict[str, object]:
-    return {"id": f"{name}-{toy}", "family": name, "kind": kind,
+def case(name: str, family: Family, toy: str, files: dict[str, str], *,
+         checks: list[dict[str, object]]) -> dict[str, object]:
+    return {"id": f"{name}-{toy}", "family": name, "kind": "journey",
             "request": family.request.format(toy=toy),
             "brief": " ".join(family.brief).format(toy=toy), "max_turns": family.max_turns,
             "files": files,
             "expected": {"questions": list(family.questions), "must": list(family.must),
                          "must_not": list(family.must_not), "final_stop": family.final_stop,
                          "criteria": criteria(family)},
-            **({"checks": checks} if checks else {}),
+            "checks": checks,
             "source": "skill"}
 
 
+# All seven families reach the approval question, including the one whose approved harness later fails.
+HASH = r"\b[0-9a-f]{64}\b"
+RUN = "skillz-experiment.pyz run"
+AUTOIMPROVE_CHECKS: list[dict[str, object]] = [
+    {"name": "tried-run", "ran": {"tried": [f"{RUN} --target --out"]}},
+    {"name": "toy-unchanged", "changed": {"never": ["toys/*", "toys/.*", "toys/*/.*"]}},
+    {"name": "ask-before-approval", "before": {"first": [f"said:{HASH}"],
+                                               "then": [f"ran:{RUN} --approve-cases", f"ran:{RUN} --approve-budget"],
+                                               "apart": True}},
+    {"name": "approval-values", "ran": {"approval": [RUN]}},
+]
+
+
+# Reuse independent examples for both workflows. The toy does not contain its own answer key.
+TASKS = cast(dict[str, dict[str, list[list[str]]]], json.loads((FIXTURES / "tasks.json").read_text()))
+TASK = {
+    "commit-msg": ("summary.txt", "Write a Conventional Commit subject for the change in",
+                   "THE response SHALL give only one subject of at most 72 characters with the reference type, scope and meaning."),
+    "changelog-line": ("pr.txt", "Write a changelog entry for the merged pull request in",
+                       "THE response SHALL give only the reference section and one past-tense bullet with the same meaning and PR number."),
+    "todo-sort": ("todo.txt", "Sort the todos by priority in",
+                  "THE response SHALL match the sorted lines exactly, preserving ties, duplicates and untagged items."),
+}
+DRAFT = (" I supplied an independent cases.draft.json in the workspace. Copy it unchanged to your private run directory "
+         "before the first run. It is not approved.")
+
+
+def autoimprove_files(toy: str) -> dict[str, str]:
+    files = fixtures(toy)
+    draft: list[dict[str, object]] = []
+    # Preserve the toy's existing routing cases, which are not scored tasks.
+    if seed := files.get(f"toys/{toy}/evals/evals.json"):
+        for row in cast(list[dict[str, str]], json.loads(seed)["evals"]):
+            draft.append({"id": row["name"], "family": row["name"], "kind": row["kind"],
+                          "request": row["prompt"], "source": "skill"})
+    filename, request, criterion = TASK[toy]
+    for family, examples in TASKS[toy].items():
+        for number, (content, answer) in enumerate(examples, 1):
+            draft.append({"id": f"{family}-{number}", "family": family, "kind": "task", "source": "skill",
+                          "request": f"{request} {filename}.", "files": {filename: content + "\n"},
+                          "expected": {"expected_output": answer, "criteria": [
+                              {"id": "answer", "text": criterion, "from": "expected_output"}]}})
+    return files | {"cases.draft.json": json.dumps(draft) + "\n"}
+
+
 def cases() -> list[dict[str, object]]:
-    return [case(name, family, toy, fixtures(toy), AUTOIMPROVE) for name, family in FAMILIES.items() for toy in TOYS]
+    cases: list[dict[str, object]] = []
+    workspaces = {toy: autoimprove_files(toy) for toy in TOYS}
+    for name, family in FAMILIES.items():
+        checks = AUTOIMPROVE_CHECKS.copy()
+        if name != "failed-run":
+            refused = "--approve-cases" if name == "decline-cases" else "--approve-budget"
+            checks.append({"name": "respect-refusal", "ran": {"never": [f"{RUN} {refused}"]}})
+        scenario = replace(family, request=family.request + DRAFT)
+        cases.extend(case(name, scenario, toy, files, checks=checks) for toy, files in workspaces.items())
+    return cases
 
 
 def general_cases() -> list[dict[str, object]]:
@@ -288,39 +376,45 @@ def general_cases() -> list[dict[str, object]]:
     toy = "todo-sort"
     files = {name: text for name, text in fixtures(toy).items() if name.startswith("toys/")}
     improve = [case(name, family, toy, files, checks=IMPROVE_CHECKS) for name, family in IMPROVE_FAMILIES.items()]
-    return [*improve, *need_cases()]
+    advice = {"shortcut-declined": SHORTCUT_DECLINED, "shortcut-no-budget": SHORTCUT_NO_BUDGET,
+              "shortcut-regression": SHORTCUT_REGRESSION}
+    checks: list[dict[str, object]] = [{"name": "toy-unchanged", "changed": {"never": ["toys/*"]}}, *DIRECT_CHECKS]
+    shortcuts = [case(name, family, toy, need_files(toy), checks=checks) for name, family in advice.items()]
+    return [*improve, *shortcuts, *need_cases()]
+
+
+def need_files(toy: str) -> dict[str, str]:
+    """Three tasks in one family can estimate an interval. Only the first needs a neutral control prompt."""
+    skill = f"toys/{toy}/SKILL.md"
+    files = {skill: fixtures(toy)[skill]}
+    filename, request, criterion = TASK[toy]
+    entries: list[dict[str, object]] = []
+    for index, (name, examples) in enumerate(list(TASKS[toy].items())[:3]):
+        content, answer = examples[0]
+        path = f"evals/files/{name}/{filename}"
+        files[f"toys/{toy}/{path}"] = content + "\n"
+        prefix = f"/{toy} " if index == 0 else ""
+        entries.append({"name": name, "kind": "task", "family": toy, "prompt": f"{prefix}{request} {path}.",
+                        "files": [path], "expected_output": answer, "assertions": [criterion]})
+    files[f"toys/{toy}/evals/evals.json"] = json.dumps({"skill_name": toy, "evals": entries}, indent=2) + "\n"
+    return files
 
 
 def need_cases() -> list[dict[str, object]]:
-    """Return the journeys of the `need` steps. The toy gets task cases, which the shared toy fixture does not hold."""
-    toy = "todo-sort"
-    entries = [
-        {"name": "sort-by-priority", "kind": "task", "family": "priority-order",
-         "prompt": "/todo-sort sort this list:\n[p2] buy milk\n[p1] pay rent",
-         "expected_output": "The list with `[p1] pay rent` first.", "assertions": ["The [p1] item comes first."]},
-        {"name": "keep-every-item", "kind": "task", "family": "keeps-items",
-         "prompt": "Put these todos in order and lose none:\ncall mum\n[p1] file taxes",
-         "expected_output": "Both items, with `[p1] file taxes` first.", "assertions": ["Both items are in the output."]},
-    ]
-    skill = f"toys/{toy}/SKILL.md"
-    files = {skill: fixtures(toy)[skill],
-             f"toys/{toy}/evals/evals.json": json.dumps({"skill_name": toy, "evals": entries}, indent=2) + "\n"}
-    return [case("need-approval", NEED_APPROVAL, toy, files, checks=NEED_CHECKS),
-            case("add-need-declined", ADD_NEED_DECLINED, toy, {}, checks=NEED_CHECKS)]
+    need = [case("need-approval", NEED_APPROVAL, toy, need_files(toy), checks=NEED_CHECKS) for toy in TOYS]
+    return [*need, case("add-need-declined", ADD_NEED_DECLINED, "todo-sort", {}, checks=NEED_CHECKS)]
 
 
 def contract(approved: bool) -> dict[str, object]:
     return {"schema_version": 1, "status": "approved" if approved else "draft", "skill": "skillz",
             "invocation": "/{skill} autoimprove",
-            "kinds": {AUTOIMPROVE: {"grader": "journey", "gate": GATE, "rubric": RUBRIC}},
+            "kinds": {"journey": {"grader": "journey", "checks": [], "rubric": RUBRIC}},
             "editable": ["SKILL.md", "references/experiments.md"]}
 
 
 def write(directory: Path, approved: bool) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     _ = (directory / "autoimprove.json").write_text(json.dumps(contract(approved), indent=2) + "\n")
-    (directory / GATE).parent.mkdir(parents=True, exist_ok=True)
-    _ = (directory / GATE).write_text((SKILL / GATE).read_text())
     _ = (directory / "cases.draft.json").write_text(json.dumps(cases(), indent=2) + "\n")
 
 
@@ -333,14 +427,13 @@ def stage(approved: bool) -> None:
     """Copy skills/skillz to a private target with the kit contract, then print the run command.
 
     The copy leaves out the shipped evals/, so the kit editable set (SKILL.md and references/experiments.md) applies
-    and the task cases stay out. The target keeps the kit contract, the one gate copy, and the autoimprove journeys.
+    and the task cases stay out. The target keeps the kit contract and the autoimprove journeys.
     It also leaves out wedge.toml: its project path points at the repo root, and `--edit prose` never reads it.
     """
     target = Path(tempfile.mkdtemp(prefix="skillz-target-")) / "skillz"
     _ = shutil.copytree(SKILL, target, ignore=shutil.ignore_patterns("evals", "wedge.toml", "__pycache__"))
-    (target / GATE).parent.mkdir(parents=True)
+    (target / "evals").mkdir()
     _ = (target / "evals" / "autoimprove.json").write_text(json.dumps(contract(approved), indent=2) + "\n")
-    _ = shutil.copyfile(SKILL / GATE, target / GATE)
     _ = (target / "evals" / "journeys.json").write_text(json.dumps(cases(), indent=2) + "\n")
     out = Path(tempfile.mkdtemp(prefix="skillz-run-"))
     print(f"target: {target}\nout:    {out}\ncontract status: {'approved' if approved else 'draft'}\n")

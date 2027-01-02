@@ -1,9 +1,4 @@
-"""The suite of a `need` run: the cases of the selected kinds, their committed criteria, and the control prompts.
-
-The task cases come from `evals/evals.json`, and the journey cases from `evals/journeys.json`. `evals/grading.json`
-holds the control prompt of each case, and the criteria of each case that is not a journey.
-Each stop here comes before any model call.
-"""
+"""Validate authored cases and grading for `need` and `run --compare-cut` before any model calls."""
 from __future__ import annotations
 
 import json
@@ -51,6 +46,10 @@ class Suite:
     dropped: tuple[dict[str, str], ...] = ()
     """The `kind` and `check` name of each check that neither arm is scored on."""
 
+    @property
+    def case_ids(self) -> list[str]:
+        return sorted({case.identifier for case in self.cases})
+
 
 def input_hash(request: str, files: Mapping[str, Fixture]) -> str:
     """Return the digest of the input of a case. A grading row is current only for this value."""
@@ -87,6 +86,9 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
     changes the hash also when the skill has no such prompt.
     """
     contract = intake_contract(target)
+    if contract.surface and (companions := contract.surface.companions):
+        raise CodedError("need-requires-skill", f"`need` cannot stage companions ({', '.join(companions)}); "
+                         + "use measure or improve for handoffs, and use outcome cases for a single skill in need")
     selected_kinds = tuple(dict.fromkeys(kinds)) or (KIND,)
     if KIND in selected_kinds:
         _check_task_kind(contract)
@@ -107,11 +109,11 @@ def load(target: Path, kinds: Sequence[str] = (), *, routing: bool = False) -> S
             skipped.append({"case_id": identifier, "reason": "files-under-skills"})
         else:
             selected.append(entry)
-    _check_rows(contract, selected, rows)
+    check_rows(contract, selected, rows)
     if not selected:
         raise CodedError("cases-missing", "`need` reads the cases of evals/evals.json and evals/journeys.json of the "
                          + f"kinds {', '.join(selected_kinds)}, and none of them can run", {"skipped": skipped})
-    cases = tuple(_case(contract, entry, rows.get(cast(str, entry["id"]), {})) for entry in selected)
+    cases = tuple(graded_case(contract, entry, rows.get(cast(str, entry["id"]), {})) for entry in selected)
     check_helper_input(contract, cases)
     prompts = {case.identifier: cast(str, rows[case.identifier]["control_prompt"])
                for case in cases if "control_prompt" in rows.get(case.identifier, {})}
@@ -177,6 +179,13 @@ def _record(value: object) -> Mapping[str, object]:
     for name in OPTIONAL_TEXTS:
         if record.get(name) is not None:
             _ = string(record[name], name)
+    for name, item in (("kinds", "kind"), ("case_ids", "case ID")):
+        values = record.get(name)
+        if not isinstance(values, list) or not values:
+            raise ValueError(f"`{name}` must be a list with at least one {item}")
+        entries = [string(entry, name) for entry in cast(list[object], values)]
+        if name == "case_ids" and len(set(entries)) != len(entries):
+            raise ValueError("`case_ids` must not contain duplicates")
     families = record.get("families")
     if not isinstance(families, list):
         raise ValueError("`families` must be a list")
@@ -190,7 +199,7 @@ def _record(value: object) -> Mapping[str, object]:
     return record
 
 
-def read_grading(target: Path) -> dict[str, Mapping[str, object]]:
+def read_grading(target: Path, *, comparison: bool = False) -> dict[str, Mapping[str, object]]:
     """Return the checked rows of `evals/grading.json`, or none when the skill has no such file."""
     if not os.path.lexists(target / GRADING):
         return {}
@@ -198,6 +207,8 @@ def read_grading(target: Path) -> dict[str, Mapping[str, object]]:
         document = mapping(loads_untrusted(read_text(target, GRADING, FILE_LIMIT)))
         if not _version_one(document) or set(document) - {"version", "cases", "prerequisites"}:
             raise ValueError("the file needs `version` 1 and `cases`")
+        if comparison and document.get("prerequisites"):
+            raise ValueError("declare executable comparison prerequisites as contract probes, not grading metadata")
         return {identifier: _row(identifier, value) for identifier, value in mapping(document.get("cases")).items()}
     except (ValueError, OSError) as error:
         raise CodedError("grading-unreadable", f"{GRADING} is not readable: {error}") from None
@@ -236,8 +247,7 @@ def _check_control_prompts(skill: str, entries: Sequence[Mapping[str, object]],
         raise CodedError("control-prompt-names-skill", *_named(f"a control prompt calls the skill `{skill}`", calling))
 
 
-def _check_rows(contract: Contract, selected: Sequence[Mapping[str, object]],
-                rows: Mapping[str, Mapping[str, object]]) -> None:
+def check_rows(contract: Contract, selected: Sequence[Mapping[str, object]], rows: Mapping[str, Mapping[str, object]]) -> None:
     stale = [entry for entry in selected
              if (row := rows.get(cast(str, entry["id"]))) is not None and row["input_hash"] != _entry_hash(entry)]
     if stale:
@@ -269,8 +279,8 @@ def _exact_reference(identifier: str, expected: object) -> object:
     return value
 
 
-def _case(contract: Contract, entry: Mapping[str, object], row: Mapping[str, object]) -> Case:
-    """Build a case. A judged task case holds the criteria of its row and no other one, so the assertions are dropped."""
+def graded_case(contract: Contract, entry: Mapping[str, object], row: Mapping[str, object], *, keep_assertions: bool = False) -> Case:
+    """A cut keeps assertions. A blind need comparison does not."""
     identifier, kind = cast(str, entry["id"]), cast(str, entry["kind"])
     family = str(entry.get("family", DEFAULT_FAMILY))
     if kind in contract.journey_kinds():
@@ -278,7 +288,9 @@ def _case(contract: Contract, entry: Mapping[str, object], row: Mapping[str, obj
     expected = entry.get("expected")
     if contract.judged(kind):
         _ = case_criteria(row, identifier)
-        described = {} if expected is None else {"expected_output": mapping(expected)["expected_output"]}
+        described = {} if expected is None else dict(mapping(expected))
+        if not keep_assertions:
+            described = {"expected_output": described["expected_output"]} if described else {}
         expected = described | {"criteria": row["criteria"]}
     elif contract.grader(kind).type == "exact-json":
         expected = _exact_reference(identifier, expected)

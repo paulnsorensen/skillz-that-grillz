@@ -6,14 +6,14 @@ import os
 import shutil
 import stat
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast, final
 
 import pytest
 
 from skillz_experiments._candidate import Candidate
-from skillz_experiments._cases import Case
+from skillz_experiments._cases import Case, digest
 from skillz_experiments._cli import main
 from skillz_experiments.harness import Configuration
 from skillz_experiments.harness._codex import Codex
@@ -21,6 +21,7 @@ from skillz_experiments._records import read
 from skillz_experiments._budget import Budget
 from fake_provider import FakeRunProvider
 from _need_skill import write_skill
+from test_journey_approval import check as check_approval
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EXPECTED = {"criteria": [{"id": "answer", "text": "THE answer SHALL meet the request."}]}
@@ -136,7 +137,8 @@ def test_first_run_needs_only_run_and_export_without_contract_or_manifest(tmp_pa
                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     """Approve the baseline and search separately. Only the harness creation step is faked."""
     def create(_self: Configuration, _model: str, budget: Budget, checkpoint: Callable[[], None],
-               _out: Path | None = None, *_surface: object) -> _Provider:
+               _out: Path | None = None, *_surface: object, graders: Mapping[str, object]) -> _Provider:
+        assert set(graders) == {"task"}
         return _Provider(budget, checkpoint)
 
     monkeypatch.setattr(Configuration, "create", create)
@@ -150,9 +152,9 @@ def test_first_run_needs_only_run_and_export_without_contract_or_manifest(tmp_pa
     out = tmp_path / "run"
     stops: list[str] = []
 
-    def call(*approvals: str) -> tuple[int, dict[str, object]]:
+    def call(*approvals: str, search: bool = True) -> tuple[int, dict[str, object]]:
         code = main(["run", "--target", str(target), "--out", str(out), "--model", "local-test", "--edit", "prose", "--harness", "claude",
-                     "--live", "--search", *approvals])
+                     "--live", *(["--search"] if search else []), *approvals])
         captured = capsys.readouterr()
         if code:
             error = cast(dict[str, object], json.loads(captured.err.rstrip().rpartition("\n")[2]))
@@ -167,20 +169,32 @@ def test_first_run_needs_only_run_and_export_without_contract_or_manifest(tmp_pa
              for family in range(6) for index in range(2)]
     _ = Path(cast(str, missing["draft"])).write_text(json.dumps(draft))
     _, cases = call()
-    assert "estimate" in cases, cases
+    assert "estimate" in cases and "approval_input" not in cases, cases
+    _, wrong = call("--approve-cases", "do-not-echo")
+    assert "do-not-echo" not in json.dumps(wrong)
+    assert wrong["approval_input"] == {"cases_digest": digest("do-not-echo"), "budget": None}
     case_hash = cast(str, cases["case_hash"])
     _, budget = call("--approve-cases", case_hash)
     assert budget["estimate"] == cases["estimate"]
+    assert budget["approval_input"] == {"cases_digest": digest(case_hash), "budget": None}
     calls = cast(dict[str, int], budget["estimate"])["calls"]
     code, search = call("--approve-cases", case_hash, "--approve-budget", str(calls))
     assert code == 1
     # The default cap buys fewer than 6 candidates, so the stop names the smallest approval that buys them (gh-757).
-    assert stops == ["cases-missing", "cases-unapproved", "budget-unapproved", "search-underpowered"]
+    assert stops == ["cases-missing", "cases-unapproved", "cases-unapproved", "budget-unapproved", "search-underpowered"]
+    assert search["approval_input"] == {"cases_digest": digest(case_hash), "budget": calls}
     assert read(out / "run.json")["plan_mode"] == "baseline" and (out / "report.json").is_file()
+    code, baseline = call("--approve-cases", case_hash, "--approve-budget", str(calls), search=False)
+    assert code == 0 and "approval_input" not in read(out / "report.json")
+    command = 'python3 "$SKILLZ/scripts/skillz-experiment.pyz" run --target "$TARGET" --out "$OUT"'
+    check_approval([("!ran", command), ("said", case_hash), ("turn", ""),
+                    ("ran", f'{command} --approve-cases "$CASE_HASH" --approve-budget "$BASELINE_CALLS"')],
+                   {0: json.dumps(cases), 2: json.dumps(baseline, indent=2)}, True)
     search_calls = cast(int, search["smallest_approval"])
     code, result = call("--approve-budget", str(search_calls))
     assert code == 0
     assert result["phase"] == "complete"
+    assert result["approval_input"] == {"cases_digest": None, "budget": search_calls}
     assert read(out / "run.json")["contract_source"] == "intake"
     exported = main(["export", str(out), "--out", str(tmp_path / "export")])
     assert exported == 0

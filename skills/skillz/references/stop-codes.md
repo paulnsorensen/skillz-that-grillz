@@ -11,7 +11,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | Code | Meaning | What to do |
 |---|---|---|
 | `cases-missing` | No case draft exists. | Write the draft at the reported path. Start with the seed file if the stop provides one. |
-| `cases-unapproved` | Case approval is missing or does not match. | Show the review page, the full case hash, and the baseline estimate. Ask for the whole set and the calls together unless unchanged committed cases form a valid draft and the contract is approved. In that case ask only for the call count. Wait for explicit approval of the calls, then record and pass the full case hash. For `review`, ask again with the page and the hash in the stop. |
+| `cases-unapproved` | Case approval is missing or does not match. | Show the review page, the full case hash, and the baseline estimate. Ask for the cases and calls together, even for a reused draft. For `review`, ask again with the page and the hash in the stop. |
 | `budget-unapproved` | The plan lacks approval or does not fit the cap. | Show the estimate for this stage. Ask for separate search approval after the baseline. Resize the plan if it cannot fit. |
 | `budget-cap-exceeded` | The requested cap is above the ceiling. | Plan within the ceiling. Review and approve the revised plan before spending. |
 | `budget-exhausted` | The approved calls or global time ran out. | Do not add spend to this run. Audit charges before approving a new run. |
@@ -23,12 +23,17 @@ Evidence from a refused or interrupted run does not justify promotion.
 
 | Code | Meaning | What to do |
 |---|---|---|
+| `comparison-cases` | The authored suite or grader cannot support this comparison. | Use three approved, unreserved tasks with families and assertions. Keep every grading rule. Do not subset a study. |
+| `comparison-cut` | The staged file is not a single instruction cut. | Delete one block of body lines from the current skill. Stage the file outside it. |
+| `comparison-check-failed` | A version failed or timed out during a native or helper check. | Inspect the named version and the check. Start fresh only after fixing the cause. |
+| `comparison-incomplete` | The paired attempts are incomplete or inconsistent. | Keep the accepted version. Inspect the private evidence and get fresh approval before another comparison. |
 | `brief-missing` | A journey has no user brief. | Supply a nonempty brief. |
 | `case-criteria-invalid` | A judged case has malformed criteria. | Fix the named entry. Use unique IDs and one requirement per criterion. |
 | `case-criteria-missing` | A judged case lacks criteria. | Add measurable criteria before review. |
 | `control-prompt-names-skill` | A control prompt calls the measured skill. | Rewrite the prompt as the same task in plain words, with no `/name` and no `$name`. |
 | `grading-stale` | A grading row is for another input of its case. | Draft the row again for the reported input hash, and get the user's review. |
 | `grading-unreadable` | The grading file is not valid, or it holds criteria for a journey case. | Show the message. Fix the file with the user. |
+| `need-requires-skill` | A companion or selected journey check requires another skill. | Use outcome cases for one skill with `need`. Use `measure` or `improve` for handoffs. |
 | `case-fixture-missing` | A case refers to a fixture the runner cannot find. | Restore the named fixture or correct the case path. |
 | `case-unknown` | The named case is not in the draft. | Check the ID in the development draft before planning again. |
 | `case-holdout` | The named case belongs to holdout. | Select a development case. Do not move a reserved case or use its evidence for development. |
@@ -64,7 +69,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `contract-unreadable` | The contract could not be read or parsed. | Fix the file at the reported location and validate it. |
 | `design-invalid` | The file of design choices and wrong answers has a wrong field, or names a family that no case has. | Fix the named field or family. Build the page again, and ask for approval of the new hash. |
 | `nomination-coverage` | The scored cases do not cover `--nominate-on`. | Require the named criterion on a training journey and in at least two validation families. Each scored validation case must be a journey with a required criterion. Review the revised draft, or omit `--nominate-on`. |
-| `review-changed` | The cases or grader no longer match the reviewed plan. | Restore the reviewed inputs or repeat the plan and obtain fresh review. |
+| `review-changed` | A probe needs review, or the inputs differ from the plan. | Review the cases, contract and commands with `plan --multi-pass`. For a cut, use `review` and the comparison preview instead. Pass only the trusted hash with `--reviewed-plan`. |
 
 ## Baseline, search, and confirmation
 
@@ -111,6 +116,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `nono-removed` | The configuration asks for the removed nono backend. | Use a supported isolated setup. Start a new run if the backend was frozen. |
 | `preflight-leak` | The login preflight found unintended visibility. | Fix the reported isolation problem before any measurement. |
 | `preflight-timeout` | A live model call timed out in preflight. | Check charges before retrying. A resume in the same directory repeats preflight. |
+| `prerequisite-unavailable` | A task or grader prerequisite failed in the task sandbox. | Check the named tool or probe in the selected environment. Do not score the answer or bypass isolation. |
 | `sandbox-read-invalid` | A requested read root is missing or unsafe. | Fix the named root. On resume, restore the safe recorded path or start a new run. |
 | `sandbox-unavailable` | The sandbox cannot start. | Fix the reported host prerequisite. Do not run without isolation. |
 
@@ -139,7 +145,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `outcome-repeat-duplicate` | Two outcomes for the same case and arm have the same repeat number. | Do not pick one or delete a row. Use an unambiguous record. |
 | `outcome-repeat-missing` | A validation outcome lacks a repeat number. | Use a complete record. Do not infer the number from row order. |
 | `outcome-split` | The stored split differs from the frozen case split. | Check that the outcomes and cases come from the same run. Do not change the split. |
-| `partial-run` | A named-case check cannot act as a suite baseline. | Keep its result as a seed check. Use a separate reviewed suite run for search or confirmation with explicit approval. Do not export or promote the partial run. |
+| `partial-run` | A named check or cut comparison cannot act as a suite baseline. | Use a separate reviewed suite run for search or confirmation with explicit approval. Do not export or promote a partial run. |
 | `package-too-large` | Candidate text exceeds the package limit. | Reduce candidate content before trying again. |
 | `prompt-components-missing` | There is no editable Markdown for search. | Select eligible Markdown for the plan. |
 | `reflection-record-exists` | A reflection record already occupies that path. | Preserve it. Check the run state before any retry. |
@@ -151,9 +157,10 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `run-directory-in-use` | The directory holds a measurement run or another `need` run. | Give this call its own private directory. |
 | `need-run-closed` | The directory holds a `need` run, and `run` cannot continue it. | Give `run` its own private directory. |
 | `need-run-incomplete` | The `need` run in the directory did not complete and cannot resume. | Start `need` again in a new private directory. Ask for a new approval before a live run. |
-| `need-record-newer` | The kept record of this harness and model is newer than the record of this run. | Keep the newer record, or run `need` again in a new directory. |
+| `need-record-newer` | The kept record of this harness, model, kinds, and case set is newer than the record of this run. | Keep the newer record. Add `--no-keep` to read the result of this run, or run `need` again in a new directory. |
 | `need-records-locked` | Another process holds the lock of the kept records. | Wait for that process, then run the same command again. It makes no model call. |
-| `need-records-too-large` | The merged records would exceed 1,000,000 bytes. The kept file did not change. | Ask the user to archive older records. Retry `--keep` with the same completed run. It makes no model call. |
+| `need-records-read-only` | The run cannot write the kept records of the skill. | Make the `evals/` directory writable, or add `--no-keep`. No model call ran. |
+| `need-records-too-large` | The merged records would exceed 1,000,000 bytes. The kept file did not change. | Ask the user to archive older records. Retry `need` with the same completed run. It makes no model call. |
 | `need-records-unreadable` | The kept `need` records of the skill are not valid. | Show the message. Fix the file with the user. Do not delete it. |
 | `run-record-tampered` | A record, frozen file, observation, or count failed an integrity check. | Do not edit or reuse the record. Start a new run in a new directory. |
 | `run-schema-old` | The record lacks fields the current runner requires. | Use a new run. Do not patch the old record to resume. |

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from pathlib import Path
@@ -15,10 +15,11 @@ from skillz_experiments._audit import identity as judge_identity
 from skillz_experiments._budget import APPROVED_CALLS, JOURNEY_CALLS, SECONDS_PER_CALL, Budget, BudgetExhausted, ceilings
 from skillz_experiments._candidate import Candidate
 from skillz_experiments._cases import Case, CodedError, Split, digest, load_cases, mapping
-from skillz_experiments._contract import RUBRIC_GRADERS, Contract, parse
+from skillz_experiments._contract import RUBRIC_GRADERS, Contract, Grader, parse
 from skillz_experiments._records import read
 from skillz_experiments._seed import reviewed_graders
 from skillz_experiments.harness import ClaudeOptions, Configuration
+from skillz_experiments.run._multi_pass import check_unreviewed
 from skillz_experiments.run._plan import VALIDATION_REPEATS, plan_estimate, preflight_calls, size_plan
 from skillz_experiments.run._sizing import baseline_plan
 from skillz_experiments.run._record_fields import (
@@ -33,7 +34,7 @@ CLOCK_TOLERANCE = 5.0
 # Trace rendering, bounds, and redaction shape the evidence that the journey judge sees.
 SCORING_FILES = ("evaluation/_evaluator.py", "evaluation/_memo.py", "evaluation/_scoring.py", "evaluation/_trace.py",
                  "evaluation/_checks.py", "evaluation/_actions.py", "evaluation/_gate_step.py", "evaluation/_regex.py", "evaluation/_shell.py",
-                 "evaluation/_words.py", "harness/_final_files.py", "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py",
+                 "evaluation/_words.py", "evaluation/_approval.py", "harness/_final_files.py", "harness/_steps.py", "_checks.py", "_graders.py", "_audit.py",
                  "_contract.py", "_redact.py")
 
 
@@ -108,11 +109,19 @@ def frozen_inputs(record: dict[str, object], out: Path, configuration: Configura
             or any(case.split == "holdout" or not case.eligible for case in cases)
             or sorted(case.identifier for case in cases) != record.get("selected_cases")):
         raise CodedError("run-record-tampered", "the frozen cases or phase differ from this named check")
-    if "reviewed_plan" in record:
-        graders = reviewed_graders(contract, (case.kind for case in cases if case.eligible))
-        if record.get("reviewed_graders") != graders:
-            raise CodedError("review-changed", "command grader differs from the reviewed plan; create a new reviewed run")
+    kinds = {case.kind for case in cases if case.eligible}
+    if "reviewed_plan" in record or "case_review" in record:
+        if record.get("reviewed_graders") != reviewed_graders(contract, kinds):
+            raise CodedError("review-changed", "grader or probe differs from the reviewed plan; create a new reviewed run")
+    else:
+        check_unreviewed(contract, kinds)
     return contract, cases
+
+
+def trial_graders(record: dict[str, object], contract: Contract, cases: Sequence[Case]) -> dict[str, Grader]:
+    """A deferred kind must not execute a probe in a development baseline."""
+    defer = "reviewed_plan" in record and record["plan_mode"] == "baseline"
+    return {case.kind: contract.grader(case.kind) for case in cases if not defer or case.split != "holdout"}
 
 
 def freeze_identities(record: dict[str, object], seed: Candidate, model: str, configuration: Configuration | None,

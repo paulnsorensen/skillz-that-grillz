@@ -88,8 +88,11 @@ class _Driver:
         assert baseline["search"] == "not-run" and not error
         code, search_budget, error = self.call("--search")
         assert code == 1 and error["code"] == "budget-unapproved"
-        search_calls = str(cast(dict[str, int], search_budget["estimate"])["calls"])
-        return self.call("--search", "--approve-budget", search_calls)
+        search_calls = cast(dict[str, int], search_budget["estimate"])["calls"]
+        code, result, error = self.call("--search", "--approve-budget", str(search_calls))
+        if code == 0:
+            assert result.pop("approval_input") == {"cases_digest": None, "budget": search_calls}
+        return code, result, error
 
 
 @pytest.fixture

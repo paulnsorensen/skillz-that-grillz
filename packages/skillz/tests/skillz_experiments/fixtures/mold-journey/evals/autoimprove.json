@@ -17,7 +17,7 @@
     ],
     "mcp_config": "mcp/docs.json",
     "companions": [
-      "skills/helper-skill"
+      "../helper-skill"
     ]
   }
 }

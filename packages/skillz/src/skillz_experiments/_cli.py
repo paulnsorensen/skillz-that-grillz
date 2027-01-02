@@ -9,7 +9,7 @@ from typing import Literal, cast
 
 import fromargs
 
-from skillz_experiments._cases import CodedError
+from skillz_experiments._cases import CodedError, digest
 from skillz_experiments.gate import simulate as simulation
 from skillz_experiments._schemas import SchemaName, render as render_schema
 from skillz_experiments._records import open_record
@@ -33,15 +33,17 @@ class _Reported(BaseException):
     """A coded error that the command already wrote to stderr; `fromargs` lets it pass."""
 
 @contextmanager
-def _coded() -> Generator[None]:
+def _coded(**evidence: object) -> Generator[None]:
     """Report the coded error on stderr and any Stop question on stdout."""
     try:
         yield
     except CodedError as error:
         from skillz_experiments.run import Stop
-        if isinstance(error, Stop):
-            print(json.dumps(error.data))
         report: dict[str, object] = {"error": str(error), "exit_code": 1, "code": error.code}
+        if isinstance(error, Stop):
+            print(json.dumps(error.data | evidence))
+        else:
+            report.update(evidence)
         if error.details is not None:
             report["data"] = dict(error.details)
         print(json.dumps(report), file=sys.stderr)
@@ -74,7 +76,7 @@ def _run_harness(model: str, harness: RunHarness | None, harness_config: Path | 
 @app.command(name="run")
 def run_command(*, target: Path, out: Path, model: str, judge_model: str | None = None, harness: RunHarness | None = None,
                 harness_config: Path | None = None, command: list[str] | None = None, live: bool = False, edit: Edit | None = None,
-                repeats: int | None = None, seed: int | None = None, approve_cases: str | None = None, approve_budget: int | None = None,
+                repeats: int | None = None, seed: int | None = None, approve_cases: str | None = None, approve_budget: int | None = None, compare_cut: Path | None = None,
                 effort: Effort | None = None, sandbox_read: list[Path] | None = None, sandbox_seconds: int | None = None, min_gain: float | None = None,
                 min_lower_bound: float | None = None, family_budget: float | None = None, max_token_increase_per_gain: float | None = None,
                 min_token_saving: float | None = None, min_coverage: float | None = None, max_quality_loss: float | None = None,
@@ -89,7 +91,7 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     harness_config
         Per-role configuration. Cannot combine with --harness or --command.
     command
-        Command adapter argument array: --command EXECUTABLE ARG...
+        Repeat for each command argument: --command=EXECUTABLE --command=ARG.
     judge_model
         Judge model. Defaults to --model.
     edit
@@ -121,19 +123,25 @@ def run_command(*, target: Path, out: Path, model: str, judge_model: str | None 
     kind
         Repeat to score only named kinds. Otherwise score task and evaluate journeys, or score all journey kinds if no task. Frozen on first run.
     case
-        Repeat for a named seed check. No holdout, search, or promotion. Not a suite baseline.
+        Repeat for a named seed check. --reviewed-plan pins the full draft. No holdout, search, or promotion. Not a suite baseline.
+    compare_cut
+        Compare one shorter SKILL.md with the current version on exactly three approved tasks. Never eligible for search.
     """
     flags = {"min_gain": min_gain, "min_lower_bound": min_lower_bound, "family_budget": family_budget,
              "max_token_increase_per_gain": max_token_increase_per_gain, "min_token_saving": min_token_saving,
              "min_coverage": min_coverage, "max_quality_loss": max_quality_loss}
     statistics = {name: value for name, value in flags.items() if value is not None}
-    with _coded():
+    evidence: dict[str, object] = {}
+    if approve_cases is not None or approve_budget is not None:
+        evidence["approval_input"] = {"cases_digest": digest(approve_cases) if approve_cases is not None else None, "budget": approve_budget}
+    with _coded(**evidence):
         from skillz_experiments.run import run
         adapter, configuration = _run_harness(model, harness, harness_config, command, out, search)
-        return run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan, repeats=repeats, seed=seed,
+        result = run(target, out, model, adapter=adapter, configuration=configuration, live=live, edit=edit, review=reviewed_plan, repeats=repeats, seed=seed, compare_cut=compare_cut,
                    approve_cases=approve_cases, approve_budget=approve_budget, effort=effort, sandbox_seconds=sandbox_seconds, objective=objective,
                    sandbox_read=None if sandbox_read is None else [str(path) for path in sandbox_read], statistics=statistics or None, search=search,
                    judge_model=judge_model, history=history, kinds=kind or (), case_ids=case or (), val_policy=val_policy, record_evidence=record_evidence, nominate_on=nominate_on)
+        return result | evidence
 
 @app.command(name="doctor")
 def doctor_command(*, harness: Harness | None = None) -> dict[str, object]:
@@ -213,11 +221,11 @@ def schema_command(name: SchemaName) -> None:
 def need_command(*, target: Path, out: Path, model: str, harness: Harness | None = None, judge_model: str | None = None,
                  effort: Effort | None = None, live: bool = False, approve_cases: str | None = None,
                  approve_budget: int | None = None, kind: list[str] | None = None,
-                 routing: bool = False, keep: bool = False) -> dict[str, object]:
+                 routing: bool = False, keep: bool = True) -> dict[str, object]:
     """Score a skill with the skill and with no skill. Approve the cases and the calls first. With no --kind, run task.
 
     --routing also probes which skill each trigger and near-miss prompt starts.
-    --keep writes the record of the complete run into evals/need.json of the skill.
+    The complete run writes its record into evals/need.json of the skill. --no-keep leaves the skill unchanged.
     """
     from skillz_experiments.run import run
     with _coded():

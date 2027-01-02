@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 
 import pytest
 
@@ -16,13 +17,15 @@ ROOT = "/work/space"
 BEFORE = {"src/app.py": "x = 1\n", "README.md": "# App\n"}
 
 
-def claude(actions: list[Action]) -> list[Event]:
-    """Return the raw Claude events of `actions`."""
+def claude(actions: list[Action], outputs: Mapping[int, str | None] | None = None) -> list[Event]:
+    """Return raw Claude events. Output indices skip turn markers."""
     events: list[Event] = []
-    for number, (kind, value) in enumerate(actions):
+    number = -1
+    for kind, value in actions:
         if kind == "turn":
             events.append({"type": "result"})
             continue
+        number += 1
         content: Event = {"type": "text", "text": value}
         if kind != "said":
             name, data = {"ran": ("Bash", {"command": value}), "edit": ("Edit", {"file_path": f"{ROOT}/{value}"}),
@@ -31,27 +34,32 @@ def claude(actions: list[Action]) -> list[Event]:
         events.append({"type": "assistant", "message": {"role": "assistant", "content": [content]}})
         if kind != "said" and not kind.startswith("?"):
             events.append({"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": f"t{number}", "is_error": kind.startswith("!"), "content": "text"}]}})
+                {"type": "tool_result", "tool_use_id": f"t{number}", "is_error": kind.startswith("!"),
+                 "content": (outputs or {}).get(number, "text")}]}})
     return events
 
 
-def codex(actions: list[Action]) -> list[Event]:
-    """Return the raw Codex events of `actions`. Codex loads a skill with a read of its SKILL.md."""
+def codex(actions: list[Action], outputs: Mapping[int, str | None] | None = None) -> list[Event]:
+    """Return raw Codex events. Output indices skip turn markers."""
     events: list[Event] = []
     turn = 1
-    for number, (kind, value) in enumerate(actions):
+    number = -1
+    for kind, value in actions:
         if kind == "turn":
             turn += 1
             continue
+        number += 1
         blocked, name = kind.startswith("!"), kind.lstrip("!?")
         command = f"cat .agents/skills/{value}/SKILL.md" if name == "skill" else f"cat {value}" if name == "read" else value
         shown: dict[str, Event] = {
             "said": {"type": "agentMessage", "text": value},
             "edit": {"type": "fileChange", "changes": [{"path": f"{ROOT}/{value}"}], "status": "declined" if blocked else "completed"}}
-        item = shown.get(name, {"type": "commandExecution", "command": command, "aggregatedOutput": "text",
-                                "exitCode": None if kind.startswith("?") else int(blocked)})
-        for method in ("item/started", "item/completed"):
-            events.append({"method": method, "params": {"turnId": str(turn), "item": item | {"id": f"i{number}"}}})
+        item = shown.get(name, {"type": "commandExecution", "command": command,
+                                "exitCode": None if kind.startswith("?") else int(blocked)}) | {"id": f"i{number}"}
+        events.append({"method": "item/started", "params": {"turnId": str(turn), "item": item}})
+        if name not in shown:
+            item = item | {"aggregatedOutput": (outputs or {}).get(number, "text")}
+        events.append({"method": "item/completed", "params": {"turnId": str(turn), "item": item}})
     return events
 
 
@@ -210,8 +218,11 @@ def test_a_command_that_the_line_can_skip_does_not_prove_that_it_ran() -> None:
 def test_a_read_that_shows_no_text_does_not_prove_that_a_skill_loaded() -> None:
     line = "head -n 0 .agents/skills/mold/SKILL.md"
     needs: dict[str, object] = {"skill": {"needs": ["mold"]}}
-    empty = [step | {"output": output} for output in ("", None) for step in claude_steps(claude([("ran", line)]))]
-    assert [decide(Run({}, {}, [step], ROOT), parse_checks([{"name": "rule", **needs}]))[0][1].passed for step in empty] == [None, None]
+    actions = [("ran", line)]
+    rules = parse_checks([{"name": "rule", **needs}])
+    for output in ("", None):
+        for steps in (claude_steps(claude(actions, {0: output})), codex_steps(codex(actions, {0: output}))):
+            assert decide(Run({}, {}, steps, ROOT), rules)[0][1].passed is None
     assert verdicts(needs, [("ran", line.replace("head -n 0", "cat"))]) == (True, True)
 
 

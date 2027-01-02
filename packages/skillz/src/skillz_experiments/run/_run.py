@@ -12,17 +12,15 @@ from typing import cast, get_args
 from skillz_experiments._budget import BudgetUnapproved, approve
 from skillz_experiments._candidate import Candidate, store_frozen
 from skillz_experiments._cases import CodedError, digest
-from skillz_experiments._intake import (
-    DRAFT_NAME, approval_question, check_criteria, freeze, intake_contract, load_draft, split_cases, too_few,
-)
+from skillz_experiments._intake import DRAFT_NAME, freeze, intake_contract, too_few
 from skillz_experiments._records import DEVELOPMENT, SCHEMA_VERSION, open_record, read, write
-from skillz_experiments._seed import check_draft
 from skillz_experiments.run._wedge_targets import seal, settle
 from skillz_experiments.gate import Statistics
-from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report, run_with, supporting
+from skillz_experiments.harness import ClaudeOptions, Configuration, EnvironmentDiffers, check_selection, host_report
 from skillz_experiments.run._baseline import REPORT_NAME, baseline_finished
-from skillz_experiments.run._baseline_pass import check_reservations, measure_baseline
-from skillz_experiments.run._case_selection import check_selection_mode, draft_missing, select_cases
+from skillz_experiments.run._baseline_pass import BASELINE_REPEATS, baseline_preview, baseline_splits, check_reservations, measure_baseline
+from skillz_experiments.run._case_selection import check_captures, check_selection_mode, draft_missing, select_cases, split_draft
+from skillz_experiments.run._compare_cut import compare_cut_once
 from skillz_experiments.run._continuation import Objective, approve_search, check_objective_cases, check_pending_nomination, close_provider, default_token_eligible, search_objective
 from skillz_experiments.run._export import is_inside, summary
 from skillz_experiments.run._history_store import Loaded
@@ -34,7 +32,7 @@ from skillz_experiments.run._resume import (
     check_resume, check_statistics, check_statistics_flags, check_val_policy, claim, frozen_statistics,
     host_not_ready, open_lock, refuse_nono, refuse_terminated, require_run_directory, resolve_statistics, select_install,
 )
-from skillz_experiments.run._review import case_page, run_approval
+from skillz_experiments.run._review import case_page, run_approval, trial_plan
 from skillz_experiments.run._open import check_engine, engine_hash, validation_policy
 from skillz_experiments.run._ports import HistoryStore, Ports
 from skillz_experiments.run._record_fields import text_field
@@ -67,55 +65,40 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     resolved = resolve_statistics(contract, statistics_given or {})
     picked = search_objective({}, objective_for({}, review, objective, search), search, resolved, nominate_on)
     kinds = scored_kinds(contract, requested_kinds)
-    captures = configuration.judge_captures() if configuration is not None else adapter in supporting("capture")
-    for kind in kinds:
-        if contract.kinds[kind].capture and not captures:
-            raise CodedError("contract-capture-unsupported", f"the kind {kind} declares capture, and the judge role cannot "
-                             + f"show capture files to the judge; {run_with(supporting('capture'))}")
-    journeys = set(contract.journey_kinds())
-    evaluated = scored_kinds(contract, requested_kinds, include_implicit_journeys=True)
-    extra = [kind for kind in evaluated if kind not in kinds]
-    plain = [kind for kind in kinds if kind not in journeys]
-    drafted = load_draft(draft, contract.journey_kinds(), bool(plain))
-    task_adapter = configuration.roles["task"].adapter if configuration is not None else adapter
-    if not Configuration.supports_conversation(task_adapter) and any(case.journey is not None and case.kind in evaluated for case in drafted):
-        retry = "; or pass --kind task" if "task" in contract.kinds and "task" not in journeys else ""
-        raise CodedError("journey-unsupported", "a journey case needs a task transport that can hold a conversation; "
-                         + f"{run_with(supporting('conversation'))}{retry}")
-    check_draft(contract, target, drafted)
-    cases = split_cases(drafted, split_seed, plain[0] if plain else None, [kind for kind in kinds if kind in journeys], extra)
-    check_criteria(contract, cases)
+    check_captures(contract, kinds, configuration, adapter)
+    cases = split_draft(target, draft, contract, kinds, not requested_kinds, split_seed, configuration, adapter)
     if unknown := sorted(set(resolved.family_budgets) - {case.family for case in cases}):
         raise CodedError("contract-family-unknown", f"the contract family_budgets names no draft family: {', '.join(unknown)}; "
                          + f"the draft families are {', '.join(sorted({case.family for case in cases}))}")
     if (shortfall := too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))) is not None:
         raise shortfall
-    partial = {"partial": True, "selected_cases": sorted(set(case_ids))} if case_ids else {}
-    draft_cases, cases = cases, select_cases(cases, case_ids) if partial else cases
-    design, frozen_hash, expected = run_approval(out, target, draft_cases, cases, split_seed, resolved.data())
+    draft_cases, cases = cases, select_cases(cases, case_ids) if case_ids else cases
+    partial = {"partial": True, "selected_cases": [case.identifier for case in cases]} if case_ids else {}
     chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
     if chosen is not None:
         chosen.check_read_roots(out)
     scored = [case for case in cases if case.scored]
     check_objective_cases(picked, scored, nominate_on, val_policy)
-    reviewed = reviewed_inputs(review, contract, cases)
-    if reviewed:
-        scored = [case for case in scored if case.split != "holdout"]
+    reviewed = reviewed_inputs(review, contract, draft_cases, cases if partial else None)
+    visible = baseline_preview(cases, baseline_splits(bool(reviewed)))
+    scored = [case for case in visible if case.scored]
+    trials = repeats if partial and repeats_given else BASELINE_REPEATS
+    scope = {**reviewed, "partial_repeats": trials} if partial else reviewed
+    design, frozen_hash, expected = run_approval(out, target, draft_cases, cases, split_seed, resolved.data(), contract, scope)
     sizing = options if configuration is None else configuration.sizing_options()
     cap = raised_cap(approve_budget if approve_cases == expected else None, scored)
-    trials = repeats if partial and repeats_given else 2
     harness = chosen if partial else configuration
     preflight = preflight_calls(harness.identity() if harness else None, partial=bool(partial))
     plan = baseline_plan(contract, scored, sizing, cap, preflight, repeats=trials)
     shown = plan_estimate(plan, trials, sum(case.split == "holdout" for case in scored))
-    details: dict[str, object] = {"estimate": shown, "statistics": resolved.data(), **reviewed, **partial,
-                                  **({} if configuration is not None else {"harness_options": options.data()})}
     skeleton = Candidate.capture(target, [], contract)  # A package size stop comes before any approval.
+    preview = trial_plan(contract, scored, phase="partial" if partial else "baseline", repeats=trials, snapshot=skeleton.identity, record=out / "run.json",
+                         configuration=chosen, adapter=adapter, model=model, judge_model=judge_model or model)
+    details: dict[str, object] = {"estimate": shown, "trial_plan": preview, "statistics": resolved.data(), **reviewed, **partial,
+                                  **({} if configuration is not None else {"harness_options": options.data()})}
     if approve_cases != expected:
-        question = approval_question(cases, split_seed, contract, resolved.data(), expected)
         raise Stop("cases-unapproved", "ask the user to approve the cases and the baseline budget",
-                   details | {"question": f"Skill snapshot (not locked): {skeleton.identity}\n{question}", "case_hash": expected,
-                              "seed": split_seed, "page": case_page(out, target, contract, cases, design, expected)})
+                   details | case_page(out, target, contract, visible, design, expected, split_seed, resolved.data(), skeleton.identity))
     auto_tokens = not partial and default_token_eligible(
         contract.statistics, statistics_given, objective, nominate_on, reviewed=bool(reviewed))
     free = plan_edit(target, contract, edit, skeleton=skeleton, auto_cli=auto_tokens and val_policy == "full" and not any(case.journey is not None for case in scored))
@@ -148,7 +131,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "target_hash": free.target_hash, "target_edit": free.mode,
         "seed_frozen": seed_frozen, "own_targets": owned,
         "contract": contract.data(), "contract_hash": contract.identity, "contract_source": contract.source,
-        "estimate": shown, "engine_hash": engine_hash(), "statistics": resolved.data(),
+        "estimate": shown, "trial_plan": preview, "engine_hash": engine_hash(), "statistics": resolved.data(),
         "validation_policy": validation_policy(), "val_policy": val_policy, "auto_tokens_eligible": auto_tokens,
         "budget": budget_data(budget), "repeats_given": repeats_given, "offer_prose": edit is not None, "exposed": [],
         "outcomes": [], "started": time.time(), "started_monotonic": time.monotonic()})
@@ -258,7 +241,8 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = No
         statistics: Mapping[str, float] | None = None, record_evidence: bool = False, nominate_on: str | None = None,
         judge_model: str | None = None, history: bool | None = None, kinds: Sequence[str] = (), objective: str | None = None,
         val_policy: str | None = None, search: bool = False, ports: Ports | None = None,
-        review: str | None = None, case_ids: Sequence[str] = ()) -> dict[str, object]:
+        review: str | None = None, case_ids: Sequence[str] = (),
+        compare_cut: Path | None = None) -> dict[str, object]:
     """Run or resume with frozen inputs. Each Stop carries the question data. Ports replace adapters.
 
     A named check freezes only the selected development cases. An omitted selection on resume keeps those cases.
@@ -290,9 +274,25 @@ def run(target: Path, out: Path, model: str, *, adapter: HarnessName | None = No
     with open_lock(out) as lock:
         claim(lock, "run")
         require_run_directory(out)  # A `need` run can finish between the first check and the lock.
+        if compare_cut is not None:
+            if (search or case_ids or kinds or record_evidence or statistics_given
+                    or any(value is not None for value in (
+                        objective, edit, seed, repeats, history, val_policy, nominate_on, factory, ports))):
+                raise CodedError("partial-run", "--compare-cut takes only the authored tasks, two repeats and one "
+                                 + "harness configuration. Do not combine it with study or search options.")
+            selected = named_harness()
+            chosen = configured()
+            if chosen is None:
+                chosen = select_install(Configuration.split(selected, model, judge_model, requested), target)
+            chosen.check_read_roots(out)
+            contract = intake_contract(target)
+            check_captures(contract, scored_kinds(contract, ("task",)), chosen, selected)
+            return compare_cut_once(target, compare_cut, out, contract, chosen, model, live=live,
+                                    review=review, approve_cases=approve_cases, approve_budget=approve_budget)
+
         path = out / "run.json"
         record = open_record(path) if path.exists() else None
-        check_selection_mode(record, case_ids, search or review is not None, repeats, approve_budget)
+        check_selection_mode(record, case_ids, search, review, repeats, approve_budget)
         if record is not None:
             complete = record.get("phase") == "complete"
             finished = baseline_finished(record) or record.get("partial_finished") is True

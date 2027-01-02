@@ -255,7 +255,7 @@ class CodedClose(FakeNeed):
 def test_a_close_notice_keeps_the_finished_result(tmp_path: Path, code: str) -> None:
     out = tmp_path / "run"
 
-    result = measured(write_skill(tmp_path), out, CodedClose(code))
+    result = measured(write_skill(tmp_path), out, CodedClose(code), keep=False)
 
     assert result["phase"] == "complete" and stored(out) == result
     assert result["close_warning"] == {"code": code, "message": "the login changed"}
