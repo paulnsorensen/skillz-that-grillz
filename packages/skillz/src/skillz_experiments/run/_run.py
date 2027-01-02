@@ -65,7 +65,6 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     resolved = resolve_statistics(contract, statistics_given or {})
     picked = search_objective({}, objective_for({}, review, objective, search), search, resolved, nominate_on)
     kinds = scored_kinds(contract, requested_kinds)
-    check_captures(contract, kinds, configuration, adapter)
     cases = split_draft(target, draft, contract, kinds, not requested_kinds, split_seed, configuration, adapter)
     if unknown := sorted(set(resolved.family_budgets) - {case.family for case in cases}):
         raise CodedError("contract-family-unknown", f"the contract family_budgets names no draft family: {', '.join(unknown)}; "
@@ -73,13 +72,14 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
     if (shortfall := too_few(Counter(case.family for case in cases if case.scored and case.kind in kinds))) is not None:
         raise shortfall
     draft_cases, cases = cases, select_cases(cases, case_ids) if case_ids else cases
+    check_captures(contract, [case.kind for case in cases if case.scored and case.kind not in kinds], configuration, adapter)
     partial = {"partial": True, "selected_cases": [case.identifier for case in cases]} if case_ids else {}
+    measurement = configuration.measurement if configuration else Configuration.measurement_flags(adapter, model, judge_model, options)
+    reviewed = reviewed_inputs(review, contract, draft_cases, measurement or {}, cases if partial else None)
     chosen = select_install(Configuration.split(adapter, model, judge_model, options), target) if resolve_harness else configuration
     if chosen is not None:
         chosen.check_read_roots(out)
-    scored = [case for case in cases if case.scored]
-    check_objective_cases(picked, scored, nominate_on, val_policy)
-    reviewed = reviewed_inputs(review, contract, draft_cases, cases if partial else None)
+    check_objective_cases(picked, [case for case in cases if case.scored], nominate_on, val_policy)
     visible = baseline_preview(cases, baseline_splits(bool(reviewed)))
     scored = [case for case in visible if case.scored]
     trials = repeats if partial and repeats_given else BASELINE_REPEATS
@@ -124,7 +124,7 @@ def _prepare(target: Path, out: Path, model: str, adapter: HarnessName, edit: Ed
         "seconds_by_role": {}, "model": model, "adapter": adapter,
         "judge_model_flag": judge_model,
         **({"harness_options": options.data()} if resolve_harness else {}),
-        **({"harness": configuration.identity()} if configuration is not None else {}),
+        **({"harness": chosen.identity()} if chosen is not None and (reviewed or configuration is not None) else {}),
         "edit": mode, "repeats": trials if partial else repeats, "split_seed": split_seed, "cases_hash": expected,
         "target_root": str(target.resolve()), "dataset_hash": digest(read(out / "cases.json")),
         "seed_hash": seed_candidate.identity, "seed": seed_candidate.files, "editable": list(seed_candidate.editable),

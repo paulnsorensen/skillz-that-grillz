@@ -294,7 +294,7 @@ def reviewed_graders(contract: Contract, kinds: Iterable[str]) -> str | None:
     return grader_fingerprint({f"{name}:{kind}": argv for kind, group in groups.items() for name, argv in group.items()})
 
 
-def review_hash(contract: Contract, cases: Sequence[IntakeCase]) -> tuple[str, str | None]:
-    """Bind the split, cases, contract and external grader files without running a command."""
+def review_hash(contract: Contract, cases: Sequence[IntakeCase], measurement: Mapping[str, object]) -> tuple[str, str | None]:
     graders = reviewed_graders(contract, (case.kind for case in cases if case.scored))
-    return approval_digest({"contract": contract.identity, "graders": graders, "cases": [c.data() for c in cases]}), graders
+    inputs = {"contract": contract.identity, "graders": graders, "cases": [c.data() for c in cases], "measurement": measurement}
+    return approval_digest(inputs), graders

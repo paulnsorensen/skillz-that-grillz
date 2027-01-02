@@ -22,7 +22,7 @@ def test_packaged_recheck_after_a_skill_only_fix(tmp_path: Path, local_cli: Case
     scenario, args = setup(tmp_path)
     set_probes(scenario, "from pathlib import Path; Path('sentinel').touch()",
                "from pathlib import Path; assert Path('output').is_dir() and not Path('sentinel').exists()")
-    review = plan_review(scenario, _bundle)
+    review = plan_review(scenario, args, _bundle)
     full = [*args, "--reviewed-plan", review]
     plan = stopped(tmp_path, full, "cases-unapproved", local_cli)
     assert read_events(scenario.out) == []
@@ -42,8 +42,9 @@ def test_packaged_recheck_after_a_skill_only_fix(tmp_path: Path, local_cli: Case
     scenario = replace(scenario, out=tmp_path / "recheck")
     scenario.out.mkdir(mode=0o700)
     _ = shutil.copyfile(original / DRAFT_NAME, scenario.out / DRAFT_NAME)
+    # Keep the reviewed command unchanged. Only its fixture log moves to the new run.
     args = ["run", "--target", str(scenario.target), "--out", str(scenario.out), "--model", "offline-test",
-            "--harness", "command", "--edit", "prose", *command_adapter(scenario)]
+            "--harness", "command", "--edit", "prose", *command_adapter(scenario, settings_dir=tmp_path)]
     named = [*args, "--reviewed-plan", review, "--case", "t10"]
     preview = stopped(tmp_path, [*named, "--live"], "cases-unapproved", local_cli)
     assert "task_probe" in str(preview["trial_plan"]) and "grader_probe" in Path(str(preview["page"])).read_text()

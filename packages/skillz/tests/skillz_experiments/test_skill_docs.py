@@ -211,6 +211,19 @@ def test_experiments_documents_stops_and_approvals() -> None:
     assert "search" in asked[2] and "only when" in asked[2]
 
 
+@pytest.mark.ac("gh-920:AC-3")
+def test_plan_and_reviewed_run_share_the_measurement_arguments() -> None:
+    text = (SKILL_DIR / "references/autoimprove-run.md").read_text()
+    assert 'SHARED=(--target "$TARGET" --model "$MODEL" "${HARNESS[@]}")' in text
+    assert 'plan --multi-pass "${SHARED[@]}" --draft' in text
+    assert 'run "${SHARED[@]}" --out "$OUT" --reviewed-plan "$REVIEW"' in text
+    assert 'run "${SHARED[@]}" --out "$OUT" --live' in text
+    assert "stop before spending" in text and "Never drop flags" in text
+    reuse = text.split("**Reuse reviewed cases**", 1)[1].split("Use the named-case procedure", 1)[0]
+    assert "same pinned runner" in reuse and "preview.review_hash_covers" in reuse
+    assert "every measurement flag" in reuse and "repeat the offline `plan --multi-pass` before spending" in reuse
+
+
 def test_ordinary_token_pass_starts_without_live() -> None:
     text = (SKILL_DIR / "references/autoimprove-run.md").read_text()
     two_passes = _section(text, "Improve in two passes").replace("\\\n", " ")

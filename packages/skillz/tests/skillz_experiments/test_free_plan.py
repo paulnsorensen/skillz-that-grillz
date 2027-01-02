@@ -137,7 +137,7 @@ def test_offline_adapter_rejects_evaluated_journey_transport(
 def test_runtime_configuration_still_requires_model_and_executable(tmp_path: Path) -> None:
     config = _config(tmp_path / "config.json", adapter="command", command=["absent-executable"], identity="offline")
     assert parse_role_offline({"adapter": "command", "command": ["absent-executable"], "identity": "offline"}, tmp_path).model is None
-    assert Configuration.sizing_options_from_file(config).sandbox_seconds == 20
+    assert Configuration.preview_file(config)[0].sandbox_seconds == 20
     with pytest.raises(ValueError, match="executable"):
         _ = Configuration.load(config, "local")
     with pytest.raises(ValueError, match="model"):

@@ -25,7 +25,7 @@ def setup(base: Path) -> tuple[Scenario, list[str]]:
     _ = (scenario.out / DRAFT_NAME).write_text(json.dumps(scenario.draft))
     return scenario, ["run", "--target", str(scenario.target), "--out", str(scenario.out),
                       "--model", "offline-test", "--harness", "command", "--edit", "prose",
-                      *command_adapter(scenario)]
+                      *command_adapter(scenario, settings_dir=base)]
 
 
 def stopped(base: Path, args: list[str], expected: str, cli: CaseCli = call_cli) -> dict[str, object]:
@@ -35,8 +35,9 @@ def stopped(base: Path, args: list[str], expected: str, cli: CaseCli = call_cli)
     return data
 
 
-def plan_review(scenario: Scenario, cli: CaseCli) -> str:
-    args = ["plan", "--multi-pass", "--target", str(scenario.target), "--draft", str(scenario.out / DRAFT_NAME)]
+def plan_review(scenario: Scenario, run_args: list[str], cli: CaseCli) -> str:
+    shared = run_args[run_args.index("--model"):]
+    args = ["plan", "--multi-pass", "--target", str(scenario.target), "--draft", str(scenario.out / DRAFT_NAME), *shared]
     status, result, error = cli(args, scenario.out.parent)
     assert status == 0, (error, result)
     return str(mapping(result["preview"])["review_hash"])
