@@ -12,10 +12,14 @@ from typing import cast
 
 import pytest
 
-SKILL_DIR = Path(__file__).resolve().parents[4] / "skills/skillz"
+ROOT = Path(__file__).resolve().parents[4]
+SKILL_DIR = ROOT / "skills/skillz"
 SKILL = SKILL_DIR / "SKILL.md"
 EXPERIMENTS = SKILL_DIR / "references/experiments.md"
 OFFLOAD = SKILL_DIR / "references/offload.md"
+RUN_GUIDE = SKILL_DIR / "references/autoimprove-run.md"
+README = ROOT / "README.md"
+EVAL_MODEL = ROOT / "docs/research/skillz-eval-model.md"
 
 
 def _table(text: str, header: str) -> list[list[str]]:
@@ -36,18 +40,123 @@ def _section(text: str, heading: str) -> str:
     return match[0]
 
 
-def test_mode_table_has_autoimprove_with_experiment_alias() -> None:
-    text = SKILL.read_text()
-    rows = {row[0].strip("`").split(" ")[0]: row for row in _table(text, "Mode")}
-    aliases = {mode: re.findall(r"`([^`]+)`", row[1]) for mode, row in rows.items()}
-    assert "experiment" not in rows
+def _modes(path: Path) -> dict[str, list[str]]:
+    return {row[0].strip("`").split(" ")[0]: row for row in _table(path.read_text(), "Mode")}
+
+
+def _aliases() -> dict[str, list[str]]:
+    return {mode: re.findall(r"`([^`]+)`", row[1]) for mode, row in _modes(SKILL).items()}
+
+
+@pytest.mark.ac("skillz-measure-command:AC-1")
+def test_mode_table_has_measure_and_autoimprove_with_experiment_alias() -> None:
+    aliases = _aliases()
+    assert "experiment" not in aliases
     assert aliases["autoimprove"] == ["experiment"]
     assert aliases["improve"] == ["optimize", "tighten"]
-    assert "references/experiments.md" in _routing(text)
+    assert aliases["measure"] == []
+    readme = _modes(README)
+    assert list(readme) == list(aliases)
+    assert "Also accepts `experiment`." in readme["autoimprove"][1]
+    for rows in (readme, _modes(SKILL)):
+        assert rows["measure"][0] == "`measure <path>`"
+    routing = _routing(SKILL.read_text())
+    assert "references/experiments.md" in routing and "`measure`" in routing
 
 
 def _routing(text: str) -> str:
     return next(line for line in text.splitlines() if line.startswith("For `autoimprove`"))
+
+
+@pytest.mark.ac("skillz-measure-command:AC-2")
+def test_frontmatter_and_sidecar_list_every_mode() -> None:
+    frontmatter = SKILL.read_text().split("---\n")[1]
+    lists = cast(list[str], re.findall(r"<(\w+(?:\|\w+)+)>", frontmatter))
+    assert [words.split("|") for words in lists] == [list(_modes(SKILL))] * 2, "description, then argument-hint"
+    assert '"measure this skill"' in frontmatter
+    short = next(line for line in (SKILL_DIR / "agents/openai.yaml").read_text().splitlines() if "short_description" in line)
+    assert "measure" in short and "autoimprove" in short
+
+
+def _mode_words(text: str) -> list[str]:
+    """Return each word that follows a typed `/skillz` or `$skillz`, with or without a code span around it."""
+    return cast(list[str], re.findall(r"(?<![\w.~})-])[/$]skillz\s+([\w-]+)", text))
+
+
+@pytest.mark.parametrize(("text", "words"), [
+    ("Run /skillz test now, or `$skillz need x`.", ["test", "need"]),
+    ("Type /skillz\nmeasure skills/a", ["measure"]),
+    ("`/skillz` checks skills/skillz and skills/skillz again", []),
+])
+def test_mode_words_need_no_code_span(text: str, words: list[str]) -> None:
+    assert _mode_words(text) == words
+
+
+@pytest.mark.ac("skillz-measure-command:AC-5")
+def test_author_text_names_only_modes_of_the_table() -> None:
+    aliases = _aliases()
+    known = {*aliases, *(alias for names in aliases.values() for alias in names)}
+    paths = [README, EVAL_MODEL, *PROSE_FILES]
+    found = {str(path.relative_to(ROOT)): _mode_words(path.read_text()) for path in paths}
+    assert {name: unknown for name, words in found.items() if (unknown := sorted(set(words) - known))} == {}
+    for path in (README, EVAL_MODEL):
+        line = next(line for line in path.read_text().splitlines() if "Did my edit help?" in line and "/skillz" in line)
+        assert _mode_words(line) == ["measure"]
+    assert "measure" in _mode_words(README.read_text().split("## Modes")[0])
+    for name in ("need.md", "stop-codes.md"):
+        uses = cast(list[tuple[str, str]], re.findall(r"Use `(\w+)` or `(\w+)` for handoffs", (SKILL_DIR / "references" / name).read_text()))
+        assert uses and all(set(pair) <= known for pair in uses), name
+
+
+def _measure_rules() -> str:
+    """Return the `measure` rules that open the run guide, before step 1."""
+    return RUN_GUIDE.read_text().split("\n## 1. ")[0].partition("For `measure`")[2]
+
+
+@pytest.mark.ac("skillz-measure-command:AC-3")
+def test_measure_runs_the_guide_once_without_an_edit() -> None:
+    assert "`references/autoimprove-run.md`, not the shared protocol. `measure` stops after step 3" in SKILL.read_text()
+    rules = _measure_rules()
+    assert "steps 1 to 3" in rules and "Never edit the skill, even where step 1 offers a fix" in rules
+    assert "a rule for an `autoimprove` run also applies to a `measure` run" in RUN_GUIDE.read_text().split("\n## 1. ")[0]
+    step = _section(RUN_GUIDE.read_text(), "3. Measure once")
+    assert "`$OUT/report.json`" in step and "--search" not in step
+
+
+@pytest.mark.ac("skillz-measure-command:AC-4")
+def test_measure_links_each_comparison_of_the_guide() -> None:
+    titles = cast(list[str], re.findall(r"^#{2,3} (.+)$", RUN_GUIDE.read_text(), re.M))
+    headings = {title.lower().replace(" ", "-").replace(".", "") for title in titles}
+    links = cast(list[str], re.findall(r"\]\(#([\w-]+)\)", _measure_rules()))
+    assert {"compare-two-reviewed-baselines-privately", "compare-one-instruction-cut", "check-named-cases"} <= set(links)
+    assert set(links) <= headings
+    assert "previous version on the same cases" in _measure_rules()
+    assert "Compare before you search" in _measure_rules()
+    row = next(line for line in EVAL_MODEL.read_text().splitlines() if line.startswith("| Did my edit help?"))
+    assert "both baselines are reviewed" in row
+
+
+@pytest.mark.ac("skillz-measure-command:AC-4")
+@pytest.mark.ac("skillz-measure-command:AC-6")
+def test_measure_asks_about_follow_ups_before_the_first_preview() -> None:
+    rules = _measure_rules()
+    asked = rules.partition("Before the first preview, ask one question")[2].partition("\n- ")[0]
+    assert "compare an edit with this version" in asked and "search from this baseline" in asked
+    yes, _, no = asked.partition("If yes, ")[2].partition("If no, ")
+    assert "[pin the runner](#compare-two-reviewed-baselines-privately)" in yes and "reviewed plan" in yes
+    assert "ordinary baseline supports neither follow-up" in no
+    assert "approves no cases and no spending" in no
+    assert rules.index("ask one question") < rules.index("Follow steps 1 to 3")
+    assert "follow-up question" in _section(EXPERIMENTS.read_text(), "Questions").split("\n1. ")[0]
+
+
+@pytest.mark.ac("skillz-measure-command:AC-6")
+def test_measure_stops_before_search_unless_the_user_asks() -> None:
+    rules = _measure_rules()
+    assert "Stop after the report" in rules and "Search only when the user asks" in rules
+    assert "reviewed baseline" in rules and "separate approval of the search budget" in rules
+    assert "continue at step 4" in rules
+    assert "\n## 4. Decide on search" in RUN_GUIDE.read_text()
 
 
 def test_audit_lens_has_prose_row_citing_long_sentences(limits: tuple[int, int]) -> None:

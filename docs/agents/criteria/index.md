@@ -210,6 +210,7 @@ A ticket's pull request adds `gh-<n>.md` and its markers together. The decision 
 - [skillz-case-kinds](./skillz-case-kinds.md) — skillz-case-kinds: one general journey kind, with the rules on each case
 - [skillz-eval-set-review](./skillz-eval-set-review.md) — skillz-eval-set-review: the user answers the design forks, then approves the whole eval set from one page
 - [skillz-experiments-end-to-end](./skillz-experiments-end-to-end.md) — Skillz experiments end-to-end prototype criteria
+- [skillz-measure-command](./skillz-measure-command.md) — skillz-measure-command: a measure-only mode of /skillz
 - [skillz-pragmatic-autoimprove](./skillz-pragmatic-autoimprove.md) — skillz-pragmatic-autoimprove: pragmatic autoimprove
 - [skillz-quality-then-tokens](./skillz-quality-then-tokens.md) — skillz-quality-then-tokens: a search spends its first phase on quality and its second on tokens
 - [skillz-search-free-repeats](./skillz-search-free-repeats.md) — skillz-search-free-repeats: free repeats and skipped minibatches do not end the search
