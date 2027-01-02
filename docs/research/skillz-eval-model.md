@@ -102,7 +102,7 @@ separate: they ask whether a skill starts, not whether the work was good.
 
 | Question | What to run today | What to compare |
 | --- | --- | --- |
-| Did my edit help? | `/skillz autoimprove skills/my-skill` measures the current version. After a manual edit, start a fresh baseline in a new run directory with the same cases and settings. | Compare both reports case by case. One baseline alone cannot show improvement. |
+| Did my edit help? | `/skillz measure skills/my-skill` measures the current version. After a manual edit, start a fresh baseline in a new run directory with the same cases and settings. | Compare both reports case by case. One baseline alone cannot show improvement. |
 | Do I need the skill? | `/skillz need skills/my-skill` runs each task twice with the skill and twice without it. | Look for tasks where the skill helps or hurts. Ask for journeys or routing separately. Routing does not affect the quality score. |
 
 For example, both versions might ask before editing, but only the new one
@@ -111,7 +111,7 @@ Check quality first. Report token use separately, including tool calls and
 results when available. Fewer tokens do not prove better quality.
 
 Automated search is optional. It requires your request, a reviewed, eligible
-baseline from `autoimprove` (not `need`) and a separate budget approval.
+baseline from `measure` or `autoimprove` (not `need`) and a separate budget approval.
 Use held-out cases to confirm a candidate. Apply the patch only after you approve it.
 
 Review the selected cases, grading rules, model, skill snapshot and call

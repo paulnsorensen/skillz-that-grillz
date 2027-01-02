@@ -44,7 +44,7 @@ your agent harness:
 /skillz audit skills/my-skill/SKILL.md       # report only; never edits the target
 /skillz improve skills/my-skill/SKILL.md     # shows every finding, then asks what to apply
 /skillz wedge skills/my-skill/SKILL.md       # optional: move repeated work into a CLI
-/skillz autoimprove skills/my-skill          # measure first; search only on request
+/skillz measure skills/my-skill              # report quality and token use; never edits the skill
 /skillz need skills/my-skill                 # compare with and without the skill
 ```
 
@@ -71,7 +71,7 @@ Each helper starts about 0.25 s slower than in a terminal install. The
    this skill".
 
 Chat runs in a sandbox, not on your computer, so only `audit` and `improve`
-apply there. `wedge`, `autoimprove`, and `need` need a coding app. The chat app does not
+apply there. `wedge`, `autoimprove`, `measure`, and `need` need a coding app. The chat app does not
 document user-only skills such as `skillz`, so Claude can ignore it.
 
 **Coding apps.** Unzip `skillz-desktop.zip`. Copy the `skillz` folder into the
@@ -116,6 +116,7 @@ Run /skillz improve skills/release-notes/SKILL.md to apply.
 | `audit <path>` | Scores a skill or sub-agent file against the rubric and reports calibrated findings. It never modifies the target. |
 | `wedge <path>` | Finds fixed computation, writes a behavior contract for each candidate, and builds the ones that you select as `fromargs` CLIs. |
 | `autoimprove <path>` | [Measures the current skill](skills/skillz/references/autoimprove-run.md) without editing it. Search for edits requires a separate request and budget approval. Also accepts `experiment`. |
+| `measure <path>` | [Reports quality and token use](skills/skillz/references/autoimprove-run.md) after you approve the cases and the call budget, then stops. It can also compare an edit with the previous version on the same cases. It never edits the skill. |
 | `need <path>` | Measures the task cases with the skill and with no skill, after you approve the cases and the call budget. It gives no verdict. See [the need steps](skills/skillz/references/need.md). |
 
 ### How evals work
@@ -127,7 +128,7 @@ a **task eval** checks whether the agent asks first. A **journey** lets a
 simulated user say “no” and checks whether the agent stops. See both case
 files in the [eval guide](docs/research/skillz-eval-model.md).
 
-- **Did my edit help?** Use `/skillz autoimprove skills/my-skill` to measure
+- **Did my edit help?** Use `/skillz measure skills/my-skill` to measure
   a baseline. [Compare the original and edited versions](skills/skillz/references/autoimprove-run.md#compare-two-reviewed-baselines-privately)
   on the same cases without making more model calls.
 - **Do I need the skill?** Use `/skillz need skills/my-skill` to compare
@@ -152,7 +153,7 @@ Live calls and deployment need separate approval.
   The session cache comes from
   [`agent-session-analytics`](packages/agent-session-analytics/README.md).
 - Optional: Codex, Claude Code, or a configured trusted harness wrapper for
-  `autoimprove` and `need`. See [the autoimprove workflow](skills/skillz/references/experiments.md).
+  `autoimprove`, `measure`, and `need`. See [the autoimprove workflow](skills/skillz/references/experiments.md).
 
 No MCP server and no source checkout are needed.
 

@@ -1,6 +1,6 @@
 # Autoimprove: one run, one export
 
-Use this workflow for `/skillz autoimprove`.
+Use this workflow for `/skillz autoimprove` and `/skillz measure`.
 `experiment` is an alias for `autoimprove`. Both route to this reference.
 The `skillz-experiment` executable keeps its name.
 The `optimize` and `tighten` aliases still mean `improve`.

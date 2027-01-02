@@ -1,5 +1,5 @@
 interface:
   display_name: "skillz"
-  short_description: "Add, improve, audit, wedge, or autoimprove skills"
+  short_description: "Add, improve, audit, wedge, autoimprove, or measure skills"
 policy:
   allow_implicit_invocation: false
