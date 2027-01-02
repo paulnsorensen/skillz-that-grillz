@@ -1459,10 +1459,11 @@ Otherwise the judge sees the request, the brief, the transcript, the output file
 On the `claude` and `codex` harnesses, the `trace` field lists the task's messages and tool calls in order, each with its `turn`.
 A tool call shows its input, its output, and whether it failed; a Codex command also shows its `exit_code` and a file change shows its diff.
 The judge counts a step as done only when the trace, the transcript, or the output files show it. A claim in a reply is not evidence.
-The trace shows the request position of a Claude step and the completion position of a Codex step.
+The trace lists each Claude or Codex step at its completion position, not at its request position. If Claude requests A and then B, and B ends first, B comes before A.
+When a rule needs the request order of Claude calls, put it in a gate file. Compare the positions of the `tool_use` blocks in `trace/events.jsonl`.
 A step whose order the events do not prove has an `order` field.
 The value `overlap` means its span meets another step. The value `unknown` means a Codex item has no matching `item/started` event in its turn.
-A Claude call with no result, or with an ambiguous one, stays open to the end of the stream, so each later step has `overlap`.
+A Claude call with no result, or with an ambiguous one, stays open to the end of the stream, so each later step has `overlap`. The trace lists that call after every completed step.
 Each step inside an open call has `overlap` too. For example, each step of a subagent runs inside its `Agent` call.
 A step of a Codex sub-agent has an `agent` field with the agent path. The judge learns what the field means only when a step has one.
 Its text is not a reply to the user, so the reply checks skip it.
