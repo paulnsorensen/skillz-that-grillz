@@ -1,4 +1,4 @@
-"""Private, offline comparison of the two original development attempts per case."""
+"""Compare the two original development attempts per case without running a harness or grader."""
 from __future__ import annotations
 
 import argparse
@@ -7,10 +7,11 @@ import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
-from skillz_experiments._cases import mapping
+from skillz_experiments._cases import CodedError, mapping
 from skillz_experiments.evaluation import task_tokens
-from skillz_experiments.run._development_receipts import Baseline, Observation, read_baseline
+from skillz_experiments.run._development_receipts import Baseline, Mismatch, Observation, read_pair
 from skillz_experiments.run._multi_pass import development_grade
 from skillz_experiments.run._record_fields import int_field, text_field
 
@@ -72,9 +73,78 @@ def _evidence(run: Baseline, observation: Observation | None) -> dict[str, objec
             "decision_counts": decisions or None, "delivery": grade if activated else "unknown", "verdict": grade}
 
 
-def _compare(base: Baseline, candidate: Baseline) -> dict[str, object]:
-    if base.run_id == candidate.run_id or base.settings != candidate.settings or base.slots.keys() != candidate.slots.keys():
-        raise ValueError("incompatible baselines")
+@dataclass(frozen=True)
+class _Trial:
+    passed: bool
+    score: float
+    tokens: int | None
+    usage: dict[str, object]
+
+    @property
+    def correct(self) -> bool:
+        # The mandatory checks can pass while an optional criterion falls short.
+        return self.passed and self.score == 1
+
+
+def _trial(observation: Observation, tokens: int | None) -> _Trial:
+    item = observation.item
+    usage = mapping(item.get("task_usage", item.get("usage"))) if tokens is not None else {}
+    return _Trial(observation.stored == "pass", cast(float, item["score"]), tokens, usage)
+
+
+def _arm(trials: list[_Trial], per_case: bool) -> dict[str, object]:
+    passed = sum(trial.passed for trial in trials)
+    correct = sum(trial.correct for trial in trials)
+    scores = [trial.score for trial in trials]
+    tokens = [trial.tokens for trial in trials if trial.tokens is not None]
+    usage = None
+    if len(tokens) == len(trials):
+        usage = {key: sum(int_field(trial.usage, key) for trial in trials)
+                 for key in ("input_tokens", "cached_input_tokens", "output_tokens")}
+        usage["uncached_tokens"] = sum(tokens)
+    result: dict[str, object] = {
+        "trials": len(trials), "passed_trials": passed, "failed_trials": len(trials) - passed,
+        "correct": correct, "mean_score": sum(scores) / len(trials), "usage_trials": len(tokens),
+        "task_usage": usage, "tokens_per_correct": usage["uncached_tokens"] / correct if usage and correct else None,
+    }
+    if per_case:
+        result.update(score_spread=max(scores) - min(scores),
+                      task_tokens_spread=max(tokens) - min(tokens) if usage else None)
+    return result
+
+
+def _difference(pairs: list[tuple[float, float]]) -> str:
+    """Describe the change against the wider repeat spread of the two arms. It is not an equivalence test."""
+    change = abs(sum(b - a for a, b in pairs) / len(pairs))
+    before, after = [a for a, _ in pairs], [b for _, b in pairs]
+    spread = max(max(before) - min(before), max(after) - min(after))
+    return "no detectable difference" if change <= spread or math.isclose(change, spread) else "exceeds repeat spread"
+
+
+def _summary(pairs: list[tuple[_Trial, _Trial]], *, per_case: bool) -> dict[str, object]:
+    tokens: list[tuple[float, float]] = [(a.tokens, b.tokens) for a, b in pairs
+                                         if a.tokens is not None and b.tokens is not None]
+    complete = len(tokens) == len(pairs)
+    result: dict[str, object] = {
+        "base": _arm([a for a, _ in pairs], per_case),
+        "candidate": _arm([b for _, b in pairs], per_case),
+        "improvements": sum(not a.correct and b.correct for a, b in pairs),
+        "regressions": sum(a.correct and not b.correct for a, b in pairs),
+        "mandatory_improvements": sum(not a.passed and b.passed for a, b in pairs),
+        "mandatory_regressions": sum(a.passed and not b.passed for a, b in pairs),
+        "delta_mean_score": sum(b.score - a.score for a, b in pairs) / len(pairs),
+        "delta_mean_task_tokens": sum(b - a for a, b in tokens) / len(pairs) if complete else None,
+    }
+    if per_case:
+        result.update(score_difference=_difference([(a.score, b.score) for a, b in pairs]),
+                      task_tokens_difference=_difference(tokens) if complete else None)
+    return result
+
+
+def _compare(base: Baseline, candidate: Baseline, *, complete: bool) -> dict[str, object]:
+    if base.slots.keys() != candidate.slots.keys():
+        raise Mismatch("cases")
+    grouped: dict[str, list[tuple[_Trial, _Trial]]] = {}
     tokens, latency = _Measure(), _Measure()
     counts = dict.fromkeys((*_RESULTS.values(), "missing", "unknown"), 0)
     rows: list[dict[str, object]] = []
@@ -85,13 +155,37 @@ def _compare(base: Baseline, candidate: Baseline) -> dict[str, object]:
             result = "missing"
         else:
             result = _RESULTS.get((str(before["verdict"]), str(after["verdict"])), "unknown")
+        if complete and result in ("missing", "unknown"):
+            raise ValueError("incomplete comparison")
         if left is not None and right is not None:
-            tokens.add(_tokens(base, left), _tokens(candidate, right))
+            old, new = _tokens(base, left), _tokens(candidate, right)
+            tokens.add(old, new)
             latency.add(_latency(left), _latency(right))
+            if complete and before is not None and after is not None:
+                a, b = _trial(left, old), _trial(right, new)
+                before.update(score=a.score, correct=a.correct)
+                after.update(score=b.score, correct=b.correct)
+                grouped.setdefault(slot.key, []).append((a, b))
         counts[result] += 1
         rows.append({"key": slot.key, "split": slot.split, "arm": slot.arm, "repeat": slot.repeat,
                      "base": before, "candidate": after, "result": result})
-    return {"counts": counts, "slots": rows, "task_tokens": tokens.totals(), "latency_seconds": latency.totals()}
+    report: dict[str, object] = {"counts": counts, "slots": rows, "task_tokens": tokens.totals(),
+                                 "latency_seconds": latency.totals()}
+    if complete:
+        report["cases"] = {key: _summary(pairs, per_case=True) for key, pairs in grouped.items()}
+        report["total"] = _summary([pair for pairs in grouped.values() for pair in pairs], per_case=False)
+    return report
+
+
+def compare(base: Path, candidate: Path, base_seed: str, candidate_seed: str) -> dict[str, object]:
+    """Expose only fixed diagnostics. Reader exceptions can contain private paths or reserved case names."""
+    try:
+        return _compare(*read_pair(base, candidate, base_seed, candidate_seed), complete=True)
+    except Mismatch as error:
+        raise CodedError("comparison-mismatch", f"Baselines differ in {error}. Use matching settings.",
+                         {"field": str(error)}) from None
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        raise CodedError("comparison-unavailable", "Check both completed development baselines and their saved seed hashes.") from None
 
 
 def main(argv: list[str]) -> int:
@@ -102,12 +196,9 @@ def main(argv: list[str]) -> int:
     _ = parser.add_argument("--candidate-seed", required=True)
     args = mapping(vars(parser.parse_args(argv)))
     try:
-        base_seed, candidate_seed = text_field(args, "base_seed"), text_field(args, "candidate_seed")
-        if base_seed == candidate_seed:
-            raise ValueError("same seed")
-        base = read_baseline(Path(text_field(args, "base")), base_seed)
-        candidate = read_baseline(Path(text_field(args, "candidate")), candidate_seed)
-        result = _compare(base, candidate)
+        pair = read_pair(Path(text_field(args, "base")), Path(text_field(args, "candidate")),
+                         text_field(args, "base_seed"), text_field(args, "candidate_seed"))
+        result = _compare(*pair, complete=False)
         summary = json.dumps(result, allow_nan=False)
     except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
         # A diagnostic from a reader can contain private input, including a reserved case name.

@@ -82,6 +82,8 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `cases-too-easy` | A development family is at the headroom ceiling. | Report the saved baseline and the passing and failing families. For a mixed suite, suggest a separate regression suite for passing families. Do not export, resume, or ask a new question. Only on a new optimization request, review harder cases in a new directory and apply the baseline approval rules. Do not use holdout evidence. |
 | `cases-unscorable` | A setup fault left seed repeats unscorable. | Report the affected cases. Fix the setup in a new run. Do not treat the zeros as verdicts. |
 | `development-incomplete` | Reviewed development observations are missing or inconsistent. | Inspect the observations before search. Do not fill gaps from another run. |
+| `comparison-mismatch` | Two development baselines differ in the setting that `data.field` names. | Do not compare them or edit a record. Measure both versions with the same settings, after fresh approval. |
+| `comparison-unavailable` | The evidence or a seed hash of a development baseline could not be verified. | Check both run directories and the seed hashes in your notes. Do not take a hash from the directories or fill missing trials. |
 | `development-unresolved` | A reviewed attempt started but has no usable result. | Check provider charges. Do not retry that attempt automatically or reuse it as evidence. |
 | `holdout-faulted` | Failed holdout evaluations left no scored pair. | Wait for provider recovery. Check charges and the remaining approval before resuming in the same directory. |
 | `proposal-build-failed` | The proposal build crashed. | Fix the reported cause before resuming. If frozen inputs must change, start a new run instead. |
