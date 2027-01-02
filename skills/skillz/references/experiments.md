@@ -1689,8 +1689,8 @@ The same input gives byte-identical output.
 | `body.skill-dir-variable` | `portability.5` | the body contains the `CLAUDE_SKILL_DIR` variable |
 | `body.file-mention` | `portability.6` | the body contains an `@file` mention |
 | `references.nested` | `information-hierarchy.9` | a reference links to another reference, or names its `references/` path |
-| `references.orphan` | `information-hierarchy` | `SKILL.md` does not name the reference path as a whole token |
-| `references.read-trigger` | `information-hierarchy.9` | the `## References` entry has no trigger word after its dash or colon |
+| `references.orphan` | `information-hierarchy` | neither `SKILL.md` nor the `SKILL.md` of a sibling skill names the reference path as a whole token |
+| `references.read-trigger` | `information-hierarchy.9` | the `## References` entry has no trigger clause and no trigger sentence |
 | `scripts.invocation-line` | `deterministic-offload` | no body line names `scripts/<file>` as a whole token |
 | `registration.readme-row` | `registration` | the repository README `## Skills` table has no row for the skill |
 | `repo-local.internal-metadata` | `repo-local` | a repo-local skill lacks `metadata.internal: true` |
@@ -1720,12 +1720,21 @@ An own target is frozen for the planner reasons in `### Editable sources`. Examp
 The `wedge.own-targets` detail marks each frozen target. This is not a failure.
 A `prose+cli` run cannot edit a frozen target. Use these checks to decide whether to wedge a skill before a run.
 A reference listed nowhere in `## References` reports `not-applicable` for `references.read-trigger`.
-A trigger clause is the text after the first dash or colon in the entry.
-The clause passes when it contains one of: when, whenever, if, once, until, while, before, after, only, fire, need, absent, select, flag, opt.
-It also passes when it starts a sentence or a `;` clause with read, load, use, run, open, or consult.
+An entry passes in one of two forms. The failure detail names one accepted form.
+
+- Trigger clause: the text after the first dash or colon that follows the path.
+  It contains one of: when, whenever, if, once, until, while, before, after, only, fire, need, absent, select, flag, opt.
+  Or it starts a sentence or a `;` clause with read, load, use, run, open, or consult.
+- Trigger sentence: the sentence that holds the path, such as ``Read `references/guide.md` before grading.``
+  It contains one of: when, whenever, if, unless, until, once, while, before, after.
+  Or it starts with read, load, use, run, open, or consult, and then contains `for`.
+  Words inside links, code spans, and paths do not count.
 Variable checks scan the whole body. They skip only bare-token spans.
 The `@` mention check skips fenced blocks and backtick spans. It counts a mention only when it starts with `./`, `../`, or `~/`, or ends in a file extension.
 Orphan matching accepts the skill's own repo-relative prefix and `${CLAUDE_SKILL_DIR}/`.
+When `SKILL.md` does not name a reference, the check reads the `SKILL.md` body of each sibling skill. A sibling skill is a directory beside the package that has a `SKILL.md` and is not a symlink.
+The sibling must name the file as `../<skill>/references/<file>` or by its repo-relative path. The `pass` detail names the first such skill.
+A package that is the repository root has no siblings. A sibling `SKILL.md` that is not readable stops the command.
 The script check covers visible files directly in `scripts/`; it skips subdirectories and dot files.
 
 The command parses only the frontmatter lines that the checks need. It does not parse full YAML.

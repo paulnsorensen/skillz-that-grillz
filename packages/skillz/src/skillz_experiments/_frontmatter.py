@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+MAX_BYTES = 262144
 BLOCK_SCALAR = re.compile(r"[|>](?:[+-]?\d?|\d[+-])")
 COMMENT = re.compile(r"(?:^|\s)#.*$")
 # A supported top-level line: a plain identifier key, or a quoted key without escapes, then `:` and a space or the end.
@@ -18,6 +19,18 @@ QUOTED = re.compile(r"^([\"'])(.*?)\1\s*(?:#.*)?$", re.S)
 BLOCK_HEADERS = frozenset({">", ">-", "|", "|-"})
 # The YAML 1.2 core schema spellings of the boolean true. A quoted `"true"` is a string.
 TRUE = frozenset({"true", "True", "TRUE"})
+FLOW_INTERNAL = re.compile(r"[{,]\s*internal:\s*[\"']?true[\"']?\s*[,}]")
+INTERNAL = re.compile(r"^internal:\s*[\"']?true[\"']?\s*(?:#.*)?$")
+
+
+def read_lines(path: Path) -> list[str]:
+    """Read a UTF-8 text file of at most MAX_BYTES. Raise `ValueError` that names the file."""
+    if not path.is_file() or path.stat().st_size > MAX_BYTES:
+        raise ValueError(f"{path} must be a regular file of at most {MAX_BYTES} bytes")
+    try:
+        return path.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:
+        raise ValueError(f"{path} must be UTF-8 text") from None
 
 
 @dataclass
@@ -96,6 +109,16 @@ def read_fields(lines: list[str], end: int) -> tuple[dict[str, Field], list[int]
 def _empty(value: str) -> bool:
     """Return whether a field value holds nothing but an optional comment."""
     return not COMMENT.sub("", value).strip()
+
+
+def internal_metadata(fields: dict[str, Field]) -> tuple[int, str] | None:
+    """Return the line and text that set `metadata.internal: true`, or None."""
+    metadata = fields.get("metadata")
+    if metadata is None:
+        return None
+    if FLOW_INTERNAL.search(metadata.value):
+        return metadata.line, metadata.value
+    return next(((number, text) for number, text in metadata.block if INTERNAL.match(text)), None)
 
 
 def child_line(lines: list[str], parent: str, pattern: re.Pattern[str]) -> int | None:
