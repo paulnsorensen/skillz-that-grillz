@@ -1,10 +1,10 @@
 ---
 name: skillz
 description: >
-  Add, improve, audit, wedge, autoimprove, or measure the need for a skill. Improve and audit also accept a
+  Add, improve, audit, wedge, autoimprove, or measure a skill, or measure the need for it. Improve and audit also accept a
   sub-agent definition. The result runs predictably on Claude Code, Codex, OMP, and other Agent Skills hosts.
-  Use for /skillz <add|improve|audit|wedge|autoimprove|need>, "improve this skill",
-  "is this skill still needed",
+  Use for /skillz <add|improve|audit|wedge|autoimprove|measure|need>, "improve this skill",
+  "is this skill still needed", "measure this skill",
   "autoimprove this skill",
   "optimize this skill", "tighten this skill",
   "audit this agent", "new skill for X", "skill not triggering", "fix
@@ -13,7 +13,7 @@ description: >
   CLAUDE.md or system-prompt edits, or for code changes that a cheese
   pipeline skill owns.
 disable-model-invocation: true
-argument-hint: "<add|improve|audit|wedge|autoimprove|need> [<path>|<name>]"
+argument-hint: "<add|improve|audit|wedge|autoimprove|measure|need> [<path>|<name>]"
 license: MIT
 metadata:
   author: paulnsorensen
@@ -37,14 +37,15 @@ Ask for a missing mode or target.
 | `audit <path>` | none | a `SKILL.md` or agent file | yes | the analytics cache only; never the target | calibrated report |
 | `wedge <path>` | none | a `SKILL.md` | no | the target skill: each selected CLI, its delivery files, its call site, its evals, its helper tests, and any dependency write | an offload brief, then one CLI per selected candidate, each in its own directory when wedged, or with a stated reason |
 | `autoimprove <path>` | `experiment` | a skill directory; no contract or manifest | cases that the user approves; agent-drafted session cases when analytics exists | isolated run directory | baseline `report.json`; optional search for a holdout verdict and candidate patch |
+| `measure <path>` | none | a skill directory | as `autoimprove` | isolated run directory | quality and token report, or a comparison |
 | `need <path>` | none | a skill directory | no | `evals/grading.json` after review; `evals/need.json` | a measurement of the skill against no skill on its cases |
 
 Usage in an audit or `autoimprove` case drafting runs `scripts/agent-session-analytics.pyz ingest`, which refreshes the analytics cache.
 Skip Usage and the raw-log fallback write no cache.
 
 Only a live run tests instructions. Move fixed work into `scripts/` (see `references/fromargs.md`) and test that code offline.
-For `autoimprove`, use `references/experiments.md` for cases. Improvement starts with a reviewed plan.
-Use `references/autoimprove-run.md`, not the shared protocol.
+For `autoimprove` or `measure`, use `references/experiments.md` for cases. Improvement starts with a reviewed plan.
+Use `references/autoimprove-run.md`, not the shared protocol. `measure` stops after step 3.
 Before you write or check a file in `evals/`, read `references/eval-formats.md`.
 
 ## Shared protocol
@@ -127,7 +128,6 @@ Check whether the target repository's CI runs those tests. Ask for separate appr
 
 ## Mode: need
 
-Measure the task cases of a skill with the skill and with no skill.
 Follow `references/need.md`. It does not use the shared protocol. To draft criteria, also read `references/criteria-drafting.md`.
 Ask one approval for the suite and the call budget before a live run.
 Run the kind `task` alone unless the user asks for a journey kind or for routing.

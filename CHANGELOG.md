@@ -20,6 +20,9 @@ Each package keeps its own history:
   desktop app and claude.ai.
 - README install steps for the Claude desktop app, claude.ai, and coding apps,
   without a terminal.
+- The `/skillz measure <path>` mode. It reports quality and token use, or
+  compares an edit with the previous version, and never edits the skill.
+  `autoimprove` and its alias `experiment` do not change.
 
 ### Changed
 
