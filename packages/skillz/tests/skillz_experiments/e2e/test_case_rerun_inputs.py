@@ -18,7 +18,7 @@ from support import call_cli, snapshot
     ("holdout", "development case"), ("unknown", "development case"), ("wrong-arm", "frozen candidate"),
     ("candidate", "frozen candidate"), ("contract", "frozen record"), ("case", "frozen case"),
     ("symlink", "symlinks"), ("record-link", "valid run.json"), ("command", "invalid rerun arguments"),
-    ("model", "harness configuration"), ("outcome", "stored outcome"),
+    ("model", "harness configuration"), ("outcome", "stored outcome"), ("runtime", "target-not-built"),
 ])
 def test_refuses_unmatched_or_unsafe_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_cli: CaseCli, invalid: str, reason: str,
@@ -33,6 +33,8 @@ def test_refuses_unmatched_or_unsafe_inputs(
         change(args, "--arm", "winner")
     elif invalid == "candidate":
         _ = (scenario.target / "SKILL.md").write_text(scenario.original + "\nChanged.\n")
+    elif invalid == "runtime":
+        _ = (scenario.target / "SKILL.md").write_text(scenario.original + "\nRun `python3 -I scripts/fromargs.pyz run scripts/t.py`.\n")
     elif invalid == "contract":
         contract = scenario.target / "evals/autoimprove.json"
         write(contract, read(contract) | {"invocation": "$transform-skill changed"})

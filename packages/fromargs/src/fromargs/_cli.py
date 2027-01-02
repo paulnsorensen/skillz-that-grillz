@@ -239,12 +239,13 @@ def main(argv: list[str] | None = None) -> int:
     code = selected[0]
     module = ModuleType("__main__")
     module.__file__ = code.co_filename
-    module.__package__ = ""
     original_argv, original_main = sys.argv, sys.modules["__main__"]
     try:
         sys.argv = [code.co_filename, *helper_args]
         sys.modules["__main__"] = module
         exec(code, vars(module))
     finally:
-        sys.argv, sys.modules["__main__"] = original_argv, original_main
+        # A launched process keeps the helper's state: its threads and exit hooks can outlive this call.
+        if argv is not None:
+            sys.argv, sys.modules["__main__"] = original_argv, original_main
     return 0

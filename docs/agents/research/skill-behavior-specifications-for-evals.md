@@ -142,10 +142,10 @@ Do not label a runner-neutral case document as a compatible runner dataset witho
 [^7]: Anthropic, [Demystifying evals for AI agents](../sources/demystifying-evals-for-ai-agents.md), on outcomes, balanced tasks and repeated trials.
 [^8]: `skills/skillz/SKILL.md:40-45` distinguishes audit from approved edits.
 [^9]: `skills/skillz/evals/evals.json` (cases 5 and 13), `skills/skillz/evals/autoimprove.json:7-19` and `skills/skillz/evals/gates/tag_counter.py`.
-[^10]: `skills/skillz/evals/files/notes-skill.md:7-13` and `skills/skillz/references/offload.md:81-117`.
+[^10]: `skills/skillz/evals/files/notes-skill.md:7-13` and the delivery rules in `skills/skillz/references/offload.md`.
 [^11]: `skills/skillz/evals/gates/journey.py:215-231` and `packages/skillz/src/skillz_experiments/evaluation/_evaluator.py:257-269`.
 [^12]: `skills/skillz/references/autoimprove-run.md:38-46`, `skills/skillz/references/eval-formats.md:73-83` and `packages/skillz/src/skillz_experiments/run/` (`_baseline_pass.py:18-22,38-44` and `_reproduce.py:17-36`).
 [^13]: `skills/skillz/references/experiments.md` (Draft the cases), `skills/skillz/references/criteria-drafting.md:48-54` and `skills/skillz/references/autoimprove-run.md:28-47,63-65`.
 [^14]: `skills/skillz/evals/README.md` and `packages/skillz/tests/skillz_experiments/test_skillz_tag_counter.py`.
 
-_Source: Skill behavior specification research, Anthropic and the skillz files cited above · Updated: 2026-12-12 · Supersedes: the claim that both train scores determine regression status_
+_Source: Skill behavior specification research, Anthropic and the skillz files cited above · Updated: 2027-01-02 · Supersedes: the claim that both train scores determine regression status_

@@ -95,7 +95,7 @@ To install a new runtime, the file system that holds `scripts/` must support har
 Check that each binary runs on the target host. In an existing `scripts/` directory, run:
 `python3 -I "$SKILLZ/scripts/fromargs.pyz" runtime "$SKILL_DIR/scripts"`.
 Record the SHA-256. The command reuses identical bytes and refuses a different file.
-Track both files in Git, even if Git ignores archives. An experiment stops when Git ignores the runtime.
+Track both files in Git, even if Git ignores archives. An experiment stops when `SKILL.md` names a runtime that is missing or that Git ignores.
 Test the delivered pair without Skillz, uv, network access or installed packages.
 
 “Do not bundle” rules out both a custom build and shipping the runtime.
@@ -136,6 +136,7 @@ These steps test helper behavior, not the skill's instructions.
    Prepare them before the test run, not during it.
    For `uv run --script`, use a prepared cache and set `UV_OFFLINE=1` when the test runs the helper.
    For a wedged CLI, run the archive that `wedge bundle` built.
+   For the shared runtime, run `python3 -I scripts/fromargs.pyz run scripts/<name>.py` with the delivered runtime.
 2. Save tests in `<skill>/tests/test_<helper>.py`. Use a valid Python module name. Do not add `tests/__init__.py`.
    If it already exists, use a unique filename such as `test_<skill>_<helper>.py`.
    Otherwise two packages can load the same test module and hide a failure.
@@ -158,7 +159,7 @@ These steps test helper behavior, not the skill's instructions.
    For missing coverage, propose the smallest change to an existing job, or a test step if there is no job.
    Ask for separate approval before changing CI.
 
-For example, save this as `tests/test_cli.py` for a helper that counts input lines:
+For example, save this as `tests/test_cli.py` for a standard-library helper that counts input lines:
 
 ```python
 import subprocess

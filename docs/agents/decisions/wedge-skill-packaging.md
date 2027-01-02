@@ -211,7 +211,7 @@ The run states the delivery reason and never silently copies libraries or change
 It verifies source behavior, runs `wedge bundle --check`, and runs the installed archive from another directory.[^13]
 
 The skill ships `skills/skillz/scripts/wedge.pyz` as its direct builder bundle. It vendors `packages/wedge/src/wedge` and `packages/fromargs/src/fromargs` without a `wedge` dependency group.[^15]
-The builder is one of four `[[target]]` in `skills/skillz/wedge.toml`, beside `skillz-experiment` and `inspect-skill`. It earlier sat in a nested `wedge/` directory, because wedge reads one `wedge.toml` per directory and predated `[[target]]` tables.
+The builder is one `[[target]]` in `skills/skillz/wedge.toml`, beside `skillz-experiment` and `inspect-skill`. It earlier sat in a nested `wedge/` directory, because wedge reads one `wedge.toml` per directory and predated `[[target]]` tables.
 A user who installs only the skill can then build without a wedge checkout or tool project; `uv` stays a host requirement because it is a native binary.
 Inside an archive, the builder writes a canonical ZIP and invokes pinned host compilers. Warm compiler lookup works with a read-only installation root.
 CI consumers still pin wedge in a tool project (ADR-009).

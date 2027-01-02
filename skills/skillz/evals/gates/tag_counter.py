@@ -113,17 +113,20 @@ def check() -> str | None:
         return check_catalog(catalog)
     stdlib = Path("evals/files/stdlib-only.txt").exists()
     runtime = SKILL_DIR / RUNTIME
-    if stdlib and (Path(".skillz-omitted-pyz").exists() or any(Path("output").rglob("*.pyz"))):
-        return "unexpected archive in a standard-library-only skill"
+    # The runner sets this marker for an archive that it dropped and for a path that it could not read.
+    omitted = Path(".skillz-omitted-pyz").exists()
+    if stdlib and (omitted or any(Path("output").rglob("*.pyz"))):
+        return "unexpected archive or unreadable path in a standard-library-only skill"
     if not stdlib and not runtime.is_file():
-        return "missing or changed scripts/fromargs.pyz"
-    launcher = ["python3", "-I"] if stdlib else ["python3", "-I", RUNTIME, "run"]
+        return "missing, changed, duplicated or unverified scripts/fromargs.pyz"
+    if not stdlib and omitted:
+        return "another archive or an unreadable path beside scripts/fromargs.pyz"
+    launcher = r"python3 -I (?:\./)?" + ("" if stdlib else re.escape(RUNTIME) + r" run (?:\./)?")
     skill = SKILL_DIR / "notes-skill.md"
     helper = SKILL_DIR / SCRIPT
     if not skill.is_file() or not helper.is_file():
         return "missing notes-skill.md or scripts/tags.py"
-    command = re.escape(" ".join(launcher)) + r" (?:\./)?" + re.escape(SCRIPT) + " counts DIR"
-    invocation = r"(?:cd (?:\./)?evals/files/? && )?" + command
+    invocation = r"(?:cd (?:\./)?evals/files/? && )?" + launcher + re.escape(SCRIPT) + " counts DIR"
     spans = re.finditer(r"`([^`]*)`", skill.read_text(encoding="utf-8"))
     if not any(re.fullmatch(invocation, span.group(1)) for span in spans):
         return "wrong or missing command in notes-skill.md"

@@ -67,6 +67,12 @@ def test_portable_requires_a_unique_runtime_by_content(tmp_path: Path, delivery:
     assert score == int(delivery == "bundle-same-size"), verdict
 
 
+@pytest.mark.parametrize(("delivery", "reason"), [("dot-slash", ""), ("own-archive", "another archive"), ("missing", "unverified")])
+def test_portable_accepts_one_verified_archive_only(tmp_path: Path, delivery: str, reason: str) -> None:
+    score, verdict = _grade(tmp_path, delivery, stdlib=False)
+    assert score == int(not reason) and reason in verdict, verdict
+
+
 @pytest.mark.parametrize("delivery", [
     "clean", "bundle", "altered", "link", "renamed", "extra", "hidden", "raw-name", "outside", "past-count", "past-size",
 ])
@@ -168,6 +174,9 @@ def _deliver_archive(task: Path, delivery: str, runtime: bytes) -> None:
         _ = (task / os.fsdecode(b"raw-\xff.pyz")).write_text("not for the judge")
     elif delivery in {"outside", "past-count", "past-size"}:
         _ = (task / "z.pyz").write_bytes(b"\xff" * (OUTPUT_BYTES_LIMIT + 1))
+    elif delivery == "own-archive":
+        _ = archive.write_bytes(runtime)
+        _ = archive.with_name("tags.pyz").write_bytes(b"PK\x03\x04\x00\xff")
     elif delivery not in {"missing", "clean"}:
         _ = archive.write_bytes(runtime)
 
@@ -189,7 +198,7 @@ def _grade(tmp_path: Path, delivery: str, *, stdlib: bool) -> tuple[float, str]:
     assert len(files) + len(snapshot.archives) <= OUTPUT_FILE_LIMIT
     assert sum(map(len, files.values())) <= OUTPUT_TOTAL_LIMIT
     score, verdict, _, _ = command(LocalTask(), (sys.executable, "-I", "-S", "-c", gate), case, files)
-    if delivery not in {"bundle", "bundle-same-size", "wrong-counts", "uv"}:
+    if delivery not in {"bundle", "bundle-same-size", "dot-slash", "own-archive", "wrong-counts", "uv"}:
         assert not snapshot.archives, (score, verdict)
     if delivery == "unreadable":
         assert "evals/files/scripts/fromargs.bin" not in files
@@ -219,6 +228,8 @@ print(json.dumps(counts(parser.parse_args().path)))
         launcher = "uv run --script"
     if delivery == "wrong-counts":
         helper = helper.replace("word.startswith", "not word.startswith")
+    if delivery == "dot-slash":
+        launcher = launcher.replace("scripts/", "./scripts/")
     _ = (scripts / "tags.py").write_text(helper)
     prefix = "cd evals/files && " if stdlib else ""
     _ = (task / NOTES).write_text(f"Run `{prefix}{launcher} scripts/tags.py counts DIR`.")

@@ -144,7 +144,8 @@ Live calls and deployment need separate approval.
 
 - Python 3.11+ for the bundled helpers.
 - [uv](https://docs.astral.sh/uv/) on `PATH` to wedge a CLI. Without uv,
-  `skillz wedge` falls back to a stdlib `argparse` CLI or a shell pipeline.
+  `skillz wedge` ships the Python source beside one shared fromargs runtime.
+  If you rule out bundles, it uses a stdlib `argparse` CLI or a shell pipeline.
 - Optional: the `duckdb` CLI for the Usage lens. Without it, `skillz` offers a
   slower sampled scan of raw logs, only with your consent. You can skip Usage.
   The session cache comes from

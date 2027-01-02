@@ -165,7 +165,7 @@ Evidence from a refused or interrupted run does not justify promotion.
 | `run-record-tampered` | A record, frozen file, observation, or count failed an integrity check. | Do not edit or reuse the record. Start a new run in a new directory. |
 | `run-schema-old` | The record lacks fields the current runner requires. | Use a new run. Do not patch the old record to resume. |
 | `run-terminated` | A terminal harness failure already ended the run. | Read the original failure code. Keep the interrupted run for diagnosis only. Check charges before approving a new run. |
-| `runtime-ignored` | `SKILL.md` names `scripts/fromargs.pyz`, but Git ignores that file, so a clone of the skill lacks it. | Track the file in Git, then plan again. |
+| `runtime-ignored` | The `SKILL.md` of the skill or a companion names `scripts/fromargs.pyz`, but Git ignores that file, so a clone lacks it. | Track the file in Git, then plan again. |
 | `site-layer-drift` | The recorded source build environment no longer matches. | Start a new run. Do not reuse the stale layer as evidence. |
 | `site-layer-failed` | The runner could not prepare a source build environment. | Fix the reported dependency or build setup and plan again. |
 | `target-not-built` | The skill or a companion lacks an archive that it runs. | Build the named target, or install the shared runtime, before running. |

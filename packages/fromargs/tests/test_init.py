@@ -144,6 +144,16 @@ def test_run_does_not_report_the_helpers_own_file_error(tmp_path: Path, capsys: 
     assert sys.argv is original[0] and sys.modules["__main__"] is original[1]
 
 
+def test_a_helper_thread_keeps_its_main_module_after_the_last_line(tmp_path: Path) -> None:
+    script = tmp_path / "late.py"
+    _ = script.write_text("import sys, threading, time\nVALUE = 'helper'\n"
+                          + "def late():\n    time.sleep(0.3)\n    print(sys.modules['__main__'].VALUE, sys.argv[1])\n"
+                          + "threading.Thread(target=late).start()\n")
+    launch = "from fromargs._cli import main; raise SystemExit(main())"
+    done = subprocess.run([sys.executable, "-c", launch, "run", str(script), "arg"], capture_output=True, text=True, timeout=15)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "helper arg\n", "")
+
+
 def test_runtime_only_reuses_an_identical_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                              capsys: pytest.CaptureFixture[str]) -> None:
     archive = tmp_path / "fromargs.pyz"

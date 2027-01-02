@@ -4,13 +4,15 @@ import base64
 import hashlib
 import re
 import subprocess
+import tomllib
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
+from typing import cast
 
-from skillz_experiments._cases import Case, CodedError, digest, mapping, relative
+from skillz_experiments._cases import Case, CodedError, digest, mapping, relative, string
 from skillz_experiments._contract import LOCATION, SIBLING_PREFIX, Contract
 from skillz_experiments._records import sibling_trees, write_bytes
 
@@ -31,7 +33,7 @@ HYPOTHESIS = "@hypothesis"
 NOTES = "@notes"
 RUNTIME_OWNED = {"home", "tmp", ".agents", "answer.json", "response-schema.json"}
 SHARED_RUNTIME = "scripts/fromargs.pyz"  # `fromargs.pyz runtime scripts` installs it in a skill that builds no archive.
-NAMES_RUNTIME = re.compile(rf"(?<![\w./-])(?:\./)?{re.escape(SHARED_RUNTIME)}(?![\w/-]|\.\w)")
+NAMES_RUNTIME = re.compile(rf"(?<![\w./-])(?:\./|\$SKILL_DIR/|\$\{{(?:CLAUDE_)?SKILL_DIR\}}/)?{re.escape(SHARED_RUNTIME)}(?![\w/-]|\.\w)")
 
 
 def is_skill_file(name: str) -> bool:
@@ -77,18 +79,18 @@ def ignored_files(root: Path) -> set[str]:
 
 
 def _built_archives(root: Path) -> set[str]:
-    """Return the `scripts/<name>.pyz` path of each target that `root/wedge.toml` declares.
+    """Return the `scripts/<name>.pyz` path of each target that `root/wedge.toml` names.
 
     A built archive is build output, so git can ignore it, but the skill runs it, so capture keeps it.
+    The names are enough: a copied skill can lack the parent `wedge.toml` that completes its own one.
     A missing or invalid `wedge.toml` gives an empty set.
     """
-    if not (root / "wedge.toml").is_file():
-        return set()
-    # A lazy import: `wedge` loads fromargs, and the wrapper slice imports this module without a CLI framework.
-    from wedge import ConfigError, bundle_path, load_targets
     try:
-        return {bundle_path(Path(), config.name).as_posix() for config in load_targets(root)}
-    except (ConfigError, OSError):
+        table = mapping(tomllib.loads((root / "wedge.toml").read_text(encoding="utf-8")))
+        # A lazy import: `wedge` loads fromargs, and the wrapper slice imports this module without a CLI framework.
+        from wedge import bundle_path
+        return {bundle_path(Path(), string(mapping(target).get("name"), "name")).as_posix() for target in cast(list[object], table.get("target", [table]))}
+    except (OSError, TypeError, ValueError):
         return set()
 
 
