@@ -1536,6 +1536,24 @@ Select the rows with a `case_id` before you measure transcripts. For example, `j
 `summary` and `report.json` carry `contract_hash` and `contract_source`.
 Exported outcomes carry `scores`.
 
+Each outcome of a trial that ran holds `trace_summary`: what the task agent did, for task, journey, and code-scored cases. Exports carry it too.
+It holds counts and the names of candidate files only. It never holds file content, a command, or another path.
+
+| Field | Value |
+| --- | --- |
+| `agent_turns` | the messages that the task agent answered: 1 for a task case, one for each turn of a journey |
+| `model_turns` | the model messages in the event stream, with those of sub-agents. Only the `claude` adapter reports them |
+| `tool_calls` | the tool calls of each kind |
+| `shell_commands` | the tool calls that ran a shell command |
+| `skill_files` | one row for each read of a file of the target skill, in order: `path`, `bytes`, and `whole` |
+| `other_reads` | the calls that read something else, such as a fixture, the load marker, or a search with the Grep tool |
+
+`bytes` is the size of the output that the harness reports for the read, with any line numbers. `whole` is `true` when that output holds the full text of the file.
+When one command prints more than one source, a file has its own size only when `whole` is `true`. In other cases its `bytes` is `null`.
+A `null` value is unknown, not zero. A `Skill` call gives `null` for both, because its result does not hold the guide.
+The `command` adapter reports commands without output. Its `tool_calls`, `other_reads`, `bytes`, and `whole` are `null`.
+The summary reads the text of a command. It does not see a read by a script, or a path in a shell variable.
+An outcome without a trial, such as `candidate-contract-rejected` or `evaluation-failed`, has no `trace_summary`. An older run record has none either.
 Each run freezes a compatibility fingerprint in `run.json` as `compatibility`. `summary` and `report.json` carry it.
 The fingerprint is the digest of `compatibility.fields`. The fields hold no case text.
 The fields are `contract_hash`, `skill`, `adapter`, `task_model`, `judge_model`, `harness_options`, `edit`, `repeats`, `statistics`, `split_digest`, `scoring_digest`, and `leakage_digest`.

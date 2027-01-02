@@ -19,6 +19,7 @@ from skillz_experiments._budget import Budget
 from skillz_experiments._runtime import SANDBOX_SECONDS, SandboxTimeout, model_call, process, sandboxed
 from skillz_experiments.harness._capabilities import Capabilities
 from skillz_experiments.harness._check import Check
+from skillz_experiments.harness._codex_events import with_trial_facts
 from skillz_experiments.harness._isolation import listening, probe
 from skillz_experiments.harness._witness import LedgerError, Witness, ledger_entries, stage_witness
 from skillz_experiments.harness._check import UNVERIFIED_CREDENTIAL
@@ -271,7 +272,8 @@ class Command:
             self.budget.claim(holdout=holdout, role=self.role)
             self.checkpoint()
             with self.budget.timed(self.role):
-                return self._infer(workspace, prompt, schema, skill, helper, witness, candidate)
+                return with_trial_facts(self._infer(workspace, prompt, schema, skill, helper, witness, candidate), candidate, case,
+                                        complete=False)
 
     def _infer(self, workspace: Path, prompt: str, schema: dict[str, object] | None, skill: dict[str, object],
                helper: str | None, witness: Witness | None, candidate: Candidate | None) -> dict[str, object]:

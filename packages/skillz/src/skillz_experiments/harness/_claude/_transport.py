@@ -37,7 +37,7 @@ from skillz_experiments.harness._claude._constants import (
     SANDBOX_STDERR,
 )
 from skillz_experiments.harness._claude._keys import restore, safe_keys
-from skillz_experiments.harness._claude._facts import call_facts, priced, tool_uses
+from skillz_experiments.harness._claude._facts import priced, tool_uses, trial_facts
 from skillz_experiments.harness._claude._events import (
     answer,
     declared_commands,
@@ -420,9 +420,9 @@ class ClaudeCode:
                 final, unloaded = self._verdict(events, bool(result.returncode), result.returncode, result.stderr, expected, builtin)
             trace = event_trace(events) + token_events(final) + ([] if candidate or case is None else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, latency, trace, candidate) | call_facts(final, events)
+                return not_loaded(workspace, latency, trace, candidate) | trial_facts(final, events, candidate, case)
             return {"answer": restore(answer(final), names), "events": trace, "usage": usage(trace), "workspace": str(workspace),
-                    "latency_seconds": latency, "output_files": snapshot_outputs(workspace, candidate), **call_facts(final, events)}
+                    "latency_seconds": latency, "output_files": snapshot_outputs(workspace, candidate), **trial_facts(final, events, candidate, case)}
 
     def converse(self, request: str, candidate: Candidate | None, case: Case, holdout: bool,
                  simulate: Callable[[Transcript], Reply]) -> dict[str, object]:
@@ -454,11 +454,11 @@ class ClaudeCode:
             results = [event for event in events if event.get("type") == "result"]
             trace = event_trace(events) + [token for result in results for token in token_events(result)] + ([] if candidate else tool_uses(events))
             if unloaded:
-                return not_loaded(workspace, time.monotonic() - started, trace, candidate) | {"transcript": transcript, "raw_events": events} | call_facts(final, events)
+                return not_loaded(workspace, time.monotonic() - started, trace, candidate) | {"transcript": transcript, "raw_events": events} | trial_facts(final, events, candidate, case)
             marker = candidate.identity if candidate and marker_seen(events, candidate.identity) else ""
             return {"answer": {"result_json": transcript[-1]["text"], "load_marker": marker}, "events": trace,
                     "usage": usage(trace), "workspace": str(workspace), "latency_seconds": time.monotonic() - started,
-                    **final_files(workspace, case, candidate), **call_facts(final, events), "transcript": transcript, "raw_events": events}
+                    **final_files(workspace, case, candidate), **trial_facts(final, events, candidate, case), "transcript": transcript, "raw_events": events}
 
     def _verdict(self, events: list[dict[str, object]], crashed: bool, returncode: int, stderr: str, expected: list[str],
                  builtin: Collection[str]) -> tuple[dict[str, object], bool]:

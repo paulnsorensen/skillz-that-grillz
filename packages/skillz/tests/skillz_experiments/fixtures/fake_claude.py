@@ -361,6 +361,27 @@ def staged_modes() -> dict[str, str]:
     return {str(path.relative_to(project)): oct(path.stat().st_mode & 0o777) for path in sorted((project / ".claude").rglob("*"))}
 
 
+def work(marker: Path) -> None:
+    """Do the work of the `reads` mode: five tool calls in three model messages.
+
+    As in Claude Code, each content block is an event of its own, and the events of one message share its `id`.
+    """
+    skill = marker.parent
+    shell = f".agents/skills/{skill.name}"
+    first = (skill / "references/guide.md").read_text().splitlines()[0]
+    calls: list[tuple[str, str, dict[str, object], str]] = [
+        ("msg-1", "Bash", {"command": f"cat {shell}/SKILL.md"}, (skill / "SKILL.md").read_text().rstrip("\n")),
+        ("msg-1", "Bash", {"command": f"cat {shell}/EXPERIMENT_MARKER"}, marker.read_text()),
+        ("msg-2", "Read", {"file_path": str(_call().cwd / ".claude/skills" / skill.name / "references/guide.md"), "limit": 1},
+         f"     1→{first}"),
+        ("msg-2", "Read", {"file_path": str(_call().cwd / "fixture.md")}, "     1→FIXTURE_SENTINEL"),
+        ("msg-3", "Bash", {"command": "API_KEY=COMMAND_SENTINEL ls"}, "fixture.md")]
+    for index, (message, tool, given, output) in enumerate(calls):
+        emit({"type": "assistant", "message": {"id": message, "content": [
+            {"type": "tool_use", "id": f"w{index}", "name": tool, "input": given}]}})
+        emit({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"w{index}", "is_error": False, "content": output}]}})
+
 def stream(script: Path, argv: list[str], mode: str) -> int:
     """Answer a journey: read one user message per stdin line and answer each with an init, an assistant, and a result.
 
@@ -413,7 +434,9 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
                 {"type": "tool_use", "id": "w1", "name": "Write", "input": {"file_path": "app.py", "content": "print('hello')\n"}}]}})
             emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "w1", "is_error": False,
                   "content": "written"}]}})
-        if turn == 1 and markers:
+        if turn == 1 and markers and mode == "reads":
+            work(markers[0])
+        elif turn == 1 and markers:
             skill = markers[0].parent.name
             emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash",
                   "input": {"command": f"cat .agents/skills/{skill}/SKILL.md"}}]}})
@@ -422,7 +445,7 @@ def stream(script: Path, argv: list[str], mode: str) -> int:
         if mode == "journey-writes":
             _ = (call.cwd / "notes.txt").write_text(f"turn {turn}\n")
         answer = f"agent-{turn}"
-        emit({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}})
+        emit({"type": "assistant", "message": {"id": f"answer-{turn}", "content": [{"type": "text", "text": answer}]}})
         # Like Claude Code, `total_cost_usd` is the running total of the process, not the cost of this turn.
         usage_of: dict[str, object] = {"total_cost_usd": 0.25 * turn, "modelUsage": {
             "claude-side": {"costUSD": 0.01, "outputTokens": 9}, "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}}
@@ -585,8 +608,12 @@ def _answer(call: Call) -> int:
     billed: dict[str, object] = {"total_cost_usd": 0.25, "modelUsage": {
         "claude-side": {"costUSD": 0.01, "outputTokens": 9},
         "claude-observed": {"costUSD": 0.24, "outputTokens": 7}}} if priced else {}
-    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": given}]}})
-    emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": False}]}})
+    if mode == "reads" and marker.is_file():
+        work(marker)
+        emit({"type": "assistant", "message": {"id": "answer-1", "content": [{"type": "text", "text": "done"}]}})
+    else:
+        emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": tool, "input": given}]}})
+        emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": False}]}})
     emit({"type": "result", "subtype": "success", "is_error": False, "result": "done",
           "structured_output": structured, "usage": USAGE} | billed)
     return 0

@@ -12,7 +12,7 @@ def export_outcome(item: dict[str, object]) -> dict[str, object]:
     allowed = {"arm", "split", "case_id", "repeat", "score", "status", "reason", "loaded", "helper_executed", "candidate_hash",
                "case_hash", "latency_seconds", "judge_latency_seconds", "evidence_valid", "matched", "false_positives",
                "false_negatives", "precision", "recall", "detection_f1", "severity_accuracy", "actionability_rate", "scores",
-               "gate_fault", "checks"}
+               "gate_fault", "checks", "trace_summary"}
     result = {key: value for key, value in item.items() if key in allowed}
     for key in ("usage", "task_usage", "judge_usage"):
         if key in item:

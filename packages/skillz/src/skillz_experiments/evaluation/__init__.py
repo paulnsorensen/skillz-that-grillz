@@ -1,6 +1,6 @@
 """The evaluation slice: score one candidate on one case. Import only this barrel from outside the slice.
 
-`evaluate.control` scores the task model on one case with no skill staged.
+`evaluate.control` scores the task model on one case with no skill staged. `evaluate.trace_summary` counts what a trial did.
 """
 from skillz_experiments.evaluation._api import evaluate
 from skillz_experiments.evaluation._evaluator import Reply, Transcript, answer_schema, task_tokens

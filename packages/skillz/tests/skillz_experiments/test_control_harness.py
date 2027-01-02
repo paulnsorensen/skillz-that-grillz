@@ -279,7 +279,7 @@ def test_the_codex_control_call_proves_an_empty_skill_listing_before_the_call(
     def attempts(self: Codex, prompt: str, *_rest: object) -> dict[str, object]:
         del self
         calls.append(prompt)
-        return {}
+        return {"events": []}
 
     monkeypatch.setattr(_codex, "discover", discovered)
     def prepared(*_: object) -> None:
