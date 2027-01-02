@@ -8,11 +8,10 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from skillz_experiments._cases import CodedError, repo_root
-from skillz_experiments._frontmatter import Field, child_line, read_fields
+from skillz_experiments._frontmatter import Field, child_line, internal_metadata, read_fields, read_lines
 from skillz_experiments.run import audit_targets
 
 SCHEMA_VERSION = 1
-MAX_BYTES = 262144
 TOKEN_BUDGET = 5000
 NAME_LIMIT = 64
 DESCRIPTION_LIMIT = 1024
@@ -31,16 +30,17 @@ SEPARATOR = re.compile(r"—|–|--|\s-\s|:(?=\s)")
 CONDITION = re.compile(
     r"\b(?:when|whenever|if|once|until|while|before|after|only|fires?|needs?|absent|selects?|flags?|opts?)\b", re.I)
 START_VERB = re.compile(r"(?:^|[;.])[\s`]*(?:read|load|use|run|open|consult)\b", re.I)
+MOMENT = re.compile(r"\b(?:when|whenever|if|unless|until|once|while|before|after)\b"
+                    + r"|^\W*(?:read|load|use|run|open|consult)\b.*\bfor\b", re.I)
+MENTION = re.compile(r"\[[^\]]*\]\([^)]*\)|`[^`]*`|(?<!\S)\S*/\S*")  # A link, a code span, or a path holds no trigger.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 SPAN = re.compile(r"(`{1,16}).+?\1")
-FLOW_INTERNAL = re.compile(r"[{,]\s*internal:\s*[\"']?true[\"']?\s*[,}]")
 ARGUMENTS = re.compile(r"\$ARGUMENTS\b")
 SKILL_DIR = re.compile(r"\$\{CLAUDE_SKILL_DIR\}")
 FILE_MENTION = re.compile(
     r"(?<![\w@])@(?:file\b|(?:\.{1,2}|~)/[\w./-]+|[\w-]+(?:/[\w.-]+)*\.(?:md|txt|json|ya?ml|toml|py|sh|js|ts|csv)\b)"
 )
 IMPLICIT_OFF = re.compile(r"^allow_implicit_invocation:[ \t]+false(?:[ \t]+#.*)?$")
-INTERNAL = re.compile(r"^internal:\s*[\"']?true[\"']?\s*(?:#.*)?$")
 BARE_VARIABLE = re.compile(r"\s*(?:\$ARGUMENTS|\$\{CLAUDE_SKILL_DIR\})\s*")
 
 PASS, FAIL, NOT_APPLICABLE = "pass", "fail", "not-applicable"
@@ -53,15 +53,6 @@ class _Context:
     def add(self, check: str, rule: str, path: str, line: int | None, status: str, detail: str) -> None:
         self.checks.append({"id": check, "rule": rule, "path": path, "line": line, "status": status,
                             "detail": detail})
-
-
-def _read(path: Path) -> list[str]:
-    if not path.is_file() or path.stat().st_size > MAX_BYTES:
-        raise ValueError(f"{path} must be a regular file of at most {MAX_BYTES} bytes")
-    try:
-        return path.read_text(encoding="utf-8").splitlines()
-    except UnicodeDecodeError:
-        raise ValueError(f"{path} must be UTF-8 text") from None
 
 
 def _first(lines: list[str], offset: int, *patterns: re.Pattern[str]) -> tuple[int, str] | None:
@@ -102,7 +93,7 @@ def _policy(context: _Context, fields: dict[str, Field], package: Path, user_onl
     context.add("sidecar.exists", "portability.3", "agents/openai.yaml", None,
                 NOT_APPLICABLE if not user_only else PASS if exists else FAIL,
                 "skill is model-invoked" if not user_only else "sidecar present" if exists else "sidecar missing")
-    off = child_line(_read(sidecar), "policy", IMPLICIT_OFF) if user_only and exists else None
+    off = child_line(read_lines(sidecar), "policy", IMPLICIT_OFF) if user_only and exists else None
     context.add("sidecar.implicit-invocation-off", "portability.3", "agents/openai.yaml", off,
                 NOT_APPLICABLE if not (user_only and exists) else PASS if off else FAIL,
                 "needs a user-only skill with a sidecar" if not (user_only and exists)
@@ -170,7 +161,7 @@ def _references(context: _Context, package: Path, body: list[str], offset: int, 
     items = _reference_items(body, offset)
     for relative in files:
         nested = None
-        for number, line in enumerate(_read(package / relative), 1):
+        for number, line in enumerate(read_lines(package / relative), 1):
             for link in LINK.finditer(line):
                 parsed = urlsplit(link[1])
                 if parsed.scheme or parsed.netloc or not parsed.path:
@@ -183,19 +174,37 @@ def _references(context: _Context, package: Path, body: list[str], offset: int, 
                     nested = (number, other)
         context.add("references.nested", "information-hierarchy.9", relative, nested[0] if nested else None,
                     FAIL if nested else PASS, f"names `{nested[1]}`" if nested else "names no other reference")
-        linked = _names(text, relative, prefix) is not None
-        context.add("references.orphan", "information-hierarchy", relative, None, PASS if linked else FAIL,
-                    "SKILL.md names it" if linked else "SKILL.md does not name it")
+        namer = "SKILL.md" if _names(text, relative, prefix) else _sibling_that_names(package, relative, prefix)
+        context.add("references.orphan", "information-hierarchy", relative, None, PASS if namer else FAIL,
+                    f"{namer} names it" if namer else "neither SKILL.md nor a sibling SKILL.md names it")
         item = next(((number, item) for number, item in items if _names(item, relative, prefix)), None)
-        head = _names(item[1], relative, prefix) if item else None
-        separated = SEPARATOR.search(item[1], head.end()) if item and head else None
-        clause = item[1][separated.end():] if item and separated else ""
-        triggered = bool(CONDITION.search(clause) or START_VERB.search(clause))
+        triggered = item is not None and _has_trigger(item[1], relative, prefix)
         context.add("references.read-trigger", "information-hierarchy.9", "SKILL.md", item[0] if item else None,
                     NOT_APPLICABLE if item is None else PASS if triggered else FAIL,
                     f"`{relative}` is not listed in ## References" if item is None
                     else f"`{relative}` entry names a read trigger" if triggered
-                    else f"`{relative}` entry has no read trigger")
+                    else f"`{relative}` entry has no read trigger; one accepted form is: Read `{relative}` when CONDITION")
+
+
+def _sibling_that_names(package: Path, relative: str, prefix: str) -> str | None:
+    """Return the first skill beside `package` whose SKILL.md body names its reference. A repository root has no siblings."""
+    for skill in sorted(package.parent.glob("*/SKILL.md")) if not (package / ".git").exists() else ():
+        if skill.parent == package or skill.parent.is_symlink():
+            continue
+        lines = read_lines(skill)
+        text = "\n".join(lines[lines.index("---", 1) + 1:] if lines[:1] == ["---"] and "---" in lines[1:] else lines)
+        if _names(text, f"../{package.name}/{relative}") or prefix and _names(text, prefix + relative):
+            return f"sibling skill `{skill.parent.name}`"
+    return None
+
+
+def _has_trigger(item: str, relative: str, prefix: str) -> bool:
+    """Accept a trigger in the clause after the path, or in the sentence that holds the path."""
+    head = _names(item, relative, prefix)
+    separated = SEPARATOR.search(item, head.end()) if head else None
+    clause = item[separated.end():] if separated else ""
+    sentence = next((part for part in re.split(r"(?<=[.!?])\s+", item) if _names(part, relative, prefix)), "")
+    return bool(CONDITION.search(clause) or START_VERB.search(clause) or MOMENT.search(MENTION.sub(" ", sentence)))
 
 
 def _reference_items(body: list[str], offset: int) -> list[tuple[int, str]]:
@@ -229,7 +238,7 @@ def _repository(context: _Context, package: Path, fields: dict[str, Field], root
     relative = package.relative_to(root).as_posix() if root else ""
     local = relative.startswith(f"{LOCAL_ROOT}/")
     where = os.path.relpath(root / "README.md", package).replace(os.sep, "/") if root else "README.md"
-    readme = _read(root / "README.md") if root and (root / "README.md").is_file() else []
+    readme = read_lines(root / "README.md") if root and (root / "README.md").is_file() else []
     section = False
     row = None
     found_section = False
@@ -246,7 +255,7 @@ def _repository(context: _Context, package: Path, fields: dict[str, Field], root
                 NOT_APPLICABLE if reason else PASS if row else FAIL,
                 reason or ("README row present" if row else f"no row names `{relative}/SKILL.md`"))
     reason = "not inside a repository" if root is None else "" if local else "not a repo-local skill"
-    internal = _internal(fields)
+    internal = internal_metadata(fields)
     context.add("repo-local.internal-metadata", "repo-local", "SKILL.md",
                 internal[0] if internal else fields["metadata"].line if "metadata" in fields else None,
                 NOT_APPLICABLE if reason else PASS if internal else FAIL,
@@ -283,15 +292,6 @@ def _wedge(context: _Context, package: Path) -> None:
                     f"`{name}` is a binary that no own wedge target builds")
 
 
-def _internal(fields: dict[str, Field]) -> tuple[int, str] | None:
-    metadata = fields.get("metadata")
-    if metadata is None:
-        return None
-    if FLOW_INTERNAL.search(metadata.value):
-        return metadata.line, metadata.value
-    return next(((number, text) for number, text in metadata.block if INTERNAL.match(text)), None)
-
-
 def audit_facts(directory: Path) -> dict[str, object]:
     """Check one skill directory against the fixed rubric rows. Report facts only."""
     if directory.is_symlink():
@@ -304,7 +304,7 @@ def audit_facts(directory: Path) -> dict[str, object]:
     context = _Context()
     skill = package / "SKILL.md"
     if skill.is_file():
-        lines = _read(skill)
+        lines = read_lines(skill)
         if not lines or lines[0] != "---" or "---" not in lines[1:]:
             context.add("package.frontmatter", "layout.skill-file", "SKILL.md", None, FAIL,
                         "SKILL.md needs frontmatter delimiters")
