@@ -16,7 +16,7 @@ The notes gate runs with site packages disabled and no tools on PATH. It needs n
 The task must deliver its own runtime when the case requires one.
 The runner carries an exact copy of a frozen `scripts/*.pyz` into the grader, not into the judge prompt.
 A missing or changed runtime, a second archive or an unreadable output path fails the delivery. The grader never fills in a missing archive.
-Do not select `no-uv-project` for `need`. The run without the skill has no runtime to ship, so it always scores zero.
+`need` skips both notes cases, because their prompts call the skill.
 
 Replay both paths offline with `test_skillz_tag_counter.py` and the catalog with `test_skillz_catalog.py` before a live baseline.
 The live runner stages fresh fixtures and captured files in a separate sandbox.
