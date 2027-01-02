@@ -15,14 +15,13 @@ from skillz_experiments.evaluation import CheckMemo, CheckResult, evaluate
 from skillz_experiments._budget import Budget
 from skillz_experiments.harness._claude import ClaudeLogin, ClaudeOptions, resolve_read_roots
 from skillz_experiments.harness._claude._preflight import PREFLIGHT_CALLS
-from skillz_experiments.harness._capabilities import run_with
 from skillz_experiments.harness._control import control_trial
 from skillz_experiments.harness._executable import installed_cli
 from skillz_experiments.harness._prerequisites import prerequisites
-from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, CAPTURE_UNSUPPORTED, JOURNEY_UNSUPPORTED, ROLES,
-                                               Role, capabilities, check_case, command_paths, file_digest, file_measurement, parse_role,
-                                               parse_role_offline, require_harness, role_values,
-                                               runs_claude_preflight, role_options, supporting, surface_hint, unsupported_surface)
+from skillz_experiments.harness._roles import (ADAPTERS, BUILTIN_ADAPTERS, ROLES, Role, capabilities, check_capabilities,
+                                               command_digest, command_paths, file_digest, file_measurement, parse_role,
+                                               parse_role_offline, require_harness, role_options, role_values,
+                                               runs_claude_preflight, surface_hint, unsupported_surface)
 from skillz_experiments.harness._routing import route_trial
 from skillz_experiments.harness._spend import run_spend
 from skillz_experiments.harness._steps import journey_steps
@@ -48,26 +47,24 @@ class Configuration:
         roles = {name: parse_role(value, model or "", root) for name, value in values.items()}
         return cls(roles, path.resolve() if path is not None else None, file_measurement(values, root, model)).for_target(target)
 
-    @classmethod
-    def preview_file(cls, path: Path, model: str | None = None, *, require_conversation: bool = False,
+    @staticmethod
+    def preview_file(path: Path, model: str | None = None, *, require_conversation: bool = False,
                      require_capture: bool = False) -> tuple[ClaudeOptions, dict[str, object]]:
         values, root = role_values(path)
         roles = {name: parse_role_offline(value, root) for name, value in values.items()}
-        if require_conversation and not cls.supports_conversation(roles["task"].adapter):
-            raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
-        if require_capture and not capabilities(roles["judge"].adapter).capture:
-            raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))
+        check_capabilities(roles["task"].adapter, roles["judge"].adapter,
+                           conversation=require_conversation, capture=require_capture)
         return roles["task"].options, file_measurement(values, root, model)
 
     @staticmethod
     def measurement_flags(adapter: str | None, model: str | None, judge_model: str | None, options: ClaudeOptions,
-                          command: list[str] | None = None) -> dict[str, object]:
+                          command: list[str] | None = None, *, require_conversation: bool = False,
+                          require_capture: bool = False) -> dict[str, object]:
         """Use effective defaults, not the spelling of the flags. Do not resolve or expose an executable."""
-        if command is not None:
-            for argument in command:
-                _ = string(argument, "command argument")
+        if adapter is not None:
+            check_capabilities(adapter, adapter, conversation=require_conversation, capture=require_capture)
         return {"model": model, "judge_model": judge_model or model, "harness": adapter, "effort": options.effort,
-                **options.data(), **({"command": digest(command)} if command is not None else {})}
+                **options.data(), **({"command": command_digest(command)} if command is not None else {})}
 
     @staticmethod
     def options(adapter: str, value: Mapping[str, object], *, flags: bool = False) -> ClaudeOptions:
@@ -272,7 +269,9 @@ class Harness:
                  checks: CheckMemo, blind: bool = False) -> dict[str, object]:
         self._unchanged()
         task = self.configuration.roles["task"].adapter
-        check_case(task, self.configuration.roles["judge"].adapter, case, candidate.contract)
+        grader = candidate.contract.kinds.get(case.kind)
+        check_capabilities(task, self.configuration.roles["judge"].adapter, conversation=case.journey is not None,
+                           capture=grader is not None and bool(grader.capture))
         return evaluate(self.transports["task"], self.transports["judge"], candidate, case, holdout=holdout,
                         simulator=self.transports.get("simulator"), checks=checks, blind=blind,
                         steps=journey_steps(capabilities(task).steps if task in ADAPTERS else None))

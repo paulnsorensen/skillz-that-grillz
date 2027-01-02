@@ -36,7 +36,10 @@ python3 "$SKILLZ/scripts/skillz-experiment.pyz" run "${SHARED[@]}" --out "$OUT"
 **Reuse reviewed cases** when you have a valid draft. Copy the complete `cases.draft.json` and its `cases.design.json`, if present, to a fresh private `OUT`.
 Keep the same kinds and split seed. Keep the criteria, fixtures and family assignments intact. Do not copy run records, results or approvals.
 You can use a committed draft or one from a previous private run. Do not edit the target to measure it.
-If you have its reviewed hash, set `REVIEW` and go straight to the `run --reviewed-plan` preview. It rechecks the inputs offline.
+Reuse `REVIEW` only with the same pinned runner. Verify the archive's SHA-256 digest against the private notes for that hash.
+Check that the saved preview shows that hash and sets `preview.review_hash_covers` to `true` for every measurement flag.
+If both checks pass, use the `run --reviewed-plan` preview to recheck the inputs offline.
+Otherwise, repeat the offline `plan --multi-pass` before spending. Use a verified runner and review the new preview.
 Use the named-case procedure below for a focused rerun.
 
 Shipped `evals/evals.json` is not a draft. If you have no draft, start from `cases.seed.json` when `cases-missing` names it.
@@ -75,18 +78,20 @@ Do not weaken a criterion or drop a difficult case to get a review hash.
 python3 "$SKILLZ/scripts/skillz-experiment.pyz" plan --multi-pass "${SHARED[@]}" --draft "$OUT/cases.draft.json"
 ```
 
-If an older runner rejects a shared flag or omits `preview.review_hash_covers`, stop before spending. Never drop flags to make the plan pass.
-Use a trusted runner that supports the full plan. Repeat the offline review before measuring.
+If the runner rejects a shared flag or omits `preview.review_hash_covers`, stop before spending. Never drop flags to make the plan pass.
+Also stop if any measurement flag is missing from coverage or is not `true`. Use a trusted runner that supports the full plan and repeat the offline review.
 Show `preview.development` (two trials per training and validation case) separately from `preview.estimate` (optional search and confirmation).
 Neither amount is approved. If `preview.search.status` is not `sized`, show the stop and the minimum candidate count.
 A null `smallest_approval` means a larger budget alone cannot fix it under the ceiling.
 For journeys, check `preview.nomination` before proposing `--nominate-on` (see Experimental nomination below).
 If search does not fit, show the development estimate on its own. Never drop cases, reduce repeats or raise a budget without approval.
 Stop if `preview.review_hash` is absent. Resolve the review issues and repeat the offline plan.
-Set `REVIEW` to `preview.review_hash` after review. Save it with the draft. This is not the case hash.
-Check `preview.measurement` and `preview.review_hash_covers`. The hash binds the models, harness, role settings, command arguments, effort and sandbox options.
+Check `preview.measurement` and `preview.review_hash_covers`. After review, set `REVIEW` to `preview.review_hash`. This is not the case hash.
+For reuse, save the preview and the pinned archive's SHA-256 digest together in private notes.
+The review hash binds the models, harness, role settings, command arguments, effort and sandbox options.
 It also binds the cases, split, contract, resolved grader executables and directly invoked absolute Python scripts.
-You can reuse it after a skill-only edit. An omitted setting is not a wildcard.
+For an inline command with relative paths, use the same working directory for the plan and run.
+After a skill-only edit, follow **Reuse reviewed cases** above. An omitted setting is not a wildcard.
 On `review-changed`, repeat the offline plan and review it. Never silently substitute a new hash.
 A review hash is not a live score, an approval of the cases, or permission to spend. The user approves the whole set once, on `cases-unapproved`.
 Relative paths in the command, Python script or executable lookup must stay within the grading workspace.

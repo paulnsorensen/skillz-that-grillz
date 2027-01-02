@@ -139,6 +139,60 @@ def test_measurement_drift_stops_before_approval(tmp_path: Path, capsys: Capture
     assert not (out / "run.json").exists()
 
 
+@pytest.mark.ac("gh-920:AC-2")
+@pytest.mark.parametrize("argument", ["settings.json", "--settings=settings.json", "CONFIG=settings.json"])
+def test_command_review_binds_relative_arguments_before_approval(
+        tmp_path: Path, capsys: Capture, monkeypatch: pytest.MonkeyPatch, argument: str) -> None:
+    target, out = _suite(tmp_path)
+    first, second = tmp_path / "first", tmp_path / "second"
+    for directory in (first, second):
+        directory.mkdir()
+        write(directory / "settings.json", {"setting": directory.name})
+    monkeypatch.chdir(first)
+    flags = ("--kind", "task", "--model", "offline", "--harness", "command", "--command", "/bin/false", f"--command={argument}")
+    preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, *flags)["preview"])
+    assert mapping(preview["review_hash_covers"])["--command"] is True
+    assert all(private not in str(preview["measurement"]) for private in (str(first), "/bin/false", "settings.json"))
+    args = ["run", "--target", str(target), "--out", str(out), *flags, "--reviewed-plan", str(preview["review_hash"])]
+    for directory, stop in ((first, "cases-unapproved"), (second, "review-changed")):
+        monkeypatch.chdir(directory)
+        assert main(args) == 1
+        assert mapping(loads_untrusted(capsys.readouterr().err))["code"] == stop
+        assert not (out / "run.json").exists()
+
+
+@pytest.mark.ac("gh-920:AC-2")
+def test_absolute_commands_do_not_need_the_original_directory_or_an_install(
+        tmp_path: Path, capsys: Capture, monkeypatch: pytest.MonkeyPatch) -> None:
+    target, out = _suite(tmp_path)
+    flags = ("--kind", "task", "--harness", "command", "--command", str(tmp_path / "absent"),
+             "--command=--quiet", f"--command=-r{tmp_path / 'settings.json'}")
+    preview = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, *flags)["preview"])
+    monkeypatch.chdir(tmp_path)
+    other = mapping(plan_multi_pass(target, out / DRAFT_NAME, capsys, *flags)["preview"])
+    assert preview["review_hash"] == other["review_hash"]
+
+
+@pytest.mark.ac("gh-297:AC-18")
+@pytest.mark.parametrize(("flags", "error"), [
+    (("--harness", "command", "--command", "/bin/false"), "journey-unsupported"),
+    (("--harness", "codex"), "contract-capture-unsupported"),
+])
+def test_direct_adapter_cannot_review_unsupported_cases(
+        tmp_path: Path, capsys: Capture, flags: tuple[str, ...], error: str) -> None:
+    target, out = _suite(tmp_path)
+    draft = out / DRAFT_NAME
+    if error == "contract-capture-unsupported":
+        set_contract(target, kinds={"task": {"grader": "judge", "rubric": "Grade each criterion.", "capture": ["/bin/true"]}})
+        expected = {"criteria": [{"id": "echo", "text": "THE response SHALL contain hello."}]}
+        write(draft, [case | {"expected": expected} for case in tasks(6)])
+    assert "review_hash" in mapping(plan_multi_pass(target, draft, capsys)["preview"])
+    report = plan_multi_pass(target, draft, capsys, *flags, success=False)
+    assert any(row["code"] == error for row in cast(list[dict[str, object]], report["findings"]))
+    preview = mapping(report["preview"])
+    assert "review_hash" not in preview and not any(mapping(preview["review_hash_covers"]).values())
+
+
 @pytest.mark.ac("gh-920:AC-1")
 @pytest.mark.ac("gh-920:AC-2")
 def test_role_file_review_preserves_approvals_and_catches_in_place_changes(tmp_path: Path, capsys: Capture) -> None:

@@ -219,6 +219,9 @@ def test_plan_and_reviewed_run_share_the_measurement_arguments() -> None:
     assert 'run "${SHARED[@]}" --out "$OUT" --reviewed-plan "$REVIEW"' in text
     assert 'run "${SHARED[@]}" --out "$OUT" --live' in text
     assert "stop before spending" in text and "Never drop flags" in text
+    reuse = text.split("**Reuse reviewed cases**", 1)[1].split("Use the named-case procedure", 1)[0]
+    assert "same pinned runner" in reuse and "preview.review_hash_covers" in reuse
+    assert "every measurement flag" in reuse and "repeat the offline `plan --multi-pass` before spending" in reuse
 
 
 def test_ordinary_token_pass_starts_without_live() -> None:

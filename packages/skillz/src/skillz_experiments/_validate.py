@@ -234,15 +234,15 @@ def validate(target: Path, draft: Path | None = None, seed: int | None = None,
             given = {key: value for key, value in flags.items() if value is not None}
             if (harness_config or command) and (given or judge_model is not None):
                 raise CodedError("usage", "judge model, effort and sandbox flags apply only to built-in harnesses")
+            required = {"require_conversation": any(case.journey is not None and case.kind in evaluated for case in drafted or []),
+                        "require_capture": any(contract.kinds[kind].capture for kind in chosen or ())}
             if harness_config is not None:
                 if harness_config.resolve().is_relative_to(target.resolve()):
                     raise ValueError("harness configuration must stay outside the candidate")
-                conversation = any(case.journey is not None and case.kind in evaluated for case in drafted or [])
-                capture = any(contract.kinds[kind].capture for kind in chosen or ())
-                options, measurement = Configuration.preview_file(harness_config, model, require_conversation=conversation, require_capture=capture)
+                options, measurement = Configuration.preview_file(harness_config, model, **required)
             else:
                 options = Configuration.options(adapter, given, flags=True) if adapter else ClaudeOptions.parse(given)
-                measurement = Configuration.measurement_flags(adapter, model, judge_model, options, command)
+                measurement = Configuration.measurement_flags(adapter, model, judge_model, options, command, **required)
         except FAILURES as error:
             findings.append(_failure(error, str(harness_config) if harness_config is not None else ""))
             sizing_ready = False

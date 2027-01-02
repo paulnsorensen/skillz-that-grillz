@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from skillz_experiments._cases import Case, CodedError, digest, mapping, string
-from skillz_experiments._contract import Contract, Surface
+from skillz_experiments._cases import CodedError, digest, mapping, string
+from skillz_experiments._contract import Surface
 from skillz_experiments._records import read
 from skillz_experiments.harness._capabilities import Capabilities, Feature, run_with
 from skillz_experiments._budget import Budget
@@ -52,9 +52,7 @@ def require_harness(harness: str | None, choices: Iterable[str] = ADAPTERS) -> s
 
 
 def configured_selection(harness: str | None, config: Path | None, command: list[str] | None) -> str | None:
-    """Check mutually exclusive CLI options and return their run label without resolving any program.
-
-    None means that the caller selected no harness."""
+    """Check CLI options without resolving programs. None means the caller selected no harness."""
     if config is not None:
         if harness is not None or command is not None:
             raise CodedError("usage", "--harness-config cannot combine with --harness or --command")
@@ -147,9 +145,8 @@ def _split(argument: str) -> tuple[str, str]:
 
 
 def command_paths(command: tuple[str, ...]) -> list[str]:
-    """Return each absolute path that an argument names alone or as the value of an `--option=value` argument."""
-    values = (_split(argument)[1] for argument in command)
-    return [value for value in values if Path(value).is_absolute()]
+    """Return absolute paths, including file names attached to flags."""
+    return [name for _, name in map(_split, command) if Path(name).is_absolute()]
 
 
 def _command(value: object, root: Path, *, path_only: bool = False, offline: bool = False) -> tuple[str, ...]:
@@ -174,6 +171,14 @@ def _command(value: object, root: Path, *, path_only: bool = False, offline: boo
         if (prefix or not argument.startswith("-")) and os.path.isfile(path):
             parts[index] = prefix + str(path.absolute())
     return tuple(parts)
+
+
+def command_digest(argv: list[str]) -> str:
+    root = Path.cwd()
+    parts = _command(argv, root, offline=True)
+    values = (name for prefix, name in map(_split, parts[1:]) if prefix or not name.startswith("-"))
+    relative = any(not Path(name).is_absolute() for name in (parts[0], *values))
+    return digest({"root": str(root) if relative else None, "argv": parts})
 
 
 def file_digest(path: Path) -> str:
@@ -287,10 +292,9 @@ def parse_role(value: dict[str, object], model: str, root: Path, *, path_only: b
     return Role(parsed.adapter, selected_model, command, parsed.identity, parsed.options)
 
 
-def check_case(task: str, judge: str, case: Case, contract: Contract) -> None:
-    """Stop when an adapter cannot run or judge `case`. A role outside `ADAPTERS` declares nothing."""
-    if case.journey is not None and task in ADAPTERS and not capabilities(task).conversation:
+def check_capabilities(task: str, judge: str, *, conversation: bool, capture: bool) -> None:
+    """Check the task and judge roles. A role outside `ADAPTERS` declares nothing."""
+    if conversation and task in ADAPTERS and not capabilities(task).conversation:
         raise CodedError("journey-unsupported", JOURNEY_UNSUPPORTED + run_with(supporting("conversation")))
-    if (judge in ADAPTERS and not capabilities(judge).capture
-            and case.kind in contract.kinds and contract.kinds[case.kind].capture):
+    if capture and judge in ADAPTERS and not capabilities(judge).capture:
         raise CodedError("contract-capture-unsupported", CAPTURE_UNSUPPORTED + run_with(supporting("capture")))
