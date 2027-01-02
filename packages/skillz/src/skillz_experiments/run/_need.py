@@ -24,6 +24,7 @@ from skillz_experiments.run._need_suite import RECORDS, Suite, earlier_records, 
 from skillz_experiments.run._need_trials import ARMS, NeedFactory, NeedHarness, run_trials
 from skillz_experiments.run._open import engine_hash
 from skillz_experiments.run._plan import case_calls, preflight_calls
+from skillz_experiments.run._prose_targets import capture_built
 from skillz_experiments.run._resume import claim, open_lock, require_private, select_install
 from skillz_experiments.run._review import trial_plan
 from skillz_experiments.run._sizing import raised_cap
@@ -75,7 +76,7 @@ def need(target: Path, out: Path, model: str, *, adapter: HarnessName | None = N
         role = configuration.roles["task"] if configuration else None
         task, asked = (role.adapter, role.model) if role else (adapter, model)
         level = role.options.effort if role else effort
-        candidate = Candidate.capture(target, [], suite.contract)
+        candidate = capture_built(target, suite.contract)
         judge = judge_model or model  # The built-in judge follows `--model`.
         if supplied:
             judge = configuration.roles["judge"].model if configuration else None

@@ -272,7 +272,7 @@ def converse(request: str, candidate: Candidate | None, case: Case, holdout: boo
                         "events": events, "usage": usage(events) if any(event.get("type") == "turn.completed" for event in fresh)
                         else {"input_tokens": None, "cached_input_tokens": None, "output_tokens": None},
                         "workspace": str(workspace),
-                        "latency_seconds": time.monotonic() - started, **final_files(workspace, case),
+                        "latency_seconds": time.monotonic() - started, **final_files(workspace, case, candidate),
                         "transcript": transcript, "raw_events": server.raw,
                         **({"control_inputs": list(_control_inputs(server.raw))} if candidate is None else {})}
             except RuntimeError as error:

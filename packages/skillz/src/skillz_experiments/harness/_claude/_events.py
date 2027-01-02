@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 import re
 import secrets
-import time
 from collections.abc import Collection
 from pathlib import Path
 from typing import cast
 
-from skillz_experiments._candidate import snapshot_outputs
+from skillz_experiments._candidate import Candidate
+from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._cases import CodedError, loads_untrusted, mapping
 from skillz_experiments._frontmatter import read_frontmatter
 from skillz_experiments.evaluation import usage
@@ -153,10 +153,10 @@ def failure(returncode: int, stderr: str, events: list[dict[str, object]], skill
     return None
 
 
-def not_loaded(workspace: Path, started: float, trace: list[dict[str, object]]) -> dict[str, object]:
+def not_loaded(workspace: Path, latency: float, trace: list[dict[str, object]], candidate: Candidate | None) -> dict[str, object]:
     """Return the result of a run in which Claude Code never registered the candidate: an empty answer and no events."""
     return {"answer": {"result_json": "", "load_marker": ""}, "events": [], "usage": usage(trace), "workspace": str(workspace),
-            "latency_seconds": time.monotonic() - started, "output_files": snapshot_outputs(workspace)}
+            "latency_seconds": latency, "output_files": snapshot_outputs(workspace, candidate)}
 
 
 def event_trace(events: list[dict[str, object]]) -> list[dict[str, object]]:

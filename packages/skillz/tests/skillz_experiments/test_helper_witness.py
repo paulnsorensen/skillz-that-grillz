@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
+from skillz_experiments._candidate import Candidate, make_workspace, stage_task
+from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._cases import Case, load_cases
 from skillz_experiments._contract import Contract, parse
 from skillz_experiments.evaluation._scoring import witnessed_events

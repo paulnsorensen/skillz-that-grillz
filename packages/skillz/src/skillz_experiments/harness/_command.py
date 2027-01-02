@@ -10,7 +10,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import ClassVar, cast, final
 
-from skillz_experiments._candidate import Candidate, make_workspace, snapshot_outputs, stage_task
+from skillz_experiments._candidate import Candidate, make_workspace, stage_task
+from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._cases import Case, loads_untrusted, mapping
 from skillz_experiments.evaluation import CheckResult, answer_schema, helper_failure, usage
 from skillz_experiments._protocol import LEDGER_KEY, RESPONSE_FIELDS, USAGE_KEYS, VERSION, argv_strings
@@ -270,10 +271,10 @@ class Command:
             self.budget.claim(holdout=holdout, role=self.role)
             self.checkpoint()
             with self.budget.timed(self.role):
-                return self._infer(workspace, prompt, schema, skill, helper, witness)
+                return self._infer(workspace, prompt, schema, skill, helper, witness, candidate)
 
     def _infer(self, workspace: Path, prompt: str, schema: dict[str, object] | None, skill: dict[str, object],
-               helper: str | None, witness: Witness | None) -> dict[str, object]:
+               helper: str | None, witness: Witness | None, candidate: Candidate | None) -> dict[str, object]:
         started = time.monotonic()
         result = self._request("infer", workspace, prompt=prompt, response_schema=schema or answer_schema(), **skill)
         answer = mapping(result["answer"])
@@ -281,7 +282,7 @@ class Command:
         events = _events(result)
         outcome: dict[str, object] = {
             "answer": answer, "events": events, "usage": usage(events), "workspace": str(workspace),
-            "latency_seconds": time.monotonic() - started, "output_files": snapshot_outputs(workspace)}
+            "latency_seconds": time.monotonic() - started, "output_files": snapshot_outputs(workspace, candidate)}
         if helper is not None:
             outcome[LEDGER_KEY] = []
             if witness is None:

@@ -11,13 +11,14 @@ A failed check scores zero and skips the judge. Other tasks go straight to the j
 - **Notes:** The gate runs the command from outside the skill directory. It checks repeated tags in
   immediate Markdown files, ignores nested notes, and tests tied counts and empty input.
 
-Before a live baseline for the **uv notes case**, check the runtime in the **grader sandbox**.
-It needs Python 3.11 or later, `uv` and the wheels for `fromargs>=0.2,<0.3` and its dependencies, without network access.
-For a Claude sandbox with a system-only path, prepare a dedicated directory with the executable at `/opt/skillz-evals/uv`
-and only the required wheels in `/opt/skillz-evals/wheels/`. Use `--sandbox-read /opt/skillz-evals`.
-Do not mount a personal cache. A harness that already exposes `uv` with its offline dependencies needs no extra mount.
-If the trusted import probe fails, the runner records an unscored `evaluation-failed` outcome and skips the judge.
-Restore the offline runtime and resume to retry the missing slot. A broken helper still scores zero.
+Both notes cases have Python 3.11 or later without `uv`. One permits a bundled runtime. The other requires the standard library.
+The notes gate runs with site packages disabled and no tools on PATH. It needs no extra mounts or package cache.
+The task must deliver its own runtime when the case requires one.
+The runner carries an exact copy of a frozen `scripts/*.pyz` into the grader, not into the judge prompt.
+A missing or changed runtime, a second archive or an unreadable output path fails the delivery. The grader never fills in a missing archive.
+`need` skips both notes cases, because their prompts call the skill.
+
+Replay both paths offline with `test_skillz_tag_counter.py` and the catalog with `test_skillz_catalog.py` before a live baseline.
 The live runner stages fresh fixtures and captured files in a separate sandbox.
 Do not share holdout results with a candidate or optimizer.
 

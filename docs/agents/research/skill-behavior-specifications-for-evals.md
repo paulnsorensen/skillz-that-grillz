@@ -71,12 +71,12 @@ Pair requests that require action with similar requests that forbid it.
 Keep a process check when the process matters: an edit before approval is wrong even if the agent later restores the file.[^8]
 
 The `/skillz wedge` pilot checks a real artifact. Its paired tasks use the same notes skill without a Python project file.[^9]
-The deployment host has `uv` in `no-uv-project` and lacks it in `no-uv-binary`.
-Both require Python. The first calls the script through `uv`; the second calls it with isolated Python and no external packages.[^10]
+Both hosts have Python but no `uv`. The first task permits the bundled fromargs runtime.
+The second requires the standard library only.[^10]
 
 1. Use the original case files to select the delivery, not the agent's claim. Check the invocation in the delivered skill and reject new project or packaging files.
 2. Run the checked command outside the skill directory in the grader sandbox. Two notes containing `#red #blue #red` and `#red #blue` must produce three red tags and two blue tags. Include a nested note that must not count. Change the notes to test tie order and hard-coded output, then test empty input.
-3. Replay trusted examples before a live run. The validator checks both standard-library examples and the missing helper. Replay the positive `uv` example separately with preloaded dependencies. If the trusted import probe fails, the runner skips the judge and leaves the slot unscored. Restore the runtime and resume.[^14]
+3. Replay both deliveries without site packages. Missing, changed and symlinked runtimes must fail. The grader must not supply the missing dependency.[^14]
 4. A failed command check skips the judge. Leave the explanation of why the helper shipped unpackaged to the judge.[^11]
 
 ## Capability and regression evals for skills
@@ -142,10 +142,10 @@ Do not label a runner-neutral case document as a compatible runner dataset witho
 [^7]: Anthropic, [Demystifying evals for AI agents](../sources/demystifying-evals-for-ai-agents.md), on outcomes, balanced tasks and repeated trials.
 [^8]: `skills/skillz/SKILL.md:40-45` distinguishes audit from approved edits.
 [^9]: `skills/skillz/evals/evals.json` (cases 5 and 13), `skills/skillz/evals/autoimprove.json:7-19` and `skills/skillz/evals/gates/tag_counter.py`.
-[^10]: `skills/skillz/evals/files/notes-skill.md:7-13` and `skills/skillz/references/offload.md:81-117`.
+[^10]: `skills/skillz/evals/files/notes-skill.md:7-13` and the delivery rules in `skills/skillz/references/offload.md`.
 [^11]: `skills/skillz/evals/gates/journey.py:215-231` and `packages/skillz/src/skillz_experiments/evaluation/_evaluator.py:257-269`.
 [^12]: `skills/skillz/references/autoimprove-run.md:38-46`, `skills/skillz/references/eval-formats.md:73-83` and `packages/skillz/src/skillz_experiments/run/` (`_baseline_pass.py:18-22,38-44` and `_reproduce.py:17-36`).
 [^13]: `skills/skillz/references/experiments.md` (Draft the cases), `skills/skillz/references/criteria-drafting.md:48-54` and `skills/skillz/references/autoimprove-run.md:28-47,63-65`.
-[^14]: `skills/skillz/evals/README.md`, `skills/skillz/evals/proofs/` and `packages/skillz/tests/skillz_experiments/test_skillz_tag_counter.py`.
+[^14]: `skills/skillz/evals/README.md` and `packages/skillz/tests/skillz_experiments/test_skillz_tag_counter.py`.
 
-_Source: Skill behavior specification research, Anthropic and the skillz files cited above · Updated: 2026-12-12 · Supersedes: the claim that both train scores determine regression status_
+_Source: Skill behavior specification research, Anthropic and the skillz files cited above · Updated: 2027-01-02 · Supersedes: the claim that both train scores determine regression status_

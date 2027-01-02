@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from skillz_experiments._candidate import Candidate, snapshot_outputs
+from skillz_experiments._candidate import Candidate
+from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._cases import load_cases
 from skillz_contract import KINDS, SKILLZ_CONTRACT
 

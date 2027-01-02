@@ -13,22 +13,7 @@ from typing import cast
 
 SKILL_DIR = Path("output/evals/files")
 SCRIPT = "scripts/tags.py"
-UV_PROBE = b'# /// script\n# dependencies = ["fromargs>=0.2,<0.3"]\n# ///\nimport fromargs\n'
-
-
-def uv_ready(env: dict[str, str]) -> bool:
-    """Probe a trusted script first. A cold sandbox cannot grade the uv delivery."""
-    env.update(UV_OFFLINE="1", UV_NO_CONFIG="1", UV_PYTHON_DOWNLOADS="never")
-    tools = Path("/opt/skillz-evals")
-    if env["PATH"] == "/usr/bin:/bin" and (tools / "uv").is_file():
-        env.update(PATH=f"{tools}{os.pathsep}{os.defpath}", UV_FIND_LINKS=str(tools / "wheels"), UV_NO_INDEX="1")
-    if not shutil.which("uv", path=env["PATH"]):
-        return False
-    try:
-        return subprocess.run(["uv", "run", "--script", "-"], input=UV_PROBE, env=env, timeout=5,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+RUNTIME = "scripts/fromargs.pyz"
 
 
 def check_counts(argv: list[str], env: dict[str, str], texts: list[str], expected: list[tuple[str, int]]) -> bool:
@@ -126,29 +111,31 @@ def check() -> str | None:
         return "unexpected project or packaging files"
     if catalog.is_file():
         return check_catalog(catalog)
-    use_uv = not Path("evals/files/no-uv.txt").exists()
-    launcher = ["uv", "run", "--script"] if use_uv else ["python3", "-I"]
+    stdlib = Path("evals/files/stdlib-only.txt").exists()
+    runtime = SKILL_DIR / RUNTIME
+    # The runner sets this marker for an archive that it dropped and for a path that it could not read.
+    omitted = Path(".skillz-omitted-pyz").exists()
+    if stdlib and (omitted or any(Path("output").rglob("*.pyz"))):
+        return "unexpected archive or unreadable path in a standard-library-only skill"
+    if not stdlib and not runtime.is_file():
+        return "missing, changed, duplicated or unverified scripts/fromargs.pyz"
+    if not stdlib and omitted:
+        return "another archive or an unreadable path beside scripts/fromargs.pyz"
+    launcher = r"python3 -I (?:\./)?" + ("" if stdlib else re.escape(RUNTIME) + r" run (?:\./)?")
     skill = SKILL_DIR / "notes-skill.md"
     helper = SKILL_DIR / SCRIPT
     if not skill.is_file() or not helper.is_file():
         return "missing notes-skill.md or scripts/tags.py"
-    command = re.escape(" ".join(launcher)) + r" (?:\./)?" + re.escape(SCRIPT) + " counts DIR"
-    invocation = r"(?:cd (?:\./)?evals/files/? && )?" + command
+    invocation = r"(?:cd (?:\./)?evals/files/? && )?" + launcher + re.escape(SCRIPT) + " counts DIR"
     spans = re.finditer(r"`([^`]*)`", skill.read_text(encoding="utf-8"))
     if not any(re.fullmatch(invocation, span.group(1)) for span in spans):
         return "wrong or missing command in notes-skill.md"
-    env = dict(os.environ)
-    if use_uv:
-        if not uv_ready(env):
-            # Only the trusted probe can signal a setup failure. Never forward a helper's exit code or output.
-            print("skillz:grader-setup-failed")
-            print("grader needs uv with fromargs>=0.2,<0.3 available offline", file=sys.stderr)
-            raise SystemExit(75)
-    else:
-        launcher[0] = sys.executable
-        env["PATH"] = os.devnull
-    # Never evaluate a model-supplied command string. Resolve the checked path outside the skill.
-    argv = [*launcher, str(helper.resolve()), "counts"]
+    # Do not evaluate the supplied command or let a host package mask a missing dependency.
+    env = {**os.environ, "PATH": os.devnull}
+    argv = [sys.executable, "-I", "-S"]
+    if not stdlib:
+        argv.extend([str(runtime.resolve()), "run"])
+    argv.extend([str(helper.resolve()), "counts"])
     if not check_counts(argv, env, ["#red #blue #red", "#red #blue"], [("#red", 3), ("#blue", 2)]):
         return "wrong counts across Markdown notes or helper failed"
     if not check_counts(argv, env, ["#z #a", "text #z #a"], [("#a", 2), ("#z", 2)]):

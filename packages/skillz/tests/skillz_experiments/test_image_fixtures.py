@@ -10,7 +10,7 @@ from typing import cast
 import pytest
 
 from skillz_experiments._candidate import make_workspace, stage_task
-from skillz_experiments._candidate import snapshot_outputs
+from skillz_experiments.harness._final_files import snapshot_outputs
 from skillz_experiments._cases import Case, CodedError, Fixture, fixture, image_type, load_cases, text_files
 from skillz_experiments._contract import Grader
 from skillz_experiments._graders import _grading_workspace, judge  # pyright: ignore[reportPrivateUsage]

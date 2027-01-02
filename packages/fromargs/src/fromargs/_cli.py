@@ -1,14 +1,20 @@
-"""Bootstrap a standalone command without importing or running the author's code."""
+"""Create a helper without executing its source, or explicitly run a reviewed helper."""
 from __future__ import annotations
 
 import ast
+import hashlib
 import io
 import keyword
 import re
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import CodeType, ModuleType
+from typing import cast
+from zipimport import zipimporter
 
 from fromargs import App, CliError, contract_error
+from fromargs._argv import GLOBAL_FLAGS
 
 _HEADER = '''# /// script
 # requires-python = ">=3.11"
@@ -151,11 +157,95 @@ def init(out: Path = _DEFAULT_OUT, *, handler: Path | None = None, limit: int | 
         raise CliError(f"{out} already exists; choose a new output path") from exc
     except (OSError, ValueError, SyntaxError, RecursionError) as exc:
         raise contract_error(exc, context="cannot create command") from exc
+    archive = _archive()
+    launcher = [sys.executable, "-I", str(archive), "run"] if archive else [sys.executable, "-P"]
+    script = out.absolute() if str(out).startswith("-") else out
     return {"source": str(out), "entry": f"{stem}:main", "name": name,
-            "try": ["uv", "run", "--script", str(out), "--help"]}
+            "try": [*launcher, str(script), "--help"]}
+
+
+def _archive() -> Path | None:
+    loader = cast(object, __spec__.loader) if __spec__ else None
+    return Path(loader.archive) if isinstance(loader, zipimporter) else None
+
+
+def _publish_runtime(out: Path, data: bytes) -> None:
+    if not out.is_symlink() and not out.exists():
+        # A hard link publishes complete bytes without replacing a concurrent install.
+        with TemporaryDirectory(dir=out.parent) as staging:
+            staged = Path(staging) / out.name
+            _ = staged.write_bytes(data)
+            try:
+                out.hardlink_to(staged)
+                return
+            except FileExistsError:
+                pass  # Check the winner just like an existing install.
+    if out.is_symlink() or not out.is_file() or out.stat().st_size != len(data) or out.read_bytes() != data:
+        raise CliError(f"{out} is not the same runtime; review it before replacing it")
+
+
+def runtime(directory: Path) -> dict[str, str]:
+    """Install this archive into an existing scripts directory. Never replace another runtime."""
+    archive = _archive()
+    if archive is None:
+        raise CliError("use the bundled fromargs.pyz to install a portable runtime")
+    out = directory / "fromargs.pyz"
+    try:
+        data = archive.read_bytes()
+        _publish_runtime(out, data)
+    except OSError as exc:
+        raise contract_error(exc, context="cannot install runtime") from exc
+    return {"runtime": str(out), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def _split_run(tokens: list[str]) -> tuple[list[str], list[str]]:
+    """Recognize wrapper flags only up to the script. The helper owns the rest."""
+    seen_run = False
+    for index, token in enumerate(tokens):
+        if token in GLOBAL_FLAGS:
+            continue
+        if seen_run:
+            end = index + (2 if token == "--" else 1)
+            return ["run", *tokens[index:end]], tokens[end:]
+        if token != "run":
+            break
+        seen_run = True
+    return tokens, []
 
 
 def main(argv: list[str] | None = None) -> int:
-    app = App("fromargs", help="Create a Python command with typed inputs and JSON output.")
+    tokens, helper_args = _split_run(sys.argv[1:] if argv is None else argv)
+    app = App("fromargs", help="Create or run a Python command with typed inputs and JSON output.")
     _ = app.command(init)
-    return app.run(argv)
+    _ = app.command(runtime)
+    selected: list[CodeType] = []
+
+    @app.command
+    def run(script: Path, /) -> None:
+        """Run a trusted .py helper with this runtime. Pass all remaining arguments to it."""
+        try:
+            if tokens[:1] != ["run"] or script.suffix != ".py" or not script.is_file():
+                raise CliError("use run followed by an existing .py file")
+            # Read once, without collapsing ".." across a symlink as runpy.run_path does.
+            with io.open_code(str(script.absolute())) as source:
+                selected.append(compile(source.read(), str(script), "exec", dont_inherit=True))
+        except (OSError, SyntaxError, RecursionError, MemoryError) as exc:  # Deep nesting overflows the parser.
+            raise contract_error(exc, context=f"cannot load {script}") from exc
+
+    # Only the helper parses its flags and reports its exit status.
+    status = app.run(tokens)
+    if status or not selected:
+        return status
+    code = selected[0]
+    module = ModuleType("__main__")
+    module.__file__ = code.co_filename
+    original_argv, original_main = sys.argv, sys.modules["__main__"]
+    try:
+        sys.argv = [code.co_filename, *helper_args]
+        sys.modules["__main__"] = module
+        exec(code, vars(module))
+    finally:
+        # A launched process keeps the helper's state: its threads and exit hooks can outlive this call.
+        if argv is not None:
+            sys.argv, sys.modules["__main__"] = original_argv, original_main
+    return 0

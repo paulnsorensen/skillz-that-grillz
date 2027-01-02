@@ -50,8 +50,24 @@ Use an existing directory and a snake_case Python filename.
 The input file may contain standard library or fromargs imports, then one undecorated, synchronous function.
 Annotate each parameter and the return type. Reserve `app`, `main` and `fromargs` for the wrapper.
 The generator checks the syntax without running the input. Review it before execution, including defaults and imports.
-Run the generated file with Python in your fromargs environment, or use `uv run --script helper.py --help`.
+Run the generated file with Python in your fromargs environment.
 The script includes its dependency declaration. The returned `entry` names the callable for packaging.
+
+### Deliver a helper without a package manager
+
+With Skillz's bundled archive and an existing `scripts/` directory:
+
+```bash
+python3 -I "$SKILLZ/scripts/fromargs.pyz" runtime scripts
+python3 -I scripts/fromargs.pyz init scripts/helper.py
+python3 -I scripts/fromargs.pyz run scripts/helper.py lines.txt --minimum 2
+```
+
+Ship both files. One runtime serves all helpers that need only fromargs and the standard library.
+The target needs Python 3.11 or newer, not Skillz, uv, a project, a cache or network access.
+`runtime` reports the archive digest and never overwrites a different file.
+`run` executes the script with your permissions. Review it first. It receives all remaining arguments unchanged.
+It does not resolve extra dependencies from inline metadata.
 
 ## Quick start
 

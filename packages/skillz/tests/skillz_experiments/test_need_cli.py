@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -9,6 +12,7 @@ import pytest
 
 from _need_journey_skill import journey, write_journey_skill
 from _need_skill import write_json, write_skill
+from test_press_contract import git_repo
 from skillz_experiments._cli import main
 from skillz_experiments.harness import Configuration
 
@@ -30,6 +34,29 @@ def test_the_command_prints_the_approval_question_and_makes_no_model_call(
     assert data["question"] and data["suite_hash"]
     assert set(cast(dict[str, object], data["estimate"])) == {"skill", "control", "control_retries", "preflight", "calls",
                                                               "seconds"}
+
+
+def test_need_stops_before_approval_if_git_would_drop_the_shared_runtime(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target = write_skill(tmp_path)
+    git_repo(target, "scripts/*.pyz\n")
+    (target / "scripts").mkdir()
+    guide = target / "SKILL.md"
+    _ = guide.write_text(guide.read_text() + "Run `python3 -I scripts/fromargs.pyz run scripts/report.py`.\n")
+    _ = (target / "scripts/report.py").write_text("import fromargs\nprint('ready')\n")
+    runtime = "scripts/fromargs.pyz"
+    _ = shutil.copyfile(Path(__file__).resolve().parents[4] / "skills/skillz" / runtime, target / runtime)
+    assert subprocess.check_output([sys.executable, "-I", "-S", runtime, "run", "scripts/report.py"],
+                                   cwd=target, text=True, timeout=15) == "ready\n"
+
+    out = tmp_path / "run"
+    assert main(["need", "--target", str(target), "--out", str(out), "--model", "offline", "--harness", "claude"]) == 1
+    result = capsys.readouterr()
+    error = cast(dict[str, object], json.loads(result.err))
+    assert error["code"] == "runtime-ignored"
+    message = error["error"]
+    assert isinstance(message, str) and runtime in message and "track" in message
+    assert not result.out and not (out / "need.json").exists()
 
 
 @pytest.mark.ac("gh-933:AC-6")

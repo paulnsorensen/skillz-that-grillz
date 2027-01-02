@@ -16,6 +16,7 @@ from skillz_experiments._records import SCHEMA_VERSION, read_text, stored_outcom
 from skillz_experiments._redact import redact
 from skillz_experiments.evaluation import CheckMemo
 from skillz_experiments.harness import ClaudeOptions, Configuration, Effort, stop_kind
+from skillz_experiments.run._prose_targets import capture_built
 from skillz_experiments.run._record_fields import unique_json_keys
 from skillz_experiments.run._rerun_grant import consume, issue
 
@@ -110,7 +111,14 @@ def _exported_identity(candidate: Candidate, value: str) -> str:
 
 
 def _local_candidate(target: Path, contract: Contract, record: dict[str, object], arm: str) -> tuple[Candidate, str]:
-    candidate = Candidate.capture(target, [], contract)
+    try:
+        candidate = capture_built(target, contract)
+    except CodedError as error:
+        if error.code not in ("target-not-built", "runtime-ignored"):
+            raise
+        # The original message holds a host path.
+        raise _Refused(f"{error.code}: the local target lacks an archive that it runs, or Git ignores it; "
+                       + "restore the archive of the recorded skill, then run the preview again") from None
     identity = record.get("seed_hash" if arm == "seed" else "winner_hash")
     if not isinstance(identity, str):
         raise _Refused("local target differs from the selected frozen candidate")

@@ -4,12 +4,15 @@ import base64
 import hashlib
 import re
 import subprocess
+import tomllib
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
+from typing import cast
 
-from skillz_experiments._cases import Case, CodedError, digest, mapping, relative
+from skillz_experiments._cases import Case, CodedError, digest, mapping, relative, string
 from skillz_experiments._contract import LOCATION, SIBLING_PREFIX, Contract
 from skillz_experiments._records import sibling_trees, write_bytes
 
@@ -29,6 +32,8 @@ HYPOTHESIS = "@hypothesis"
 # The reflection schema key of the proposer's own notes. A contract cannot make it an editable component.
 NOTES = "@notes"
 RUNTIME_OWNED = {"home", "tmp", ".agents", "answer.json", "response-schema.json"}
+SHARED_RUNTIME = "scripts/fromargs.pyz"  # `fromargs.pyz runtime scripts` installs it in a skill that builds no archive.
+NAMES_RUNTIME = re.compile(rf"(?<![\w./-])(?:\./|\$(?:CLAUDE_)?SKILL_DIR\"?/|\$\{{(?:CLAUDE_)?SKILL_DIR\}}\"?/)?{re.escape(SHARED_RUNTIME)}(?![\w/-]|\.\w)")
 
 
 def is_skill_file(name: str) -> bool:
@@ -74,18 +79,18 @@ def ignored_files(root: Path) -> set[str]:
 
 
 def _built_archives(root: Path) -> set[str]:
-    """Return the `scripts/<name>.pyz` path of each target that `root/wedge.toml` declares.
+    """Return the `scripts/<name>.pyz` path of each target that `root/wedge.toml` names.
 
     A built archive is build output, so git can ignore it, but the skill runs it, so capture keeps it.
+    The names are enough: a copied skill can lack the parent `wedge.toml` that completes its own one.
     A missing or invalid `wedge.toml` gives an empty set.
     """
-    if not (root / "wedge.toml").is_file():
-        return set()
-    # A lazy import: `wedge` loads fromargs, and the wrapper slice imports this module without a CLI framework.
-    from wedge import ConfigError, bundle_path, load_targets
     try:
-        return {bundle_path(Path(), config.name).as_posix() for config in load_targets(root)}
-    except (ConfigError, OSError):
+        table = mapping(tomllib.loads((root / "wedge.toml").read_text(encoding="utf-8")))
+        # A lazy import: `wedge` loads fromargs, and the wrapper slice imports this module without a CLI framework.
+        from wedge import bundle_path
+        return {bundle_path(Path(), string(mapping(target).get("name"), "name")).as_posix() for target in cast(list[object], table.get("target", [table]))}
+    except (OSError, TypeError, ValueError):
         return set()
 
 
@@ -137,7 +142,8 @@ class Candidate:
                 exclude: tuple[str, ...] = ()) -> Candidate:
         """Read the skill files under `root`. Skip git-ignored files, VCS metadata, bytecode caches, `evals/`, and `exclude`.
 
-        Keep declared wedge archives. Freeze binary files, non-UTF-8 files, oversized text, and tests other than declared surface files.
+        Keep declared wedge archives. Reject an ignored shared runtime named by the guide.
+        Freeze binary files, non-UTF-8 files, oversized text, and tests other than declared surface files.
         """
         if root.is_symlink():
             raise ValueError("candidate must not contain symlinks")
@@ -170,6 +176,8 @@ class Candidate:
                         frozen[name] = data
                     else:
                         files[name] = text
+            if SHARED_RUNTIME in ignored and NAMES_RUNTIME.search(files.get(prefix + "SKILL.md", "")):
+                raise CodedError("runtime-ignored", f"Git ignores {tree / SHARED_RUNTIME}; track it in Git before running the skill")
         if "SKILL.md" not in files or not set(editable) <= files.keys():
             raise ValueError("candidate needs SKILL.md and existing editable components")
         return cls(files, tuple(editable), contract, frozen=frozen)
@@ -268,30 +276,25 @@ def stage_task(workspace: Path, candidate: Candidate | None, case: Case | None) 
             _ = path.write_text(content, encoding="utf-8") if isinstance(content, str) else path.write_bytes(base64.b64decode(content["base64"]))
 
 
-def snapshot_outputs(workspace: Path) -> dict[str, str]:
-    """Return the text files that a task leaves in the workspace, bounded in count and size.
+# A need control stages no candidate. Only the post-task snapshot reads this trial's reference.
+control_archives: ContextVar[tuple[tuple[str, bytes], ...]] = ContextVar("control_archives", default=())
 
-    Symlinks, runtime-owned paths, files that do not decode as UTF-8 (a staged image fixture), and files over the limits are skipped.
-    A file that decodes as UTF-8 stays text, even when it starts with image magic.
-    A symlink above the workspace is allowed. Only the parts below the workspace count.
-    """
-    files: dict[str, str] = {}
-    total = 0
-    for path in sorted(workspace.rglob("*")):
-        parts = path.relative_to(workspace).parts
-        if parts[0] in RUNTIME_OWNED or any(part.startswith(".") for part in parts):
-            continue
-        if path.is_symlink() or not path.is_file() or any(
-                (workspace.joinpath(*parts[:depth])).is_symlink() for depth in range(1, len(parts))):
-            continue
-        if len(files) >= OUTPUT_FILE_LIMIT or path.stat().st_size > OUTPUT_BYTES_LIMIT:
-            continue
-        try:
-            text = path.read_bytes().decode("utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        total += len(text)
-        if total > OUTPUT_TOTAL_LIMIT:
-            break
-        files["/".join(parts)] = text
-    return files
+
+class OutputFiles(dict[str, str]):
+    """The judge sees text only. Graders also get verified archives and notice of omitted ones."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.archives: dict[str, bytes] = {}
+        self.omitted_pyz: bool = False
+
+
+def write_outputs(root: Path, files: dict[str, str]) -> None:
+    """Recreate the task output without supplying missing dependencies."""
+    data = {name: text.encode("utf-8") for name, text in files.items()}
+    if isinstance(files, OutputFiles):
+        data.update(files.archives)
+    for name, content in data.items():
+        path = root / relative(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _ = path.write_bytes(content)

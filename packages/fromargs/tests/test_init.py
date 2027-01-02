@@ -5,8 +5,13 @@ import json
 import re
 import subprocess
 import sys
+import sysconfig
+import venv
 from importlib.metadata import packages_distributions, requires, version
 from pathlib import Path
+from typing import cast
+from zipfile import ZipFile
+from zipimport import zipimporter
 
 import pytest
 from packaging.requirements import Requirement
@@ -47,7 +52,7 @@ def test_init_is_ready_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
     assert main(["init"]) == 0
     report = capsys.readouterr()
     assert json.loads(report.out) == {"source": "helper.py", "entry": "helper:main", "name": "helper",
-                                      "try": ["uv", "run", "--script", "helper.py", "--help"]}
+                                      "try": [sys.executable, "-P", "helper.py", "--help"]}
     assert not report.err
     path = tmp_path / "helper.py"
     original = path.read_bytes()
@@ -64,6 +69,133 @@ def test_init_is_ready_to_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
         assert json.loads(result.stderr)["exit_code"] == status
     assert main(["init"]) == 2 and path.read_bytes() == original
     assert "exist" in capsys.readouterr().err
+
+
+def test_init_try_handles_a_directory_starting_with_a_dash(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("-docs").mkdir()
+    assert main(["init", "./-docs/helper.py"]) == 0
+    argv = cast(list[str], json.loads(capsys.readouterr().out)["try"])
+    run = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=15)
+    assert run.returncode == 0, run.stderr
+    assert "minimum" in run.stdout
+
+
+def test_init_try_uses_the_user_site_not_the_script_directory(tmp_path: Path) -> None:
+    # A venv with system packages enabled also honors a private PYTHONUSERBASE.
+    venv.EnvBuilder(system_site_packages=True).create(tmp_path / "venv")
+    python = tmp_path / "venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    env = {"PYTHONUSERBASE": str(tmp_path / "user")}
+    site = Path(subprocess.check_output([python, "-m", "site", "--user-site"], env=env, text=True, timeout=15).strip())
+    site.mkdir(parents=True)
+    source = Path(__file__).resolve().parents[1] / "src"
+    _ = (site / "fromargs.pth").write_text(f"{source}\n{sysconfig.get_path('purelib')}\n")
+    cli = tmp_path / "fromargs"
+    _ = cli.write_text("from fromargs._cli import main\nraise SystemExit(main())\n")
+    report = subprocess.check_output([python, cli, "init"], cwd=tmp_path, env=env, text=True, timeout=15)
+    _ = (tmp_path / "fromargs.py").write_text("raise AssertionError('imported from the script directory')")
+    argv = cast(list[str], json.loads(report)["try"])
+    run = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15)
+    assert run.returncode == 0, run.stderr
+    assert "minimum" in run.stdout
+
+
+def test_run_preserves_helper_argv_and_restores_the_callers(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    script = tmp_path / "show.py"
+    original = sys.argv
+    _ = script.write_text("import json, sys\nprint(json.dumps(sys.argv))\n")
+    args = ["--full", "--", "--json", "two words"]
+    for prefix in (["run"], ["--json", "run"], ["run", "--full", "--json"]):
+        assert main([*prefix, str(script), *args]) == 0
+        assert json.loads(capsys.readouterr().out) == [str(script), *args]
+        assert sys.argv is original
+    _ = script.write_text("raise SystemExit(3)")
+    with pytest.raises(SystemExit) as failure:
+        _ = main(["run", str(script)])
+    assert failure.value.code == 3 and sys.argv is original
+    for argv in [["run", str(tmp_path)], ["run", str(tmp_path / "missing.py")], ["runtime", str(tmp_path)]]:
+        assert main(argv) == 2
+        assert json.loads(capsys.readouterr().err)["exit_code"] == 2
+
+
+def test_run_marker_only_ends_wrapper_options(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.chdir(tmp_path)
+    script = Path("-docs/echoargs.py")
+    script.parent.mkdir()
+    _ = script.write_text("import json, sys\nprint(json.dumps(sys.argv))\n")
+    args = ["--full", "--", "--json", "--help", "two words"]
+    assert main(["--json", "run", "--full", "--", str(script), *args]) == 0
+    assert json.loads(capsys.readouterr().out) == [str(script), *args]
+    assert main(["run", "--"]) == 2
+    assert json.loads(capsys.readouterr().err)["exit_code"] == 2
+    assert main(["run", "--help", "--", str(script)]) == 0
+    assert "Usage" in capsys.readouterr().out
+
+
+def test_run_does_not_report_the_helpers_own_file_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    script = tmp_path / "fails.py"
+    _ = script.write_text("import sys\nprint('helper', file=sys.stderr)\nraise PermissionError('helper failed')\n")
+    original = sys.argv, sys.modules["__main__"]
+    with pytest.raises(PermissionError, match="helper failed"):
+        _ = main(["run", str(script)])
+    assert capsys.readouterr().err == "helper\n"
+    assert sys.argv is original[0] and sys.modules["__main__"] is original[1]
+
+
+def test_run_reports_source_that_python_cannot_compile(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    script = tmp_path / "deep.py"
+    _ = script.write_text("-" * 100_000 + "1\n")
+    assert main(["run", str(script)]) == 3
+    assert json.loads(capsys.readouterr().err)["exit_code"] == 3
+
+
+def test_a_helper_thread_keeps_its_main_module_after_the_last_line(tmp_path: Path) -> None:
+    script = tmp_path / "late.py"
+    _ = script.write_text("import sys, threading, time\nVALUE = 'helper'\n"
+                          + "def late():\n    time.sleep(0.3)\n    print(sys.modules['__main__'].VALUE, sys.argv[1])\n"
+                          + "threading.Thread(target=late).start()\n")
+    launch = "from fromargs._cli import main; raise SystemExit(main())"
+    done = subprocess.run([sys.executable, "-c", launch, "run", str(script), "arg"], capture_output=True, text=True, timeout=15)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "helper arg\n", "")
+
+
+def test_runtime_only_reuses_an_identical_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                             capsys: pytest.CaptureFixture[str]) -> None:
+    archive = tmp_path / "fromargs.pyz"
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("__main__.py", "raise SystemExit(1)")
+    spec = zipimporter(str(archive)).find_spec("__main__")
+    monkeypatch.setattr(sys.modules[main.__module__], "__spec__", spec)
+    scripts = tmp_path / "scripts"
+    argv = ["runtime", str(scripts)]
+    assert main(argv) != 0 and not scripts.exists()
+    assert "cannot install runtime" in capsys.readouterr().err
+    scripts.mkdir()
+    out = scripts / archive.name
+    for _ in range(2):
+        assert main(argv) == 0
+        assert json.loads(capsys.readouterr().out)["runtime"] == str(out)
+        assert out.read_bytes() == archive.read_bytes()
+    out.unlink()
+    link = Path.hardlink_to
+
+    def competing_install(path: Path, target: Path) -> None:
+        _ = path.write_bytes(archive.read_bytes())
+        link(path, target)
+
+    with monkeypatch.context() as race:
+        race.setattr(Path, "hardlink_to", competing_install)
+        assert main(argv) == 0
+        assert out.read_bytes() == archive.read_bytes()
+    _ = out.write_bytes(b"x" * archive.stat().st_size)
+    assert main(argv) == 2 and out.read_bytes() == b"x" * archive.stat().st_size
+    assert "not the same runtime" in capsys.readouterr().err
+    out.unlink()
+    out.symlink_to(archive)
+    assert main(argv) == 2 and out.is_symlink()
+    assert "not the same runtime" in capsys.readouterr().err
 
 
 def test_custom_handler_is_not_imported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
